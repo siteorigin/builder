@@ -18,7 +18,7 @@ function named(what: string, owner: OwnerRef, nodeId: string): string {
 }
 
 /** Each entrance as the editor names it. */
-export const APPEAR_LABELS: Record<EntranceEffect, string> = { fade: 'Fade', lift: 'Lift', 'scale-subtle': 'Subtle scale', words: 'Words' };
+export const APPEAR_LABELS: Record<EntranceEffect, string> = { fade: 'Fade', lift: 'Lift', 'scale-subtle': 'Subtle scale', words: 'Words', lines: 'Lines' };
 
 /** Each edge a reveal can uncover a picture from, as the Inspector names it. */
 export const REVEAL_EDGE_LABELS: Record<RevealEdge, string> = { bottom: 'Bottom', top: 'Top', left: 'Left', right: 'Right' };
@@ -131,7 +131,7 @@ function EntranceOptions({ state, owner, node, preset }: { state: ProjectState; 
 }
 
 const HINT = 'Plays the first time it scrolls into view. Without JavaScript, in print and for visitors who ask for reduced motion, it simply shows.';
-const WORDS_HINT = 'Its words rise in one after another the first time it scrolls into view. A heading that can’t be split without changing how it wraps fades in whole. Without JavaScript, in print and for visitors who ask for reduced motion, it simply shows.';
+const WORDS_HINT = 'Words: its words rise in one after another the first time it scrolls into view. Lines: its lines rise one after another, each out of its own line. A heading whose lines can’t be set apart without changing how it wraps brings its words in instead, and one that can’t be split at all fades in whole. Without JavaScript, in print and for visitors who ask for reduced motion, it simply shows.';
 
 /** Why Replay is off while the canvas shows reduced motion. */
 export const REPLAY_REDUCED = 'Replay is off while the canvas shows reduced motion.';
@@ -176,7 +176,7 @@ function ReplayButton({ owner, node }: { owner: OwnerRef; node: ElementNode | In
 /**
  * How a section, container or heading enters when it first scrolls into view. A section or container can follow what
  * it inherits (its design's entrance, else the site's motion style; engine/entrance.ts), turn the entrance off, or
- * choose one; a plain-text heading reveals its words, or simply shows.
+ * choose one; a plain-text heading reveals its words or its lines, or simply shows.
  */
 export function EntranceField({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: ElementNode | InstanceNode | TextNode }) {
   const set = (value: string) =>

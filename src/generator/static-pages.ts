@@ -362,7 +362,7 @@ class Checker {
           return all(n.children, at);
         }
         case 'text':
-          // A heading's words come in as it scrolls into view, which the site's script watches for, unless it is the
+          // A heading's words or lines come in as it scrolls into view, which the site's script watches for, unless it is the
           // design's root and its placement turned its entrance off.
           return showsWords(def, n) && id !== rootId ? no('appear') : null;
         case 'image':

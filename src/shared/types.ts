@@ -295,11 +295,13 @@ export const revealPreset = (edge: RevealEdge, settle: boolean): ImageAppearPres
 
 /**
  * How a plain-text heading enters the first time it scrolls into view (`TextNode.appear`): `words` brings its words in
- * one after another, rising and fading, once. Only headings take one, never body text; the site shows the heading
- * whole (fading in as one) whenever it cannot split it without changing how it wraps or reads.
+ * one after another, rising and fading, once; `lines` brings its lines up one after another, each rising out of its
+ * own line box, once. Only headings take one, never body text. The site never changes how a heading wraps or reads:
+ * one whose lines it cannot set apart that way brings its words in instead, and one it cannot split at all fades in
+ * whole.
  */
-export type TextAppear = 'words';
-export const TEXT_APPEAR_PRESETS: TextAppear[] = ['words'];
+export type TextAppear = 'words' | 'lines';
+export const TEXT_APPEAR_PRESETS: TextAppear[] = ['words', 'lines'];
 export const isTextAppearPreset = (v: unknown): v is TextAppear => typeof v === 'string' && (TEXT_APPEAR_PRESETS as string[]).includes(v);
 /**
  * Which way a lift travels as it enters (`appearFrom`): up from below, the default, or down from above, for content
@@ -326,7 +328,7 @@ export function isRichHeading(text: unknown): boolean {
   return Array.isArray(text) && text.length === 1 && !!text[0] && typeof text[0] === 'object' && isHeadingTag((text[0] as { type?: unknown }).type);
 }
 /**
- * Whether a text node asks to reveal its words: plain text whose tag is a heading, or a choice of tags (which the
+ * Whether a text node asks to reveal its words or lines: plain text whose tag is a heading, or a choice of tags (which the
  * engine accepts only while every option is a heading, see engine/schema `wordsCapable`), or rich text that is one
  * heading, which fades in whole.
  */

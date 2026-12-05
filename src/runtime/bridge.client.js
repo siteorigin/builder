@@ -7118,7 +7118,8 @@ style.textContent =
   ' html[data-so-editing] [data-so-empty-layout] { outline: 1px dashed color-mix(in srgb, currentColor 55%, transparent); outline-offset: -1px; column-rule: 1px dashed color-mix(in srgb, currentColor 50%, transparent); column-rule-break: none; }' +
   ' html[data-so-editing] [data-so-empty-layout]::before { content: attr(data-so-empty-layout) / ""; display: block; grid-column: 1 / -1; flex: 1 1 auto; align-self: stretch; box-sizing: border-box; min-block-size: 72px; min-inline-size: 0; padding: 6px 10px; color: color-mix(in srgb, currentColor 80%, transparent); font: 600 12px/1.35 system-ui, -apple-system, sans-serif; letter-spacing: normal; text-align: start; text-transform: none; }' +
   // Edit shows every section as designed: an entrance the site's observer armed (it arms nothing in Edit) never hides one.
-  ' html[data-so-editing] [data-appear-state]:not(#so-editor), html[data-so-editing] [data-appear-state] [data-so-word]:not(#so-editor) { animation: none !important; }' +
+  ' html[data-so-editing] [data-appear-state]:not(#so-editor), html[data-so-editing] [data-appear-state] [data-so-word]:not(#so-editor), html[data-so-editing] [data-appear-state] [data-so-line] > span:not(#so-editor) { animation: none !important; }' +
+  ' html[data-so-editing] [data-appear-state] [data-so-line]:not(#so-editor) { clip-path: none !important; }' +
   // An entrance the Inspector replays (startReplay), in Edit and Preview alike: the site's keyframes and timing
   // (generator/appear.ts, at the site's speed and with a lift's direction) under names of the editor's own, only on
   // screens without reduced motion. The fade's backwards fill holds each staggered or waiting item out of sight until its turn.

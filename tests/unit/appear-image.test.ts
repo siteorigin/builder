@@ -258,7 +258,7 @@ describe('an image’s entrance in the generated site', () => {
 
   it('lets the observer take the settle preset, wait for a picture to load, and let go of its listeners', () => {
     const js = appearJs();
-    expect(js).toContain(`const PRESETS = ['fade', 'lift', 'scale-subtle', ${IMAGE_APPEAR_PRESETS.map((p) => `'${p}'`).join(', ')}, 'words'];`);
+    expect(js).toContain(`const PRESETS = ['fade', 'lift', 'scale-subtle', ${IMAGE_APPEAR_PRESETS.map((p) => `'${p}'`).join(', ')}, 'words', 'lines'];`);
     expect(js).toContain("document.addEventListener('load', loaded, true);");
     expect(js).toContain("document.removeEventListener('load', loaded, true);");
     expect(js).toContain("document.removeEventListener('error', loaded, true);");

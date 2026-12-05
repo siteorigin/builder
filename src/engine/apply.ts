@@ -3628,7 +3628,7 @@ function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): OpResul
       if (problem) fail(problem);
       if (node.kind === 'text') {
         node.tag = v as TextTag;
-        // Only a heading reveals its words: text that stops being one simply shows.
+        // Only a heading reveals its words or lines: text that stops being one simply shows.
         if (!isHeadingTag(node.tag)) {
           delete node.appear;
           delete node.appearDelay;
@@ -3688,11 +3688,11 @@ function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): OpResul
       }
       if (node.kind !== 'element' && node.kind !== 'instance' && node.kind !== 'text') fail('Only sections, containers, images and headings have an entrance.');
       const a = v === null || v === undefined || v === '' ? null : v;
-      // A heading reveals its words, or simply shows. One left behind when it stopped being a heading can be cleared.
+      // A heading reveals its words or lines, or simply shows. One left behind when it stopped being a heading can be cleared.
       if (node.kind === 'text') {
         if (a === null || a === 'none') delete node.appear;
         else if (!isTextAppearPreset(a)) fail(`A heading’s entrance is ${TEXT_APPEAR_PRESETS.join(', ')} or none: sections and containers fade, lift or scale.`);
-        else if (!wordsCapable(def, node)) fail('Only a heading (h1 to h6, or rich text that is one heading) can reveal its words, never body text.');
+        else if (!wordsCapable(def, node)) fail('Only a heading (h1 to h6, or rich text that is one heading) can reveal its words or lines, never body text.');
         else node.appear = a;
         return {};
       }

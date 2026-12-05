@@ -130,7 +130,7 @@ describe('entrance operations', () => {
     expect(() => apply(s, [appear(owner(s), hero.id, 'spin')])).toThrow(/fade, lift, scale-subtle or none/);
     expect(() => apply(s, [appear(owner(s), hero.id, true)])).toThrow(/fade, lift, scale-subtle or none/);
     // A heading takes only its own entrance, words.
-    expect(() => apply(s, [appear(design, 'card-title', 'fade')])).toThrow(/heading’s entrance is words or none/);
+    expect(() => apply(s, [appear(design, 'card-title', 'fade')])).toThrow(/heading’s entrance is words, lines or none/);
     expect(() => apply(s, [appear(design, 'cards', 'fade')])).toThrow(/Only sections, containers, images and headings/);
     expect(() => apply(s, [stagger(design, 'card', true)])).toThrow(/Only a repeated list/);
     expect(() => apply(s, [stagger(design, 'cards', 'yes')])).toThrow(/true or false/);

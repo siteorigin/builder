@@ -3138,10 +3138,10 @@ function appearAttrs(ctx: EmitCtx, node: GraphNode): string {
     if (isDefRoot(ctx, node)) return ctx.standalone ? out : `${out} data-appear-stagger={so_stagger}`;
     return ctx.staggered?.has(node.id) ? `${out} data-appear-stagger=${staggerKey(ctx)}` : out;
   }
-  // A heading reveals its words only while every tag it can render is a heading (a choice of tags may have changed);
+  // A heading reveals its words or lines only while every tag it can render is a heading (a choice of tags may have changed);
   // rich text that is one heading (a link in it) fades in whole.
   const words = node.kind === 'text' && revealsWords(node) && (node.rich || tagChoices(ctx, node).tags.every(isHeadingTag));
-  const own = node.kind === 'element' && isAppearPreset(node.appear) ? node.appear : words ? (node.kind === 'text' && node.rich ? 'fade' : 'words') : undefined;
+  const own = node.kind === 'element' && isAppearPreset(node.appear) ? node.appear : words && node.kind === 'text' ? (node.rich ? 'fade' : node.appear) : undefined;
   const mods = ownModifiers(node);
   let out = '';
   if (isDefRoot(ctx, node) && ctx.standalone) {

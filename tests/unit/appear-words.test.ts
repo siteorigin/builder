@@ -85,7 +85,7 @@ describe('a heading’s word reveal, as an edit', () => {
   it('refuses words on body text, a box entrance on a heading, and words on a container or section', () => {
     const { s, heading, paragraph } = withTexts();
     expect(() => apply(s, [appear(owner(s), paragraph, 'words')])).toThrow(/Only a heading/);
-    for (const box of ['fade', 'lift', 'scale-subtle']) expect(() => apply(s, [appear(owner(s), heading, box)])).toThrow(/heading’s entrance is words or none/);
+    for (const box of ['fade', 'lift', 'scale-subtle']) expect(() => apply(s, [appear(owner(s), heading, box)])).toThrow(/heading’s entrance is words, lines or none/);
     expect(() => apply(s, [appear(owner(s), home(s).rootIds[0], 'words')])).toThrow(/fade, lift, scale-subtle or none/);
     // A container is not a heading either.
     const stack = apply(s, [{ type: 'node.insert', owner: owner(s), parentId: home(s).rootIds[0], slot: 'content', primitive: 'stack' }]);
@@ -173,7 +173,7 @@ describe('a heading’s word reveal through the managed design tool', () => {
     expect(() => apply(s, [upsert([root, { kind: 'text', id: 'title', rich: true, text: ['Body'], appear: 'words' }])])).toThrow(/only rich text that is one heading/);
     next = apply(s, [upsert([root, { kind: 'text', id: 'title', rich: true, text: ['### Read [the guide](https://example.com/guide)'], appear: 'words' }])]);
     expect((Object.values(next.components).find((d) => d.name === 'Reveal')!.tree!.nodes.title as TextNode).appear).toBe('words');
-    expect(() => apply(s, [upsert([root, { kind: 'text', id: 'title', tag: 'h2', text: 'Rise in', appear: 'lift' }])])).toThrow(/words or none/);
+    expect(() => apply(s, [upsert([root, { kind: 'text', id: 'title', tag: 'h2', text: 'Rise in', appear: 'lift' }])])).toThrow(/words, lines or none/);
   });
 });
 
