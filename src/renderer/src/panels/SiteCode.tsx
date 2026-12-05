@@ -3,7 +3,7 @@ import type { SiteDoc } from '@shared/types';
 import { GLOBAL_CSS_MAX, globalCssProblem, hasCode, HEAD_CODE_MAX, headCodeByConsent, headCodeProblem, siteHeadCode, type CodeProblem } from '@shared/site-code';
 import { addedIntegrations, asksConsent, INTEGRATIONS, integrationFieldProblem, integrationProblem, integrationSettings, usableIntegrations, type Integration, type IntegrationField } from '@shared/integrations';
 import { readVerification, VERIFICATION_INPUT_MAX, VERIFICATION_SERVICES, verificationCode, verificationProblem, verificationSet, type VerificationService } from '@shared/site-verification';
-import { DraftInput, Field, SwitchRow, type DraftProblem } from '../components/ui';
+import { ChoiceField, DraftInput, Field, SwitchRow, type DraftProblem } from '../components/ui';
 import type { SiteSettingsSection } from '@shared/api';
 import { revealSiteSection } from '../lib/site-settings';
 import { setState } from '../store';
@@ -151,8 +151,8 @@ const openDeveloperMode = () => setState({ modal: { kind: 'settings', tab: 'gene
 /** A setting's name inside a sentence: "site ID", "custom domain". */
 const settingName = (field: IntegrationField) => field.label.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());
 
-/** A setting's label, which says when the integration works without it. */
-const fieldLabel = (field: IntegrationField) => (field.optional ? `${field.label} (optional)` : field.label);
+/** A setting's label, which says when the integration works without it (a choice always has one of its values). */
+const fieldLabel = (field: IntegrationField) => (field.optional && !field.options ? `${field.label} (optional)` : field.label);
 
 /** What an integration's setting suggests: the site's own domain, for the domain a service knows the site by. */
 function placeholderFor(field: IntegrationField, site: SiteDoc): string {
@@ -206,7 +206,8 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
         const raw = (field: IntegrationField): unknown => (own && typeof own === 'object' ? own[field.key] : undefined);
         const saved = (field: IntegrationField) => field.text(raw(field));
         // Added, but with a setting a hand edit left unusable: the website is built without it until it is corrected.
-        const working = on && !!integrationSettings(site, id);
+        const usable = on ? integrationSettings(site, id) : null;
+        const working = !!usable;
         const broken = on && !working ? fields.find((f) => (raw(f) !== undefined && typeof raw(f) !== 'string') || integrationFieldProblem(f, raw(f))) : undefined;
         // A hand edit's problem no field shows: a setting it does not have, or settings that are not a set of them.
         const otherProblem = on && !working && !broken ? integrationProblem(site, id) : null;
@@ -229,8 +230,8 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
               <div className="site-integration-name">
                 <span id={`integration-${id}`}>{name}</span>
                 <span className="site-integration-summary" id={`integration-${id}-summary`}>
-                  {working ? workingText : on ? `Added, but not counting visits until its ${broken ? settingName(broken) : 'settings'} ${broken ? 'is' : 'are'} corrected.${otherProblem ? ` ${otherProblem}` : ''}` : summary}
-                  {on && integration.cookies && !asks && ' It sets cookies: where visitors must agree first, turn on Ask visitors for consent.'}
+                  {usable ? `${workingText}${integration.status ? ` ${integration.status(usable)}` : ''}` : on ? `Added, but not counting visits until its ${broken ? settingName(broken) : 'settings'} ${broken ? 'is' : 'are'} corrected.${otherProblem ? ` ${otherProblem}` : ''}` : summary}
+                  {on && integration.cookies?.(usable ?? {}) && !asks && ' It sets cookies: where visitors must agree first, turn on Ask visitors for consent.'}
                 </span>
               </div>
               {on ? (
@@ -248,6 +249,14 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
             {on &&
               fields.map((field) => {
                 const stored = raw(field);
+                if (field.options) {
+                  // A choice saves as soon as it is made. One a hand edit left unusable shows none chosen, with why.
+                  const value = stored === undefined || typeof stored === 'string' ? field.text(stored) : null;
+                  const chosen = value !== null && field.options.some((o) => o.value === value) ? value : null;
+                  const shown = chosen ? null : typeof stored === 'string' ? integrationFieldProblem(field, stored) : 'What is saved here is not text.';
+                  // Choosing what is already in effect (the default, while none is saved) changes nothing.
+                  return <ChoiceField key={field.key} full label={fieldLabel(field)} info={field.info} error={shown} value={chosen} options={[...field.options]} onChange={(v) => (v === chosen ? undefined : onChange({ integrations: { [id]: { [field.key]: v } } }))} />;
+                }
                 // What a hand edit left that is not text shows as it is stored, so clearing it saves.
                 const value = stored === undefined || typeof stored === 'string' ? saved(field) : JSON.stringify(stored);
                 const problem = problems[`${id}.${field.key}`];
@@ -275,7 +284,11 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
               })}
             {!on && adding === id && (
               <form className="site-integration-add" onSubmit={add} onKeyDown={(e) => e.key === 'Escape' && !saving && (e.preventDefault(), stopAdding())}>
-                {fields.map((field, i) => (
+                {fields.map((field, i) =>
+                  field.options ? (
+                    // While Add saves, what it shows is what is being saved: the choices hold still.
+                    <ChoiceField key={field.key} full label={fieldLabel(field)} info={field.info} value={field.text(typed[field.key] ?? '')} options={field.options.map((o) => ({ ...o, disabled: saving }))} onChange={(v) => (setTyped((t) => ({ ...t, [field.key]: v })), setAddProblem(null))} />
+                  ) : (
                   <Field key={field.key} label={fieldLabel(field)} info={field.info} error={addProblem?.key === field.key && <span role="alert">{addProblem.message}</span>}>
                     <input
                       id={`integration-${id}-new-${field.key}`}
@@ -294,7 +307,8 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
                       }}
                     />
                   </Field>
-                ))}
+                  )
+                )}
                 <div className="site-integration-actions">
                   <button type="button" className="btn btn-sm" disabled={saving} onClick={stopAdding}>
                     Cancel<span className="sr-only"> adding {name}</span>
