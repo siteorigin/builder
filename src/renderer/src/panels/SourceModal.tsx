@@ -423,6 +423,13 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onD
   toldCode.current = onCodeDirty;
   useEffect(() => toldCode.current?.(codeDirty), [codeDirty]);
   useEffect(() => () => toldCode.current?.(false), []);
+  // A line asked for (a check's problem), gone to once the source is read. Declared before the removed-component
+  // early return, so the hooks run in the same order either way.
+  const revealTo = useRef<((line: number) => void) | null>(null);
+  const loaded = !!src;
+  useEffect(() => {
+    if (reveal && loaded) revealTo.current?.(reveal.line);
+  }, [reveal?.at, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   // Leaving the project (closing the window, quitting) asks about unsaved code, as closing this editor does.
   const unsavedCode = !!src?.editable && dirty;
   useEffect(() => {
@@ -509,10 +516,7 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onD
     setTab('source');
     setTimeout(() => editor.current?.goTo(line));
   };
-  const loaded = !!src;
-  useEffect(() => {
-    if (reveal && loaded) goToLine(reveal.line);
-  }, [reveal?.at, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+  revealTo.current = goToLine;
   const changeCode = (v: string) => {
     setEdit(v);
     setBaseHash((b) => b ?? src?.hash ?? null);
