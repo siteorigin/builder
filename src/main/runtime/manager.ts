@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { existsSync, promises as fs } from 'node:fs';
+import { existsSync, promises as fs, mkdirSync } from 'node:fs';
 import { basename, dirname, join, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -18,7 +18,7 @@ import { CREATE_PARTS, formatMs, formatParts, type CreatePartTime } from '../../
 import { LineTail } from './line-tail';
 import { NETWORK_CODES, ToolsDownloadError, cacheCoverage, lockedPackages, nativeNotInstalled, npmErrorCode, npmLibc, type LockedPackage, type ToolsAvailability } from './availability';
 import { perf } from '../perf';
-import { cloudFiles } from './cloud-files';
+import { cloudFiles, keepGeneratedLocal } from './cloud-files';
 
 const nodeRequire = createRequire(import.meta.url);
 
@@ -1060,6 +1060,14 @@ export class DevServer {
     const steps: PreviewStartMark[] = [{ step: 'process', at: Date.now() }];
     const starting = () => this.set({ state: 'starting', attempt: worker, steps: [...steps] });
     starting();
+    // The preview's own output folder is made here, so it is marked never to be synced by a cloud drive before anything
+    // is in it, with the project's other generated folders. Not waited for: the mark covers what is written meanwhile.
+    try {
+      mkdirSync(join(this.dir, '.svelte-kit'));
+    } catch {
+      // There already, or a folder that cannot be written: the start says what is wrong with it.
+    }
+    void keepGeneratedLocal(this.dir);
     const debug = viteDebugNamespaces();
     const proc = utilityProcess.fork(workerPath(), [], {
       cwd: this.dir,
