@@ -159,10 +159,11 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
       ['app.openExternal', 'https://analytics.google.com/'],
       ['app.openExternal', 'https://support.google.com/analytics/answer/9539598']
     ]);
-    // A service not added shows its summary alone; adding it shows its links and what Plausible needs.
-    expect(await page.getByRole('button', { name: 'Open Plausible Analytics' }).count()).toBe(0);
+    // A service not added links to its own site too, for an author yet to sign up, and says what it needs once it is being added.
+    await page.getByRole('button', { name: 'Open Fathom Analytics' }).click();
+    expect(await page.evaluate('window.calls.filter((c) => c[0] === "app.openExternal").at(-1)')).toEqual(['app.openExternal', 'https://app.usefathom.com/']);
+    expect(await page.getByText('Add the site’s domain in Plausible too').count()).toBe(0);
     await page.getByRole('button', { name: 'Add Plausible Analytics' }).click();
-    expect(await page.getByRole('button', { name: 'Open Plausible Analytics' }).count()).toBe(1);
     expect(await page.getByText('Add the site’s domain in Plausible too').count()).toBe(1);
   });
 

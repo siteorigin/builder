@@ -166,13 +166,14 @@ function placeholderFor(field: IntegrationField, site: SiteDoc): string {
 }
 
 /**
- * An added (or being added) integration's way to its service (#3616): its site, to sign up or open the dashboard, the
- * docs page that says where its setting is found, and anything the service needs set on its side to count properly.
+ * An integration's way to its service (#3616): its site, to sign up or open the dashboard, and the docs page that says
+ * where its setting is found. `setup`: it is added or being added, so it also says anything the service needs set on its
+ * side to count properly.
  */
-function IntegrationLinks({ integration: { id, name, fields, links, setup } }: { integration: Integration }) {
+function IntegrationLinks({ integration: { id, name, fields, links, setup }, setup: shown }: { integration: Integration; setup: boolean }) {
   return (
     <div className="site-integration-links">
-      {setup && (
+      {shown && setup && (
         <p className="site-integration-setup" id={`integration-${id}-setup`}>
           {setup}
         </p>
@@ -271,7 +272,7 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
                 )
               )}
             </div>
-            {(on || adding === id) && <IntegrationLinks integration={integration} />}
+            <IntegrationLinks integration={integration} setup={on || adding === id} />
             {on &&
               fields.map((field) => {
                 const stored = raw(field);

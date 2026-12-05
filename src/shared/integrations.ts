@@ -156,7 +156,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     id: 'fathom',
     name: 'Fathom Analytics',
     summary: 'Privacy-first visit counts, without cookies.',
-    links: { service: 'https://app.usefathom.com/', setting: 'https://usefathom.com/docs/script-settings' },
+    links: { service: 'https://app.usefathom.com/', setting: 'https://usefathom.com/docs/script/embed' },
     fields: [
       {
         key: 'siteId',
