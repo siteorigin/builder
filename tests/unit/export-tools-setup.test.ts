@@ -46,7 +46,6 @@ const env = vi.hoisted(() => ({
 }));
 vi.mock('../../src/main/runtime/manager', () => ({
   dependenciesReady: async (dir: string) => ((env.dir = dir), env.ready),
-  keepToolsLocal: async () => {},
   // Whether the tools are set up is `env.ready` here, whatever their marker says.
   unmarkTools: async (dir: string) => void env.unmarked.push(existsSync(join(dir, 'node_modules'))),
   prepareDependencies: () => {
@@ -61,6 +60,7 @@ vi.mock('../../src/main/runtime/manager', () => ({
       };
     });
   },
+  previewOutputReady: async () => {},
   stageDependencies: () => ({ adopt: async () => undefined, discard: async () => undefined }),
   starterTools: async () => 'local',
   // The website build without SvelteKit, as in draft-export.test.ts: each page module becomes the HTML file a static

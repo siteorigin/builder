@@ -1,8 +1,8 @@
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** A stand-in for Electron's utility process: tests decide what the worker says and when it exits. */
 class FakeWorker extends EventEmitter {
@@ -42,7 +42,7 @@ vi.mock('electron', () => ({
   }
 }));
 
-const { BUILD_LIMITS, BUILD_V8_FLAGS, DEV_SERVER_V8_FLAGS, HOLD_ACK_MS, START_LIMITS, STOP_LIMITS, DevServer, buildProject, prepareDependencies, projectEnv } = await import('../../src/main/runtime/manager');
+const { BUILD_LIMITS, BUILD_V8_FLAGS, DEV_SERVER_V8_FLAGS, HOLD_ACK_MS, START_LIMITS, STOP_LIMITS, DevServer, buildProject, prepareDependencies, previewOutputReady, projectEnv } = await import('../../src/main/runtime/manager');
 const { setCloudFiles } = await import('../../src/main/runtime/cloud-files');
 
 afterEach(() => {
@@ -918,24 +918,76 @@ describe('projectEnv', () => {
   });
 });
 
-describe('the generated folders and a cloud drive (#3414)', () => {
-  it('has its output folder made as the preview is forked, and marked never to be synced', async () => {
-    const kept: string[] = [];
-    setCloudFiles({ cloudOnly: async () => false, keepLocal: async (...dirs) => (kept.push(...dirs), true), cloudOnlyFiles: async () => [], download: async () => true });
-    const dir = mkdtempSync(join(tmpdir(), 'so-generated-'));
-    try {
-      const there: boolean[] = [];
-      atFork = (cwd) => there.push(existsSync(join(cwd!, '.svelte-kit')));
-      const dev = new DevServer(dir);
-      void dev.start().catch(() => undefined);
-      // There already as the process is forked.
-      expect(there).toEqual([true]);
-      await vi.waitFor(() => expect(kept).toEqual([join(dir, '.svelte-kit')]));
-    } finally {
-      atFork = null;
-      workers[0]?.emit('exit', 1);
-      setCloudFiles(null);
-      rmSync(dir, { recursive: true, force: true });
-    }
+describe('the preview’s output folder and a cloud drive (#3414, #3437)', () => {
+  /** Each mark asked for: the folder, how many entries it held then, and how many processes had been forked by then. */
+  const marks: Array<{ dir: string; entries: number; forked: number }> = [];
+  /** Holds each mark until it settles: a mark still being made. */
+  let hold: Promise<void> | null = null;
+  let dir = '';
+  beforeEach(() => {
+    marks.splice(0);
+    hold = null;
+    dir = mkdtempSync(join(tmpdir(), 'so-generated-'));
+    setCloudFiles({
+      cloudOnly: async () => false,
+      keepLocal: async (...dirs) => {
+        for (const d of dirs) marks.push({ dir: d, entries: readdirSync(d).length, forked: forked.length });
+        await hold;
+        return true;
+      },
+      marked: async () => null,
+      cloudOnlyFiles: async () => [],
+      download: async () => true
+    });
+  });
+  afterEach(() => {
+    atFork = null;
+    for (const w of workers) w.emit('exit', 1);
+    setCloudFiles(null);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('is made and marked never to be synced while it is empty before a start, which then forks at once and marks nothing', async () => {
+    await previewOutputReady(dir);
+    expect(marks).toEqual([{ dir: join(dir, '.svelte-kit'), entries: 0, forked: 0 }]);
+    void new DevServer(dir).start().catch(() => undefined);
+    // Nothing is waited for between the caller's last look and the fork.
+    expect(forked).toHaveLength(1);
+    expect(marks).toHaveLength(1);
+  });
+
+  it('is made by a start that finds it missing, its mark asked for before the fork, without waiting for it', () => {
+    let release!: () => void;
+    hold = new Promise<void>((r) => (release = r));
+    const there: boolean[] = [];
+    atFork = (cwd) => there.push(existsSync(join(cwd!, '.svelte-kit')));
+    void new DevServer(dir).start().catch(() => undefined);
+    expect(forked).toHaveLength(1);
+    expect(there).toEqual([true]);
+    expect(marks).toEqual([{ dir: join(dir, '.svelte-kit'), entries: 0, forked: 0 }]);
+    release();
+  });
+
+  it('is never marked when it is there already', async () => {
+    mkdirSync(join(dir, '.svelte-kit', 'generated'), { recursive: true });
+    await previewOutputReady(dir);
+    void new DevServer(dir).start().catch(() => undefined);
+    expect(forked).toHaveLength(1);
+    expect(marks).toEqual([]);
+  });
+
+  it('is ready for a second caller only once the mark the first asked for has been made', async () => {
+    let release!: () => void;
+    hold = new Promise<void>((r) => (release = r));
+    const ready: string[] = [];
+    const first = previewOutputReady(dir).then(() => ready.push('first'));
+    await vi.waitFor(() => expect(marks).toHaveLength(1));
+    const second = previewOutputReady(dir).then(() => ready.push('second'));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(ready).toEqual([]);
+    release();
+    await Promise.all([first, second]);
+    expect(ready.sort()).toEqual(['first', 'second']);
+    expect(marks).toHaveLength(1);
   });
 });

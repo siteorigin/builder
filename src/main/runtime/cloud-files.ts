@@ -10,8 +10,12 @@ import { CONFLICT_NUMBER, conflictCopyOf } from '../../runtime/policy';
  * Dropbox, OneDrive or Google Drive. Synced, `node_modules` is thousands of files uploaded for nothing, and once the
  * drive frees space it leaves them in the cloud only: every file the preview then loads waits on a download of its
  * own, and its start stalls at "creating the server" with nothing said. So the tools are checked for files left in
- * the cloud only (set up again when they have any), and marked never to be synced, which keeps them on this Mac. So is
- * every other folder the app generates (keepGeneratedLocal): the project's own sources are what a drive is there for.
+ * the cloud only (set up again when they have any), and marked never to be synced, which keeps them on this Mac. So
+ * are the preview's output and the app's cache: the project's own sources are what a drive is there for.
+ *
+ * A folder is marked only as it is made, while it is still empty (makeLocalFolder), never once it is there: iCloud
+ * treats a folder it already holds that takes the mark as forked, keeping it as `<name> 2` and leaving an empty one in
+ * its place (#3437). So a folder found without the mark stays synced, and one with it is never marked again.
  *
  * The rest of a project is the author's own and stays synced. Left in the cloud only, its files are downloaded before
  * the project opens, many at a time (downloadCloudOnly, #3413): read by the open, one after another, they took minutes.
@@ -19,8 +23,13 @@ import { CONFLICT_NUMBER, conflictCopyOf } from '../../runtime/policy';
 export interface CloudFiles {
   /** Whether any file under `dir` is in the cloud only (`SF_DATALESS`): reading it would download it first. */
   cloudOnly(dir: string): Promise<boolean>;
-  /** Mark each of `dirs` never to be synced, and so never left in the cloud only: whether they all are now. */
+  /**
+   * Mark each of `dirs` never to be synced, and so never left in the cloud only: whether they all are now. Only ever for
+   * a folder just made and still empty (makeLocalFolder).
+   */
   keepLocal(...dirs: string[]): Promise<boolean>;
+  /** Whether `dir` itself (never what a link points at) carries the mark; null when that cannot be told, or nothing here does. */
+  marked(dir: string): Promise<boolean | null>;
   /**
    * The files under `dir` in the cloud only, by path, never through a link, and none of its website tools
    * (`node_modules`, looked at and set up again on their own: dependenciesReady). With `first`, at most the first one
@@ -46,9 +55,11 @@ const LIST_LIMIT_MS = 15_000;
 /** A file the drive has not sent in this long is taken as not coming (offline, or refused). */
 const DOWNLOAD_LIMIT_MS = 60_000;
 
+/** A command's answer by LIMIT_MS (bounded): one held in a call the drive never answers is not waited for. */
 const run = (cmd: string, args: string[]) =>
-  new Promise<{ ok: boolean; out: string }>((resolve) => {
-    execFile(cmd, args, { timeout: LIMIT_MS, encoding: 'utf8' }, (error, stdout) => resolve({ ok: !error, out: String(stdout ?? '') }));
+  bounded<{ ok: boolean; out: string }>((settle) => execFile(cmd, args, { killSignal: 'SIGKILL', encoding: 'utf8' }, (error, stdout) => settle({ ok: !error, out: String(stdout ?? '') })), {
+    deadline: LIMIT_MS,
+    stopped: { ok: false, out: '' }
   });
 
 /**
@@ -131,6 +142,11 @@ const darwin: CloudFiles = {
   cloudOnly: async (dir) => (await run('/usr/bin/find', [dir, '-flags', '+dataless', '-print', '-quit'])).out.trim() !== '',
   // -s: a link is marked itself, never what it points at.
   keepLocal: async (...dirs) => (await run('/usr/bin/xattr', ['-w', '-s', SYNC_IGNORE_ATTRIBUTE, '1', ...dirs])).ok,
+  // The names of its attributes, one a line: a folder it cannot list them for (gone, or a look that stalled) says nothing.
+  marked: async (dir) => {
+    const { ok, out } = await run('/usr/bin/xattr', ['-s', dir]);
+    return ok ? out.split('\n').includes(SYNC_IGNORE_ATTRIBUTE) : null;
+  },
   cloudOnlyFiles: (dir, opts = {}) => listCloudOnly(dir, opts.first === true, opts.signal),
   // Read to its end by a process of its own: a read waits for the whole file to come down, and one in this process
   // would hold a thread every file read here shares (libuv's few) for that long, with no way to call it off.
@@ -151,7 +167,7 @@ const darwin: CloudFiles = {
 /** What cat says of a file that is not there, after its path, and nothing else (macOS's messages are not translated). */
 const GONE = ['No such file or directory', 'Not a directory'];
 
-const elsewhere: CloudFiles = { cloudOnly: async () => false, keepLocal: async () => false, cloudOnlyFiles: async () => [], download: async () => true };
+const elsewhere: CloudFiles = { cloudOnly: async () => false, keepLocal: async () => false, marked: async () => null, cloudOnlyFiles: async () => [], download: async () => true };
 
 let current: CloudFiles = process.platform === 'darwin' ? darwin : elsewhere;
 
@@ -245,15 +261,56 @@ async function realFolder(dir: string, path: string): Promise<boolean> {
   return true;
 }
 
+/** Whether every folder on the way to `path` under `dir` (`path` itself left out) is a real one, with no link. */
+async function realParents(dir: string, path: string): Promise<boolean> {
+  let at = dir;
+  for (const part of path.split('/').slice(0, -1)) {
+    at = join(at, part);
+    if (!(await fs.lstat(at).catch(() => null))?.isDirectory()) return false;
+  }
+  return true;
+}
+
+/** The marks of folders made here not yet settled, by path: one found there meanwhile is ready once its mark is. */
+const marking = new Map<string, Promise<boolean>>();
+
 /**
- * The generated folders `dir` has now, marked never to be synced. Marked every time they are found: a build, or a tool
- * run outside the app, may have made one afresh. A mark covers whatever is written into its folder later. Never throws.
- * Nothing here is synchronous: looking inside a folder a drive left in the cloud only can wait on the network.
+ * Mark `path` under `dir` never to be synced, a folder the caller has just made and nothing has written into yet (a
+ * mark covers whatever is written into it later): whether it is marked now. A folder right in `dir` is asked for at
+ * once, before this returns, so a process the caller starts next comes after it. Nothing reached through a link is
+ * marked. Never rejects.
  */
-export async function keepGeneratedLocal(dir: string): Promise<void> {
-  const there = await Promise.all(GENERATED_FOLDERS.map((path) => realFolder(dir, path)));
-  const found = GENERATED_FOLDERS.filter((_, i) => there[i]).map((path) => join(dir, path));
-  if (found.length) await current.keepLocal(...found).catch(() => false);
+export function markMadeFolder(dir: string, path: string): Promise<boolean> {
+  const at = join(dir, path);
+  const done: Promise<boolean> = (path.includes('/') ? realParents(dir, path).then((real) => real && current.keepLocal(at)) : current.keepLocal(at))
+    .catch(() => false)
+    .finally(() => {
+      if (marking.get(at) === done) marking.delete(at);
+    });
+  marking.set(at, done);
+  return done;
+}
+
+/**
+ * Make the folder `path` under `dir` (with any folder on the way to it, never `dir` itself), marked never to be synced
+ * while it is still empty when this made it (markMadeFolder). One there already is left as it is, marked or not:
+ * marking a folder a drive may hold already forks it (#3437); one made here whose mark is still being made is ready
+ * once it is. Throws only when the folder cannot be made.
+ */
+export async function makeLocalFolder(dir: string, path: string): Promise<void> {
+  const parts = path.split('/');
+  let at = dir;
+  for (const [i, part] of parts.entries()) {
+    at = join(at, part);
+    try {
+      await fs.mkdir(at);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+      if (i === parts.length - 1) await marking.get(at);
+      continue;
+    }
+    if (i === parts.length - 1) await markMadeFolder(dir, path);
+  }
 }
 
 /** Tests: stand in for the platform's checks; null puts them back. */

@@ -4,7 +4,7 @@
  * Covers a development build (no shipped tools) and a packaged one (a cache shipped with the app).
  */
 import { createRequire } from 'node:module';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, promises as fsp, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, promises as fsp, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -135,9 +135,9 @@ vi.mock('node:child_process', async (importOriginal) => {
   };
 });
 
-const { WARMER_LIMITS, dependenciesReady, keepToolsLocal, prepareDependencies, stageDependencies, starterTools, stopWarmers, unmarkTools } = await import('../../src/main/runtime/manager');
+const { WARMER_LIMITS, dependenciesReady, prepareDependencies, stageDependencies, starterTools, stopWarmers, unmarkTools } = await import('../../src/main/runtime/manager');
 const { ToolsDownloadError, lockedPackages } = await import('../../src/main/runtime/availability');
-const { darwinCloudFiles, keepGeneratedLocal, setCloudFiles, SYNC_IGNORE_ATTRIBUTE } = await import('../../src/main/runtime/cloud-files');
+const { darwinCloudFiles, makeLocalFolder, markMadeFolder, setCloudFiles, SYNC_IGNORE_ATTRIBUTE } = await import('../../src/main/runtime/cloud-files');
 
 const require = createRequire(import.meta.url);
 const npmDir = dirname(require.resolve('npm/package.json'));
@@ -215,6 +215,68 @@ const userCache = () => join(env.userData, 'npm-cache');
 const marker = () => join(project, '.siteorigin', 'cache', 'deps.json');
 const install = (signal?: AbortSignal) => prepareDependencies(project, (l) => npm.trace.push(l), signal);
 const modes = () => npm.runs.map((args) => args.filter((a) => a === '--offline' || a === '--prefer-offline'));
+
+/**
+ * A cloud drive standing in for iCloud (#3437): each mark it was asked to make, with how many entries the folder held
+ * then and whether it carried the mark already, and the folders with files it evicted. A mark belongs to the folder,
+ * not its path: it moves with a rename, and a folder made again in its place has none.
+ */
+const drive = {
+  marks: [] as Array<{ dir: string; entries: number; again: boolean }>,
+  /** Marks asked for while it refuses them, with how many entries the folder held then. */
+  refused: [] as Array<{ dir: string; entries: number }>,
+  carried: new Set<string>(),
+  evicted: new Set<string>(),
+  /** Folders whose attributes cannot be read (a look that stalled). */
+  unreadable: new Set<string>(),
+  /** Holds the next read of a mark until it settles. */
+  holdRead: null as null | Promise<void>,
+  looks: 0,
+  refuses: false
+};
+const folderId = (dir: string) => {
+  const st = lstatSync(dir);
+  return `${st.ino}:${st.birthtimeMs}`;
+};
+const isMarked = (dir: string) => existsSync(dir) && drive.carried.has(folderId(dir));
+/** What the tools' marker records for a folder that carries the mark: which folder it is. */
+const inode = (dir: string) => {
+  const st = lstatSync(dir, { bigint: true });
+  return `${st.ino}:${st.birthtimeNs}`;
+};
+/** Stand the drive in for the platform's checks for each test of the describe it is called in. */
+const useDrive = () => {
+  beforeEach(() => {
+    drive.marks.splice(0);
+    drive.refused.splice(0);
+    drive.carried.clear();
+    drive.evicted.clear();
+    drive.unreadable.clear();
+    drive.holdRead = null;
+    drive.looks = 0;
+    drive.refuses = false;
+    setCloudFiles({
+      cloudOnly: async (dir) => (drive.looks++, drive.evicted.has(dir) && !isMarked(dir)),
+      keepLocal: async (...dirs) => {
+        if (drive.refuses) return (dirs.forEach((dir) => drive.refused.push({ dir, entries: readdirSync(dir).length })), false);
+        for (const dir of dirs) {
+          drive.marks.push({ dir, entries: readdirSync(dir).length, again: isMarked(dir) });
+          drive.carried.add(folderId(dir));
+        }
+        return true;
+      },
+      marked: async (dir) => {
+        const held = drive.holdRead;
+        drive.holdRead = null;
+        await held;
+        return existsSync(dir) && !drive.unreadable.has(dir) ? isMarked(dir) : null;
+      },
+      cloudOnlyFiles: async () => [],
+      download: async () => true
+    });
+  });
+  afterEach(() => setCloudFiles(null));
+};
 
 describe('a development build, with no tools shipped', () => {
   it('says a download is needed before Create, and setup says so first and downloads once, without an offline attempt', async () => {
@@ -461,7 +523,7 @@ describe('a development build, with no tools shipped', () => {
       rmSync(marker());
       rmSync(join(project, 'node_modules', '.siteorigin-tools.json'));
       let looked = 0;
-      setCloudFiles({ cloudOnly: async () => (looked++, false), keepLocal: async () => false, cloudOnlyFiles: async () => [], download: async () => true });
+      setCloudFiles({ cloudOnly: async () => (looked++, false), keepLocal: async () => false, marked: async () => null, cloudOnlyFiles: async () => [], download: async () => true });
       try {
         await install();
       } finally {
@@ -515,7 +577,7 @@ describe('a development build, with no tools shipped', () => {
     it('are installed from nothing when a cloud drive left files of theirs in the cloud only', async () => {
       rmSync(marker());
       const asked: string[] = [];
-      setCloudFiles({ cloudOnly: async (dir) => (asked.push(dir), true), keepLocal: async () => false, cloudOnlyFiles: async () => [], download: async () => true });
+      setCloudFiles({ cloudOnly: async (dir) => (asked.push(dir), true), keepLocal: async () => false, marked: async () => null, cloudOnlyFiles: async () => [], download: async () => true });
       try {
         await install();
       } finally {
@@ -542,7 +604,8 @@ describe('a development build, with no tools shipped', () => {
     it('install nothing once the project stops being this app’s after npm checked the lock', async () => {
       rmSync(marker());
       let asked = 0;
-      // Asked before each of the marker, the note and npm's record is removed, then again before npm installs.
+      // Asked before each of the marker, the note and npm's record is removed, then again before npm installs (first as
+      // the tools' folder is made ready).
       const done = prepareDependencies(project, () => undefined, undefined, async () => ++asked <= 3);
       await expect(done).rejects.toThrow('Canceled');
       expect(asked).toBe(4);
@@ -552,8 +615,9 @@ describe('a development build, with no tools shipped', () => {
     it('are never found set up by npm’s record when a repair in place stops once npm has finished', async () => {
       rmSync(marker());
       let asked = 0;
-      // Asked before each of three removals, before npm installs, then before the tools are marked: taken over there.
-      const done = prepareDependencies(project, () => undefined, undefined, async () => ++asked <= 4);
+      // Asked before each of three removals, before and after the tools' folder is made ready, right before npm installs,
+      // then before the tools are marked: taken over there.
+      const done = prepareDependencies(project, () => undefined, undefined, async () => ++asked <= 5);
       await expect(done).rejects.toThrow('Canceled');
       expect(commands()).toEqual(inPlace);
       // npm wrote its record as it ended, but the app never noted it: what an install in place leaves is not trusted.
@@ -729,38 +793,110 @@ describe('tools whose record in .siteorigin/cache was lost (#3434)', () => {
 });
 
 describe('tools a cloud drive left in the cloud only (macOS)', () => {
-  /** A cloud drive standing in for iCloud: the folders it was told to leave unsynced, and those with files it evicted. */
-  const drive = { kept: new Set<string>(), evicted: new Set<string>(), looks: 0, refuses: false };
-  beforeEach(() => {
-    drive.kept.clear();
-    drive.evicted.clear();
-    drive.looks = 0;
-    drive.refuses = false;
-    setCloudFiles({
-      cloudOnly: async (dir) => (drive.looks++, drive.evicted.has(dir) && !drive.kept.has(dir)),
-      keepLocal: async (...dirs) => (drive.refuses ? false : (dirs.forEach((d) => drive.kept.add(d)), true)),
-      cloudOnlyFiles: async () => [],
-      download: async () => true
-    });
-  });
-  afterEach(() => setCloudFiles(null));
+  useDrive();
   const modules = () => join(project, 'node_modules');
+  const cache = () => join(project, '.siteorigin', 'cache');
   const readMarker = () => JSON.parse(readFileSync(marker(), 'utf8'));
+  /** The tools' folder and the marker's, each marked once, as it was made. */
+  const madeMarked = () => [
+    { dir: modules(), entries: 0, again: false },
+    { dir: cache(), entries: 0, again: false }
+  ];
 
-  it('sets up again tools set up before they were kept local whose files are now in the cloud only, and keeps them local', async () => {
+  it('marks the tools’ folder while it is empty, before npm writes into it, and never again (#3437)', async () => {
+    const atNpm: Array<{ marked: boolean; entries: number }> = [];
+    npm.atSpawn = () => atNpm.push({ marked: isMarked(modules()), entries: readdirSync(modules()).length });
+    await install();
+    expect(atNpm).toEqual([{ marked: true, entries: 0 }]);
+    expect(drive.marks).toEqual(madeMarked());
+    expect(readMarker().local).toBe(inode(modules()));
+    // Set up again (a changed lock, a repair), they keep the folder and its mark, and nothing is marked again.
+    await install();
+    expect(drive.marks).toEqual(madeMarked());
+    expect(isMarked(modules())).toBe(true);
+    expect(readMarker().local).toBe(inode(modules()));
+  });
+
+  it('never marks tools there without the mark where they are: a drive let some go, the folder is made again, marked while empty (#3437)', async () => {
+    // Installed outside the app, held by the drive, and some of it in the cloud only by now.
+    mkdirSync(join(modules(), 'left-over'), { recursive: true });
+    writeFileSync(join(modules(), 'left-over', 'package.json'), '{}');
+    drive.evicted.add(modules());
+    await install();
+    expect(drive.marks).toEqual(madeMarked());
+    expect(existsSync(join(modules(), 'left-over'))).toBe(false);
+    for (const p of needed) expect(existsSync(join(project, p.location, 'package.json'))).toBe(true);
+    expect(readMarker().local).toBe(inode(modules()));
+  });
+
+  it('leaves tools there without the mark, whole on this computer, to npm, which keeps them should it refuse the lock (#3437)', async () => {
+    mkdirSync(join(modules(), 'left-over'), { recursive: true });
+    await install();
+    expect(npm.runs[0]).toContain('ci');
+    // The stand-in npm does not empty the folder as `npm ci` does: what was there is still there, so it was never removed.
+    expect(existsSync(join(modules(), 'left-over'))).toBe(true);
+    expect(drive.marks.map((m) => m.dir)).toEqual([cache()]);
+    expect(isMarked(modules())).toBe(false);
+    expect(readMarker().local).toBeUndefined();
+  });
+
+  it('leaves tools there without the mark to an install without a lock, which adds to them, and marks nothing full', async () => {
+    unlinkSync(join(project, 'package-lock.json'));
+    mkdirSync(join(modules(), 'left-over'), { recursive: true });
+    drive.evicted.add(modules());
+    await install();
+    expect(npm.runs[0]).toContain('install');
+    expect(existsSync(join(modules(), 'left-over'))).toBe(true);
+    expect(drive.marks.map((m) => m.dir)).toEqual([cache()]);
+    expect(readMarker().local).toBeUndefined();
+  });
+
+  it('leaves tools whose mark cannot be read as they are, and records none', async () => {
+    mkdirSync(join(modules(), 'left-over'), { recursive: true });
+    drive.evicted.add(modules());
+    drive.unreadable.add(modules());
+    await install();
+    expect(existsSync(join(modules(), 'left-over'))).toBe(true);
+    expect(drive.marks.map((m) => m.dir)).toEqual([cache()]);
+    expect(readMarker().local).toBeUndefined();
+  });
+
+  it('removes nothing when the install is called off while the tools are looked at', async () => {
+    mkdirSync(join(modules(), 'left-over'), { recursive: true });
+    drive.evicted.add(modules());
+    let release!: () => void;
+    drive.holdRead = new Promise<void>((r) => (release = r));
+    const abort = new AbortController();
+    const done = install(abort.signal);
+    await vi.waitFor(() => expect(drive.holdRead).toBeNull());
+    abort.abort();
+    release();
+    await expect(done).rejects.toThrow('Canceled');
+    expect(existsSync(join(modules(), 'left-over'))).toBe(true);
+    expect(npm.runs).toEqual([]);
+  });
+
+  it('sets up again tools that could not be marked whose files are now in the cloud only, marked from the start', async () => {
     // Set up where they could not be marked then (the stall a reopened project hit: the preview's start waited on a
     // download for every file it loaded).
     drive.refuses = true;
     await install();
     expect(readMarker().local).toBeUndefined();
+    // Asked for as each folder was made, while it was empty, and never again once it was full.
+    expect(drive.refused).toEqual(madeMarked().map(({ dir, entries }) => ({ dir, entries })));
     expect(await dependenciesReady(project)).toBe(true);
+    // Never marked where they are, however often they are found set up.
+    expect(await dependenciesReady(project)).toBe(true);
+    expect(drive.looks).toBe(2);
+    expect(isMarked(modules())).toBe(false);
     drive.evicted.add(modules());
     expect(await dependenciesReady(project)).toBe(false);
-    // Set up again, they are marked never to be synced, and need no look after.
+    // Set up again, in a folder marked never to be synced while it was empty, and they need no look after.
     drive.refuses = false;
     await install();
-    expect(drive.kept.has(modules())).toBe(true);
-    expect(readMarker().local).toBe(true);
+    // Only the tools' folder: the marker's was made the first time, when it could not be marked, and is left as it is.
+    expect(drive.marks).toEqual([{ dir: modules(), entries: 0, again: false }]);
+    expect(readMarker().local).toBe(inode(modules()));
     drive.looks = 0;
     expect(await dependenciesReady(project)).toBe(true);
     expect(drive.looks).toBe(0);
@@ -768,74 +904,86 @@ describe('tools a cloud drive left in the cloud only (macOS)', () => {
 
   it('still looks for files in the cloud only in tools found set up by npm\'s record, with the marker lost (#3434)', async () => {
     await install();
-    expect(readMarker().local).toBe(true);
+    expect(readMarker().local).toBe(inode(modules()));
     rmSync(join(project, '.siteorigin', 'cache'), { recursive: true, force: true });
     drive.looks = 0;
     expect(await dependenciesReady(project)).toBe(true);
     expect(drive.looks).toBe(1);
     // Left in the cloud only since (the mark that kept them local lost with them, say): set up again, without reading
     // npm's record, which would download it.
-    drive.kept.clear();
+    drive.carried.clear();
     drive.evicted.add(modules());
     const reads = vi.spyOn(fsp, 'readFile');
     expect(await dependenciesReady(project)).toBe(false);
     expect(reads.mock.calls.map(([path]) => String(path)).filter((path) => path.startsWith(modules()))).toEqual([]);
   });
 
-  it('marks tools found set up and whole local once, and looks no more after', async () => {
-    drive.refuses = true;
+  it('looks again at tools whose marked folder was made again in its place outside the app, and never marks the new one', async () => {
     await install();
-    drive.refuses = false;
+    drive.looks = 0;
+    expect(await dependenciesReady(project)).toBe(true);
+    expect(drive.looks).toBe(0);
+    // The author's own `rm -rf node_modules && npm install`: the package files and the marker are as they were. (The
+    // old folder is kept under another name, so the new one cannot be given its inode.)
+    renameSync(modules(), join(root, 'old-modules'));
+    for (const p of needed) {
+      mkdirSync(join(project, p.location), { recursive: true });
+      writeFileSync(join(project, p.location, 'package.json'), '{}');
+    }
     expect(await dependenciesReady(project)).toBe(true);
     expect(drive.looks).toBe(1);
-    await keepToolsLocal(project);
-    expect(drive.kept.has(modules())).toBe(true);
-    expect(readMarker()).toMatchObject({ local: true, lockHash: expect.any(String) });
-    expect(await dependenciesReady(project)).toBe(true);
-    expect(drive.looks).toBe(1);
+    drive.evicted.add(modules());
+    expect(await dependenciesReady(project)).toBe(false);
+    expect(drive.marks).toEqual(madeMarked());
+    expect(isMarked(modules())).toBe(false);
   });
 
-  it('leaves the marker as it was when the tools cannot be marked, or there is none', async () => {
-    await keepToolsLocal(project);
-    expect(existsSync(marker())).toBe(false);
-    drive.refuses = true;
-    await install();
-    const before = readFileSync(marker(), 'utf8');
-    await keepToolsLocal(project);
-    expect(readFileSync(marker(), 'utf8')).toBe(before);
+  it('makes a folder marked while it is empty, and never marks one already there, full or not (#3437)', async () => {
+    await makeLocalFolder(project, '.siteorigin/cache');
+    expect(drive.marks).toEqual([{ dir: cache(), entries: 0, again: false }]);
+    writeFileSync(join(cache(), 'deps.json'), '{}');
+    await makeLocalFolder(project, '.siteorigin/cache');
+    // Made by the author's own tools, and synced by now: left as they are.
+    for (const d of ['.svelte-kit', 'build']) {
+      mkdirSync(join(project, d, 'output'), { recursive: true });
+      await makeLocalFolder(project, d);
+    }
+    mkdirSync(join(project, 'node_modules'));
+    await makeLocalFolder(project, 'node_modules');
+    expect(drive.marks).toHaveLength(1);
+    for (const d of ['.svelte-kit', 'build', 'node_modules']) expect(isMarked(join(project, d))).toBe(false);
   });
 
-  it('marks every generated folder the project has, again each time, and none of its sources', async () => {
-    const generated = ['node_modules', '.svelte-kit', '.siteorigin/cache', 'build', '.vercel/output', '.netlify/v1', '.wrangler/deploy'];
-    for (const d of [...generated, 'siteorigin', 'src', 'static', '.siteorigin/history', '.wrangler/state']) mkdirSync(join(project, d), { recursive: true });
-    await keepGeneratedLocal(project);
-    expect([...drive.kept].sort()).toEqual(generated.map((d) => join(project, d)).sort());
-    // Made afresh (a build removes its output first), it is marked again.
-    drive.kept.clear();
-    await keepGeneratedLocal(project);
-    expect(drive.kept.size).toBe(generated.length);
-  });
-
-  it('marks nothing reached through a link, nor what is not there', async () => {
+  it('marks nothing reached through a link, nor a file where the folder goes', async () => {
     const outside = join(root, 'outside');
-    mkdirSync(join(outside, 'cache'), { recursive: true });
+    mkdirSync(outside);
     symlinkSync(outside, join(project, '.siteorigin'), 'junction');
-    symlinkSync(outside, join(project, 'build'), 'junction');
+    await makeLocalFolder(project, '.siteorigin/cache');
+    expect(existsSync(join(outside, 'cache'))).toBe(true);
+    expect(await markMadeFolder(project, '.siteorigin/cache')).toBe(false);
     writeFileSync(join(project, '.svelte-kit'), 'a file, not a folder');
-    await keepGeneratedLocal(project);
-    expect([...drive.kept]).toEqual([]);
+    await makeLocalFolder(project, '.svelte-kit');
+    expect(drive.marks).toEqual([]);
   });
 
-  it.runIf(process.platform === 'darwin')('marks a folder with the attribute macOS leaves unsynced, and finds no file in the cloud only in a local one', async () => {
+  it.runIf(process.platform === 'darwin')('marks a folder with the attribute macOS leaves unsynced, reads it back, and finds no file in the cloud only in a local one', async () => {
     const dir = join(root, 'node_modules');
     mkdirSync(join(dir, 'vite'), { recursive: true });
     writeFileSync(join(dir, 'vite', 'package.json'), '{}');
     expect(await darwinCloudFiles.cloudOnly(dir)).toBe(false);
     const other = join(root, '.svelte-kit');
     mkdirSync(other);
+    expect(await darwinCloudFiles.marked(dir)).toBe(false);
     expect(await darwinCloudFiles.keepLocal(dir, other)).toBe(true);
     const { execFileSync } = await import('node:child_process');
-    for (const d of [dir, other]) expect(execFileSync('/usr/bin/xattr', ['-p', SYNC_IGNORE_ATTRIBUTE, d], { encoding: 'utf8' }).trim()).toBe('1');
+    for (const d of [dir, other]) {
+      expect(execFileSync('/usr/bin/xattr', ['-p', SYNC_IGNORE_ATTRIBUTE, d], { encoding: 'utf8' }).trim()).toBe('1');
+      expect(await darwinCloudFiles.marked(d)).toBe(true);
+    }
+    // A link is read as itself, never as what it points at; what is not there cannot be told.
+    symlinkSync(dir, join(root, 'linked'));
+    expect(await darwinCloudFiles.marked(join(root, 'linked'))).toBe(false);
+    expect(await darwinCloudFiles.marked(join(root, 'missing'))).toBeNull();
   });
 });
 
@@ -928,6 +1076,39 @@ describe('a new project’s tools, installed beside it while it is made', () => 
     expect(npm.runs).toHaveLength(1);
     expect(lines).toEqual(['Setting up the website tools from copies on this computer…', 'Installed the website tools from this computer. Nothing was downloaded.']);
     expect(left()).toEqual([]);
+  });
+
+  describe('with a cloud drive (#3437)', () => {
+    useDrive();
+    it('marks the tools’ folder in the stage while it is empty, and moves it in marked, marking nothing in the project', async () => {
+      const staged = stage();
+      await installed();
+      const stagedModules = join(npm.cwds[0], 'node_modules');
+      expect(drive.marks).toEqual([{ dir: stagedModules, entries: 0, again: false }]);
+      await staged.adopt(() => undefined, owner());
+      expect(isMarked(join(project, 'node_modules'))).toBe(true);
+      expect(JSON.parse(readFileSync(marker(), 'utf8')).local).toBe(inode(join(project, 'node_modules')));
+      // Nothing in the project was marked but the marker's folder, made for it and marked while empty.
+      const cache = join(project, '.siteorigin', 'cache');
+      expect(drive.marks).toEqual([
+        { dir: stagedModules, entries: 0, again: false },
+        { dir: cache, entries: 0, again: false }
+      ]);
+    });
+
+    it('marks the stage once npm has filled it when the mark did not take as it was made, so the tools never move in unmarked', async () => {
+      drive.refuses = true;
+      npm.atSpawn = () => (drive.refuses = false);
+      const staged = stage();
+      await installed();
+      await staged.adopt(() => undefined, owner());
+      const modules = join(project, 'node_modules');
+      expect(isMarked(modules)).toBe(true);
+      expect(JSON.parse(readFileSync(marker(), 'utf8')).local).toBe(inode(modules));
+      // Marked full only where no drive holds it: in the stage, before the move.
+      expect(drive.marks.filter((m) => m.entries > 0).map((m) => m.dir.startsWith(stages()))).toEqual([true]);
+      expect(drive.marks.filter((m) => m.dir.startsWith(project)).every((m) => m.entries === 0)).toBe(true);
+    });
   });
 
   it('moves nothing in, and leaves nothing beside it, when the project is no longer this app’s', async () => {

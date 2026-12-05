@@ -47,7 +47,7 @@ beforeEach(() => {
   // No cloud drive (unless a test says it left files in the cloud only): the marker is written as on any computer.
   drive.cloudOnly = false;
   drive.asked = [];
-  setCloudFiles({ cloudOnly: async (dir) => (drive.asked.push(dir), drive.cloudOnly), keepLocal: async () => false, cloudOnlyFiles: async () => [], download: async () => true });
+  setCloudFiles({ cloudOnly: async (dir) => (drive.asked.push(dir), drive.cloudOnly), keepLocal: async () => false, marked: async () => null, cloudOnlyFiles: async () => [], download: async () => true });
   // npm reads no settings of this computer's: none in the home folder, none beside the npm that runs.
   vi.stubEnv('HOME', root);
   vi.stubEnv('npm_config_globalconfig', join(root, 'npmrc-global'));
