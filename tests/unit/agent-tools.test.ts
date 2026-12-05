@@ -245,14 +245,14 @@ describe('upsert_page_with_sections', () => {
     const schema = upsertToolSchema(createStarterState('blank', 'Forms', false)) as { properties: { sections: { items: { oneOf: Array<{ properties: { componentId: { enum: string[] }; props: { properties: Record<string, { type?: string; description?: string }> } } }> } } } };
     const propsOf = (id: string) => schema.properties.sections.items.oneOf.find((o) => o.properties.componentId.enum[0] === id)!.properties.props.properties;
     const form = propsOf('contact.form');
-    expect(form.formName).toEqual({ type: 'string', description: 'Set only when provider is "netlify"; leave it out otherwise.' });
+    expect(form.formName).toEqual({ type: 'string', description: 'The form’s name: Netlify Forms lists its messages under it (required when provider is "netlify"), and the site’s analytics count its submissions by it.' });
     expect(form.endpoint.description).toBe('Set only when provider is "endpoint"; leave it out otherwise.');
     expect(form.accessKey.description).toBe('Set only when provider is "web3forms"; leave it out otherwise.');
     expect(form.heading.description).toBeUndefined();
     // Any other section keeps its types alone.
     expect(JSON.stringify(propsOf('intro.page'))).not.toContain('description');
     // A constrained run's grammar keeps no descriptions: its brief says the same of the name.
-    expect(UPSERT_BRIEF).toContain('A contact form reads formName only when provider is "netlify": leave it out otherwise.');
+    expect(UPSERT_BRIEF).toContain("A contact form's formName names it in Netlify Forms and in the site's analytics: give each form on a site its own.");
   });
 
   it('puts a child page’s header link under its parent’s link, and leaves the footer flat (#169)', async () => {

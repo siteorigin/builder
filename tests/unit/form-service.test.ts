@@ -69,13 +69,13 @@ describe('contact form service settings', () => {
     // A new form stores nothing for its service: the schema default decides, as in the export.
     expect(formServiceSetup(contactForm, {})).toEqual({
       prop: 'endpoint',
-      hidden: ['accessKey', 'formName'],
+      hidden: ['accessKey'],
       setup: FORM_SERVICES.endpoint.setup,
       problem: FORM_SERVICES.endpoint.missing,
       turnstile: TURNSTILE
     });
     const web3 = formServiceSetup(contactForm, { provider: 'web3forms' })!;
-    expect([web3.prop, web3.hidden, web3.problem]).toEqual(['accessKey', ['endpoint', 'formName'], FORM_SERVICES.web3forms.missing]);
+    expect([web3.prop, web3.hidden, web3.problem]).toEqual(['accessKey', ['endpoint'], FORM_SERVICES.web3forms.missing]);
     expect(web3.setup).toMatch(/web3forms\.com/);
     // Netlify's form name has a default, so a new Netlify form is connected.
     const netlify = formServiceSetup(contactForm, { provider: 'netlify' })!;
@@ -157,14 +157,14 @@ describe('contact form service settings', () => {
   });
 
   it('sorts the settings of a form that takes only an HTTPS address, and of project copies', () => {
-    expect(formServiceSetup(httpsOnly, { provider: 'web3forms' })).toMatchObject({ prop: 'accessKey', hidden: ['endpoint', 'formName'] });
+    expect(formServiceSetup(httpsOnly, { provider: 'web3forms' })).toMatchObject({ prop: 'accessKey', hidden: ['endpoint'] });
     const { s, node } = withForm({ provider: 'web3forms' });
     const owner = { kind: 'page' as const, id: s.site.homePageId };
     const after = applyOperations(s, [{ type: 'component.makeUnique', owner, nodeId: node.id }]).state;
     const copy = after.components[(home(after).nodes[node.id] as InstanceNode).definitionId];
     expect(copy.owner).toBe('project');
     expect(copy.componentId).not.toBe('contact.form');
-    expect(formServiceSetup(copy, { provider: 'web3forms' })).toEqual({ prop: 'accessKey', hidden: ['endpoint', 'formName'], setup: FORM_SERVICES.web3forms.setup, problem: FORM_SERVICES.web3forms.missing, turnstile: TURNSTILE });
+    expect(formServiceSetup(copy, { provider: 'web3forms' })).toEqual({ prop: 'accessKey', hidden: ['endpoint'], setup: FORM_SERVICES.web3forms.setup, problem: FORM_SERVICES.web3forms.missing, turnstile: TURNSTILE });
     // A copy restyled in code still reads its settings the theme's way.
     const restyled = { ...copy, source: copy.source!.replace('<style>', '<style>\n\t.so-form { outline: 1px solid; }') };
     expect(restyled.source).not.toBe(copy.source);
@@ -247,12 +247,12 @@ describe('contact form service settings', () => {
         // A full HTTPS address works on either.
         expect(formConnectionProblem(def, { provider: 'endpoint', endpoint: 'https://formspree.io/f/abc123' }, NODE)).toBeUndefined();
       }
-      expect(formServiceSetup(contactForm, { endpoint }, NODE)).toEqual({ prop: 'endpoint', hidden: ['accessKey', 'formName', 'turnstileSiteKey'], setup: PROJECT_ENDPOINT_WORDS.setup, problem: undefined, projectEndpoints: true });
+      expect(formServiceSetup(contactForm, { endpoint }, NODE)).toEqual({ prop: 'endpoint', hidden: ['accessKey', 'turnstileSiteKey'], setup: PROJECT_ENDPOINT_WORDS.setup, problem: undefined, projectEndpoints: true });
       expect(formServiceSetup(contactForm, {}, NODE)?.problem).toBe(PROJECT_ENDPOINT_WORDS.missing);
       expect(formServiceSetup(contactForm, { endpoint: '/contact' }, NODE)?.problem).toBe(PROJECT_ENDPOINT_WORDS.invalid);
       expect(formServiceSetup(contactForm, { endpoint: '//evil.example/api/contact' }, NODE)?.problem).toBe(PROJECT_ENDPOINT_WORDS.invalid);
       // A static website keeps the form service's words, and offers no endpoints to pick.
-      expect(formServiceSetup(contactForm, {}, STATIC)).toEqual({ prop: 'endpoint', hidden: ['accessKey', 'formName'], setup: FORM_SERVICES.endpoint.setup, problem: FORM_SERVICES.endpoint.missing, turnstile: TURNSTILE });
+      expect(formServiceSetup(contactForm, {}, STATIC)).toEqual({ prop: 'endpoint', hidden: ['accessKey'], setup: FORM_SERVICES.endpoint.setup, problem: FORM_SERVICES.endpoint.missing, turnstile: TURNSTILE });
       // Another service never takes the path.
       expect(formServiceSetup(contactForm, { provider: 'web3forms', endpoint }, NODE)).toMatchObject({ prop: 'accessKey', problem: FORM_SERVICES.web3forms.missing });
       expect(formServiceSetup(contactForm, { provider: 'web3forms', endpoint }, NODE)).not.toHaveProperty('projectEndpoints');

@@ -178,7 +178,7 @@ describe('the contact form’s code', () => {
     expect(adapted).toContain('The visitor has to pass the security check in the form first.');
     expect(adapted).toMatch(/if \(data\.get\(honeypot\)\) \{\n\t+so_reset\(form\);\n\t+status = 'sent';\n\t+check\?\.renew\(\);\n\t+return 'trapped';/);
     // A form that cannot send, or a send that throws, answers for itself, never with an earlier send's status.
-    expect(adapted).toContain("if (!ready || status === 'sending') return 'unready';");
+    expect(adapted).toContain("if (!ready || status === 'sending' || leaving) return 'unready';");
     expect(adapted).toContain("so_send(event).then(done, () => done('failed'));");
     // The service's hidden fields are never described, so agents leave them alone.
     expect(adapted).toMatch(/name="form-name" value=\{netlifyName\} \/>/);
@@ -249,7 +249,7 @@ describe('the contact form’s code', () => {
     expect(changed("status = 'sent';\n\t\t\tcheck?.renew();\n\t\t\treturn;", "status = 'sent';\n\t\t\tcheck?.renew();\n\t\t\treturn false;")).toBeNull();
     // A check for a token that turned a send away some other way would tell the agent the form cannot be sent yet.
     expect(changed('check?.focus();\n\t\t\treturn;', 'check?.focus();\n\t\t\treturn false;')).toBeNull();
-    expect(changed("if (!ready || status === 'sending') return;", "if (!ready) return;")).toBeNull();
+    expect(changed("if (!ready || status === 'sending' || leaving) return;", "if (!ready) return;")).toBeNull();
     // A field outside both, which would go undescribed or change under an agent.
     expect(changed('\t\t\t</form>', '\t\t\t\t<input name="company" />\n\t\t\t</form>')).toBeNull();
     expect(changed('\t\t\t</form>', "\t\t\t\t<input class=\"x\" disabled={status === 'sending'} />\n\t\t\t</form>")).toBeNull();

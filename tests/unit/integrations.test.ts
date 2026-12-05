@@ -13,6 +13,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { generateProject, publishedHead, STYLES_DIR } from '@generator/index';
+import { formEventsScript } from '@generator/form-events';
 import { CONSENT_CSS, CONSENT_KEYS, CONSENT_TEMPLATE_ID, consentStorageKey, publishedHeadParts, showsConsent } from '@generator/privacy-consent';
 import { addedIntegrations, forgetOwnIntegrations, googleTag, integration, integrationCookies, INTEGRATIONS, integrationHead, integrationProblem, integrationSettings, integrationStatus, PAGE_CHANGE_EVENT, quietRequest, rememberOwnIntegrations, tellsPageChanges } from '@shared/integrations';
 import { PAGE_CHANGES_JS } from '@generator/runtime-files';
@@ -219,6 +220,11 @@ describe('the analytics services', () => {
       expect(tag).toContain('gtag/js?id=G-AB12CD34EF"');
       expect(tag).toContain("gtag('config', 'G-AB12CD34EF');\ngtag('config', 'AW-123456789');</script>");
     }
+  });
+
+  it('knows which services count the forms the website sends, and says where Plausible needs a goal to show them (#3613)', () => {
+    expect(INTEGRATIONS.filter((i) => i.formEvent).map((i) => i.id)).toEqual(['fathom', 'plausible', 'umami', 'googleAnalytics']);
+    expect(integration('plausible').setup).toContain('To see the forms sent, add “Form submitted” as a custom event goal in Plausible.');
   });
 
   it('refuses settings a service cannot use, saying which and why, and changes nothing in the batch', () => {
@@ -646,7 +652,7 @@ describe('asking visitors for consent', () => {
     );
     expect(publishedHeadParts(s.site)).toEqual({
       now: '',
-      waits: `<script defer data-domain="example.com" data-api="/stats/api/event" src="/stats/js/script.js"></script>\n<script defer src="/u/script.js" data-website-id="${UUID}" data-host-url="/u"></script>`
+      waits: `<script defer data-domain="example.com" data-api="/stats/api/event" src="/stats/js/script.js"></script>\n<script defer src="/u/script.js" data-website-id="${UUID}" data-host-url="/u"></script>\n${formEventsScript(s.site)}`
     });
   });
 
