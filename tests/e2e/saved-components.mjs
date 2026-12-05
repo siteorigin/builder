@@ -135,6 +135,18 @@ assert.deepEqual((await snapshot()).state.pages[st.site.homePageId], pageBefore,
 await eventually(async () => assert.equal((await snapshot()).revision, revisionBefore + 2, 'the Undo is done'), 30000);
 await savedTile('Feature band').waitFor();
 
+step('Inserted twice, it places the one definition the first insert landed (#3474)');
+await savedTile('Feature band').click();
+await eventually(async () => assert.deepEqual(await components(), { 'Feature band': 1 }, 'the first insert lands it'));
+const firstDone = await applied();
+await savedTile('Feature band').click();
+await eventually(async () => assert.equal(await applied(), firstDone + 1, 'the second insert is its own change'));
+assert.deepEqual(await components(), { 'Feature band': 2 }, 'one definition, placed twice');
+// Both Undos leave the project as it was for the steps below.
+for (let i = 0; i < 2; i++) assert.equal((await win.evaluate(() => window.builder.project.undo())).ok, true);
+await eventually(async () => assert.deepEqual(await components(), {}, 'both inserts undone'));
+await savedTile('Feature band').waitFor();
+
 step('Import component… brings a file in through the native open chooser, without placing it');
 const opened = await desktopCursor(app);
 await answerChoosers(app, [{ dialog: 'open', paths: [file] }]);
