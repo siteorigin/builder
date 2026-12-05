@@ -550,6 +550,8 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
   it('keeps a service being added, and one with refused text, in view with what was typed', async () => {
     await mount('integrations', site({ integrations: { fathom: { siteId: 'ABCDEFGH' } } }));
     await page.getByRole('textbox', { name: 'Site ID' }).fill('no!');
+    // Left first: its reason appearing moves the rows under it.
+    await page.locator('#elsewhere').click();
     await page.getByRole('button', { name: 'Add Google Analytics' }).click();
     await page.getByRole('textbox', { name: 'Measurement ID' }).fill('G-HALF');
     await searchBox().fill('umami');
