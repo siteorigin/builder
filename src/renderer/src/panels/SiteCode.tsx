@@ -200,15 +200,15 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
   const [problems, setProblems] = useState<Record<string, DraftProblem | null>>({});
   const stopAdding = () => (setAdding(null), setTyped({}), setAddProblem(null));
   const [query, setQuery] = useState('');
+  // The row with focus: it never hides from under the author, as when a refused value is typed back to the saved one.
+  const [focused, setFocused] = useState<string | null>(null);
   const [filter, setFilter] = useState<CategoryFilter>('all');
   // Typed in an added integration's field and not saved yet, by `${id}.${key}`.
   const [unsaved, setUnsaved] = useState<Record<string, boolean>>({});
   // The service just added or removed, kept in view until the search or filter next changes.
   const [kept, setKept] = useState<string | null>(null);
-  const search = (q: string) => (setQuery(q), setKept(null));
-  const narrow = (f: CategoryFilter) => (setFilter(f), setKept(null));
-  // The row with focus: it never hides from under the author, as when a refused value is typed back to the saved one.
-  const [focused, setFocused] = useState<string | null>(null);
+  const search = (q: string) => (setQuery(q), setKept(null), setFocused(null));
+  const narrow = (f: CategoryFilter) => (setFilter(f), setKept(null), setFocused(null));
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   // Added or removed from its button or form, a row moves in the list: focus goes with it.
@@ -225,7 +225,7 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
     else row.querySelector<HTMLElement>(to.added ? 'input' : 'button.site-integration-toggle')?.focus();
   });
   // Cancel and Escape take the form away with the focus in it: it goes to the service's Add button, or to the search.
-  const cancelAdding = (id: Integration['id']) => ((follow.current = { id, added: false }), stopAdding());
+  const cancelAdding = (id: Integration['id']) => ((follow.current = { id, added: false }), setFocused(null), stopAdding());
   const matches = (i: Integration) => (filter === 'all' || i.category === filter) && integrationMatches(i, query);
   const busy = (id: string) => adding === id || kept === id || focused === id || (added.includes(id as Integration['id']) && (Object.entries(unsaved).some(([k, v]) => v && k.startsWith(`${id}.`)) || Object.entries(problems).some(([k, v]) => v && k.startsWith(`${id}.`))));
   const shows = (i: Integration) => matches(i) || busy(i.id);
