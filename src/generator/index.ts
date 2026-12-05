@@ -49,6 +49,7 @@ import type {
 } from '@shared/types';
 import { COPYRIGHT_PROP, copyrightYearParts } from '@shared/site-name';
 import { CODE_TEXT_HOOK, CODE_TEXT_HOOK_JS } from '@shared/code-text';
+import { tellsPageChanges } from '@shared/integrations';
 import { audioAssetPath, audioUrlProblem, isAudioValue, type ResolvedAudio } from '@shared/audio';
 import { isCollectionLoop, isRowLoop, repeatProp, CONTAINER_SCOPES, DIVIDER_ICON, ELEMENT_TAGS, GENERATOR_VERSION, LIST_FEEDS, STYLE_SCOPES, STYLE_STATES, TEXT_TAGS, conditionRef, isAppearDelay, isAppearFrom, isAppearPreset, isImageAppearPreset, isBinding, isBindingRef, isHeadingTag, revealsWords, isComparison, isContainerScope, isEntryBinding, isGroupStyleState, isStateRef, parseStyleScopeKey, slotChildren, slotFallback, stateInitial, styleScopeKey, type Condition, type ContainerScope, type GroupStyleState, type StyleScope } from '@shared/types';
 import { INTERACTION_GROUP_CLASS, groupLookup, isInteractionGroup, partInInteractionGroup } from '@shared/interaction-groups';
@@ -95,7 +96,7 @@ import { getTheme, packsGeneration } from '@catalogue/index';
 import { fontFamilies, usedPackFonts } from '@catalogue/fonts';
 import { ICONS } from '@shared/icons';
 import { resolveAssetIcon } from '@shared/asset-icons';
-import { ACTION_SVELTE, DRAFT_NOTE_CSS, DRAFTS_JS, HISTORY_SCROLL_JS, imageSvelte, SEARCH_HISTORY_JS, NOT_FOUND_JS, RICHTEXT_SVELTE, SHELL_LANGUAGE_SVELTE, UTIL_JS, iconSvelte, iconsJs, linkSvelte } from './runtime-files';
+import { ACTION_SVELTE, DRAFT_NOTE_CSS, DRAFTS_JS, HISTORY_SCROLL_JS, imageSvelte, PAGE_CHANGES_FILE, PAGE_CHANGES_JS, SEARCH_HISTORY_JS, NOT_FOUND_JS, RICHTEXT_SVELTE, SHELL_LANGUAGE_SVELTE, UTIL_JS, iconSvelte, iconsJs, linkSvelte } from './runtime-files';
 import { isFileAddress, routeDir, routeUrl, validateRoute, validateSegment } from '@shared/routes';
 import { encodedSuffix, isExternalRedirect, resolveRedirects, type LiveRedirect } from '@shared/redirects';
 import { generateHostHeaders, generateHostRedirects, generateHtaccess, generateServerHeaders, generateVercelConfig, routeHeaders, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, HTACCESS_FILE, NOJEKYLL_FILE, SERVER_HEADERS_FILE, VERCEL_CONFIG_FILE } from './host-redirects';
@@ -5598,7 +5599,11 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   // choice, on the published website alone too (./privacy-consent).
   const published = opts.instrument ? '' : publishedHead(state);
   const consent = !opts.instrument && showsConsent(state);
-  const publishedImport = published ? `\n\timport { dev } from '$app/env';` : '';
+  // An integration that counts only the first page a visitor opens hears of each page after it (shared/integrations.ts,
+  // Integration.pageChanges), on the published website alone, like its tags.
+  const pageChanges = !!published && tellsPageChanges(state.site);
+  const publishedImport = published ? `\n\timport { dev } from '$app/env';${pageChanges ? `\n\timport { tellPageChanges } from '../lib/siteorigin/runtime/${PAGE_CHANGES_FILE}';` : ''}` : '';
+  const pageChangesStart = pageChanges ? `\n\t// The analytics services that count only the first page hear of each page after it.\n\tif (!dev) tellPageChanges();` : '';
   const publishedTags = published ? `\n\t{#if !dev}{@html ${js(published)}}{/if}` : '';
   const consentBanner = consent ? `{#if !dev}\n${CONSENT_BANNER}\n{/if}\n` : '';
   // A site selling from a Mock.shop demo store says so on every page of the website (#3218): its products are Shopify's
@@ -5644,7 +5649,7 @@ ${imports}${languages}${devBridge}
 	// Back and Forward put the page back where the visitor left it at once, even with a theme's smooth scrolling.
 	keepHistoryScroll();
 	// A search comes back with Back as the visitor left it, its results ready to open another.
-	snapshot(keptSearches);${appearStart}${searchStart}${storesStart}
+	snapshot(keptSearches);${pageChangesStart}${appearStart}${searchStart}${storesStart}
 	// Each page chooses the shared header and footer on its own.
 	const pagesWithoutHeader = new Set(${js(without('header'))});
 	const pagesWithoutFooter = new Set(${js(without('footer'))});
@@ -7504,6 +7509,8 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   put(`${RUNTIME_DIR}/util.js`, () => UTIL_JS);
   put(`${RUNTIME_DIR}/drafts.js`, () => DRAFTS_JS);
   put(`${RUNTIME_DIR}/history-scroll.js`, () => HISTORY_SCROLL_JS);
+  // Telling the integrations that ask of each page change, on the published website alone, while one is added.
+  if (!opts.instrument && tellsPageChanges(state.site)) put(`${RUNTIME_DIR}/${PAGE_CHANGES_FILE}`, () => PAGE_CHANGES_JS);
   put(`${RUNTIME_DIR}/search-history.js`, () => SEARCH_HISTORY_JS);
   // Site search and the pages it finds, while a component of the site searches. Written before the components and
   // pages that import them, so a preview never loads a component whose search code is not there yet. Whether the
