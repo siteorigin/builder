@@ -225,8 +225,10 @@
   .insert-lib-kind svg { width: 12px; height: 12px; display: block; }
   /* At the narrowest width a component's picture is too small to tell one from another: the name starts at the row's
      inset and gets the room, and the plum mark moves onto the caption line. Search results keep their picture. */
-  .insert-panel.narrow .insert-grid .insert-tile.project:not(.saved) .insert-lib-pic { display: none; }
+  .insert-panel.narrow .insert-grid .insert-tile.project:not(.saved) .insert-lib-pic:not(.opt) { display: none; }
   .insert-panel.narrow .insert-grid .insert-tile.project:not(.saved) { padding-left: 10px; }
+  /* An option keeps its picture there, at the size its swatch had, with the mark that says it was just added. */
+  .insert-panel.narrow .insert-grid .insert-lib-pic.opt { width: 24px; height: 24px; }
   .insert-panel.narrow .insert-grid .insert-lib-kind { display: block; }
   .insert-panel.narrow .insert-grid .insert-tile.project.just-added .insert-lib-kind { color: var(--accent-text); }
   .insert-panel.narrow .insert-grid .insert-tile.saved .insert-lib-pic { width: 24px; height: 24px; }

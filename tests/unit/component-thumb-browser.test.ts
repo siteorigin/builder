@@ -57,7 +57,8 @@ const BRIDGE = `
     window.asked.push(variants === undefined ? { id, have: have ?? null } : { id, have: have ?? null, variants });
     const key = id + (variants ? JSON.stringify(variants) : '') + '@' + window.look;
     if (window.failing.has(id)) return Promise.resolve({ state: 'failed', key, message: 'Boom' });
-    return Promise.resolve(have === key ? { state: 'ready', key } : { state: 'ready', key, url: window.pic(window.look) });
+    // A selection's own picture: one more look for each option it chooses.
+    return Promise.resolve(have === key ? { state: 'ready', key } : { state: 'ready', key, url: window.pic(window.look + (variants ? Object.keys(variants).length : 0)) });
   };
   window.savedAsked = [];
   const savedComponentThumb = (id, thumb) => {
@@ -235,9 +236,10 @@ describe.skipIf(!browserInstalled)('component thumbnails in Insert', { timeout: 
       { id: 'v', have: null, variants: { tone: 'dark' } },
       { id: 'v', have: null, variants: { layout: 'wide', tone: 'dark' } }
     ]);
-    const srcs = await page.locator('[data-definition-id="v"] img').evaluateAll((imgs) => imgs.map((i) => i.getAttribute('src')));
-    expect(srcs).toHaveLength(3);
-    expect(await page.locator('[data-definition-id="v"]').evaluateAll((tiles) => tiles.map((t) => t.getAttribute('data-variants')))).toEqual([null, '[["tone","dark"]]', '[["layout","wide"],["tone","dark"]]']);
+    // Each tile shows its own selection's picture.
+    const srcs: string[] = await page.evaluate(`[...document.querySelectorAll('[data-definition-id="v"] img')].map((i) => i.getAttribute('src'))`);
+    expect(srcs).toEqual([await pic(7), await pic(8), await pic(9)]);
+    expect(await page.evaluate(`[...document.querySelectorAll('[data-definition-id="v"]')].map((t) => t.getAttribute('data-variants'))`)).toEqual([null, '[["tone","dark"]]', '[["layout","wide"],["tone","dark"]]']);
     // After a change, each asks again with the key of its own picture.
     await page.evaluate("so.revision(41, 'opening-variants')");
     await settle();

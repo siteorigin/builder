@@ -525,7 +525,9 @@ export class ComponentThumbs {
     if (!this.eligible(now.state, definitionId)) return key;
     const base = this.pictureKeyOf(now.state, definitionId, variants, [])!;
     let reads = this.hints.get(base);
-    if (reads === undefined) {
+    // Asked again, it is the newest there: what the editor shows keeps its file of what its page reads.
+    if (reads !== undefined) keep(this.hints, base, reads, HINTS_KEPT);
+    else {
       const found = await readThumbReads(now.readRoot, base).catch(() => null);
       // Another opening (or none) meanwhile: nothing of this one is kept for it.
       if (this.opening !== opening) return key;
@@ -585,7 +587,8 @@ export class ComponentThumbs {
     if (this.opening !== opening) return { state: 'unavailable' };
     // Each picture handed over is one the editor may show from then on: it is spared when the cache makes room.
     const answer = (at: string, url: string): ComponentThumb => {
-      keep(this.answered, at, true, ANSWERED_KEPT);
+      // Not for an opening that ended meanwhile: its pictures are nothing the editor shows now.
+      if (this.opening === opening) keep(this.answered, at, true, ANSWERED_KEPT);
       return have === at ? { state: 'ready', key: at } : { state: 'ready', key: at, url };
     };
     const known = this.memory.get(picture);
