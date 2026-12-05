@@ -4,7 +4,7 @@
  * Covers a development build (no shipped tools) and a packaged one (a cache shipped with the app).
  */
 import { createRequire } from 'node:module';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, promises as fsp, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, promises as fsp, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -131,7 +131,7 @@ vi.mock('node:child_process', async (importOriginal) => {
   };
 });
 
-const { WARMER_LIMITS, dependenciesReady, keepToolsLocal, prepareDependencies, stageDependencies, starterTools, stopWarmers } = await import('../../src/main/runtime/manager');
+const { WARMER_LIMITS, dependenciesReady, keepToolsLocal, prepareDependencies, stageDependencies, starterTools, stopWarmers, unmarkTools } = await import('../../src/main/runtime/manager');
 const { ToolsDownloadError, lockedPackages } = await import('../../src/main/runtime/availability');
 const { darwinCloudFiles, keepGeneratedLocal, setCloudFiles, SYNC_IGNORE_ATTRIBUTE } = await import('../../src/main/runtime/cloud-files');
 
@@ -160,11 +160,17 @@ beforeEach(() => {
   for (const f of ['package.json', 'package-lock.json']) copyFileSync(join(starter, f), join(project, f));
   npm.install = installer(needed);
 });
-/** npm installing `packages` into a folder, as far as setup can tell. */
-const installer = (packages: typeof needed) => (dir: string) => {
+/**
+ * npm installing `packages` into a folder, as far as setup can tell. Done (`whole`), it writes its record of what it
+ * installed last, from the folder's lock, as npm does (`node_modules/.package-lock.json`).
+ */
+const installer = (packages: typeof needed, whole = true) => (dir: string) => {
+  const installed: string[] = [];
+  const lock = existsSync(join(dir, 'package-lock.json')) ? JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8')) : null;
   for (const p of packages) if (!npm.skip.includes(p.location)) {
     mkdirSync(join(dir, p.location), { recursive: true });
-    writeFileSync(join(dir, p.location, 'package.json'), '{}');
+    writeFileSync(join(dir, p.location, 'package.json'), JSON.stringify({ version: lock?.packages[p.location]?.version }));
+    installed.push(p.location);
     if (p.native) writeFileSync(join(dir, p.location, 'binding.node'), 'native code');
     if (p.location === 'node_modules/svelte') {
       // A native module in a package npm does not count as a native tool (as fsevents, made only for macOS, is not).
@@ -172,6 +178,10 @@ const installer = (packages: typeof needed) => (dir: string) => {
       writeFileSync(join(dir, p.location, 'build', 'Release', 'watcher.node'), 'native code');
     }
   }
+  if (!whole || !lock) return;
+  const record = { name: lock.name, version: lock.version, lockfileVersion: 3, requires: true, packages: Object.fromEntries(installed.map((l) => [l, lock.packages[l]])) };
+  mkdirSync(join(dir, 'node_modules'), { recursive: true });
+  writeFileSync(join(dir, 'node_modules', '.package-lock.json'), JSON.stringify(record, null, 2));
 };
 afterEach(() => {
   vi.restoreAllMocks();
@@ -210,7 +220,7 @@ describe('a development build, with no tools shipped', () => {
     expect(npm.trace[1]).toBe('npm --prefer-offline');
     // The platform and packages npm installs are the ones the check counted, whatever the author's npm settings say.
     expect(npm.runs[0]).toEqual(
-      expect.arrayContaining(['ci', `--cache=${userCache()}`, `--os=${process.platform}`, `--cpu=${process.arch}`, '--include=dev', '--include=optional', '--include=peer', '--install-strategy=hoisted', '--color=false', '--heading=npm'])
+      expect.arrayContaining(['ci', `--cache=${userCache()}`, `--os=${process.platform}`, `--cpu=${process.arch}`, '--include=dev', '--include=optional', '--include=peer', '--install-strategy=hoisted', '--color=false', '--heading=npm', '--package-lock-only=false'])
     );
     // The C library too, on Linux, where the author's npm settings could name another.
     if (process.platform !== 'linux') expect(npm.runs[0].some((a) => a.startsWith('--libc'))).toBe(false);
@@ -256,6 +266,8 @@ describe('a development build, with no tools shipped', () => {
     };
     await install();
     expect(existsSync(marker())).toBe(false);
+    // npm's own record of the install goes too, so it cannot pass for them either (#3434).
+    expect(existsSync(join(project, 'node_modules', '.package-lock.json'))).toBe(false);
     expect(await dependenciesReady(project)).toBe(false);
     // Unchanged, they are set up.
     npm.install = install0;
@@ -291,10 +303,15 @@ describe('a development build, with no tools shipped', () => {
     fill(userCache());
     npm.skip.push(binding);
     npm.results.push({ code: 0 });
-    // The second run (the download) puts it in place.
-    npm.atSpawn = (args) => args.includes('--prefer-offline') && npm.skip.splice(0);
+    // The second run (the download) puts it in place, with npm's record of the first gone before it starts.
+    const records: boolean[] = [];
+    npm.atSpawn = (args) => {
+      records.push(existsSync(join(project, 'node_modules', '.package-lock.json')));
+      if (args.includes('--prefer-offline')) npm.skip.splice(0);
+    };
     await install();
     expect(modes()).toEqual([['--offline'], ['--prefer-offline']]);
+    expect(records).toEqual([false, false]);
     expect(existsSync(join(project, binding, 'package.json'))).toBe(true);
   });
 
@@ -375,6 +392,133 @@ describe('a development build, with no tools shipped', () => {
   });
 });
 
+describe('tools whose record in .siteorigin/cache was lost (#3434)', () => {
+  const cache = () => join(project, '.siteorigin', 'cache');
+  const lockFile = () => join(project, 'package-lock.json');
+  const editLock = (edit: (lock: { packages: Record<string, Record<string, unknown>> }) => void) => {
+    const lock = JSON.parse(readFileSync(lockFile(), 'utf8'));
+    edit(lock);
+    writeFileSync(lockFile(), JSON.stringify(lock, null, 2));
+  };
+
+  for (const [what, lose] of [
+    ['missing', () => rmSync(cache(), { recursive: true, force: true })],
+    ['renamed by iCloud', () => renameSync(cache(), `${cache()} 2`)],
+    ['emptied', () => rmSync(marker())],
+    ['recreated', () => (rmSync(cache(), { recursive: true, force: true }), mkdirSync(cache(), { recursive: true }), writeFileSync(join(cache(), 'routes.json'), '{}'))]
+  ] as const) {
+    it(`finds tools installed for the current lock set up, with nothing installed, when the cache is ${what}`, async () => {
+      await install();
+      const runs = npm.runs.length;
+      lose();
+      expect(existsSync(marker())).toBe(false);
+      expect(await dependenciesReady(project)).toBe(true);
+      expect(npm.runs).toHaveLength(runs);
+    });
+  }
+
+  it('sets up again tools installed for a lock that has changed since', async () => {
+    await install();
+    rmSync(cache(), { recursive: true, force: true });
+    editLock((lock) => {
+      const svelte = lock.packages['node_modules/svelte'];
+      lock.packages['node_modules/svelte'] = { ...svelte, version: '5.59.2', resolved: String(svelte.resolved).replace('5.59.1', '5.59.2'), integrity: 'sha512-changed' };
+    });
+    expect(await dependenciesReady(project)).toBe(false);
+  });
+
+  it('sets up again tools whose package the lock now names by another digest at the same version', async () => {
+    await install();
+    rmSync(cache(), { recursive: true, force: true });
+    editLock((lock) => {
+      lock.packages['node_modules/svelte'] = { ...lock.packages['node_modules/svelte'], integrity: 'sha512-changed' };
+    });
+    expect(await dependenciesReady(project)).toBe(false);
+  });
+
+  it('finds tools set up whose lock now fetches the same packages from another address (a registry mirror)', async () => {
+    await install();
+    rmSync(cache(), { recursive: true, force: true });
+    editLock((lock) => {
+      for (const entry of Object.values(lock.packages)) if (typeof entry.resolved === 'string') entry.resolved = entry.resolved.replace('https://registry.npmjs.org/', 'https://mirror.example/npm/');
+    });
+    expect(await dependenciesReady(project)).toBe(true);
+  });
+
+  it('sets up again tools with a package in place at another version than npm installed', async () => {
+    await install();
+    rmSync(cache(), { recursive: true, force: true });
+    writeFileSync(join(project, 'node_modules', 'svelte', 'package.json'), JSON.stringify({ version: '5.0.0' }));
+    expect(await dependenciesReady(project)).toBe(false);
+  });
+
+  it('sets up again tools whose lock requires a package they lack', async () => {
+    await install();
+    rmSync(cache(), { recursive: true, force: true });
+    editLock((lock) => {
+      lock.packages['node_modules/zod'] = { version: '4.1.0', resolved: 'https://registry.npmjs.org/zod/-/zod-4.1.0.tgz', integrity: 'sha512-zod', dev: true, license: 'MIT' };
+    });
+    expect(await dependenciesReady(project)).toBe(false);
+  });
+
+  it('sets up again tools whose package.json names packages the lock does not', async () => {
+    await install();
+    rmSync(cache(), { recursive: true, force: true });
+    writeFileSync(join(project, 'package.json'), readFileSync(join(project, 'package.json'), 'utf8').replace('"private": true', '"private": true, "dependencies": { "zod": "4.1.0" }'));
+    expect(await dependenciesReady(project)).toBe(false);
+  });
+
+  it('sets up again tools with a package missing', async () => {
+    await install();
+    rmSync(cache(), { recursive: true, force: true });
+    rmSync(join(project, 'node_modules', 'svelte'), { recursive: true, force: true });
+    expect(await dependenciesReady(project)).toBe(false);
+  });
+
+  it('sets up again tools missing the native build tool this computer needs', async () => {
+    expect(needed.map((p) => p.location)).toContain(binding);
+    await install();
+    rmSync(cache(), { recursive: true, force: true });
+    rmSync(join(project, binding), { recursive: true, force: true });
+    // Gone from npm's record too, as when npm could not fetch it and skipped it.
+    const record = join(project, 'node_modules', '.package-lock.json');
+    const hidden = JSON.parse(readFileSync(record, 'utf8'));
+    delete hidden.packages[binding];
+    writeFileSync(record, JSON.stringify(hidden));
+    expect(await dependenciesReady(project)).toBe(false);
+  });
+
+  it('never tells tools behind a linked node_modules set up by the record, nor removes that record', async () => {
+    await install();
+    const elsewhere = join(root, 'elsewhere');
+    mkdirSync(elsewhere);
+    renameSync(join(project, 'node_modules'), join(elsewhere, 'node_modules'));
+    symlinkSync(join(elsewhere, 'node_modules'), join(project, 'node_modules'), 'junction');
+    rmSync(cache(), { recursive: true, force: true });
+    expect(await dependenciesReady(project)).toBe(false);
+    await unmarkTools(project);
+    expect(existsSync(join(elsewhere, 'node_modules', '.package-lock.json'))).toBe(true);
+  });
+
+  it('never finds an install stopped part way set up, whatever happened to the cache (#1395)', async () => {
+    await install();
+    // Neither record is left by the time npm runs, which empties node_modules first, then installs some of the packages
+    // (SvelteKit among them) before it fails.
+    const atSpawn: Array<{ marker: boolean; record: boolean }> = [];
+    npm.atSpawn = () => {
+      atSpawn.push({ marker: existsSync(marker()), record: existsSync(join(project, 'node_modules', '.package-lock.json')) });
+      for (const entry of readdirSync(join(project, 'node_modules'))) rmSync(join(project, 'node_modules', entry), { recursive: true, force: true });
+      installer([...needed.slice(0, 5), needed.find((p) => p.location === 'node_modules/@sveltejs/kit')!], false)(project);
+    };
+    npm.results.push({ code: 1, stderr: 'npm error code ENOSPC\nnpm error nospc no space left on device\n' });
+    await expect(install()).rejects.toThrow(/ENOSPC/);
+    expect(atSpawn).toEqual([{ marker: false, record: false }]);
+    expect(existsSync(join(project, 'node_modules', '@sveltejs', 'kit', 'package.json'))).toBe(true);
+    rmSync(cache(), { recursive: true, force: true });
+    expect(await dependenciesReady(project)).toBe(false);
+  });
+});
+
 describe('tools a cloud drive left in the cloud only (macOS)', () => {
   /** A cloud drive standing in for iCloud: the folders it was told to leave unsynced, and those with files it evicted. */
   const drive = { kept: new Set<string>(), evicted: new Set<string>(), looks: 0, refuses: false };
@@ -411,6 +555,22 @@ describe('tools a cloud drive left in the cloud only (macOS)', () => {
     drive.looks = 0;
     expect(await dependenciesReady(project)).toBe(true);
     expect(drive.looks).toBe(0);
+  });
+
+  it('still looks for files in the cloud only in tools found set up by npm\'s record, with the marker lost (#3434)', async () => {
+    await install();
+    expect(readMarker().local).toBe(true);
+    rmSync(join(project, '.siteorigin', 'cache'), { recursive: true, force: true });
+    drive.looks = 0;
+    expect(await dependenciesReady(project)).toBe(true);
+    expect(drive.looks).toBe(1);
+    // Left in the cloud only since (the mark that kept them local lost with them, say): set up again, without reading
+    // npm's record, which would download it.
+    drive.kept.clear();
+    drive.evicted.add(modules());
+    const reads = vi.spyOn(fsp, 'readFile');
+    expect(await dependenciesReady(project)).toBe(false);
+    expect(reads.mock.calls.map(([path]) => String(path)).filter((path) => path.startsWith(modules()))).toEqual([]);
   });
 
   it('marks tools found set up and whole local once, and looks no more after', async () => {
@@ -704,7 +864,7 @@ describe('a new project’s tools, installed beside it while it is made', () => 
       await vi.waitFor(() => expect(npm.runs).toHaveLength(1));
       // npm part way through when the app stopped: nothing was moved in, and its folder is one the next creation clears
       // once this app is gone (below).
-      installer(needed.slice(0, 3))(npm.cwds[0]);
+      installer(needed.slice(0, 3), false)(npm.cwds[0]);
       expect(existsSync(join(project, 'node_modules'))).toBe(false);
       expect(await dependenciesReady(project)).toBe(false);
       expect(left()).toEqual([expect.stringMatching(new RegExp(`^tools-${process.pid}-[0-9a-f]{12}$`))]);
@@ -717,7 +877,7 @@ describe('a new project’s tools, installed beside it while it is made', () => 
       expect(left()).toEqual([]);
     });
 
-    it('between moving the tools in and marking them: opening it sets them up again', async () => {
+    it('between moving the tools in and marking them: the whole install moved in is found set up, with nothing installed (#3434)', async () => {
       const writes = fsp.writeFile.bind(fsp);
       vi.spyOn(fsp, 'writeFile').mockImplementation(async (path, ...rest) => {
         if (String(path).endsWith('deps.json')) throw new Error('The app stopped.');
@@ -726,10 +886,10 @@ describe('a new project’s tools, installed beside it while it is made', () => 
       await expect(stage().adopt(() => undefined, owner())).rejects.toThrow('The app stopped.');
       vi.restoreAllMocks();
       expect(existsSync(join(project, needed[0].location, 'package.json'))).toBe(true);
-      expect(await dependenciesReady(project)).toBe(false);
-      await prepareDependencies(project, () => undefined);
-      expect(npm.cwds.at(-1)).toBe(project);
+      expect(existsSync(marker())).toBe(false);
+      const runs = npm.runs.length;
       expect(await dependenciesReady(project)).toBe(true);
+      expect(npm.runs).toHaveLength(runs);
     });
   });
 

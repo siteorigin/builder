@@ -235,7 +235,7 @@ import { LibraryImageReader } from './project/library-image';
 import { watchTree, type FolderWatch } from './folder-watch';
 import { importSamples, type SampleCache } from './project/starter-samples';
 import { cloudFiles, downloadCloudOnly } from './runtime/cloud-files';
-import { DevServer, buildProject, dependenciesReady, keepToolsLocal, npmCliPath, prepareDependencies, projectEnv, resolvePackageFiles, serveBuiltServer, stageDependencies, starterTools, type BuildOutcome, type PackageFiles, type RuntimeStatus, type StagedDependencies } from './runtime/manager';
+import { DevServer, buildProject, dependenciesReady, keepToolsLocal, npmCliPath, prepareDependencies, projectEnv, resolvePackageFiles, serveBuiltServer, stageDependencies, starterTools, unmarkTools, type BuildOutcome, type PackageFiles, type RuntimeStatus, type StagedDependencies } from './runtime/manager';
 import { declaredVersion, listPackages, packageFailure, packageRequest, placeOf } from './runtime/packages';
 import { declaredTestScript, runProjectTests } from './runtime/project-tests';
 import { codeFilePath, createCodeFile, deleteCodeFile, listCodeFiles, projectFile, readCodeFile, renameCodeFile, saveCodeFile, type CodeChangeOptions } from './project/code-files';
@@ -4221,11 +4221,12 @@ export class Controller {
       const owned = async () => this.session === s && (await s.stillOwner());
       if (!(await owned())) return;
       this.status({ state: 'preparing', message: 'Reinstalling website tools…' });
-      // While the files go, a website build copies none of the tools. The marker goes first, so tools left part removed
-      // are never taken for set up; the install that follows is tracked as every install is (startRuntimeChecked).
+      // While the files go, a website build copies none of the tools. The records that they are set up go first (the
+      // marker and npm's own), so tools left part removed are never taken for set up; the install that follows is
+      // tracked as every install is (startRuntimeChecked).
       const done = this.changingTools();
       try {
-        await fs.rm(join(s.dir, '.siteorigin', 'cache', 'deps.json'), { force: true });
+        await unmarkTools(s.dir);
         if (!(await owned())) return;
         await fs.rm(join(s.dir, 'node_modules'), { recursive: true, force: true });
       } catch (e) {
