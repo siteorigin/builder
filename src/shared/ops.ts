@@ -47,6 +47,35 @@ function integrationOp(id: IntegrationId, describe: Record<string, string>) {
 const RICH_TEXT_VALUE = 'For richtext: a string or string[] with **bold**, *italic*, [label](/route/ or URL; entry:<entryId> for a collection entry page, collection:<collectionId>/<grouping>/<termId> for a category or tag archive, /rss.xml for the site\'s RSS feed) (a URL may end with "new tab", "rel=nofollow,sponsored,ugc" or both: [label](https://… "new tab rel=sponsored")), and line prefixes "- ", "1. ", "- [x] ", "### ", "#### ", "> ". Each line is a block; a line ending in \\ continues the same block after a line break (an address).';
 /** What a table property accepts, for models writing a whole table. */
 const TABLE_VALUE = 'For table: { "columns": ["Day", "Workshop"], "rows": [["Monday", "Clay basics"]] }; to change one cell, row or column use instance.editTable.';
+/**
+ * How a code component takes a table property (#3453), for models writing its source: the site runtime's Table, the
+ * stored and the resolved value, the published mark (TableProp.published) and edits by ID. Said in the instructions as
+ * well as the createCode schema, since the runtime's source is not one read_source can read.
+ */
+export const TABLE_CODE_CONTRACT =
+  'Tables: draw a table property with <Table table={schedule} /> from "../runtime/Table.svelte" (optional: caption, label, rowHeaders, class). Stored, as its default: { "columns": [{ "id", "label", "align"?: "center" | "end" }], "rows": [{ "id", "cells": { columnId: [spans] } }] }, ids unique, col_ or row_ then up to 32 lowercase letters or digits (or leave them out, or write the short form { "columns": ["Day"], "rows": [["Monday"]] }), spans { text, strong?, em?, link? } with links { type, target }. The prop arrives resolved, each link { href, newTab?, rel?, download? } or dropped: pass it, never the default. Set published: true on a table property by default (its cells are page content); omit it when the component filters rows, hides columns or puts the table behind a toggle. Placed tables are edited by row and column ID (instance.editTable): key loops by id.';
+/** What `data-so-text` is for, so a model never relies on it for anything else (#3453). */
+export const CODE_TEXT_NOTE = "data-so-text={so_text?.('heading')} (so_text from $props()) on the element showing a string property only lets an author type over that text on the canvas; it makes nothing searchable.";
+
+/** One step of a table edit by row and column ID (engine/table.ts `TableEdit`): a placement's table, or a design's default. */
+const TABLE_EDIT_FIELDS = {
+  action: z.enum(['setCell', 'renameColumn', 'alignColumn', 'insertRow', 'duplicateRow', 'removeRow', 'moveRow', 'insertColumn', 'removeColumn', 'moveColumn', 'importRows']),
+  rowId: z.string().optional().describe('The row to change (setCell, duplicateRow, removeRow, moveRow). duplicateRow puts the copy right after it.'),
+  columnId: z.string().optional().describe('The column to change (setCell, renameColumn, alignColumn, removeColumn, moveColumn).'),
+  index: z.number().int().min(0).optional().describe('Position for insert or move. Inserts default to the end.'),
+  value: z
+    .union([z.string(), z.array(z.unknown())])
+    .optional()
+    .describe("setCell: the cell's text, one line with **bold**, *italic* and [label](/route/) links (or its spans). renameColumn and insertColumn: the column's name. alignColumn: start, center or end (end for prices, times and other figures)."),
+  cells: z.array(z.string()).optional().describe("insertRow: the new row's cells in column order."),
+  rows: z.array(z.array(z.string()).max(64)).max(60).optional().describe("importRows: each new row's cells in column order, as plain words (no formatting)."),
+  headers: z.array(z.string()).max(64).optional().describe("importRows: the names the rows came with, one per column. With replace they become the columns; with append they must match the table's."),
+  mode: z.enum(['append', 'replace']).optional().describe("importRows: add after the table's rows (default) or replace them."),
+  seen: z.string().max(40).optional().describe('importRows, from the editor: a mark of the table as it was shown. Leave it out.')
+};
+
+/** A property's new default, as `component.setPropDefault` takes it whole (a model always sends it). */
+export const PROP_DEFAULT_VALUE = z.unknown().describe('The new default: what placements without a value of their own show, and what new placements start with.');
 
 export const OPS_VERSION = 1;
 
@@ -574,8 +603,8 @@ const SITE_VERIFICATION_PATCH = z
 /** What component.createCode's properties take, and how each type reaches the code. */
 export const CODE_PROPERTIES_HELP =
   'Property schema: { propName: { type, label, default } }. Types: string, richtext, number, boolean, enum (options), link, image, video, icon, choices, list (itemLabel, fields), table (default { columns, rows }). required: true marks a value the component cannot render without: neither its default nor any placement may leave it empty. A richtext property or list field reaches the code as one string per paragraph or list item with **bold** and *italic*, unless it declares codeForm: "blocks", which passes structured blocks to render with <RichText value={...} /> imported from "../runtime/RichText.svelte" (links, lists and headings included).';
-/** How code draws a table property (#3444): left out of a focused run's component.createCode, which has no room for it. */
-export const CODE_TABLE_HELP = ' A table property arrives with its links resolved: draw it with <Table table={...} caption="..." /> from "../runtime/Table.svelte".';
+/** How code draws a table property (#3444, #3453): left out of a focused run's component.createCode, which has no room for it. */
+export const CODE_TABLE_HELP = ` ${TABLE_CODE_CONTRACT}`;
 
 export const OPERATION_SCHEMAS = {
   'page.create': z.object({
@@ -912,19 +941,7 @@ export const OPERATION_SCHEMAS = {
       owner,
       nodeId: z.string().describe('Instance node ID.'),
       prop: z.string().describe('The table property.'),
-      action: z.enum(['setCell', 'renameColumn', 'alignColumn', 'insertRow', 'duplicateRow', 'removeRow', 'moveRow', 'insertColumn', 'removeColumn', 'moveColumn', 'importRows']),
-      rowId: z.string().optional().describe('The row to change (setCell, duplicateRow, removeRow, moveRow). duplicateRow puts the copy right after it.'),
-      columnId: z.string().optional().describe('The column to change (setCell, renameColumn, alignColumn, removeColumn, moveColumn).'),
-      index: z.number().int().min(0).optional().describe('Position for insert or move. Inserts default to the end.'),
-      value: z
-        .union([z.string(), z.array(z.unknown())])
-        .optional()
-        .describe("setCell: the cell's text, one line with **bold**, *italic* and [label](/route/) links (or its spans). renameColumn and insertColumn: the column's name. alignColumn: start, center or end (end for prices, times and other figures)."),
-      cells: z.array(z.string()).optional().describe("insertRow: the new row's cells in column order."),
-      rows: z.array(z.array(z.string()).max(64)).max(60).optional().describe("importRows: each new row's cells in column order, as plain words (no formatting)."),
-      headers: z.array(z.string()).max(64).optional().describe("importRows: the names the rows came with, one per column. With replace they become the columns; with append they must match the table's."),
-      mode: z.enum(['append', 'replace']).optional().describe("importRows: add after the table's rows (default) or replace them."),
-      seen: z.string().max(40).optional().describe('importRows, from the editor: a mark of the table as it was shown. Leave it out.')
+      ...TABLE_EDIT_FIELDS
     })
     .describe('Change one cell, row or column of a table property by its ID, or add many rows at once (importRows). Other cells stay where they are. Replace a whole table with instance.setProp.'),
   'instance.setVariant': z.object({
@@ -1404,7 +1421,10 @@ export const OPERATION_SCHEMAS = {
     type: z.literal('component.setPropDefault'),
     definitionId: z.string(),
     prop: z.string(),
-    value: z.unknown().describe('The new default: what placements without a value of their own show, and what new placements start with.')
+    value: PROP_DEFAULT_VALUE.optional(),
+    // The editor's table grid changes a table default one step at a time by row and column ID, in place of `value`, so
+    // a step taken right after typing in a cell never puts back what the cell held before. Never offered to a model.
+    tableEdit: z.object(TABLE_EDIT_FIELDS).strict().optional()
   }),
   'component.setState': z
     .object({

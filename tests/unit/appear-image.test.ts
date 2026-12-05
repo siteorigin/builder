@@ -17,7 +17,7 @@ import { P, item, prop } from '@catalogue/dsl';
 import { applyOperations } from '@engine/apply';
 import { entranceCapable } from '@engine/tree';
 import { RUNTIME_DIR, STYLES_DIR, defFile, generateProject, naturalDisplay, pageFile } from '@generator/index';
-import { APPEAR_CSS, APPEAR_FILE, appearJs, usesAppear } from '@generator/appear';
+import { APPEAR_FILE, appearCss, appearJs, usesAppear } from '@generator/appear';
 import { IMAGE_SVELTE, imageSvelte } from '@generator/runtime-files';
 import { staticHtmlVerdict } from '@generator/static-pages';
 import { placementFields } from '@agent/placement-fields';
@@ -173,12 +173,13 @@ describe('an image’s entrance in the generated site', () => {
       expect(helper).toContain(`const entering = $derived([${IMAGE_APPEAR_PRESETS.map((p) => `'${p}'`).join(', ')}].includes(appear));`);
       expect(helper).toContain('const framed = $derived(entering && !!image?.src);');
       expect(files.get(runtime)).toBe(appearJs(instrument));
-      expect(files.get(`${STYLES_DIR}/site.css`)).toContain(APPEAR_CSS);
+      expect(files.get(`${STYLES_DIR}/site.css`)).toContain(appearCss());
       compiles(files);
     }
   });
 
   it('moves only the image, inside its frame, and only on a screen where motion is welcome', () => {
+    const APPEAR_CSS = appearCss();
     expect(APPEAR_CSS).toContain('@keyframes so-appear-settle { from { transform: scale(1.03); } }');
     const motion = APPEAR_CSS.match(/@media screen and \(prefers-reduced-motion: no-preference\) \{[\s\S]*?\n\}\n/)![0];
     expect(motion).toContain('.so-img-frame > picture > [data-appear="settle"][data-appear-state="running"] { animation-name: so-appear-fade, so-appear-settle; }');
@@ -310,6 +311,7 @@ describe('the reveal entrance for images (#3501)', () => {
   });
 
   it('uncovers the picture by sliding its <picture> in and its <img> out by as much, on one curve, without a fade', () => {
+    const APPEAR_CSS = appearCss();
     const motion = APPEAR_CSS.match(/@media screen and \(prefers-reduced-motion: no-preference\) \{[\s\S]*?\n\}\n/)![0];
     // From the bottom: the <picture> starts a frame below, the <img> inside it a frame above, so the photo holds still.
     expect(APPEAR_CSS).toContain('@keyframes so-appear-mask-bottom { from { transform: translateY(100%); } }');
@@ -324,8 +326,8 @@ describe('the reveal entrance for images (#3501)', () => {
     }
     // Every stagger step delays the <picture> as the <img>'s own rule delays it.
     for (const step of [1, 2, 3, 4]) {
-      expect(motion).toContain(`.so-img-frame > picture:has(> [data-appear-state="running"][data-appear-step="${step}"]) { animation-delay: ${step * 90}ms; }`);
-      expect(motion).toContain(`[data-appear][data-appear-state="running"][data-appear-step="${step}"] { animation-delay: ${step * 90}ms; }`);
+      expect(motion).toContain(`.so-img-frame > picture:has(> [data-appear-state="running"][data-appear-step="${step}"]) { animation-delay: calc(var(--so-appear-step) * ${step}); }`);
+      expect(motion).toContain(`[data-appear][data-appear-state="running"][data-appear-step="${step}"] { animation-delay: calc(var(--so-appear-step) * ${step}); }`);
     }
     for (const edge of REVEAL_EDGES) {
       const [mask, img] = [new RegExp(`so-appear-mask-${edge} \\{ from \\{ transform: (\\w+)\\((-?)100%\\)`), new RegExp(`so-appear-reveal-${edge} \\{ from \\{ transform: (\\w+)\\((-?)100%\\)`)].map((r) => r.exec(APPEAR_CSS)!);
@@ -334,15 +336,15 @@ describe('the reveal entrance for images (#3501)', () => {
       for (const settle of [false, true]) {
         const preset = revealPreset(edge, settle);
         const own = new RegExp(`\\.so-img-frame > picture > \\[data-appear="${preset}"\\]\\[data-appear-state="running"\\] \\{ animation-name: so-appear-reveal-${edge}${settle ? '-settle' : ''}; animation-timing-function: ([^;]+); \\}`).exec(motion);
-        const frame = new RegExp(`\\.so-img-frame > picture:has\\(> \\[data-appear="${preset}"\\]\\[data-appear-state="running"\\]\\) \\{ animation: so-appear-mask-${edge} 0\\.6s ([^;]+) backwards; \\}`).exec(motion);
+        const frame = new RegExp(`\\.so-img-frame > picture:has\\(> \\[data-appear="${preset}"\\]\\[data-appear-state="running"\\]\\) \\{ animation: so-appear-mask-${edge} var\\(--so-appear-duration\\) ([^;]+) backwards; \\}`).exec(motion);
         expect(own, preset).not.toBeNull();
         expect(frame, preset).not.toBeNull();
         expect(own![1]).toBe(frame![1]);
       }
     }
     // The base rule gives the <img> the same duration and its stagger delay; the <picture> takes the same delay.
-    expect(motion).toContain('[data-appear][data-appear-state="running"]:not(:focus-within) { animation: so-appear-fade 0.6s');
-    expect(motion).toContain('.so-img-frame > picture:has(> [data-appear-state="running"][data-appear-step="2"]) { animation-delay: 180ms; }');
+    expect(motion).toContain('[data-appear][data-appear-state="running"]:not(:focus-within) { animation: so-appear-fade var(--so-appear-duration)');
+    expect(motion).toContain('.so-img-frame > picture:has(> [data-appear-state="running"][data-appear-step="2"]) { animation-delay: calc(var(--so-appear-step) * 2); }');
     expect(motion).not.toMatch(/so-appear-fade, so-appear-reveal|so-appear-reveal[^;]*so-appear-fade/);
     expect(APPEAR_CSS.replace(motion, '')).not.toMatch(/\[data-appear/);
   });

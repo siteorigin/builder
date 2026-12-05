@@ -109,6 +109,8 @@ describe('the components a turn changed', () => {
     expect(turns[0].before).toBe(before);
     expect(turns[0].after).toBe(s.state);
     expect(s.aiTurnComponents(entry.id)).toEqual({ entryId: entry.id, runId: 'run_restyle', components: named });
+    // The editor is told how many it pictures, so the turn's chat result and review show them (#3477).
+    expect(entry.components).toBe(2);
     expect(seen).toEqual([{ entryId: entry.id, runId: 'run_restyle', components: named }]);
 
     // A turn that changed no component's own design hands nothing over, and its step names none.
@@ -118,6 +120,7 @@ describe('the components a turn changed', () => {
     expect(turns).toHaveLength(1);
     const plain = s.historyInfo().entries.at(-1)!;
     expect(s.aiTurnComponents(plain.id)).toEqual({ entryId: plain.id, runId: 'run_copy', components: [] });
+    expect(plain).not.toHaveProperty('components');
     // A step that is not an AI turn's, or one History does not hold, is none.
     expect(s.aiTurnComponents('h-missing')).toBeNull();
 

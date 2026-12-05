@@ -1044,6 +1044,9 @@ const KEPT_PROPERTY_KEYS = ['group', 'feed', 'pageTeaser', 'plainAs', 'codeForm'
 function keptSettings(old: Record<string, unknown>, sent: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...sent };
   for (const k of KEPT_PROPERTY_KEYS) if (Object.hasOwn(old, k) && !Object.hasOwn(out, k)) out[k] = old[k];
+  // A table sent without its default keeps the one it has: given none, it would start again from the starter grid
+  // (marked as sample content) on every placement that shows the default.
+  if (old.type === 'table' && Object.hasOwn(old, 'default') && !Object.hasOwn(out, 'default')) out.default = old.default;
   const was = isRecord(old.fields) ? old.fields : undefined;
   if (was && isRecord(sent.fields))
     out.fields = Object.fromEntries(

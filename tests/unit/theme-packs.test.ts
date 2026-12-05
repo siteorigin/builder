@@ -92,7 +92,7 @@ describe('authoring a pack', () => {
       'shell.header', 'shell.footer', 'hero.centered', 'hero.split', 'hero.screenshot', 'intro.page', 'logos.strip', 'features.grid', 'features.bento', 'content.media', 'features.alternating', 'tabs.showcase', 'content.steps-media', 'content.steps', 'content.text', 'stats.row',
       'testimonials.grid', 'team.grid', 'pricing.plans', 'pricing.toggle', 'pricing.compare', 'pricing.menu', 'data.table', 'faq.list', 'content.pages', 'blog.featured', 'blog.posts', 'media.gallery', 'media.carousel', 'media.video', 'media.audio', 'media.map', 'media.embed', 'cta.banner', 'contact.details', 'contact.form', 'site.search',
       'shop.product-grid', 'shop.product-card', 'shop.collection-grid', 'shop.search', 'shop.product-details', 'layout.section', 'layout.split',
-      'block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.signup', 'block.video', 'block.audio', 'block.map', 'block.embed',
+      'block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.table', 'block.signup', 'block.video', 'block.audio', 'block.map', 'block.embed',
       'shop.collection-filters', 'shop.product-gallery', 'shop.variant-selector', 'shop.price', 'shop.purchase'
     ]);
     expect(alt.components.map((c) => c.componentId)).toEqual(foundation.components.map((c) => c.componentId));
@@ -105,7 +105,7 @@ describe('authoring a pack', () => {
     }
     // The blocks (#664) insert as elements in every theme, so a theme switch keeps where Insert puts them.
     for (const pack of [foundation, alt])
-      expect(pack.components.filter((c) => c.insertAs === 'element').map((c) => c.componentId), pack.id).toEqual(['block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.signup', 'block.video', 'block.audio', 'block.map', 'block.embed', 'shop.collection-filters', 'shop.product-gallery', 'shop.variant-selector', 'shop.price', 'shop.purchase']);
+      expect(pack.components.filter((c) => c.insertAs === 'element').map((c) => c.componentId), pack.id).toEqual(['block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.table', 'block.signup', 'block.video', 'block.audio', 'block.map', 'block.embed', 'shop.collection-filters', 'shop.product-gallery', 'shop.variant-selector', 'shop.price', 'shop.purchase']);
     expect(foundation.components.filter((c) => c.insertAs !== undefined && c.insertAs !== 'element')).toEqual([]);
     expect(listThemes().map((p) => [p.id, !!p.devOnly])).toEqual([
       ['foundation', false],

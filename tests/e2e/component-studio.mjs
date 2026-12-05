@@ -4,7 +4,8 @@
 // style is edited there (with Undo and Redo); Done goes back to the page; and the Command menu opens it again. There
 // its placement role (#661) is chosen with Undo and Redo, and Insert then puts it inside a section, where the
 // Inspector calls the placement a component. With nothing selected in the studio, its overview (#3462) lists where
-// it is used, switches the preview's variant, and goes to the placement.
+// it is used, switches the preview's variant, and goes to the placement. A design's default table is edited there
+// with the table editor (#3452): the preview shows the new cell, and Undo restores it.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { createProject, eventually, launch, MOD, scratch, step } from './harness.mjs';
@@ -372,6 +373,50 @@ await eventually(async () => assert.equal((await selectedRef())?.nodeId, nested,
 await eventually(async () => assert.equal(await framePath(), '/', 'the canvas shows the home page'), 30000);
 await eventually(async () => assert.ok((await win.locator('.ov-selected').count()) >= 1, 'and outlined on the page'), 30000);
 assert.equal((await snapshot()).revision, overviewed.revision, 'going there saves nothing');
+
+step('a design’s default table is edited in Component Studio, and Undo restores it (#3452)');
+// A design that hands its own table property whole to Foundation's Data table.
+const [{ nodeId: probe }] = await apply([{ type: 'node.insert', owner, parentId: null, componentId: 'data.table' }], 'Install the data table');
+const tableDefId = (await snapshot()).state.pages[pageId].nodes[probe].definitionId;
+await apply([{ type: 'node.remove', owner, nodeId: probe }], 'Remove the probe');
+const [{ definitionId: listId }] = await apply([{ type: 'component.upsert', name: 'Price list',
+  properties: { prices: { type: 'table', label: 'Prices', default: { columns: ['Plan', 'Price'], rows: [['Basic', '$10'], ['Plus', '$20']] } } },
+  nodes: [{ kind: 'element', id: 'root', tag: 'section', children: ['grid'] },
+    { kind: 'instance', id: 'grid', definitionId: tableDefId, props: { table: { $prop: 'prices' } } }]
+}], 'Make a price list');
+const defaultTable = async () => (await snapshot()).state.components[listId].properties.prices.default;
+const cellWordsOf = (t, r, c) => (t.rows[r].cells[t.columns[c].id] ?? []).map((x) => x.text).join('');
+await win.locator('.canvas').focus();
+await win.keyboard.press(`${MOD}+K`);
+await win.locator('.cmdk').waitFor();
+await win.keyboard.type('Price list studio');
+await win.locator('.cmdk [role="option"]', { hasText: 'in Component Studio' }).first().click();
+await band.filter({ hasText: 'Price list in Component Studio' }).waitFor();
+const studioTable = frame.locator(`[data-so-ctx="preview:${listId}|preview"] .so-table__table`).first();
+await studioTable.waitFor({ timeout: 60000 });
+const studioRow = (i) => studioTable.locator('tbody tr').nth(i).locator('th, td').allInnerTexts().then((t) => t.map((x) => x.trim()));
+assert.deepEqual(await studioRow(0), ['Basic', '$10'], 'the preview shows the default table');
+await win.locator('.canvas').focus();
+await win.keyboard.press('Escape');
+await overview.waitFor();
+await inspector.locator('[data-prop="prices"] summary', { hasText: 'Default table' }).click();
+const defaultEd = inspector.locator('[data-default-table="prices"] [data-table="prices"]');
+await defaultEd.waitFor();
+const tableBefore = await defaultTable();
+const studioBefore = await snapshot();
+await defaultEd.getByRole('button', { name: 'Basic · $10', exact: true }).click();
+await defaultEd.getByLabel('Price', { exact: true }).fill('$12');
+await win.keyboard.press('Enter');
+await eventually(async () => assert.equal(cellWordsOf(await defaultTable(), 0, 1), '$12', 'the design’s default holds the new cell'), 15000);
+await eventually(async () => assert.deepEqual(await studioRow(0), ['Basic', '$12'], 'the preview shows it'), 30000);
+assert.deepEqual((await snapshot()).state.pages, studioBefore.state.pages, 'no page changes');
+await win.screenshot({ path: join(SHOTS, 'component-studio-default-table.png') });
+await win.locator('.canvas').focus();
+await win.keyboard.press(`${MOD}+z`);
+await eventually(async () => assert.deepEqual(await defaultTable(), tableBefore, 'Undo restores the default table'), 15000);
+await eventually(async () => assert.deepEqual(await studioRow(0), ['Basic', '$10'], 'and the preview follows'), 30000);
+await win.locator('.mode-band-done').click();
+await band.waitFor({ state: 'detached' });
 
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');
 await app.close();

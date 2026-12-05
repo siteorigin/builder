@@ -74,6 +74,8 @@ afterEach(() => {
 });
 
 const HEADER = catalogueComponent('foundation', 'shell.header')!.id;
+/** The theme's table, installed in the project (project()): the copied component a message attaches (#3476). */
+const ATTACHED = { definitionId: catalogueComponent('foundation', 'data.table')!.id, label: 'Table' };
 const PHOTO: AssetRecord = { id: 'a_kiln', name: 'Kiln', file: 'static/assets/kiln-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 10, width: 1200, height: 800, hash: 'h', kind: 'image', createdAt: '2026-01-01T00:00:00.000Z' };
 
 /**
@@ -366,6 +368,7 @@ const CASES = {
   list_review_editions: { where: 'site', request: 'Which client review editions do I have?', ok: () => ({}), fail: () => 'all of them', code: 'INVALID_ARGUMENT' },
   capture_review_edition: { where: 'site', request: 'Capture a client review edition of Home', ok: () => ({ routes: ['/'] }), fail: () => ({ routes: ['/nowhere/'] }), code: 'INVALID_ARGUMENT' },
   save_component_to_library: { where: 'site', request: 'Save the Split hero to my component library', ok: (_s, _r, ids) => ({ definitionId: ids.design }), fail: () => ({ definitionId: 'def_gone' }), code: 'INVALID_ARGUMENT' },
+  place_attached_component: { where: 'site', context: { copiedComponent: ATTACHED }, ok: (s, revision) => ({ expectedRevision: revision, pageId: s.site.homePageId }), fail: (_s, revision) => ({ expectedRevision: revision, pageId: 'page_gone' }), code: 'INVALID_ARGUMENT' },
   insert_saved_component: { where: 'site', request: 'Insert the saved hero from my library on the home page', ok: (s, revision) => ({ savedId: 'saved_hero', digest: SAVED_DIGEST, expectedRevision: revision, pageId: s.site.homePageId }), fail: (_s, revision) => ({ savedId: 'saved_hero', digest: SAVED_DIGEST, expectedRevision: revision, pageId: 'page_gone' }), code: 'INVALID_ARGUMENT' },
   list_notes: { where: 'site', request: 'Which pinned notes are open?', ok: () => ({}), fail: () => ({ page: 'pg_missing' }), code: 'INVALID_ARGUMENT' },
   pin_note: { where: 'site', request: 'Pin a note on Home: check the prices', ok: (s) => ({ page: s.site.homePageId, text: 'Check the prices' }), fail: () => ({ page: 'pg_missing', text: 'Check the prices' }), code: 'INVALID_ARGUMENT' },
@@ -583,6 +586,7 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
     state: () => session.state,
     revision: () => session.revision,
     attachedFile: (id) => (id === NOTES_FILE.id ? NOTES_FILE : null),
+    attachedComponent: () => ATTACHED,
     webPages: { read: webPageOf, room: () => 8000, took: () => undefined },
     siteMaps: { map: siteMapOf, grant: () => undefined, room: () => 8000, took: () => undefined },
     // As a run whose author named https://kloof.example.com opens it, and refuses any other page.

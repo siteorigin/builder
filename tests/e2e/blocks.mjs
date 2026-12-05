@@ -154,7 +154,7 @@ await inPage(col1).waitFor();
 await inPage(proof).waitFor();
 
 const blockNames = [
-  'Feature card', 'Stat card', 'Testimonial card', 'Callout box', 'Downloads', 'Key facts', 'Signup form',
+  'Feature card', 'Stat card', 'Testimonial card', 'Callout box', 'Downloads', 'Key facts', 'Table', 'Signup form',
   'Compact video', 'Compact audio', 'Compact map', 'Compact embed',
   'Collection filters', 'Product gallery', 'Variant selector', 'Product price', 'Add to cart'
 ];
@@ -189,6 +189,22 @@ await win.screenshot({ path: join(SHOTS, 'blocks-column-click.png') });
 await undo();
 await eventually(async () => assert.deepEqual((await home()).nodes[col1].children, [], 'one Undo takes it away'));
 await eventually(async () => assert.equal((await newest())?.id, before?.id, 'and History is as it was'));
+
+step('the Table tile puts a bare table in the column: its sample rows and no section heading of its own');
+await selectIn(inPage(col1), /Column 1/);
+await openInsert();
+before = await newest();
+await blockTile('Table').click();
+await eventually(async () => {
+  const page = await home();
+  assert.equal(page.nodes[col1].children.length, 1, 'the column holds the table');
+  assert.equal(page.nodes[page.nodes[col1].children[0]].definitionId, 'foundation.block.table', 'a Table block');
+  assert.deepEqual(page.rootIds, roots, 'no new section on the page');
+});
+await oneChange(before, 'Insert Table on Home');
+await frame.getByRole('table').getByRole('cell', { name: 'Consultation' }).first().waitFor();
+await undo();
+await eventually(async () => assert.deepEqual((await home()).nodes[col1].children, [], 'one Undo takes it away'));
 
 step('the + inside an empty column offers every block, in its own group');
 await win.keyboard.press('Escape');

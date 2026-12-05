@@ -715,7 +715,7 @@
 			"min": 3
 		}
 	],
-	"baseCss": "/* Foundation theme base styles */\n*, *::before, *::after { box-sizing: border-box; }\nhtml { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-behavior: smooth; }\n/* A placement's styles for a code component are important; \":not(#so-motion)\" (an id no element has) gives the\n   reduced-motion rule an id's weight, so it still wins over them. */\n@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } :not(#so-motion), :not(#so-motion)::before, :not(#so-motion)::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; } }\nbody {\n  margin: 0;\n  background: var(--so-color-background);\n  color: var(--so-color-text);\n  font-family: var(--so-font-body);\n  font-size: var(--so-text-body-size);\n  line-height: var(--so-text-body-line-height);\n  /* A word wider than its box (a display heading or an email address at a visitor's enlarged text size) breaks\n     instead of pushing the page sideways. Unlike break-word, anywhere also lets flex and fit-content boxes\n     shrink below that word. Text that fits wraps exactly as before. */\n  overflow-wrap: anywhere;\n  -webkit-font-smoothing: antialiased;\n  -moz-osx-font-smoothing: grayscale;\n  text-rendering: optimizeLegibility;\n}\nh1, h2, h3, h4, h5, h6, p, figure, blockquote, dl, dd { margin: 0; }\n/* A word too long for its line (a German compound in a display heading) hyphenates where the page's language allows,\n   in browsers with a dictionary for it. Only words of 12 letters or more, at least 5 from either end, so a shorter\n   word still moves to the next line whole; the body's overflow-wrap stays the last resort. */\nh1, h2, h3, h4, h5, h6 { font-weight: inherit; font-size: inherit; text-wrap: balance; hyphens: auto; hyphenate-limit-chars: 12 5 5; }\n/* Narrow boxes that hold a word or two, a submenu link or a table cell, hyphenate long words on the same terms. */\nnav, th, td { hyphens: auto; hyphenate-limit-chars: 12 5 5; }\n/* WebKit (the only engine with the prefixed hyphenation limits) breaks at a word's first hyphenation point even when\n   the letters before it are wider than the line, and never wraps those letters, so at an enlarged text size a heading\n   ran past the page's edge. Its headings, navigation and table cells wrap long words by the body's overflow-wrap alone. */\n@supports (-webkit-hyphenate-limit-before: 5) {\n  h1, h2, h3, h4, h5, h6 { -webkit-hyphens: manual; hyphens: manual; }\n  nav, th, td { -webkit-hyphens: manual; hyphens: manual; }\n}\np { text-wrap: pretty; }\n/* What a component's own state hides (a tab's panel while another is chosen, a step that is not open, the other\n   billing period), while scripts run: without them its buttons do nothing, so everything shows. Hidden on screen\n   only, so printing shows each panel; an id no element has (#so-print) outweighs a placement's own styles. */\n@media not print { .so-js .so-state-off:not(#so-print) { display: none !important; } }\n.so-js .so-choice-off:not(#so-print) { display: none !important; }\n/* Arabic, Hebrew and other right-to-left scripts join their letters: tracking pulls them apart and capitals mean\n   nothing, so every text style drops both. Chinese, Japanese and Korean take no Latin tracking either, and their\n   eyebrows step up a size, since those glyphs are small at 12px. Set on the text tokens, so every component follows. */\n:root:is(:dir(rtl), :lang(zh), :lang(ja), :lang(ko)) {\n  --so-text-display-tracking: 0; --so-text-h1-tracking: 0; --so-text-h2-tracking: 0; --so-text-h3-tracking: 0; --so-text-lead-tracking: 0; --so-text-body-tracking: 0; --so-text-small-tracking: 0; --so-text-eyebrow-tracking: 0; --so-text-stat-tracking: 0;\n}\n:root:dir(rtl) { --so-text-display-transform: none; --so-text-h1-transform: none; --so-text-h2-transform: none; --so-text-h3-transform: none; --so-text-lead-transform: none; --so-text-body-transform: none; --so-text-small-transform: none; --so-text-eyebrow-transform: none; --so-text-stat-transform: none; }\n:root:is(:dir(rtl), :lang(zh), :lang(ja), :lang(ko)) { --so-text-eyebrow-size: 0.8125rem; }\n/* Headings in Chinese, Japanese and Korean break only where a line may; Korean keeps its words whole. */\n:is(:lang(zh), :lang(ja), :lang(ko)) :is(h1, h2, h3, h4, h5, h6) { line-break: strict; }\n:lang(ko) :is(h1, h2, h3, h4, h5, h6, p) { word-break: keep-all; }\n/* Arabic letterforms run taller and deeper than Latin, and CJK text reads better a little looser: reading text\n   opens its leading for both. */\n:root:is(:lang(ar), :lang(fa), :lang(ur)) { --so-text-body-line-height: 1.8; --so-text-lead-line-height: 1.8; }\n:root:is(:lang(zh), :lang(ja), :lang(ko)) { --so-text-body-line-height: 1.75; --so-text-lead-line-height: 1.75; }\n:is(:lang(zh), :lang(ja), :lang(ko)) p { line-break: strict; }\n/* Japanese headings break between phrases where the browser can find them, so a particle never starts a line. */\n:lang(ja) :is(h1, h2, h3, h4, h5, h6) { word-break: auto-phrase; }\nul, ol { margin: 0; padding: 0; list-style: none; }\nimg, svg { display: block; max-width: 100%; }\na { color: inherit; }\n/* A phone number or email address keeps its own order inside right-to-left text: what the link says decides which\n   way it runs, so \"+1 555 0134\" reads left to right while an Arabic \"Call us\" still reads right to left. */\na:is([href^='tel:' i], [href^='mailto:' i]) { unicode-bidi: plaintext; }\naddress, cite { font-style: normal; }\n/* Jump links land 1rem below the sticky site header instead of under it. The header publishes the height it\n   occupies (0 when it does not stick); before it has, the default assumes one 72px row. */\n[id] { scroll-margin-top: calc(var(--so-header-offset, 4.5rem) + 1rem); }\n/* So does whatever takes focus, even when it is already on screen behind the header. The header's own controls are\n   left out, so moving through them never moves the page (which is why this is a margin on the target: scroll\n   padding on the page would move it for them too), and so is a dialog's content, which the header never covers. */\n:where(:focus:not(.so-header *, dialog *)) { scroll-margin-top: calc(var(--so-header-offset, 4.5rem) + 1rem); }\n/* Dark and brand sections set the colours drawn on them (--so-surface-ink and its pair); elsewhere the theme's own apply. */\n:where(\n  [class*='--tone-'], .so-surface,\n  .so-form, .so-overlay\n) { --so-surface-ink: initial; --so-surface-ink-text: initial; --so-surface-ink-hover: initial; }\n:where(:is([class$='--tone-inverse'], [class*='--tone-inverse '])) {\n  --so-surface-ink: var(--so-color-on-inverse);\n  --so-surface-ink-text: var(--so-color-inverse);\n  --so-surface-ink-hover: color-mix(in srgb, var(--so-color-on-inverse) 88%, var(--so-color-inverse));\n}\n:where(:is([class$='--tone-brand'], [class*='--tone-brand '])) {\n  --so-surface-ink: var(--so-color-on-brand);\n  --so-surface-ink-text: var(--so-color-brand-strong);\n  --so-surface-ink-hover: color-mix(in srgb, var(--so-color-on-brand) 88%, var(--so-color-brand));\n}\n:focus-visible { outline: 2px solid var(--so-surface-ink, var(--so-color-focus)); outline-offset: 3px; border-radius: 4px; }\n::selection { background: color-mix(in srgb, var(--so-color-brand) 22%, transparent); }\n\n/* Moved up by its own height, so it stays out of sight at any text size until it is focused. */\n.so-skip-link { position: absolute; inset-inline-start: 12px; top: 12px; transform: translateY(calc(-100% - 24px)); z-index: 100; padding: 10px 16px; border-radius: var(--so-radius-sm); background: var(--so-color-text); color: var(--so-color-background); text-decoration: none; }\n.so-skip-link:focus { transform: none; }\n\n.so-rich > * + * { margin-top: 1em; }\n/* Inline links take the surrounding text colour, so they stay readable on every section tone. */\n.so-rich a { color: inherit; text-decoration: underline; text-decoration-thickness: max(1px, 0.0625em); text-underline-offset: 0.2em; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); transition: text-decoration-color 150ms cubic-bezier(0.2, 0, 0, 1); }\n.so-rich a:hover { text-decoration-color: currentColor; text-decoration-thickness: max(2px, 0.125em); }\n.so-rich h3 { font-family: var(--so-text-h3-family); font-size: var(--so-text-h3-size); line-height: var(--so-text-h3-line-height); font-weight: var(--so-text-h3-weight); letter-spacing: var(--so-text-h3-tracking); }\n.so-rich h4 { font-size: 1.05em; font-weight: 600; }\n.so-rich blockquote { padding-inline-start: 1em; border-inline-start: 3px solid color-mix(in srgb, currentColor 28%, transparent); }\n.so-rich--number { padding-inline-start: 1.5em; list-style: decimal; display: grid; gap: 0.65em; }\n.so-rich--number > * + * { margin-top: 0; }\n\n.so-link { color: var(--so-surface-ink, var(--so-color-brand)); background: var(--so-btn-bg, none); text-decoration: underline; text-decoration-thickness: max(1px, 0.0625em); text-underline-offset: 0.2em; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); transition: text-decoration-color 150ms cubic-bezier(0.2, 0, 0, 1); }\n/* A text link answers the pointer with a fuller, thicker underline, scaled with the text it sits in. */\n:is(a, button).so-link:hover { text-decoration-color: currentColor; text-decoration-thickness: max(2px, 0.125em); }\n\n.so-plain-link { background: var(--so-btn-bg, none); text-decoration: none; }\n.so-plain-link:hover { text-decoration: underline; text-underline-offset: 3px; }\n/* A button that changes what a component shows (a tab, a disclosure) while looking like a link. */\n:where(button:is(.so-link, .so-plain-link)) { padding: 0; border: 0; font: inherit; text-align: inherit; cursor: pointer; }\n:where(button.so-plain-link) { color: inherit; }\n/* A link's icon beside its label. Buttons space it with their own gap; text links (and a link left without a\n   destination, shown as plain text) sit it on the line with a margin. */\n:not(.so-btn) > .so-link__icon { display: inline-block; vertical-align: -0.18em; }\n:not(.so-btn) > .so-link__icon--start { margin-inline-end: 0.35em; }\n:not(.so-btn) > .so-link__icon--end { margin-inline-start: 0.35em; }\n/* A whole card as one link: it keeps the card's own layout and colours (any rule on the card wins). */\n:where(.so-card-link) { display: block; color: inherit; text-decoration: none; }\n/* A thumbnail that opens full size (a gallery photo): a badge in its corner says so, on touch screens too. */\n.so-action--image { position: relative; cursor: zoom-in; }\n.so-action--image::after {\n  content: ''; position: absolute; inset-block-start: 0.6rem; inset-inline-end: 0.6rem; width: 2.25rem; height: 2.25rem; border-radius: 50%;\n  background: rgb(15 15 18 / 0.6) url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7'/%3E%3C/svg%3E\") center / 1.05rem no-repeat;\n  pointer-events: none; transition: background-color 160ms ease;\n}\n.so-action--image:hover::after { background-color: rgb(15 15 18 / 0.82); }\n\n/* A component's dialog or drawer (where each one sits is the generated components stylesheet's): the page's own\n   colours and type on a raised surface over a dimmed page, whatever section it sits in (see SURFACES). A drawer runs to\n   the screen's edge, so only a dialog is rounded. A component's own styles for it win. */\n.so-overlay {\n  padding: var(--so-space-lg); border: 0; border-radius: var(--so-radius-md);\n  background: var(--so-color-background); color: var(--so-color-text); box-shadow: var(--so-shadow-lg);\n}\n.so-overlay:where(.so-overlay--drawer-start, .so-overlay--drawer-end, .so-overlay--drawer-bottom) { border-radius: 0; }\n.so-overlay::backdrop { background: rgb(12 12 14 / 0.55); }\n\n/* The full-size image viewer: the whole screen, the image as large as it fits, and Close and the arrows in easy reach.\n   The page behind it does not scroll while it is open. */\nhtml:has(.so-viewer[open]) { overflow: hidden; }\n.so-viewer {\n  /* Close and the arrows keep a 44 px target but stop growing with the visitor's text size once the screen is small,\n     and the padding stays put, so enlarged text leaves the photo its room. */\n  --so-viewer-control: max(44px, min(2.75rem, 12vmin)); --so-viewer-nav-gap: 1.25rem; --so-viewer-figure-gap: 0.75rem;\n  width: 100%; max-width: none; height: 100%; height: 100dvh; max-height: none; margin: 0; padding: min(0.75rem, 12px);\n  border: 0; background: rgb(12 12 14 / 0.94); color: #f4f4f5; font-family: var(--so-font-body);\n}\n/* One column no wider than the screen: nothing inside can widen the viewer and make it pan sideways. */\n.so-viewer[open] { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; gap: 0.5rem; }\n.so-viewer::backdrop { background: rgb(0 0 0 / 0.5); }\n.so-viewer__close, .so-viewer__step {\n  display: grid; place-items: center; width: var(--so-viewer-control); height: var(--so-viewer-control); padding: 0; border: 0; border-radius: 50%;\n  background: rgb(255 255 255 / 0.12); color: inherit; cursor: pointer;\n}\n.so-viewer__close { justify-self: end; }\n.so-viewer__close:hover, .so-viewer__step:hover { background: rgb(255 255 255 / 0.24); }\n.so-viewer svg { width: min(1.4rem, 28px); height: min(1.4rem, 28px); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }\n.so-viewer :focus-visible { outline-color: #fff; }\n/* The caption takes at most half the figure and scrolls within it, so a long caption never squeezes the photo away. */\n.so-viewer__figure {\n  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) fit-content(max(0px, 50% - var(--so-viewer-figure-gap)));\n  place-items: center; gap: var(--so-viewer-figure-gap); min-height: 0;\n}\n.so-viewer__img { width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; }\n.so-viewer__caption { align-self: stretch; max-width: min(60ch, 100%); max-height: 25vh; overflow-y: auto; text-align: center; font-size: 0.95rem; line-height: 1.5; color: rgb(244 244 245 / 0.86); }\n.so-viewer__caption:focus-visible { outline-offset: 2px; }\n.so-viewer__nav { display: flex; align-items: center; justify-content: center; gap: var(--so-viewer-nav-gap); }\n.so-viewer__step { flex: none; }\n/* Previous sits at the start of the row: right to left, its arrow and Next's point the other way. */\n.so-viewer__step:dir(rtl) svg { transform: scaleX(-1); }\n.so-viewer__count { min-width: clamp(0px, calc(100% - 2 * (var(--so-viewer-control) + var(--so-viewer-nav-gap))), 4.5em); text-align: center; font-size: 0.9rem; font-variant-numeric: tabular-nums; }\n@media (min-width: 768px) { .so-viewer { padding: min(1.5rem, 24px); } }\n\n/* A carousel's count of the slides showing, and its Previous and Next buttons, in the colours of the ground they sit on. */\n.so-carousel__status { font-size: var(--so-text-small-size); line-height: var(--so-text-small-line-height); }\n.so-carousel__step {\n  display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; border-radius: 50%;\n  border: 1px solid color-mix(in srgb, currentColor 28%, transparent); background: none; color: var(--so-surface-ink, currentColor);\n  transition: border-color 160ms ease, background-color 160ms ease;\n}\n.so-carousel__step:not([aria-disabled='true']):hover { border-color: currentColor; background: color-mix(in srgb, currentColor 8%, transparent); }\n\n/* A list's category filter: a row of pills above its items, the one chosen filled in. Disabled until the page's script\n   runs, they look the same, so nothing moves when they start working. */\n.so-filter { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-block-end: var(--so-space-lg); }\n.so-filter__pill {\n  display: inline-flex; align-items: center; min-height: 2.5rem; padding: 0.35em 1.1em; border-radius: var(--so-radius-pill);\n  border: 1px solid color-mix(in srgb, currentColor 28%, transparent); background: none; color: inherit; font: inherit;\n  font-size: var(--so-text-small-size); line-height: var(--so-text-small-line-height); cursor: pointer;\n  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease;\n}\n.so-filter__pill:disabled { cursor: default; }\n/* At phone width each pill is a fingertip tall (WCAG 2.5.5's 44 px). */\n@media (max-width: 767.98px) { .so-filter__pill { min-width: 44px; min-height: max(44px, 2.5rem); } }\n.so-filter__pill:not([aria-pressed='true']):not(:disabled):hover { border-color: currentColor; }\n.so-filter__pill[aria-pressed='true'] {\n  border-color: var(--so-surface-ink, var(--so-color-brand)); background: var(--so-surface-ink, var(--so-color-brand)); color: var(--so-surface-ink-text, var(--so-color-on-brand));\n}\n\n.so-btn {\n  display: inline-flex; align-items: center; justify-content: center; gap: 0.5em;\n  min-height: 46px; padding: 0.7em 1.35em;\n  border: 1px solid transparent; border-radius: var(--so-radius-button);\n  /* Site styles > Buttons: the label's type, and with its size the padding, which is in em. */\n  font-family: var(--so-text-button-family); font-size: var(--so-text-button-size); font-weight: var(--so-text-button-weight);\n  line-height: var(--so-text-button-line-height); letter-spacing: var(--so-text-button-tracking); text-transform: var(--so-text-button-transform);\n  text-align: center; text-decoration: none; cursor: pointer;\n  background: var(--so-btn-bg, transparent); color: var(--so-btn-fg, currentColor);\n  /* Tone changes settle quickly and decelerate; a press (below) is quicker still. */\n  transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1), border-color 150ms cubic-bezier(0.2, 0, 0, 1), transform 150ms cubic-bezier(0.2, 0, 0, 1), box-shadow 150ms cubic-bezier(0.2, 0, 0, 1);\n}\n/* A button is as wide as its label and padding. Left to stretch, a button placed straight into a stack, a section or a\n   grid fills the whole row. Only the width is set, so a parent's centring or end alignment still places it. Zero\n   specificity: any Width the page sets, at any size, wins wherever it sits in the cascade. The header's call to\n   action is left to its own menu layout, which stretches it across the phone menu. */\n:where(.so-btn:not(.so-header__cta)) { width: fit-content; }\n/* Colours come from --so-btn-bg / --so-btn-fg, which the generator sets wherever a button's colours are styled\n   (resetting --so-btn-bg-hover), so the hover state follows the colour actually shown. */\n:is(a, button).so-btn:active { transform: scale(0.98); transition-duration: 80ms; }\n/* Pressing still answers with its colour, without the movement. */\n@media (prefers-reduced-motion: reduce) { :is(a, button).so-btn:active { transform: none; } }\n.so-btn--primary {\n  --so-btn-bg: var(--so-surface-ink, var(--so-color-brand)); --so-btn-fg: var(--so-surface-ink-text, var(--so-color-on-brand));\n  --so-btn-bg-hover: var(--so-surface-ink-hover, var(--so-color-brand-strong)); box-shadow: var(--so-shadow-sm);\n}\n:is(a, button).so-btn--primary:hover { background: var(--so-btn-bg-hover, color-mix(in srgb, var(--so-btn-bg) 84%, #000)); }\n/* Strong enough to read as the button's edge (about 3:1 against the page), quieter than the label. */\n.so-btn--secondary { border-color: color-mix(in srgb, currentColor 52%, transparent); }\n/* The whole button the pointer is over takes a faint tint, so the hover shows the surface a click lands on. */\n:is(a, button).so-btn--secondary:hover { border-color: currentColor; background: color-mix(in srgb, currentColor 6%, var(--so-btn-bg, transparent)); }\n.so-btn--text { min-height: 0; padding: 0.2em 0; border-radius: 0; --so-btn-fg: var(--so-surface-ink, var(--so-color-brand)); background: none; }\n/* Laid out inline rather than as a flex row, so a label that wraps keeps its arrow on its last word instead of\n   leaving it at the far edge; the arrow's nudge is a relative offset, which moves it without moving anything else. */\n.so-btn--text:not(:has(.so-link__icon)) { display: inline-block; text-align: start; }\n.so-btn--text::after { content: '→'; content: '→' / ''; position: relative; inset-inline-start: 0; margin-inline-start: 0.4em; transition: inset-inline-start 150ms cubic-bezier(0.2, 0, 0, 1); }\n:is(a, button).so-btn--text:hover::after { inset-inline-start: 3px; }\n/* Right to left, the arrow points the way the text runs and moves that way. */\n.so-btn--text:dir(rtl)::after { content: '←'; content: '←' / ''; }\n.so-btn--light { --so-btn-bg: var(--so-color-on-brand); --so-btn-fg: var(--so-color-brand-strong); --so-btn-bg-hover: color-mix(in srgb, var(--so-color-on-brand) 88%, var(--so-color-brand)); }\n:is(a, button).so-btn--light:hover { background: var(--so-btn-bg-hover, color-mix(in srgb, var(--so-btn-bg) 88%, var(--so-btn-fg))); }\n/* The tab chosen, or a choice that is on, is marked by more than its state: its border, an inner ring on a filled\n   button, a heavier underline on a text button or link. After the buttons' own rules, which they\n   would otherwise lose to; a component's own styles for it still win. */\n.so-btn--secondary:where([aria-selected='true'], [aria-pressed='true']) { border-color: currentColor; background: color-mix(in srgb, currentColor 10%, var(--so-btn-bg, transparent)); }\n:is(.so-btn--primary, .so-btn--light):where([aria-selected='true'], [aria-pressed='true']) { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--so-btn-fg, currentColor) 72%, transparent); }\n:is(.so-btn--text, .so-link, .so-plain-link):where([aria-selected='true'], [aria-pressed='true']) { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }\n\n.so-img { width: 100%; height: auto; object-fit: cover; }\n.so-img--placeholder {\n  display: grid; place-items: center; width: 100%; min-height: 160px; aspect-ratio: 4 / 3;\n  background:\n    radial-gradient(120% 80% at 20% 10%, color-mix(in srgb, var(--so-color-brand) 18%, transparent), transparent 60%),\n    radial-gradient(90% 70% at 90% 100%, color-mix(in srgb, var(--so-color-accent) 22%, transparent), transparent 60%),\n    var(--so-color-surface-alt);\n  color: color-mix(in srgb, var(--so-color-text) 40%, transparent);\n}\n.so-img--placeholder svg { width: 36px; height: 36px; opacity: 0.55; }\n\n.so-icon { width: 1.25em; height: 1.25em; flex: none; }\n.so-divider { border: 0; border-top: 1px solid var(--so-color-border); margin: 0; width: 100%; }\n\n.so-rich--check, .so-rich--bullet { display: grid; gap: 0.65em; }\n.so-rich--check > * + *, .so-rich--bullet > * + * { margin-top: 0; }\n.so-rich--check li { position: relative; padding-inline-start: 1.75em; }\n.so-rich--check li::before {\n  content: ''; position: absolute; inset-inline-start: 0; top: 0.32em; width: 1.05em; height: 1.05em; border-radius: 50%;\n  background: color-mix(in srgb, var(--so-surface-ink, var(--so-color-brand)) 14%, transparent);\n  -webkit-mask: none;\n}\n.so-rich--check li::after {\n  content: ''; position: absolute; inset-inline-start: 0.33em; top: 0.52em; width: 0.38em; height: 0.6em;\n  border: solid var(--so-surface-ink, var(--so-color-brand)); border-width: 0 2px 2px 0; transform: rotate(45deg);\n}\n.so-rich--bullet li { position: relative; padding-inline-start: 1.25em; }\n.so-rich--bullet li::before { content: ''; position: absolute; inset-inline-start: 0.2em; top: 0.7em; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.6; }\n\ndetails > summary { list-style: none; cursor: pointer; }\ndetails > summary::-webkit-details-marker { display: none; }\ndetails > summary .so-icon { transition: transform 200ms ease; }\ndetails[open] > summary .so-icon { transform: rotate(45deg); }\n\n.so-visually-hidden { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }\n\n.so-container { width: 100%; max-width: calc(var(--so-container-content) + 2 * var(--so-container-gutter)); margin-inline: auto; padding-inline: var(--so-container-gutter); }\n\n/* Where scripts never run, a component's tabs would do nothing. The generator then shows every tab's panel (its rules\n   hide them only under <html class=\"so-js\">, which a script of the page's own sets), laid out as printed, and the tabs\n   are left out. */\n@media not print {\n  :root:not(.so-js) .so-tablist:not(#so-print) { display: none !important; }\n  :root:not(.so-js) [role='tabpanel'][data-tab-label]:not([data-tab-label=''])::before {\n    content: attr(data-tab-label); display: block; grid-column: 1 / -1; flex-basis: 100%;\n    margin-block-end: 0.5em; font-weight: 600;\n  }\n  :root:not(.so-js) [role='tabpanel'] + [role='tabpanel'] { margin-block-start: 1.5em; }\n}\n\n/* Printed, a page is a handout. */\n@media print {\n  /* Colours print as designed. Without their backgrounds, light text on a dark band (the footer, a dark section,\n     a button) would print pale grey on white. */\n  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }\n  /* Every disclosure prints its content without being opened, so the questions a visitor opened are still the\n     ones open after printing, or after cancelling the print dialog. */\n  details::details-content { content-visibility: visible; display: block; }\n  /* The FAQ's open/close icon, in any copy of it (whose classes start differently). An icon of an author's own\n     that tells something stays. */\n  details > summary :is([class$='__toggle-icon'], [class*='__toggle-icon ']) { display: none; }\n  /* Controls and ways around the site that only work on screen: submit and reset buttons (a button whose label is\n     content, such as an address it copies, stays), the skip link, the menu button and phone menu, the header's search\n     link, an entry's links to the entries beside it, and the contact form's actions and service messages. Components'\n     own (scoped) styles show some of them, hence !important, and a placement's styles for a code component are\n     important too, hence the weight of an id no element has (\":not(#so-print)\"). */\n  :is(:is(button, input):is([type='submit'], [type='reset']), form button:not([type]),\n  .so-skip-link, .so-header__menu, .so-header__toggle, .so-header__nav, .so-header__search, .so-entry-nav, .so-form__actions, .so-form__messages, .so-form__trap, .so-viewer):not(#so-print) { display: none !important; }\n  .so-action--image::after { display: none; }\n  .so-header:not(#so-print) { position: static !important; }\n  /* A component's tabs print every panel (the generated rule hiding the others applies on screen only), each under\n     its tab's label, so the row of tabs is left out. A group of buttons prints, since its labels may say what the\n     page does not, unless its component leaves it out (Pricing's billing switch: the price printed names its period). */\n  .so-tablist:not(#so-print) { display: none !important; }\n  [role='tabpanel'][data-tab-label]:not([data-tab-label=''])::before {\n    content: attr(data-tab-label); display: block; grid-column: 1 / -1; flex-basis: 100%;\n    margin-block-end: 0.5em; font-weight: 600;\n  }\n  [role='tabpanel'] + [role='tabpanel'] { margin-block-start: 1.5em; }\n  /* Where the sheet has room: a heading, or a section's heading group (eyebrow, heading and lead, in any copy of\n     the section), stays with what follows it, and short units (a plan, a contact method, a question and its\n     answer, a gallery image and its caption, the contact form) stay whole. */\n  h1, h2, h3, h4, h5, h6, summary, :is([class$='__intro'], [class*='__intro ']) { break-after: avoid; break-inside: avoid; }\n  li, details, figure, .so-form__inner, .so-form__form, .so-form__field { break-inside: avoid; }\n}\n\n/* A group of choice buttons (Pricing's billing switch) is one segmented control: inside the group's own track its\n   secondary buttons drop their resting edge, so the track is the one outline, and the one that is on is filled like a\n   primary button in the ground's colours (the selected state is the brand colour's job), on hover too. An edge still\n   arrives under the pointer on the others. */\n.so-choice-group > .so-btn--secondary { border-color: transparent; }\n.so-choice-group > .so-btn--secondary[aria-pressed='true'] {\n  --so-btn-bg: var(--so-surface-ink, var(--so-color-brand)); --so-btn-fg: var(--so-surface-ink-text, var(--so-color-on-brand));\n  border-color: transparent; background: var(--so-btn-bg); color: var(--so-btn-fg);\n}\n\n/* Rich text's rhythm (from PageSugar's rich-text display, with the Text section): a heading inside the text takes\n   more space above than below, so it belongs to what follows it rather than to what came before. Kept apart from the\n   shared rules above, which it only adjusts. */\n.so-rich > * + :is(h2, h3, h4) { margin-top: 2em; }\n.so-rich > :is(h2, h3, h4) + * { margin-top: 0.75em; }\n/* Japanese prose, like its headings, breaks between phrases where the browser can find them. */\n:lang(ja) .so-rich :is(p, li, blockquote) { word-break: auto-phrase; }\n\n/* A row of tabs that look like links (from PageSugar's content tabs, with the Tabbed showcase). Each tab is padded by\n   the small space on both sides, and a 2px bar spans its label at its foot, where a component sets the row's hairline.\n   The tab chosen takes the ground's ink (whatever quieter tone its component rests it in) and its bar in the brand\n   colour, or the ground's ink on dark and brand grounds, so it is marked by more than colour; under the pointer the\n   others take the ink and a faint bar, and darker while pressed, instead of an underline, so nothing moves. The focus\n   ring sits inside the tab, clear of the bar, where a row that scrolls sideways cannot clip it. */\n.so-tablist > .so-plain-link[role='tab'] { position: relative; padding-inline: var(--so-space-xs); text-decoration: none; }\n.so-tablist > .so-plain-link[role='tab']::after {\n  content: ''; position: absolute; inset-inline: var(--so-space-xs); inset-block-end: 0; border-block-end: 2px solid transparent;\n  pointer-events: none; transition: border-color 150ms cubic-bezier(0.2, 0, 0, 1);\n}\n@media (hover: hover) {\n  .so-tablist > .so-plain-link[role='tab']:hover { color: inherit; }\n  .so-tablist > .so-plain-link[role='tab']:hover::after { border-color: color-mix(in srgb, currentColor 22%, transparent); }\n}\n.so-tablist > .so-plain-link[role='tab']:active::after { border-color: color-mix(in srgb, currentColor 40%, transparent); transition-duration: 80ms; }\n.so-tablist > .so-plain-link[role='tab'][aria-selected='true'] { color: inherit; text-decoration: none; }\n.so-tablist > .so-plain-link[role='tab'][aria-selected='true']::after { border-color: var(--so-surface-ink, var(--so-color-brand)); }\n.so-tablist > .so-plain-link[role='tab'][aria-selected='true']:active::after { border-color: var(--so-surface-ink-hover, var(--so-color-brand-strong)); }\n.so-tablist > .so-plain-link[role='tab']:focus-visible { outline-offset: -4px; }\n/* With forced colours every bar and fill takes the same system colour, so the chosen tab and the choice that is on\n   are marked by shape instead (#1911): only the chosen tab keeps its bar, and the choice that is on gains one inside\n   its foot, clear of the focus ring outside it. */\n@media (forced-colors: active) {\n  .so-tablist > .so-plain-link[role='tab']:not([aria-selected='true'])::after { display: none; }\n  .so-tablist > .so-plain-link[role='tab'][aria-selected='true']::after,\n  .so-tablist > .so-plain-link[role='tab'][aria-selected='true']:active::after { border-block-end-color: CanvasText; }\n  .so-choice-group > .so-btn--secondary[aria-pressed='true'] { position: relative; }\n  .so-choice-group > .so-btn--secondary[aria-pressed='true']::after {\n    content: ''; position: absolute; inset-inline: 25%; inset-block-end: 4px; border-block-end: 2px solid ButtonText; pointer-events: none;\n  }\n}\n\n/* Two neighbouring sections on the same tone read as one band (from PageSugar's section wrapper, with the Section\n   component): the second drops its top padding, so the space between their content is one section's padding rather\n   than two. A jump to the second stops a little further below the sticky header, since its heading now sits at its\n   top edge. Neighbours on different tones, a section whose ground or padding the page has restyled, and one whose\n   author chose its spacing, keep both paddings. */\nsection.so-section:not([class*='so-o-'], .cta):is([class$='--tone-default'], [class*='--tone-default ']):not(:is([class$='--spacing-none'], [class*='--spacing-none '])) + section.so-section:not([class*='so-o-'], .cta):is([class$='--tone-default'], [class*='--tone-default ']):not(:is([class*='--spacing-']:not(:is([class$='--spacing-default'], [class*='--spacing-default '])), [class*='--height-']:not(:is([class$='--height-default'], [class*='--height-default '])))),\nsection.so-section:not([class*='so-o-'], .cta):is([class$='--tone-muted'], [class*='--tone-muted ']):not(:is([class$='--spacing-none'], [class*='--spacing-none '])) + section.so-section:not([class*='so-o-'], .cta):is([class$='--tone-muted'], [class*='--tone-muted ']):not(:is([class*='--spacing-']:not(:is([class$='--spacing-default'], [class*='--spacing-default '])), [class*='--height-']:not(:is([class$='--height-default'], [class*='--height-default '])))),\nsection.so-section:not([class*='so-o-'], .cta):is([class$='--tone-inverse'], [class*='--tone-inverse ']):not(:is([class$='--spacing-none'], [class*='--spacing-none '])) + section.so-section:not([class*='so-o-'], .cta):is([class$='--tone-inverse'], [class*='--tone-inverse ']):not(:is([class*='--spacing-']:not(:is([class$='--spacing-default'], [class*='--spacing-default '])), [class*='--height-']:not(:is([class$='--height-default'], [class*='--height-default '])))),\nsection.so-section:not([class*='so-o-'], .cta):is([class$='--tone-brand'], [class*='--tone-brand ']):not(:is([class$='--spacing-none'], [class*='--spacing-none '])) + section.so-section:not([class*='so-o-'], .cta):is([class$='--tone-brand'], [class*='--tone-brand ']):not(:is([class*='--spacing-']:not(:is([class$='--spacing-default'], [class*='--spacing-default '])), [class*='--height-']:not(:is([class$='--height-default'], [class*='--height-default '])))) { padding-block-start: 0; scroll-margin-top: calc(var(--so-header-offset, 4.5rem) + 2rem); }\n",
+	"baseCss": "/* Foundation theme base styles */\n*, *::before, *::after { box-sizing: border-box; }\nhtml { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-behavior: smooth; }\n/* A placement's styles for a code component are important; \":not(#so-motion)\" (an id no element has) gives the\n   reduced-motion rule an id's weight, so it still wins over them. */\n@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } :not(#so-motion), :not(#so-motion)::before, :not(#so-motion)::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; } }\nbody {\n  margin: 0;\n  background: var(--so-color-background);\n  color: var(--so-color-text);\n  font-family: var(--so-font-body);\n  font-size: var(--so-text-body-size);\n  line-height: var(--so-text-body-line-height);\n  /* A word wider than its box (a display heading or an email address at a visitor's enlarged text size) breaks\n     instead of pushing the page sideways. Unlike break-word, anywhere also lets flex and fit-content boxes\n     shrink below that word. Text that fits wraps exactly as before. */\n  overflow-wrap: anywhere;\n  -webkit-font-smoothing: antialiased;\n  -moz-osx-font-smoothing: grayscale;\n  text-rendering: optimizeLegibility;\n}\nh1, h2, h3, h4, h5, h6, p, figure, blockquote, dl, dd { margin: 0; }\n/* A word too long for its line (a German compound in a display heading) hyphenates where the page's language allows,\n   in browsers with a dictionary for it. Only words of 12 letters or more, at least 5 from either end, so a shorter\n   word still moves to the next line whole; the body's overflow-wrap stays the last resort. */\nh1, h2, h3, h4, h5, h6 { font-weight: inherit; font-size: inherit; text-wrap: balance; hyphens: auto; hyphenate-limit-chars: 12 5 5; }\n/* Narrow boxes that hold a word or two, a submenu link or a table cell, hyphenate long words on the same terms. */\nnav, th, td { hyphens: auto; hyphenate-limit-chars: 12 5 5; }\n/* WebKit (the only engine with the prefixed hyphenation limits) breaks at a word's first hyphenation point even when\n   the letters before it are wider than the line, and never wraps those letters, so at an enlarged text size a heading\n   ran past the page's edge. Its headings, navigation and table cells wrap long words by the body's overflow-wrap alone. */\n@supports (-webkit-hyphenate-limit-before: 5) {\n  h1, h2, h3, h4, h5, h6 { -webkit-hyphens: manual; hyphens: manual; }\n  nav, th, td { -webkit-hyphens: manual; hyphens: manual; }\n}\np { text-wrap: pretty; }\n/* What a component's own state hides (a tab's panel while another is chosen, a step that is not open, the other\n   billing period), while scripts run: without them its buttons do nothing, so everything shows. Hidden on screen\n   only, so printing shows each panel; an id no element has (#so-print) outweighs a placement's own styles. */\n@media not print { .so-js .so-state-off:not(#so-print) { display: none !important; } }\n.so-js .so-choice-off:not(#so-print) { display: none !important; }\n/* Arabic, Hebrew and other right-to-left scripts join their letters: tracking pulls them apart and capitals mean\n   nothing, so every text style drops both. Chinese, Japanese and Korean take no Latin tracking either, and their\n   eyebrows step up a size, since those glyphs are small at 12px. Set on the text tokens, so every component follows. */\n:root:is(:dir(rtl), :lang(zh), :lang(ja), :lang(ko)) {\n  --so-text-display-tracking: 0; --so-text-h1-tracking: 0; --so-text-h2-tracking: 0; --so-text-h3-tracking: 0; --so-text-lead-tracking: 0; --so-text-body-tracking: 0; --so-text-small-tracking: 0; --so-text-eyebrow-tracking: 0; --so-text-stat-tracking: 0;\n}\n:root:dir(rtl) { --so-text-display-transform: none; --so-text-h1-transform: none; --so-text-h2-transform: none; --so-text-h3-transform: none; --so-text-lead-transform: none; --so-text-body-transform: none; --so-text-small-transform: none; --so-text-eyebrow-transform: none; --so-text-stat-transform: none; }\n:root:is(:dir(rtl), :lang(zh), :lang(ja), :lang(ko)) { --so-text-eyebrow-size: 0.8125rem; }\n/* Headings in Chinese, Japanese and Korean break only where a line may; Korean keeps its words whole. */\n:is(:lang(zh), :lang(ja), :lang(ko)) :is(h1, h2, h3, h4, h5, h6) { line-break: strict; }\n:lang(ko) :is(h1, h2, h3, h4, h5, h6, p) { word-break: keep-all; }\n/* Arabic letterforms run taller and deeper than Latin, and CJK text reads better a little looser: reading text\n   opens its leading for both. */\n:root:is(:lang(ar), :lang(fa), :lang(ur)) { --so-text-body-line-height: 1.8; --so-text-lead-line-height: 1.8; }\n:root:is(:lang(zh), :lang(ja), :lang(ko)) { --so-text-body-line-height: 1.75; --so-text-lead-line-height: 1.75; }\n:is(:lang(zh), :lang(ja), :lang(ko)) p { line-break: strict; }\n/* Japanese headings break between phrases where the browser can find them, so a particle never starts a line. */\n:lang(ja) :is(h1, h2, h3, h4, h5, h6) { word-break: auto-phrase; }\nul, ol { margin: 0; padding: 0; list-style: none; }\nimg, svg { display: block; max-width: 100%; }\na { color: inherit; }\n/* A phone number or email address keeps its own order inside right-to-left text: what the link says decides which\n   way it runs, so \"+1 555 0134\" reads left to right while an Arabic \"Call us\" still reads right to left. */\na:is([href^='tel:' i], [href^='mailto:' i]) { unicode-bidi: plaintext; }\naddress, cite { font-style: normal; }\n/* Jump links land 1rem below the sticky site header instead of under it. The header publishes the height it\n   occupies (0 when it does not stick); before it has, the default assumes one 72px row. */\n[id] { scroll-margin-top: calc(var(--so-header-offset, 4.5rem) + 1rem); }\n/* So does whatever takes focus, even when it is already on screen behind the header. The header's own controls are\n   left out, so moving through them never moves the page (which is why this is a margin on the target: scroll\n   padding on the page would move it for them too), and so is a dialog's content, which the header never covers. */\n:where(:focus:not(.so-header *, dialog *)) { scroll-margin-top: calc(var(--so-header-offset, 4.5rem) + 1rem); }\n/* Dark and brand sections set the colours drawn on them (--so-surface-ink and its pair); elsewhere the theme's own apply. */\n:where(\n  [class*='--tone-'], .so-surface,\n  .so-form, .so-overlay\n) { --so-surface-ink: initial; --so-surface-ink-text: initial; --so-surface-ink-hover: initial; --so-table-pin-fill: initial; }\n:where(:is([class$='--tone-muted'], [class*='--tone-muted '])) { --so-table-pin-fill: var(--so-color-surface-alt); }\n:where(:is([class$='--tone-inverse'], [class*='--tone-inverse '])) {\n  --so-surface-ink: var(--so-color-on-inverse);\n  --so-surface-ink-text: var(--so-color-inverse);\n  --so-surface-ink-hover: color-mix(in srgb, var(--so-color-on-inverse) 88%, var(--so-color-inverse));\n  --so-table-pin-fill: var(--so-color-inverse);\n}\n:where(:is([class$='--tone-brand'], [class*='--tone-brand '])) {\n  --so-surface-ink: var(--so-color-on-brand);\n  --so-surface-ink-text: var(--so-color-brand-strong);\n  --so-surface-ink-hover: color-mix(in srgb, var(--so-color-on-brand) 88%, var(--so-color-brand));\n  --so-table-pin-fill: var(--so-color-brand);\n}\n:focus-visible { outline: 2px solid var(--so-surface-ink, var(--so-color-focus)); outline-offset: 3px; border-radius: 4px; }\n::selection { background: color-mix(in srgb, var(--so-color-brand) 22%, transparent); }\n\n/* Moved up by its own height, so it stays out of sight at any text size until it is focused. */\n.so-skip-link { position: absolute; inset-inline-start: 12px; top: 12px; transform: translateY(calc(-100% - 24px)); z-index: 100; padding: 10px 16px; border-radius: var(--so-radius-sm); background: var(--so-color-text); color: var(--so-color-background); text-decoration: none; }\n.so-skip-link:focus { transform: none; }\n\n.so-rich > * + * { margin-top: 1em; }\n/* Inline links take the surrounding text colour, so they stay readable on every section tone. */\n.so-rich a { color: inherit; text-decoration: underline; text-decoration-thickness: max(1px, 0.0625em); text-underline-offset: 0.2em; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); transition: text-decoration-color 150ms cubic-bezier(0.2, 0, 0, 1); }\n.so-rich a:hover { text-decoration-color: currentColor; text-decoration-thickness: max(2px, 0.125em); }\n.so-rich h3 { font-family: var(--so-text-h3-family); font-size: var(--so-text-h3-size); line-height: var(--so-text-h3-line-height); font-weight: var(--so-text-h3-weight); letter-spacing: var(--so-text-h3-tracking); }\n.so-rich h4 { font-size: 1.05em; font-weight: 600; }\n.so-rich blockquote { padding-inline-start: 1em; border-inline-start: 3px solid color-mix(in srgb, currentColor 28%, transparent); }\n.so-rich--number { padding-inline-start: 1.5em; list-style: decimal; display: grid; gap: 0.65em; }\n.so-rich--number > * + * { margin-top: 0; }\n\n.so-link { color: var(--so-surface-ink, var(--so-color-brand)); background: var(--so-btn-bg, none); text-decoration: underline; text-decoration-thickness: max(1px, 0.0625em); text-underline-offset: 0.2em; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); transition: text-decoration-color 150ms cubic-bezier(0.2, 0, 0, 1); }\n/* A text link answers the pointer with a fuller, thicker underline, scaled with the text it sits in. */\n:is(a, button).so-link:hover { text-decoration-color: currentColor; text-decoration-thickness: max(2px, 0.125em); }\n\n.so-plain-link { background: var(--so-btn-bg, none); text-decoration: none; }\n.so-plain-link:hover { text-decoration: underline; text-underline-offset: 3px; }\n/* A button that changes what a component shows (a tab, a disclosure) while looking like a link. */\n:where(button:is(.so-link, .so-plain-link)) { padding: 0; border: 0; font: inherit; text-align: inherit; cursor: pointer; }\n:where(button.so-plain-link) { color: inherit; }\n/* A link's icon beside its label. Buttons space it with their own gap; text links (and a link left without a\n   destination, shown as plain text) sit it on the line with a margin. */\n:not(.so-btn) > .so-link__icon { display: inline-block; vertical-align: -0.18em; }\n:not(.so-btn) > .so-link__icon--start { margin-inline-end: 0.35em; }\n:not(.so-btn) > .so-link__icon--end { margin-inline-start: 0.35em; }\n/* A whole card as one link: it keeps the card's own layout and colours (any rule on the card wins). */\n:where(.so-card-link) { display: block; color: inherit; text-decoration: none; }\n/* A thumbnail that opens full size (a gallery photo): a badge in its corner says so, on touch screens too. */\n.so-action--image { position: relative; cursor: zoom-in; }\n.so-action--image::after {\n  content: ''; position: absolute; inset-block-start: 0.6rem; inset-inline-end: 0.6rem; width: 2.25rem; height: 2.25rem; border-radius: 50%;\n  background: rgb(15 15 18 / 0.6) url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7'/%3E%3C/svg%3E\") center / 1.05rem no-repeat;\n  pointer-events: none; transition: background-color 160ms ease;\n}\n.so-action--image:hover::after { background-color: rgb(15 15 18 / 0.82); }\n\n/* A component's dialog or drawer (where each one sits is the generated components stylesheet's): the page's own\n   colours and type on a raised surface over a dimmed page, whatever section it sits in (see SURFACES). A drawer runs to\n   the screen's edge, so only a dialog is rounded. A component's own styles for it win. */\n.so-overlay {\n  padding: var(--so-space-lg); border: 0; border-radius: var(--so-radius-md);\n  background: var(--so-color-background); color: var(--so-color-text); box-shadow: var(--so-shadow-lg);\n}\n.so-overlay:where(.so-overlay--drawer-start, .so-overlay--drawer-end, .so-overlay--drawer-bottom) { border-radius: 0; }\n.so-overlay::backdrop { background: rgb(12 12 14 / 0.55); }\n\n/* The full-size image viewer: the whole screen, the image as large as it fits, and Close and the arrows in easy reach.\n   The page behind it does not scroll while it is open. */\nhtml:has(.so-viewer[open]) { overflow: hidden; }\n.so-viewer {\n  /* Close and the arrows keep a 44 px target but stop growing with the visitor's text size once the screen is small,\n     and the padding stays put, so enlarged text leaves the photo its room. */\n  --so-viewer-control: max(44px, min(2.75rem, 12vmin)); --so-viewer-nav-gap: 1.25rem; --so-viewer-figure-gap: 0.75rem;\n  width: 100%; max-width: none; height: 100%; height: 100dvh; max-height: none; margin: 0; padding: min(0.75rem, 12px);\n  border: 0; background: rgb(12 12 14 / 0.94); color: #f4f4f5; font-family: var(--so-font-body);\n}\n/* One column no wider than the screen: nothing inside can widen the viewer and make it pan sideways. */\n.so-viewer[open] { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; gap: 0.5rem; }\n.so-viewer::backdrop { background: rgb(0 0 0 / 0.5); }\n.so-viewer__close, .so-viewer__step {\n  display: grid; place-items: center; width: var(--so-viewer-control); height: var(--so-viewer-control); padding: 0; border: 0; border-radius: 50%;\n  background: rgb(255 255 255 / 0.12); color: inherit; cursor: pointer;\n}\n.so-viewer__close { justify-self: end; }\n.so-viewer__close:hover, .so-viewer__step:hover { background: rgb(255 255 255 / 0.24); }\n.so-viewer svg { width: min(1.4rem, 28px); height: min(1.4rem, 28px); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }\n.so-viewer :focus-visible { outline-color: #fff; }\n/* The caption takes at most half the figure and scrolls within it, so a long caption never squeezes the photo away. */\n.so-viewer__figure {\n  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) fit-content(max(0px, 50% - var(--so-viewer-figure-gap)));\n  place-items: center; gap: var(--so-viewer-figure-gap); min-height: 0;\n}\n.so-viewer__img { width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; }\n.so-viewer__caption { align-self: stretch; max-width: min(60ch, 100%); max-height: 25vh; overflow-y: auto; text-align: center; font-size: 0.95rem; line-height: 1.5; color: rgb(244 244 245 / 0.86); }\n.so-viewer__caption:focus-visible { outline-offset: 2px; }\n.so-viewer__nav { display: flex; align-items: center; justify-content: center; gap: var(--so-viewer-nav-gap); }\n.so-viewer__step { flex: none; }\n/* Previous sits at the start of the row: right to left, its arrow and Next's point the other way. */\n.so-viewer__step:dir(rtl) svg { transform: scaleX(-1); }\n.so-viewer__count { min-width: clamp(0px, calc(100% - 2 * (var(--so-viewer-control) + var(--so-viewer-nav-gap))), 4.5em); text-align: center; font-size: 0.9rem; font-variant-numeric: tabular-nums; }\n@media (min-width: 768px) { .so-viewer { padding: min(1.5rem, 24px); } }\n\n/* A carousel's count of the slides showing, and its Previous and Next buttons, in the colours of the ground they sit on. */\n.so-carousel__status { font-size: var(--so-text-small-size); line-height: var(--so-text-small-line-height); }\n.so-carousel__step {\n  display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; border-radius: 50%;\n  border: 1px solid color-mix(in srgb, currentColor 28%, transparent); background: none; color: var(--so-surface-ink, currentColor);\n  transition: border-color 160ms ease, background-color 160ms ease;\n}\n.so-carousel__step:not([aria-disabled='true']):hover { border-color: currentColor; background: color-mix(in srgb, currentColor 8%, transparent); }\n\n/* A list's category filter: a row of pills above its items, the one chosen filled in. Disabled until the page's script\n   runs, they look the same, so nothing moves when they start working. */\n.so-filter { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-block-end: var(--so-space-lg); }\n.so-filter__pill {\n  display: inline-flex; align-items: center; min-height: 2.5rem; padding: 0.35em 1.1em; border-radius: var(--so-radius-pill);\n  border: 1px solid color-mix(in srgb, currentColor 28%, transparent); background: none; color: inherit; font: inherit;\n  font-size: var(--so-text-small-size); line-height: var(--so-text-small-line-height); cursor: pointer;\n  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease;\n}\n.so-filter__pill:disabled { cursor: default; }\n/* At phone width each pill is a fingertip tall (WCAG 2.5.5's 44 px). */\n@media (max-width: 767.98px) { .so-filter__pill { min-width: 44px; min-height: max(44px, 2.5rem); } }\n.so-filter__pill:not([aria-pressed='true']):not(:disabled):hover { border-color: currentColor; }\n.so-filter__pill[aria-pressed='true'] {\n  border-color: var(--so-surface-ink, var(--so-color-brand)); background: var(--so-surface-ink, var(--so-color-brand)); color: var(--so-surface-ink-text, var(--so-color-on-brand));\n}\n\n.so-btn {\n  display: inline-flex; align-items: center; justify-content: center; gap: 0.5em;\n  min-height: 46px; padding: 0.7em 1.35em;\n  border: 1px solid transparent; border-radius: var(--so-radius-button);\n  /* Site styles > Buttons: the label's type, and with its size the padding, which is in em. */\n  font-family: var(--so-text-button-family); font-size: var(--so-text-button-size); font-weight: var(--so-text-button-weight);\n  line-height: var(--so-text-button-line-height); letter-spacing: var(--so-text-button-tracking); text-transform: var(--so-text-button-transform);\n  text-align: center; text-decoration: none; cursor: pointer;\n  background: var(--so-btn-bg, transparent); color: var(--so-btn-fg, currentColor);\n  /* Tone changes settle quickly and decelerate; a press (below) is quicker still. */\n  transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1), border-color 150ms cubic-bezier(0.2, 0, 0, 1), transform 150ms cubic-bezier(0.2, 0, 0, 1), box-shadow 150ms cubic-bezier(0.2, 0, 0, 1);\n}\n/* A button is as wide as its label and padding. Left to stretch, a button placed straight into a stack, a section or a\n   grid fills the whole row. Only the width is set, so a parent's centring or end alignment still places it. Zero\n   specificity: any Width the page sets, at any size, wins wherever it sits in the cascade. The header's call to\n   action is left to its own menu layout, which stretches it across the phone menu. */\n:where(.so-btn:not(.so-header__cta)) { width: fit-content; }\n/* Colours come from --so-btn-bg / --so-btn-fg, which the generator sets wherever a button's colours are styled\n   (resetting --so-btn-bg-hover), so the hover state follows the colour actually shown. */\n:is(a, button).so-btn:active { transform: scale(0.98); transition-duration: 80ms; }\n/* Pressing still answers with its colour, without the movement. */\n@media (prefers-reduced-motion: reduce) { :is(a, button).so-btn:active { transform: none; } }\n.so-btn--primary {\n  --so-btn-bg: var(--so-surface-ink, var(--so-color-brand)); --so-btn-fg: var(--so-surface-ink-text, var(--so-color-on-brand));\n  --so-btn-bg-hover: var(--so-surface-ink-hover, var(--so-color-brand-strong)); box-shadow: var(--so-shadow-sm);\n}\n:is(a, button).so-btn--primary:hover { background: var(--so-btn-bg-hover, color-mix(in srgb, var(--so-btn-bg) 84%, #000)); }\n/* Strong enough to read as the button's edge (about 3:1 against the page), quieter than the label. */\n.so-btn--secondary { border-color: color-mix(in srgb, currentColor 52%, transparent); }\n/* The whole button the pointer is over takes a faint tint, so the hover shows the surface a click lands on. */\n:is(a, button).so-btn--secondary:hover { border-color: currentColor; background: color-mix(in srgb, currentColor 6%, var(--so-btn-bg, transparent)); }\n.so-btn--text { min-height: 0; padding: 0.2em 0; border-radius: 0; --so-btn-fg: var(--so-surface-ink, var(--so-color-brand)); background: none; }\n/* Laid out inline rather than as a flex row, so a label that wraps keeps its arrow on its last word instead of\n   leaving it at the far edge; the arrow's nudge is a relative offset, which moves it without moving anything else. */\n.so-btn--text:not(:has(.so-link__icon)) { display: inline-block; text-align: start; }\n.so-btn--text::after { content: '→'; content: '→' / ''; position: relative; inset-inline-start: 0; margin-inline-start: 0.4em; transition: inset-inline-start 150ms cubic-bezier(0.2, 0, 0, 1); }\n:is(a, button).so-btn--text:hover::after { inset-inline-start: 3px; }\n/* Right to left, the arrow points the way the text runs and moves that way. */\n.so-btn--text:dir(rtl)::after { content: '←'; content: '←' / ''; }\n.so-btn--light { --so-btn-bg: var(--so-color-on-brand); --so-btn-fg: var(--so-color-brand-strong); --so-btn-bg-hover: color-mix(in srgb, var(--so-color-on-brand) 88%, var(--so-color-brand)); }\n:is(a, button).so-btn--light:hover { background: var(--so-btn-bg-hover, color-mix(in srgb, var(--so-btn-bg) 88%, var(--so-btn-fg))); }\n/* The tab chosen, or a choice that is on, is marked by more than its state: its border, an inner ring on a filled\n   button, a heavier underline on a text button or link. After the buttons' own rules, which they\n   would otherwise lose to; a component's own styles for it still win. */\n.so-btn--secondary:where([aria-selected='true'], [aria-pressed='true']) { border-color: currentColor; background: color-mix(in srgb, currentColor 10%, var(--so-btn-bg, transparent)); }\n:is(.so-btn--primary, .so-btn--light):where([aria-selected='true'], [aria-pressed='true']) { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--so-btn-fg, currentColor) 72%, transparent); }\n:is(.so-btn--text, .so-link, .so-plain-link):where([aria-selected='true'], [aria-pressed='true']) { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }\n\n.so-img { width: 100%; height: auto; object-fit: cover; }\n.so-img--placeholder {\n  display: grid; place-items: center; width: 100%; min-height: 160px; aspect-ratio: 4 / 3;\n  background:\n    radial-gradient(120% 80% at 20% 10%, color-mix(in srgb, var(--so-color-brand) 18%, transparent), transparent 60%),\n    radial-gradient(90% 70% at 90% 100%, color-mix(in srgb, var(--so-color-accent) 22%, transparent), transparent 60%),\n    var(--so-color-surface-alt);\n  color: color-mix(in srgb, var(--so-color-text) 40%, transparent);\n}\n.so-img--placeholder svg { width: 36px; height: 36px; opacity: 0.55; }\n\n.so-icon { width: 1.25em; height: 1.25em; flex: none; }\n.so-divider { border: 0; border-top: 1px solid var(--so-color-border); margin: 0; width: 100%; }\n\n.so-rich--check, .so-rich--bullet { display: grid; gap: 0.65em; }\n.so-rich--check > * + *, .so-rich--bullet > * + * { margin-top: 0; }\n.so-rich--check li { position: relative; padding-inline-start: 1.75em; }\n.so-rich--check li::before {\n  content: ''; position: absolute; inset-inline-start: 0; top: 0.32em; width: 1.05em; height: 1.05em; border-radius: 50%;\n  background: color-mix(in srgb, var(--so-surface-ink, var(--so-color-brand)) 14%, transparent);\n  -webkit-mask: none;\n}\n.so-rich--check li::after {\n  content: ''; position: absolute; inset-inline-start: 0.33em; top: 0.52em; width: 0.38em; height: 0.6em;\n  border: solid var(--so-surface-ink, var(--so-color-brand)); border-width: 0 2px 2px 0; transform: rotate(45deg);\n}\n.so-rich--bullet li { position: relative; padding-inline-start: 1.25em; }\n.so-rich--bullet li::before { content: ''; position: absolute; inset-inline-start: 0.2em; top: 0.7em; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.6; }\n\ndetails > summary { list-style: none; cursor: pointer; }\ndetails > summary::-webkit-details-marker { display: none; }\ndetails > summary .so-icon { transition: transform 200ms ease; }\ndetails[open] > summary .so-icon { transform: rotate(45deg); }\n\n.so-visually-hidden { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }\n\n.so-container { width: 100%; max-width: calc(var(--so-container-content) + 2 * var(--so-container-gutter)); margin-inline: auto; padding-inline: var(--so-container-gutter); }\n\n/* Where scripts never run, a component's tabs would do nothing. The generator then shows every tab's panel (its rules\n   hide them only under <html class=\"so-js\">, which a script of the page's own sets), laid out as printed, and the tabs\n   are left out. */\n@media not print {\n  :root:not(.so-js) .so-tablist:not(#so-print) { display: none !important; }\n  :root:not(.so-js) [role='tabpanel'][data-tab-label]:not([data-tab-label=''])::before {\n    content: attr(data-tab-label); display: block; grid-column: 1 / -1; flex-basis: 100%;\n    margin-block-end: 0.5em; font-weight: 600;\n  }\n  :root:not(.so-js) [role='tabpanel'] + [role='tabpanel'] { margin-block-start: 1.5em; }\n}\n\n/* Printed, a page is a handout. */\n@media print {\n  /* Colours print as designed. Without their backgrounds, light text on a dark band (the footer, a dark section,\n     a button) would print pale grey on white. */\n  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }\n  /* Every disclosure prints its content without being opened, so the questions a visitor opened are still the\n     ones open after printing, or after cancelling the print dialog. */\n  details::details-content { content-visibility: visible; display: block; }\n  /* The FAQ's open/close icon, in any copy of it (whose classes start differently). An icon of an author's own\n     that tells something stays. */\n  details > summary :is([class$='__toggle-icon'], [class*='__toggle-icon ']) { display: none; }\n  /* Controls and ways around the site that only work on screen: submit and reset buttons (a button whose label is\n     content, such as an address it copies, stays), the skip link, the menu button and phone menu, the header's search\n     link, an entry's links to the entries beside it, and the contact form's actions and service messages. Components'\n     own (scoped) styles show some of them, hence !important, and a placement's styles for a code component are\n     important too, hence the weight of an id no element has (\":not(#so-print)\"). */\n  :is(:is(button, input):is([type='submit'], [type='reset']), form button:not([type]),\n  .so-skip-link, .so-header__menu, .so-header__toggle, .so-header__nav, .so-header__search, .so-entry-nav, .so-form__actions, .so-form__messages, .so-form__trap, .so-viewer):not(#so-print) { display: none !important; }\n  .so-action--image::after { display: none; }\n  .so-header:not(#so-print) { position: static !important; }\n  /* A component's tabs print every panel (the generated rule hiding the others applies on screen only), each under\n     its tab's label, so the row of tabs is left out. A group of buttons prints, since its labels may say what the\n     page does not, unless its component leaves it out (Pricing's billing switch: the price printed names its period). */\n  .so-tablist:not(#so-print) { display: none !important; }\n  [role='tabpanel'][data-tab-label]:not([data-tab-label=''])::before {\n    content: attr(data-tab-label); display: block; grid-column: 1 / -1; flex-basis: 100%;\n    margin-block-end: 0.5em; font-weight: 600;\n  }\n  [role='tabpanel'] + [role='tabpanel'] { margin-block-start: 1.5em; }\n  /* Where the sheet has room: a heading, or a section's heading group (eyebrow, heading and lead, in any copy of\n     the section), stays with what follows it, and short units (a plan, a contact method, a question and its\n     answer, a gallery image and its caption, the contact form) stay whole. */\n  h1, h2, h3, h4, h5, h6, summary, :is([class$='__intro'], [class*='__intro ']) { break-after: avoid; break-inside: avoid; }\n  li, details, figure, .so-form__inner, .so-form__form, .so-form__field { break-inside: avoid; }\n}\n\n/* A group of choice buttons (Pricing's billing switch) is one segmented control: inside the group's own track its\n   secondary buttons drop their resting edge, so the track is the one outline, and the one that is on is filled like a\n   primary button in the ground's colours (the selected state is the brand colour's job), on hover too. An edge still\n   arrives under the pointer on the others. */\n.so-choice-group > .so-btn--secondary { border-color: transparent; }\n.so-choice-group > .so-btn--secondary[aria-pressed='true'] {\n  --so-btn-bg: var(--so-surface-ink, var(--so-color-brand)); --so-btn-fg: var(--so-surface-ink-text, var(--so-color-on-brand));\n  border-color: transparent; background: var(--so-btn-bg); color: var(--so-btn-fg);\n}\n\n/* Rich text's rhythm (from PageSugar's rich-text display, with the Text section): a heading inside the text takes\n   more space above than below, so it belongs to what follows it rather than to what came before. Kept apart from the\n   shared rules above, which it only adjusts. */\n.so-rich > * + :is(h2, h3, h4) { margin-top: 2em; }\n.so-rich > :is(h2, h3, h4) + * { margin-top: 0.75em; }\n/* Japanese prose, like its headings, breaks between phrases where the browser can find them. */\n:lang(ja) .so-rich :is(p, li, blockquote) { word-break: auto-phrase; }\n\n/* A row of tabs that look like links (from PageSugar's content tabs, with the Tabbed showcase). Each tab is padded by\n   the small space on both sides, and a 2px bar spans its label at its foot, where a component sets the row's hairline.\n   The tab chosen takes the ground's ink (whatever quieter tone its component rests it in) and its bar in the brand\n   colour, or the ground's ink on dark and brand grounds, so it is marked by more than colour; under the pointer the\n   others take the ink and a faint bar, and darker while pressed, instead of an underline, so nothing moves. The focus\n   ring sits inside the tab, clear of the bar, where a row that scrolls sideways cannot clip it. */\n.so-tablist > .so-plain-link[role='tab'] { position: relative; padding-inline: var(--so-space-xs); text-decoration: none; }\n.so-tablist > .so-plain-link[role='tab']::after {\n  content: ''; position: absolute; inset-inline: var(--so-space-xs); inset-block-end: 0; border-block-end: 2px solid transparent;\n  pointer-events: none; transition: border-color 150ms cubic-bezier(0.2, 0, 0, 1);\n}\n@media (hover: hover) {\n  .so-tablist > .so-plain-link[role='tab']:hover { color: inherit; }\n  .so-tablist > .so-plain-link[role='tab']:hover::after { border-color: color-mix(in srgb, currentColor 22%, transparent); }\n}\n.so-tablist > .so-plain-link[role='tab']:active::after { border-color: color-mix(in srgb, currentColor 40%, transparent); transition-duration: 80ms; }\n.so-tablist > .so-plain-link[role='tab'][aria-selected='true'] { color: inherit; text-decoration: none; }\n.so-tablist > .so-plain-link[role='tab'][aria-selected='true']::after { border-color: var(--so-surface-ink, var(--so-color-brand)); }\n.so-tablist > .so-plain-link[role='tab'][aria-selected='true']:active::after { border-color: var(--so-surface-ink-hover, var(--so-color-brand-strong)); }\n.so-tablist > .so-plain-link[role='tab']:focus-visible { outline-offset: -4px; }\n/* With forced colours every bar and fill takes the same system colour, so the chosen tab and the choice that is on\n   are marked by shape instead (#1911): only the chosen tab keeps its bar, and the choice that is on gains one inside\n   its foot, clear of the focus ring outside it. */\n@media (forced-colors: active) {\n  .so-tablist > .so-plain-link[role='tab']:not([aria-selected='true'])::after { display: none; }\n  .so-tablist > .so-plain-link[role='tab'][aria-selected='true']::after,\n  .so-tablist > .so-plain-link[role='tab'][aria-selected='true']:active::after { border-block-end-color: CanvasText; }\n  .so-choice-group > .so-btn--secondary[aria-pressed='true'] { position: relative; }\n  .so-choice-group > .so-btn--secondary[aria-pressed='true']::after {\n    content: ''; position: absolute; inset-inline: 25%; inset-block-end: 4px; border-block-end: 2px solid ButtonText; pointer-events: none;\n  }\n}\n\n/* Two neighbouring sections on the same tone read as one band (from PageSugar's section wrapper, with the Section\n   component): the second drops its top padding, so the space between their content is one section's padding rather\n   than two. A jump to the second stops a little further below the sticky header, since its heading now sits at its\n   top edge. Neighbours on different tones, a section whose ground or padding the page has restyled, and one whose\n   author chose its spacing, keep both paddings. */\nsection.so-section:not([class*='so-o-'], .cta):is([class$='--tone-default'], [class*='--tone-default ']):not(:is([class$='--spacing-none'], [class*='--spacing-none '])) + section.so-section:not([class*='so-o-'], .cta):is([class$='--tone-default'], [class*='--tone-default ']):not(:is([class*='--spacing-']:not(:is([class$='--spacing-default'], [class*='--spacing-default '])), [class*='--height-']:not(:is([class$='--height-default'], [class*='--height-default '])))),\nsection.so-section:not([class*='so-o-'], .cta):is([class$='--tone-muted'], [class*='--tone-muted ']):not(:is([class$='--spacing-none'], [class*='--spacing-none '])) + section.so-section:not([class*='so-o-'], .cta):is([class$='--tone-muted'], [class*='--tone-muted ']):not(:is([class*='--spacing-']:not(:is([class$='--spacing-default'], [class*='--spacing-default '])), [class*='--height-']:not(:is([class$='--height-default'], [class*='--height-default '])))),\nsection.so-section:not([class*='so-o-'], .cta):is([class$='--tone-inverse'], [class*='--tone-inverse ']):not(:is([class$='--spacing-none'], [class*='--spacing-none '])) + section.so-section:not([class*='so-o-'], .cta):is([class$='--tone-inverse'], [class*='--tone-inverse ']):not(:is([class*='--spacing-']:not(:is([class$='--spacing-default'], [class*='--spacing-default '])), [class*='--height-']:not(:is([class$='--height-default'], [class*='--height-default '])))),\nsection.so-section:not([class*='so-o-'], .cta):is([class$='--tone-brand'], [class*='--tone-brand ']):not(:is([class$='--spacing-none'], [class*='--spacing-none '])) + section.so-section:not([class*='so-o-'], .cta):is([class$='--tone-brand'], [class*='--tone-brand ']):not(:is([class*='--spacing-']:not(:is([class$='--spacing-default'], [class*='--spacing-default '])), [class*='--height-']:not(:is([class$='--height-default'], [class*='--height-default '])))) { padding-block-start: 0; scroll-margin-top: calc(var(--so-header-offset, 4.5rem) + 2rem); }\n",
 	"fonts": [
 		{
 			"family": "Inter Variable",
@@ -19485,6 +19485,301 @@
 		},
 		{
 			"schemaVersion": 19,
+			"componentId": "block.table",
+			"contractVersion": 1,
+			"name": "Table",
+			"description": "A table with named columns and an optional caption, such as a price list, a timetable or a comparison, with no heading or section of its own. Every cell keeps its column header, and a wide table scrolls sideways on a phone. A block: it goes inside a column, a grid cell or a component’s slot, or into a design that supplies the heading and spacing around it.",
+			"category": "content",
+			"tags": [
+				"table",
+				"data table",
+				"rows",
+				"columns",
+				"price list",
+				"timetable",
+				"schedule",
+				"comparison",
+				"specifications",
+				"block"
+			],
+			"icon": "table",
+			"properties": {
+				"caption": {
+					"type": "string",
+					"label": "Caption",
+					"default": "",
+					"description": "A short title for the table, shown above it and read out before it. It also names the table’s scrolling area. Leave it empty when a heading beside the table already says what it is."
+				},
+				"table": {
+					"type": "table",
+					"label": "Table",
+					"published": true,
+					"default": {
+						"columns": [
+							{
+								"id": "col_service",
+								"label": "Service"
+							},
+							{
+								"id": "col_time",
+								"label": "Time"
+							},
+							{
+								"id": "col_fee",
+								"label": "Fee",
+								"align": "end"
+							}
+						],
+						"rows": [
+							{
+								"id": "row_1",
+								"cells": {
+									"col_service": [
+										{
+											"text": "Consultation"
+										}
+									],
+									"col_time": [
+										{
+											"text": "Two hours"
+										}
+									],
+									"col_fee": [
+										{
+											"text": "$350"
+										}
+									]
+								}
+							},
+							{
+								"id": "row_2",
+								"cells": {
+									"col_service": [
+										{
+											"text": "Room plan"
+										}
+									],
+									"col_time": [
+										{
+											"text": "One week"
+										}
+									],
+									"col_fee": [
+										{
+											"text": "$1,200"
+										}
+									]
+								}
+							},
+							{
+								"id": "row_3",
+								"cells": {
+									"col_service": [
+										{
+											"text": "Full project"
+										}
+									],
+									"col_time": [
+										{
+											"text": "Eight to twelve weeks"
+										}
+									],
+									"col_fee": [
+										{
+											"text": "From $4,800"
+										}
+									]
+								}
+							}
+						]
+					},
+					"sampleDefault": true
+				},
+				"rowHeaders": {
+					"type": "boolean",
+					"label": "Use the first column as row headings",
+					"default": false
+				}
+			},
+			"parts": {
+				"root": {
+					"nodeId": "root",
+					"label": "Table block",
+					"styleControls": [
+						"background",
+						"color",
+						"border",
+						"radius",
+						"shadow",
+						"paddingBlock",
+						"paddingInline"
+					]
+				},
+				"table": {
+					"nodeId": "table",
+					"label": "Table",
+					"styleControls": [
+						"textStyle",
+						"color",
+						"background",
+						"border"
+					]
+				},
+				"columnHead": {
+					"nodeId": "columnHead",
+					"label": "Column heading",
+					"styleControls": [
+						"textStyle",
+						"color",
+						"background",
+						"border",
+						"paddingBlock",
+						"paddingInline"
+					]
+				},
+				"rowHead": {
+					"nodeId": "rowHead",
+					"label": "Row heading",
+					"styleControls": [
+						"textStyle",
+						"color",
+						"background",
+						"border",
+						"paddingBlock",
+						"paddingInline"
+					]
+				},
+				"cell": {
+					"nodeId": "cell",
+					"label": "Cell",
+					"styleControls": [
+						"textStyle",
+						"color",
+						"background",
+						"border",
+						"paddingBlock",
+						"paddingInline"
+					]
+				}
+			},
+			"variantAxes": {
+				"density": {
+					"label": "Density",
+					"prop": "variant_density",
+					"default": "default",
+					"options": {
+						"default": {
+							"label": "Standard"
+						},
+						"compact": {
+							"label": "Compact"
+						}
+					}
+				}
+			},
+			"examples": [
+				{
+					"description": "A dental practice’s opening hours, each day naming its row",
+					"props": {
+						"caption": "Opening hours",
+						"rowHeaders": true,
+						"table": {
+							"columns": [
+								{
+									"id": "col_day",
+									"label": "Day"
+								},
+								{
+									"id": "col_open",
+									"label": "Opens",
+									"align": "end"
+								},
+								{
+									"id": "col_close",
+									"label": "Closes",
+									"align": "end"
+								}
+							],
+							"rows": [
+								{
+									"id": "row_weekdays",
+									"cells": {
+										"col_day": [
+											{
+												"text": "Monday to Thursday"
+											}
+										],
+										"col_open": [
+											{
+												"text": "8am"
+											}
+										],
+										"col_close": [
+											{
+												"text": "8pm"
+											}
+										]
+									}
+								},
+								{
+									"id": "row_friday",
+									"cells": {
+										"col_day": [
+											{
+												"text": "Friday"
+											}
+										],
+										"col_open": [
+											{
+												"text": "8am"
+											}
+										],
+										"col_close": [
+											{
+												"text": "5pm"
+											}
+										]
+									}
+								},
+								{
+									"id": "row_saturday",
+									"cells": {
+										"col_day": [
+											{
+												"text": "Saturday"
+											}
+										],
+										"col_open": [
+											{
+												"text": "9am"
+											}
+										],
+										"col_close": [
+											{
+												"text": "1pm"
+											}
+										]
+									}
+								}
+							]
+						}
+					}
+				}
+			],
+			"insertAs": "element",
+			"id": "foundation-alt.block.table",
+			"kind": "code",
+			"owner": "theme",
+			"source": "<script>\n\t/**\n\t * Table: a table property drawn by the site's runtime Table, with nothing around it: no heading, band or padding of\n\t * its own, so the column, slot or design it is placed in sets those. Each column's name heads its cells, the first\n\t * column can name each row, and a table wider than its place scrolls sideways inside its own focusable region,\n\t * named by the caption when there is one. Compact tightens the cells for a narrow column or a long list.\n\t *\n\t * The table, its column headings, its row headings and its other cells are parts of their own: their classes go to\n\t * the runtime Table, which gives each to its elements.\n\t */\n\timport SoTable from '../runtime/Table.svelte';\n\n\tlet {\n\t\tcaption = '',\n\t\ttable,\n\t\trowHeaders = false,\n\t\tvariant_density = 'default',\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n</script>\n\n<div class={['table-block', `table-block--density-${variant_density}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<SoTable {table} {caption} {rowHeaders} tableClass={so_o?.table} columnHeadClass={so_o?.columnHead} rowHeadClass={so_o?.rowHead} cellClass={so_o?.cell} />\n</div>\n\n<style>\n\t/* Inside a row, a grid cell or a design's flex column the block may shrink to its place: only the table's own region\n\t   scrolls, never the page. */\n\t.table-block {\n\t\tmin-width: 0;\n\t\tmax-width: 100%;\n\t}\n\t/* Compact: tighter cells, the type and the rules between rows as they were. */\n\t.table-block:where(.table-block--density-compact) {\n\t\t--so-table-cell-padding-block: var(--so-space-xs);\n\t\t--so-table-cell-padding-inline: var(--so-space-sm);\n\t}\n</style>\n",
+			"provenance": {
+				"pack": "foundation-alt",
+				"packVersion": "0.1.0",
+				"componentId": "block.table"
+			},
+			"license": "MIT-0"
+		},
+		{
+			"schemaVersion": 19,
 			"componentId": "block.signup",
 			"contractVersion": 1,
 			"name": "Signup form",
@@ -21381,6 +21676,14 @@
 				}
 			}
 		},
+		"block.table": {
+			"default": "previews/block.table.webp",
+			"variants": {
+				"density": {
+					"compact": "previews/block.table--density-compact.webp"
+				}
+			}
+		},
 		"block.signup": {
 			"default": "previews/block.signup.webp",
 			"variants": {
@@ -21727,32 +22030,32 @@
 			"sha256": "39b773c02a95419981fdf7a0a936c9422050114e9e17517fab29139ce8b9f2bc"
 		},
 		"previews/block.audio.webp": {
-			"size": 1736,
-			"sha256": "295d5edbf36116ab17aec7fb726589091abf70a1b97ec9bbb6676a1d4be5c003"
+			"size": 1740,
+			"sha256": "c60f13050d5ba42b5c57b85b0a19d2d53e4e144d2e433dfb98d811e7c3fb93ad"
 		},
 		"previews/block.callout--tone-inverse.webp": {
 			"size": 3734,
-			"sha256": "a05be559385d7429d6d451b57a59aeb7952cc09bfde10cad6d8c4d43c66f013a"
+			"sha256": "daf764c15ab2e0d501fb1f736c18c2752f17146db791d3baa8505a3a72211003"
 		},
 		"previews/block.callout--tone-muted.webp": {
-			"size": 3324,
-			"sha256": "ae64f265617a10d92277a3fc38033e87a5e1d26cde0383ccf3492768f58e830e"
+			"size": 3326,
+			"sha256": "2702a34872c7dcec9d6d4cc13e534c86000649d7ef25c2e4658a60d5c7075e00"
 		},
 		"previews/block.callout.webp": {
-			"size": 3342,
-			"sha256": "c24ad58e416f1cdcf026d845508bb9d26687ddaa8b88da594fe0685a7804e5f1"
+			"size": 3336,
+			"sha256": "41b3a77ba19e26948883a700712dacbbb183b4c457bdf1b6802a16f0f8919604"
 		},
 		"previews/block.download--tone-inverse.webp": {
 			"size": 4122,
-			"sha256": "6686157c3b3a585382d2e51852ad06aa8628f482d07b33c2a62bb0cf2d05484b"
+			"sha256": "27152f7b4252192ade5fce832aca87053643157dfd70cd59fe753cd81647fc2a"
 		},
 		"previews/block.download--tone-muted.webp": {
-			"size": 3702,
-			"sha256": "2ce6c88172aa32a890611b348400a468c472303729259e4d4ea7466da4cf7a6a"
+			"size": 3710,
+			"sha256": "7426f3f66045af2a21393c7370adcd5ce3f7dab26ba2e0de1a8a1fef845a88a2"
 		},
 		"previews/block.download.webp": {
-			"size": 3746,
-			"sha256": "ba6a67e9a909d69dd147995f925e27087cdf0ed64ab8bbb71da3cf7dcf9e27e8"
+			"size": 3752,
+			"sha256": "cf2ea2a7ea1af075b670aff4ebb33aa7723cbbc7a70293dd0c03e5da32bfdeff"
 		},
 		"previews/block.embed--tone-card.webp": {
 			"size": 336,
@@ -21768,35 +22071,35 @@
 		},
 		"previews/block.facts--layout-grid.webp": {
 			"size": 2844,
-			"sha256": "54dc67f577090eec2b4d92d8d560627f9b640b9f7969d89f308f2337905cef4b"
+			"sha256": "7fe92d6f646b813f06a454b03800bb117fe349e70b80b7039077a37a4a96e60d"
 		},
 		"previews/block.facts--layout-stacked.webp": {
 			"size": 2872,
-			"sha256": "dd8461598aa3a34901ab13ea42e5d1b21e98e4110df7e359e1ce65d57bb93631"
+			"sha256": "33842b46ad1c5cd3b7cd4f91eab211217196e1d4eb35c195c6f2502244c9dde4"
 		},
 		"previews/block.facts--tone-inverse.webp": {
 			"size": 3094,
-			"sha256": "c333a5998e2447fe191364173dc1e3c892c9460cd0da93f8bdc0af2201a17d11"
+			"sha256": "af602c95e2c676d962e149b9a8e209c3c68a33680da499bb76878b6d2eba29ce"
 		},
 		"previews/block.facts--tone-muted.webp": {
-			"size": 2832,
-			"sha256": "6dc374e1ccb8c51070f92f90b1baf32a0d9c3421b64a5869b4e1c32f25b5bac8"
+			"size": 2830,
+			"sha256": "f5a58d36d7c8c5588e0926a2a733547d3e558f2508fbb674e3473608e7c0c5bc"
 		},
 		"previews/block.facts.webp": {
 			"size": 2872,
-			"sha256": "dd8461598aa3a34901ab13ea42e5d1b21e98e4110df7e359e1ce65d57bb93631"
+			"sha256": "33842b46ad1c5cd3b7cd4f91eab211217196e1d4eb35c195c6f2502244c9dde4"
 		},
 		"previews/block.feature--tone-inverse.webp": {
 			"size": 5066,
-			"sha256": "110f0b898dbd4778dea86c0938b4b694a18fb7ea7d17b48b24843893946dace6"
+			"sha256": "8c461f863ce5186b1f53cd46fd0ad33edc97a02a7c38f0e21f136f6e1f2895b8"
 		},
 		"previews/block.feature--tone-muted.webp": {
-			"size": 4552,
-			"sha256": "d1c3ab5566702b04b9a8efe129ac0174884c3271973c8013a2cfb533be6d1a47"
+			"size": 4550,
+			"sha256": "fced2c85970c451474285dd62221827d330a05688223e9b2b10a04480471c16a"
 		},
 		"previews/block.feature.webp": {
-			"size": 4692,
-			"sha256": "00ae3f6522bf1193cd97d1fce697051a2ffeadc1d0a27c7766fb1599d1799c93"
+			"size": 4694,
+			"sha256": "ad6a4ee7ddca9cd56606dfdfefe9a6393fd7614131b8dab44699a5a183251ebf"
 		},
 		"previews/block.map--tone-card.webp": {
 			"size": 336,
@@ -21811,44 +22114,52 @@
 			"sha256": "c2c893fe1c132e4d6af524fc641a19d3c729523a91a8648c40bd96fb91f00ab9"
 		},
 		"previews/block.signup--tone-inverse.webp": {
-			"size": 4142,
-			"sha256": "533f71714f179b1311f621b6c78d2d9fa5ba7f3f9fbe6872636dabc22c7111eb"
+			"size": 4152,
+			"sha256": "b7240dafa431e965d1f58198241dd0d962dea299aa04cb705e970b77b8f8d4c2"
 		},
 		"previews/block.signup--tone-muted.webp": {
-			"size": 3736,
-			"sha256": "28f8eed59948f4b35d47313648a92c15a8cc207a833482b03c5b6e72c11b852d"
+			"size": 3766,
+			"sha256": "95b322f205d2d19198a7a349176faa084eae46ecc1dad6f96a22177fc36f34cb"
 		},
 		"previews/block.signup.webp": {
 			"size": 3756,
 			"sha256": "66db0860939c8d6d165d54554e7b390769f9c1a59ebc38b5306c4cd7eaed9a4f"
 		},
 		"previews/block.stat--tone-inverse.webp": {
-			"size": 3508,
-			"sha256": "455184d05479e8dba9585bc097fe24c5e954b5ee806fcc1be4e84f8c8a820604"
+			"size": 3506,
+			"sha256": "1bfb0d8a39b99c60f961eecb1cbc30eed44829778167ba38699a370cabe950a1"
 		},
 		"previews/block.stat--tone-muted.webp": {
 			"size": 3032,
-			"sha256": "f58d3663343be4b4c2d2f79045454e9648f629bd2282bb2b8ba50bb3494db094"
+			"sha256": "3fb95edd0942a524f46e54e7eb9096798eb15550b8e2cb176b91d0a4f1873ebb"
 		},
 		"previews/block.stat.webp": {
-			"size": 3130,
-			"sha256": "811fc9ea7a6a03c2815a04c8bfd97f277c8cf8d375e8be2e538a3467064bbf05"
+			"size": 3132,
+			"sha256": "89d598bf62e85051a418cc2d51dd732eec0a8132462337c353b1030771b609a9"
+		},
+		"previews/block.table--density-compact.webp": {
+			"size": 3730,
+			"sha256": "3fcfd74fb6acd9fa0f92cff7bfe2ddee1cb1e61b8e1164074108b6387cf10d9b"
+		},
+		"previews/block.table.webp": {
+			"size": 3806,
+			"sha256": "60fde764352534e1a7c5c4028d820a64937ab799873bc0b4840fb4318b732059"
 		},
 		"previews/block.testimonial--size-featured.webp": {
-			"size": 5242,
-			"sha256": "3fe173706a3293019155df0046eff3706d3e5d92964d5c382b946a1e74f74e76"
+			"size": 5238,
+			"sha256": "cb73ba0121a25c29e855e4da4f71d3c974fa691e10fdc3fa7dd41748f94bfd34"
 		},
 		"previews/block.testimonial--tone-inverse.webp": {
-			"size": 6122,
-			"sha256": "995b5260edc2797110b4f359b8167658807c773e93d54ab7b6f0a9028a37ab13"
+			"size": 6128,
+			"sha256": "4dc9b2d4f1a1629d9645aa12f60bd72cc1869b12f5c8b26468532d8e738f5310"
 		},
 		"previews/block.testimonial--tone-muted.webp": {
-			"size": 5680,
-			"sha256": "67b7c33ea96fed7cd0a5ac83c1407b20a1645da24b20e1e387f6fa945c615ad8"
+			"size": 5676,
+			"sha256": "57261aa2a23826b4c723c5aa183825bf3004c257a59d572e6244f736f629414a"
 		},
 		"previews/block.testimonial.webp": {
-			"size": 5718,
-			"sha256": "fa08ad3889aae635acee1a442d90f4d59f8c87d35acde88194b93721bcfc3936"
+			"size": 5728,
+			"sha256": "ec8c7e86862d750b65ae17edf700a72f000897b9e385a25c20e8fd6f8935dab8"
 		},
 		"previews/block.video--tone-card.webp": {
 			"size": 336,
@@ -21868,11 +22179,11 @@
 		},
 		"previews/blog.featured--tone-inverse.webp": {
 			"size": 5844,
-			"sha256": "8fd302fb22b85fbb76b30acc5bf4b1205de5c75d25bf6288e4a5ac72d7ce940e"
+			"sha256": "6b567d85470a8a603491b713eb9d9f91a0d234218d2996eef3cb2526260d02cb"
 		},
 		"previews/blog.featured--tone-muted.webp": {
-			"size": 5560,
-			"sha256": "586974c2cd88e2cfe4d12ae45880cda084d1fa8660e901ed675932636817c618"
+			"size": 5562,
+			"sha256": "721f142feca0bab259191ce788f8708abbc96210f443064773738d740dd0d2f3"
 		},
 		"previews/blog.featured.webp": {
 			"size": 5588,
@@ -21884,27 +22195,27 @@
 		},
 		"previews/blog.posts--layout-featured.webp": {
 			"size": 8918,
-			"sha256": "2763b39aac568630b1703f8a0c9b4e8360d3551694bd50446f5134f9b1452c23"
+			"sha256": "336ebe0e8a29fe2728e375fa783d6cbd5c71724f8c67230e635e2e460476912b"
 		},
 		"previews/blog.posts--layout-image-left.webp": {
-			"size": 7672,
-			"sha256": "c6e9409ed9e0b2135d1318e79c8cf2a0cfbeb5b6c3559b665fda6431de5de61d"
+			"size": 7692,
+			"sha256": "0183ff0bffbc0cd500494dd98eefbcb8f3106eef25b51f7460db116a780e96c4"
 		},
 		"previews/blog.posts--layout-image-right.webp": {
 			"size": 6132,
 			"sha256": "9066a6d71312a2d7f4f394fadf517c637e5d6d770638ad3df2b91f8b2a0ef7e7"
 		},
 		"previews/blog.posts--layout-masonry.webp": {
-			"size": 7862,
-			"sha256": "35d19765bd25a1c29592f1c324d93433753080e427eed689e14dc3d220f2395c"
+			"size": 7866,
+			"sha256": "cd07afad668d080abdc1533ac166908d16d579804fe97aac4124425e98589a78"
 		},
 		"previews/blog.posts--layout-standard.webp": {
-			"size": 11334,
-			"sha256": "f586b5823fe437fdfdaf6821f2e1920acf1b8193f20572ba1c329b4bad7986a8"
+			"size": 11368,
+			"sha256": "c60265b6a1a6329965deaa0d6464c9f480e216893fc7b6ea5e294df436bdaf67"
 		},
 		"previews/blog.posts--layout-text.webp": {
-			"size": 4352,
-			"sha256": "0fa3fdb884f643be3854022ad5ad222fa173ba25456ecb9783cd6fd94bc05afc"
+			"size": 4348,
+			"sha256": "b281aabc26d5f4e2c7bf0ecd02ffeb1fa34f046599e89b2e905784298495924a"
 		},
 		"previews/blog.posts--tone-inverse.webp": {
 			"size": 7586,
@@ -21912,15 +22223,15 @@
 		},
 		"previews/blog.posts--tone-muted.webp": {
 			"size": 7114,
-			"sha256": "ee90138249201fe0ec55a1cad88529c5ef553f8d4aa872d49c2b6c929e022c87"
+			"sha256": "a38a78961d8b493bcd89c1ea4de19fa7d0496f5f369c0c6b36f8f17b7d9a3434"
 		},
 		"previews/blog.posts.webp": {
-			"size": 7138,
-			"sha256": "07dcb6f7f6b52b36c10f7e079a8cf7bd1fd555b015e0fb534a8e6281e574dcdf"
+			"size": 7142,
+			"sha256": "b7ad518b37e70ddc26063cc86f49e1c4c65c44c8cb107385b90f5dba4aaf3340"
 		},
 		"previews/contact.details--tone-inverse.webp": {
-			"size": 3148,
-			"sha256": "0d92ab1b7a7a65216f2f803c38eafde056145e0fc26678afbe89076ecf9a35c5"
+			"size": 3146,
+			"sha256": "e92dd40ef14490ef21628db8426fd7dbd9437269a7c49d4f277d16ddb3c37788"
 		},
 		"previews/contact.details--tone-muted.webp": {
 			"size": 2778,
@@ -21936,107 +22247,107 @@
 		},
 		"previews/contact.form--tone-muted.webp": {
 			"size": 2262,
-			"sha256": "feff2eefeb32a6cb59742f68db91e7578af3183441c542539f0c809152874468"
+			"sha256": "c93d39b45cb6046d9d03ad18881fb7633a359b83714fa001c6b41b7ae6bce103"
 		},
 		"previews/contact.form.webp": {
 			"size": 2222,
-			"sha256": "f8573711c757e3e45e6740b7a0db47627d19e61d8fc613d36e468b3475d95b03"
+			"sha256": "f548ce00b480722456b4db26695d63ef79cd27ca6ad7c54df7d06c3df9b6bc67"
 		},
 		"previews/content.media--layout-media-end.webp": {
-			"size": 3406,
-			"sha256": "85b2dbfb859c931c94af707f40b74331a31b64663d4175fae7403b97efb3a971"
+			"size": 3410,
+			"sha256": "d176d81b802c5155fe035d92dd3a221e7cdd8bbd66805535c3c259fb456131af"
 		},
 		"previews/content.media--tone-inverse.webp": {
-			"size": 3322,
-			"sha256": "a57cfccbcffd3d707baf9448a74a2784a85597d22847676a2b7b4461878e1033"
+			"size": 3324,
+			"sha256": "d8ca9eb38b92432248fe8bc17907ca6f4b4ee99fa3c385098be67c172d25fd7c"
 		},
 		"previews/content.media--tone-muted.webp": {
 			"size": 3100,
-			"sha256": "8660d7e50e2ee775d881a36aebf6a079a50999dd3469b29dc27dc4002435e655"
+			"sha256": "814c3872f19bd288acc4a512f13861d78666c54c8ccdb4829e1c26d259ea53f4"
 		},
 		"previews/content.media.webp": {
 			"size": 3152,
 			"sha256": "733d825356855f7df3a458ff61358e16c71cbf0f2cc101e6d9c9e4d148f1b86f"
 		},
 		"previews/content.pages--layout-two-columns.webp": {
-			"size": 2514,
-			"sha256": "4f89ad52eb4fe6d86da2d1e970324de539591821bf19e97670657cd7fbaa5e50"
+			"size": 2516,
+			"sha256": "7041a7673ff0a3820261a633b3cf744a84a3fda3488c90b85afb422ea80feedd"
 		},
 		"previews/content.pages--tone-inverse.webp": {
-			"size": 2772,
-			"sha256": "189e7f399e9206f44108f4e28df546a2e3c762064471ca2557bb9dd21b811353"
+			"size": 2774,
+			"sha256": "c20f74d1c82db4875f438e1b8eabc5e6f321add8ed6a7ea119cb7a96c0422844"
 		},
 		"previews/content.pages--tone-muted.webp": {
-			"size": 2508,
-			"sha256": "0b3b4a0e703efbce1f8efbffadc260229ae3b5a17179f65aca56fff1aaa3e3e1"
+			"size": 2512,
+			"sha256": "1a5083e1a440ed715bf8e57fd57808d3879198b30d616b38f65f266513978df7"
 		},
 		"previews/content.pages.webp": {
-			"size": 2514,
-			"sha256": "4f89ad52eb4fe6d86da2d1e970324de539591821bf19e97670657cd7fbaa5e50"
+			"size": 2516,
+			"sha256": "7041a7673ff0a3820261a633b3cf744a84a3fda3488c90b85afb422ea80feedd"
 		},
 		"previews/content.steps--layout-split.webp": {
-			"size": 5228,
-			"sha256": "bf8bffcb3d217ada9a7b2c159d784a27cfbb700d8eae2b6646453c5bbb1ca551"
+			"size": 5232,
+			"sha256": "6ef5e129d3d1042a3d62e71d6b4b11a506889a963b776f271b1e18bbc1e7cd8d"
 		},
 		"previews/content.steps--tone-inverse.webp": {
-			"size": 4128,
-			"sha256": "eb1b042eac45729f1cd6a07c41308c275f3314a156d309a5a1450155e33e9dcf"
+			"size": 4140,
+			"sha256": "bc401002ae402463c050cbb6b22ee17619b664e7a3cf0a3aa6e3ef2682439d6c"
 		},
 		"previews/content.steps--tone-muted.webp": {
-			"size": 3874,
-			"sha256": "3e7dab1fa893c69e2e6e7217103e7b8b569acc01e1596dca1480cd567b983259"
+			"size": 3876,
+			"sha256": "ae11b5585cbad4cd4f8a4d2022e235c74d99e052c50c0986a7f23a1ca69f0c9e"
 		},
 		"previews/content.steps-media--layout-media-first.webp": {
-			"size": 2926,
-			"sha256": "4919e4901797dee7df3210df08ad8dff1b43777474b9ad0c72e4674d77cd37eb"
+			"size": 2930,
+			"sha256": "953cb2d1055f681c70a689f338396bbc25d760612150f08ab5bbd6db11b4f05a"
 		},
 		"previews/content.steps-media--tone-inverse.webp": {
-			"size": 3348,
-			"sha256": "135f981bbcaf1a64b09afd831834264e036e29f8f56611ab0a90f990a1be80be"
+			"size": 3330,
+			"sha256": "c70f55d2f889454612cdcd4e4eb45cd4b6488a754b10df6ae16cd61128fa17c0"
 		},
 		"previews/content.steps-media--tone-muted.webp": {
 			"size": 2944,
-			"sha256": "4da7d4ac0e3aabd0bff2ffc962c2e3f7c1ac9957ce42e631afc391ca84a38228"
+			"sha256": "0de25258bf7526ff026495249c46b49b37f00d0c38e1d803b622402322dfadcb"
 		},
 		"previews/content.steps-media.webp": {
-			"size": 2944,
-			"sha256": "b9f7d9d0b01602d745c21a258ee386eb9630e7696c0bc94000f236ceafe3ff20"
+			"size": 2934,
+			"sha256": "b27067a4c0593265303f81cf0a5db9e03477c63a9ca7298304d5c51bda092720"
 		},
 		"previews/content.steps.webp": {
-			"size": 3864,
-			"sha256": "d342f9e7749fe374ba2a7751ca9fc6409c8dfd9923883a52e11caa120a0e8a5b"
+			"size": 3866,
+			"sha256": "3e224e41d0f1622cd3a6f486f3ca1d17e4fbd6efe8aa01b251d2399b70633610"
 		},
 		"previews/content.text--layout-stacked.webp": {
-			"size": 9272,
-			"sha256": "ab7240645a620dab6933d2c4787ddee522c4ad826dd3a91a3feb68acf839b042"
+			"size": 9278,
+			"sha256": "67f94744ae7da000c4e401e18a6b61589c9ebee36ce23406d0a254db124da2df"
 		},
 		"previews/content.text--tone-inverse.webp": {
 			"size": 3566,
 			"sha256": "4f6a5e4dd34a6a1ef3972fcdb3e3f6d212987426b9e680a0865745a5b51ded9b"
 		},
 		"previews/content.text--tone-muted.webp": {
-			"size": 3470,
-			"sha256": "d6e267f4df8e63d1c12224d9975ff9e534019d8067f1cb0c9b08142963aed8aa"
+			"size": 3468,
+			"sha256": "4be7518461574fb8ae9a61b63ad56031af95e208c8a9093107cdac94a65b6ace"
 		},
 		"previews/content.text.webp": {
 			"size": 3454,
 			"sha256": "ab8f994c3599d17c41e049946241abb2e36f1f17e8310c7c0ecb90ded20524db"
 		},
 		"previews/cta.banner--layout-start.webp": {
-			"size": 3740,
-			"sha256": "4ed4eb69107702e5799912b53914c2c2321d6742f08af49030a98cd44639fd82"
+			"size": 3742,
+			"sha256": "91cfd39c6876a95a8bf4651fb7b8baa5195416bfafad153e3bd07f0de83efa1e"
 		},
 		"previews/cta.banner--tone-inverse.webp": {
-			"size": 8472,
-			"sha256": "b4fe4fc69827da920ada5dfc507d333025be97975c0ff0be1a462564fd160b77"
+			"size": 8474,
+			"sha256": "612165919c04d48235725c61f1225fc5b6f2e5432551499ce7188ff8b271f278"
 		},
 		"previews/cta.banner--tone-muted.webp": {
-			"size": 7568,
-			"sha256": "405ec72c4365143fe6e14911acb4908dc56abf9bc327d2467a2452200c8a2146"
+			"size": 7574,
+			"sha256": "cc6babf4a4b026c2da571420a1b368246412c898049698017e27892ee1fa412e"
 		},
 		"previews/cta.banner.webp": {
-			"size": 9128,
-			"sha256": "c23df8ff41a515292140e72a84d65d07aa00c758bdc6c4b44081452d63b58094"
+			"size": 9134,
+			"sha256": "a5a9c6d08a0604530e5293f2e60061f018c95947e2f55f4c66c8abb20a439bd0"
 		},
 		"previews/data.table--tone-inverse.webp": {
 			"size": 1860,
@@ -22048,75 +22359,75 @@
 		},
 		"previews/data.table.webp": {
 			"size": 1780,
-			"sha256": "f82093139ba0bcb2372749db03dad9676e6bc67b45c7a78f3aaefb00a3a49f17"
+			"sha256": "8b37dd3c2ec6b47b41e425af739d3ef7939aa8f0c17214cc65174d66a9b9f780"
 		},
 		"previews/faq.list--tone-inverse.webp": {
-			"size": 3242,
-			"sha256": "26c79b0cce2749a4f8aa4a93c286f34d9db581c1928a3e310a471bbfa712651b"
+			"size": 3244,
+			"sha256": "c81424fb6e25c13aafb9b8c267d3727f87e0c5999003ca3e127230a18237ef6c"
 		},
 		"previews/faq.list--tone-muted.webp": {
-			"size": 3128,
-			"sha256": "ec7860e7fff1b27ae18a325547258912653a4cf21fff00a382faa67cf5b6c751"
+			"size": 3130,
+			"sha256": "68b1a252bba7689e16dc49e47162ca99f409742c0d6bf5fec1d0923de469ed31"
 		},
 		"previews/faq.list.webp": {
 			"size": 3092,
 			"sha256": "6322e78881ab0f191da9cbc39a3a55c6462d599603dac4ebb3853d7abe873899"
 		},
 		"previews/features.alternating--shape-square.webp": {
-			"size": 4258,
-			"sha256": "5bb8f2752b1c3fcc57d67a7b41bbbfda710970aebd25b5a3cfe8c90a22be0167"
+			"size": 4250,
+			"sha256": "5105aff23fd94c76274c25786cbb526e3b1b7038ef167c345d75c0a05c558cd4"
 		},
 		"previews/features.alternating--shape-wide.webp": {
-			"size": 5064,
-			"sha256": "9877d1dbbe985a064e67e2b301b052124705f21b96469ef0c117e60152614a3f"
+			"size": 5066,
+			"sha256": "7f56faa0f833549cd23e98d641f8300ac7b427027b3aea17075b7dac95d4c2f5"
 		},
 		"previews/features.alternating--tone-inverse.webp": {
 			"size": 5238,
-			"sha256": "c72277aa42a557ed90e8b85263427cbec6e9ce1ac4360177617ed21666b00d85"
+			"sha256": "d6f3f44a5ad1a1b869f7f987ba14fbf92041f245db1e257044ba8c0d23aee662"
 		},
 		"previews/features.alternating--tone-muted.webp": {
-			"size": 4980,
-			"sha256": "ca63fc34e653bb1ba34808dc8f1efe2c40d297ca4d246617fe0c8f1b7da7effa"
+			"size": 4978,
+			"sha256": "8b0642149c7395089f93592449548f3195feacfea1b8a4efa135903718792987"
 		},
 		"previews/features.alternating.webp": {
-			"size": 5002,
-			"sha256": "a66e240e29ab83100f7eaf11a1c7e48ce7a2fcf6b1af34092262a50aad394bde"
+			"size": 5006,
+			"sha256": "53a0e4d1e039a3cc14ef5aa09af75c7aaee8de484078176bf853f2eb84336d06"
 		},
 		"previews/features.bento--layout-featured-end.webp": {
 			"size": 4462,
-			"sha256": "e2aa933f8cfc3df5cbdf94fd0ed5f5bae06ff10632601e7d2b8611ad82260c97"
+			"sha256": "20c0e532c476d02e5e0f7eb5c7007b4b07f49d32b2a4eccec1b0f1171d0d00c2"
 		},
 		"previews/features.bento--tone-inverse.webp": {
 			"size": 4618,
-			"sha256": "e9430993e76b1f48fb189ab3bd1e41f6d2e24f5d3382e83b16747574cfd783eb"
+			"sha256": "b2e1bd06cbcd643b2dc57b665aaabd3c5e06a17970a49460b2fd83e55e6c07f3"
 		},
 		"previews/features.bento--tone-muted.webp": {
-			"size": 4494,
-			"sha256": "0e740967b1fab0cec2c54c996c1d61115c8b8de40c59ac977f86f58178e77b36"
+			"size": 4508,
+			"sha256": "afc5968f89b6bc0c6648d151a275a116b1b71b6fe4f7c278d1c806a268319c4d"
 		},
 		"previews/features.bento.webp": {
-			"size": 4464,
-			"sha256": "0a54b190db8f15f63215d2be830669fc1ed56099993a5242c1602be774b65165"
+			"size": 4460,
+			"sha256": "c83227984e28d2efca4b290276d6d76e45b53bc9025cc8a7922a75cefc6b5ceb"
 		},
 		"previews/features.grid--layout-four-columns.webp": {
-			"size": 5552,
-			"sha256": "f97df167725d1148f02bb70ddde08f3c5ce442e34b8f762ef3f1405a0951332d"
+			"size": 5562,
+			"sha256": "36c95632a88f1a1fc3a59c30bf8efb18085abc7b2d4a70d6e67b7962d22d316b"
 		},
 		"previews/features.grid--layout-sticky-split.webp": {
-			"size": 4578,
-			"sha256": "b9e3c0f48ebace6de05b49d87feb531116e2ac8302e23c7c63fc9a7e114fbe17"
+			"size": 4580,
+			"sha256": "7279a6226091fbc3dfc9f489570132bca57da038aeaef1af871cf1359340f354"
 		},
 		"previews/features.grid--layout-two-columns.webp": {
-			"size": 4414,
-			"sha256": "2c2ea8ea155feb50155ec59b2fff363c5cfbb6a34585cea43476890dec1d8740"
+			"size": 4408,
+			"sha256": "42774243216abe5835302307898e1881d692a54159a63ca520e9a2006b97b4ed"
 		},
 		"previews/features.grid--tone-inverse.webp": {
-			"size": 5524,
-			"sha256": "b946a27ea4fca5640232dd8882ff867b9289290de91c4469bf94a41bdf57be3e"
+			"size": 5588,
+			"sha256": "9b1f4a8ff2f222cdc13f2827496be58a308ca3d4cd02a27877b85265779b32b3"
 		},
 		"previews/features.grid--tone-muted.webp": {
-			"size": 5270,
-			"sha256": "c8fa6467a3dd67b518f61133f968d67136ff8abd3fd3e72c3283e21cf46d7e4c"
+			"size": 5274,
+			"sha256": "e8d0e39fb81a044a7a86cc5ec411ad7c38986a43a921be051b259d32e6c2d63c"
 		},
 		"previews/features.grid.webp": {
 			"size": 5294,
@@ -22124,23 +22435,23 @@
 		},
 		"previews/hero.centered--layout-start.webp": {
 			"size": 7070,
-			"sha256": "8147f7b1e905b8270f5c3282d269e07282d05a7ee47936ad6918a4e8e1720077"
+			"sha256": "926079649c61ec5b1fa3c9276342f3dc05655b0149cb556b5bf5504387dd0223"
 		},
 		"previews/hero.centered--tone-brand.webp": {
-			"size": 8542,
-			"sha256": "25f49b6bdf342bea2e893ebc3d36f3c218be64bc46ed757e68c5eb24561d86cc"
+			"size": 8534,
+			"sha256": "63ed8f572efbf9098103f774bcda6208011885ec58de4e4dc5bb7efd61503b75"
 		},
 		"previews/hero.centered--tone-inverse.webp": {
-			"size": 7666,
-			"sha256": "f2f9b13a4f97f85445ee9711554939d18f54791bfd7f0e9920196b97d42b82a5"
+			"size": 7670,
+			"sha256": "087ee5d33f5d4246a6b82c25815e247902c6b96519acfcc7d7d73f42c3ded70a"
 		},
 		"previews/hero.centered--tone-muted.webp": {
 			"size": 7052,
-			"sha256": "de08c2e7c108ebeb6914ad8f76a4ee9c6287f2b28f0357dd014609b120c8d968"
+			"sha256": "d197a24c8c326b9e007bc09dc6753fe6904746db7f383c31493791f06e8457c1"
 		},
 		"previews/hero.centered.webp": {
-			"size": 7046,
-			"sha256": "b326466908538b8f753f8bec62160e39c33ebcc76181631e06a567c84b18df3e"
+			"size": 7054,
+			"sha256": "a715ea4e2f911a4015f8885c1ff55982b2ae7b2914eaa3527d56bf377827e519"
 		},
 		"previews/hero.screenshot--frame-plain.webp": {
 			"size": 4178,
@@ -22151,44 +22462,44 @@
 			"sha256": "700ed4d6495d8cd2cd4a35caee520a6d896c1ca318bc2ebfd16abc0693f24c83"
 		},
 		"previews/hero.screenshot--tone-inverse.webp": {
-			"size": 4552,
-			"sha256": "cf96691d07dc2d47f2c0008e8fa12011bf32549edc3e59c524c3b1ab8c4f3437"
+			"size": 4560,
+			"sha256": "12998c8d701c260b14d93b4926b60e3a83b64292fbf50ef5a93d6e51cf71414f"
 		},
 		"previews/hero.screenshot--tone-muted.webp": {
-			"size": 4240,
-			"sha256": "daf609bc948734b36329d9be5a01f82ebd3c36ec1f5324fc80cb8613efb1a611"
+			"size": 4238,
+			"sha256": "3f47db0712199a9261fbdf9ffe8a69f4ab059cccf90a2ddddcb53b6eb278cc30"
 		},
 		"previews/hero.screenshot.webp": {
 			"size": 4278,
 			"sha256": "d254c6ee4c161e0e3f360cbd8c39eb1c52a2e9a6655ebb46bd78da1636d079e9"
 		},
 		"previews/hero.split--layout-media-start.webp": {
-			"size": 3572,
-			"sha256": "281d8cb801ee2540d244b1217c9c950abf1df0b5a7d17b0898a963117e82b792"
+			"size": 3570,
+			"sha256": "9c7293b7fbb199c7585cceaf8b2c4d00c490e00f416ff1cc23b5e3f6738ccff5"
 		},
 		"previews/hero.split--tone-inverse.webp": {
 			"size": 3580,
-			"sha256": "3f54647074c87adf504be02b45e2e9950e22eae21225aea8e63b6ef9d1eb1926"
+			"sha256": "9eb595b55d9c0bde66833b7dd023123122b2c1d0646649178fe379a518120709"
 		},
 		"previews/hero.split--tone-muted.webp": {
 			"size": 3428,
-			"sha256": "cf94751a2c5897815cf09e91328fb13af86231b4dc5102252b2cb6123e03b295"
+			"sha256": "7983c09acf1a3bc29c22fd62995e5ca95341f3f39e02d0e3d2888ea8ee68527f"
 		},
 		"previews/hero.split.webp": {
 			"size": 3394,
 			"sha256": "2490a8888a95c6a0fe5ddc1e6e2d26097fdb7159be6f306e76f21743530fd712"
 		},
 		"previews/intro.page--tone-default.webp": {
-			"size": 3528,
-			"sha256": "3a4059c499cb2a269d9518291fd585a55c24fe4bb6aab47cbb2b04748ca3613e"
+			"size": 3530,
+			"sha256": "18b053c978c7fda5a884161cae1cf4e6a983c090186dd3e12a71e815a2dec1f7"
 		},
 		"previews/intro.page--tone-inverse.webp": {
 			"size": 3840,
-			"sha256": "9eac44281380f61363e7b02e0be8eaf569060925bfd2458c70658453a8437ff7"
+			"sha256": "780c7cb5d9be3e032c3319a522c650e7a2f5cb023e30b6ffe2b7f974d5645ada"
 		},
 		"previews/intro.page.webp": {
-			"size": 3532,
-			"sha256": "b8dd46f0225cf7947fbb7b3291dce741727dc7e5d803f7c7b99b717850772b38"
+			"size": 3536,
+			"sha256": "4120c252790a94dcc55546b0b9d7cc9b38c12d1fdcab80d697639c9d252858cf"
 		},
 		"previews/layout.section--height-medium.webp": {
 			"size": 182,
@@ -22284,7 +22595,7 @@
 		},
 		"previews/logos.strip--tone-inverse.webp": {
 			"size": 1634,
-			"sha256": "2996d8114c54fe22112c9d57258fac8a0f3f98fdf733c0beb966f5efc229fdc8"
+			"sha256": "4b7b993cfe041d8faf63befdec24673b8ddd776d84d430408bdbf49398151af8"
 		},
 		"previews/logos.strip--tone-muted.webp": {
 			"size": 1488,
@@ -22315,20 +22626,20 @@
 			"sha256": "7b7b8a57d48b0b8412953139322eaa36b67bc6ddb346a0d3324213f6e8a40c30"
 		},
 		"previews/media.carousel--tone-inverse.webp": {
-			"size": 2900,
-			"sha256": "796361fcb08bacb739b76e73f7893e0337545b6195f455d6e4bba00fd01d1fb2"
+			"size": 2902,
+			"sha256": "6f0186bac292cabe3765cf9ef2126bd12ab786f0dd6f14be4f972e8649f8afdf"
 		},
 		"previews/media.carousel--tone-muted.webp": {
-			"size": 2684,
-			"sha256": "dca77b9a4bedecaf5a416ea200733ba1f182b212c1d8f385a8a6899b7c767e73"
+			"size": 2686,
+			"sha256": "98a489a7da3234c88fe29e36a39a048cdf1129a1704202d54f59684ae796ab66"
 		},
 		"previews/media.carousel.webp": {
 			"size": 2648,
 			"sha256": "7b7b8a57d48b0b8412953139322eaa36b67bc6ddb346a0d3324213f6e8a40c30"
 		},
 		"previews/media.embed--tone-inverse.webp": {
-			"size": 2116,
-			"sha256": "50751f650052a7ef4c68a185f70c3971aaf4962723520418d7f6e71f6a187f04"
+			"size": 2118,
+			"sha256": "a7456e4595df0af2a8e4c05405c7d4fea70092973ee54fd7fb5de56b58850f8d"
 		},
 		"previews/media.embed--tone-muted.webp": {
 			"size": 1880,
@@ -22340,15 +22651,15 @@
 		},
 		"previews/media.gallery--tone-inverse.webp": {
 			"size": 3592,
-			"sha256": "5fca69faca4bdf017b212ef134019df91a953cbbd6a3d41c9bda4d33bcc8b0f8"
+			"sha256": "0dbee440b46794bfe0dea358a8ad2038fa09add82faff1586cd96604f924d93c"
 		},
 		"previews/media.gallery--tone-muted.webp": {
 			"size": 3348,
-			"sha256": "bfa96839688141eac22a885b8a90bddacf499193f87274da291b7a427ddadfa2"
+			"sha256": "7b98e3491d7b4dff7392565cb389b07525b9fce59e2633b3fcaca3965299a4bc"
 		},
 		"previews/media.gallery.webp": {
-			"size": 3366,
-			"sha256": "1458e80dee3c08798ccb84b5eb651d29b1f47c94b5c9f64df3507b660c455ca0"
+			"size": 3368,
+			"sha256": "e21364b3f47f7a28e568577a8361e011ae2cc41b1afa815eede52fe1bc654c13"
 		},
 		"previews/media.map--tone-inverse.webp": {
 			"size": 1186,
@@ -22367,44 +22678,44 @@
 			"sha256": "e9a3d046a3af006767b618259ac177d664ab686cfb58108f992dbf8ef31b8f1f"
 		},
 		"previews/media.video--tone-muted.webp": {
-			"size": 2428,
-			"sha256": "1489904a9030d1a63d31788e7923a90adfc229737c91891d92b9dbbc57adf1f9"
+			"size": 2424,
+			"sha256": "10450f9fde281d5b3a5c0efd69b2e5cd0423ebd4587278da1697c72aa5acede0"
 		},
 		"previews/media.video.webp": {
-			"size": 2452,
-			"sha256": "eb5ed3fc12b384c45bd55ae648f98c117b060a0a19884c691550eea9bcc07c3b"
+			"size": 2450,
+			"sha256": "3a370cf0ba0bb4972b0b3d7029885b69a2e90ee86ea3f2ca794d7bf91defbc0d"
 		},
 		"previews/pricing.compare--highlight-none.webp": {
-			"size": 4892,
-			"sha256": "756c473331d71ffa433aaa8ad1d3a12472b7bf20515f9f211fc3fa3f1e64fc79"
+			"size": 4888,
+			"sha256": "99e75b24de5a618a1bb637bd2e3d9b4520fa5f1a8bae9f671aae583f8477a76d"
 		},
 		"previews/pricing.compare--highlight-one.webp": {
-			"size": 4958,
-			"sha256": "22d0e7bc629bf25bf392194e201a192283398126b840d314527dc4fb538f4ec9"
+			"size": 4962,
+			"sha256": "011eccd1462ef3f3d0522fbfc890badac33c78578ffecf6da6f75bde63978818"
 		},
 		"previews/pricing.compare--highlight-three.webp": {
-			"size": 4382,
-			"sha256": "65f769648b0035a7a75db2000581a78ac494449167e4abcb5716163c2455a90f"
+			"size": 4368,
+			"sha256": "3631aa4e6a7c7884ebedb825c30000ffd527706bff93c713e002a3ed15c030e6"
 		},
 		"previews/pricing.compare--tone-inverse.webp": {
 			"size": 5098,
-			"sha256": "fe6b77d264b49bc4c1a12515ca41bd200ea4b309e724db4fad61288bdfe050a4"
+			"sha256": "c06cfcef7e9dbd8114316be1ddbb4c41dee33cb43aa95c2010d4bef5b56ee585"
 		},
 		"previews/pricing.compare--tone-muted.webp": {
-			"size": 4942,
-			"sha256": "3b94140d061145177723d5086e1922c857f6aa7d908906d5452ce61a938f09f6"
+			"size": 4940,
+			"sha256": "1d3ca7565233d2f598bb794071a31b6dcaffdb2768a273c760404c8d32bda974"
 		},
 		"previews/pricing.compare.webp": {
-			"size": 4956,
-			"sha256": "68ab4a6a69c6e73fbd84c2029800e0f03dfbb750d98103b10acacc865fe46645"
+			"size": 4978,
+			"sha256": "60f9f0ca8a360a020c3b9654182146909608575fa0c69c654548685ba91e4786"
 		},
 		"previews/pricing.menu--layout-columns.webp": {
-			"size": 4590,
-			"sha256": "a5369fcb6624f0069af9fd188033b797dbb9f097c4b95b031153dd194e782fc8"
+			"size": 4582,
+			"sha256": "905fc2a9d0655feb7f5aec6bad3d9219d0dee413f21a4ccf8abc2c06e45ebdb8"
 		},
 		"previews/pricing.menu--tone-inverse.webp": {
-			"size": 4072,
-			"sha256": "9d040777db18d3ce98cb1c070fca324ddc219dc47339f4f113a1a95794520771"
+			"size": 4060,
+			"sha256": "7707e6ad788d3dff0d3232c6756a8193f41eb5391ca176021bdac6df5fc48212"
 		},
 		"previews/pricing.menu--tone-muted.webp": {
 			"size": 3702,
@@ -22412,47 +22723,47 @@
 		},
 		"previews/pricing.menu.webp": {
 			"size": 3772,
-			"sha256": "3e405143b9979c1b1c22adedf50de9e3772d3be1f0f8170e2d93e3890373cd4d"
+			"sha256": "eed1ec106fc7207d20a4637a8d9e0546a3d48675e69fc7b9184490abf9c8bafb"
 		},
 		"previews/pricing.plans--tone-inverse.webp": {
 			"size": 5684,
-			"sha256": "7105e5947e9aea33af0ac88570e025fe286721ea1c03801fe1a667c262fde398"
+			"sha256": "e2ef624a5378f72add3477dcfe3cb50be5938eeb57372a11d580d00879ddf085"
 		},
 		"previews/pricing.plans--tone-muted.webp": {
 			"size": 5414,
-			"sha256": "ce896efd212010a23b39176acda8d3a7f58d87854511366bc225faafd035e997"
+			"sha256": "ae5dc065fae659602272037a01ec1774b4d6f60a2867a02a0d0ca03d0d4193f2"
 		},
 		"previews/pricing.plans.webp": {
-			"size": 5408,
-			"sha256": "137235b4efa342f520be2990cc0c523eb47d0790be2d55f51122e3067f94f621"
+			"size": 5396,
+			"sha256": "7f05706dce886d436c3c2ba4ac51d3619df867e078760f333bd8b1bbbe4d920b"
 		},
 		"previews/pricing.toggle--tone-inverse.webp": {
 			"size": 5262,
-			"sha256": "0439f440e7aedbce13de1dd1d9cbb15287de06a34b831364cd1cf93b12c82730"
+			"sha256": "883c63e5b33f36902bd88148d5450f56bf66863e5bd03b165ea8065ec29c9299"
 		},
 		"previews/pricing.toggle--tone-muted.webp": {
-			"size": 5016,
-			"sha256": "56ec16a1268da54f1b7cb0cb39002294f0ef2f02977d552d719bb6ade223946d"
+			"size": 5026,
+			"sha256": "833208505f6678ed5ab38b1d300b342cc0b1893a27db1c644dfc840e1c59e14a"
 		},
 		"previews/pricing.toggle.webp": {
-			"size": 4996,
-			"sha256": "529d9ebc0be7c4c8595e7e3f58b3bb337fc4bb212b49ddfad9674260b1cf7ca0"
+			"size": 4998,
+			"sha256": "699c8e1f59d411cc797de1cdec39e9218cfdd79f849632d9d95388ed1ee40203"
 		},
 		"previews/shop.collection-filters.webp": {
-			"size": 2066,
-			"sha256": "9ab5fbc4a13933c7be72dfb119c9a57531a71f833b40d21e0b8e33302b06de0a"
+			"size": 2064,
+			"sha256": "4b8571bed41ccd875d992fd63ea5122d74aa293bf4acbc40a4649e57865b0a44"
 		},
 		"previews/shop.collection-grid--layout-four-columns.webp": {
-			"size": 2716,
-			"sha256": "7400949809398082217b865e2e2fea0772b92858c1321d6ca011e742d95b2d62"
+			"size": 2714,
+			"sha256": "34db57ec1da6c31dbc273b3452500915c0b86d127f2fb388f87741b7d80b4b75"
 		},
 		"previews/shop.collection-grid--layout-two-columns.webp": {
 			"size": 1726,
-			"sha256": "06b7fdced68a228aec723c0b56711a15f314a73ce83c6b55da94dbb16654046e"
+			"sha256": "508ee0b7f3e91f7a433f6cb965e1e014993d50bac20b0ff84825715a1cde2aa9"
 		},
 		"previews/shop.collection-grid--tone-inverse.webp": {
 			"size": 2228,
-			"sha256": "160ee5753741fb4f47cd9d359ebf906d34ad44c0e1091147605c3083e5e0b134"
+			"sha256": "f0900e1a520959cce5f46fabdbeb4d1ac5d70f305382a66311f494f7e3de9682"
 		},
 		"previews/shop.collection-grid--tone-muted.webp": {
 			"size": 1924,
@@ -22483,28 +22794,28 @@
 			"sha256": "bb53b1d23fc84f0d5e7ee1201e630a8fbd1b4eaa954c830185b0e7a73c369bfc"
 		},
 		"previews/shop.product-details--content-blocks.webp": {
-			"size": 2358,
-			"sha256": "5f0266c9b474f3fa40ab49ab630b19e44eabf8dcab1f3c047b1b7223bc3f71f2"
+			"size": 2350,
+			"sha256": "daab286db8020e2f98515086fee8d27dd237aed14a2b308fb57bc932417557d0"
 		},
 		"previews/shop.product-details--content-own-gallery.webp": {
-			"size": 2466,
-			"sha256": "56cfef6dfafda3c4bd9ac63f342d0ee4bfeb66620dad8dcba5ce4d75c7e85aa3"
+			"size": 2480,
+			"sha256": "19b979dae3dfcbbae68e55480f65f811922308f37e52175d4ea165c90cce98b8"
 		},
 		"previews/shop.product-details--layout-stacked.webp": {
 			"size": 332,
 			"sha256": "26abe291808ae92c55347b5683e897c34f688b6c31c41889380d3034746fdc2f"
 		},
 		"previews/shop.product-details--tone-inverse.webp": {
-			"size": 2550,
-			"sha256": "98bb2ff6e9756bea2e3246e2b0165534340d362b4991d41a625126ad53bab080"
+			"size": 2544,
+			"sha256": "6f1c64fa37fce45a13a906549af7ddd763925b1e03142981700e53a594fd3f2c"
 		},
 		"previews/shop.product-details--tone-muted.webp": {
-			"size": 2464,
-			"sha256": "4d188a9e21ef6a59fecbf91533907551050235780cc2c5d9cf45daac752dc7de"
+			"size": 2468,
+			"sha256": "ff2458f695665bdaa2015f8a62dd38b2aaaee87e4818e83e7b35a2c161096701"
 		},
 		"previews/shop.product-details.webp": {
-			"size": 2466,
-			"sha256": "56cfef6dfafda3c4bd9ac63f342d0ee4bfeb66620dad8dcba5ce4d75c7e85aa3"
+			"size": 2480,
+			"sha256": "19b979dae3dfcbbae68e55480f65f811922308f37e52175d4ea165c90cce98b8"
 		},
 		"previews/shop.product-gallery--thumbnails-beside.webp": {
 			"size": 706,
@@ -22523,8 +22834,8 @@
 			"sha256": "b063491fb233e92a421d551ef0060e5917f1fabc574666e46a562f0aabadc48c"
 		},
 		"previews/shop.product-grid--tone-inverse.webp": {
-			"size": 2482,
-			"sha256": "034f508dfdc54d093a1a4ddee55838526e8279e359b66e101d90788f4dca3b22"
+			"size": 2488,
+			"sha256": "97893fcb395d904c0f165bf29153367b87770e554f9fb4fe2ccfe7a635542f4a"
 		},
 		"previews/shop.product-grid--tone-muted.webp": {
 			"size": 2188,
@@ -22535,8 +22846,8 @@
 			"sha256": "db745e5bc3fa1d637e7217ab8b967f7df5fbf584b0e395f1dacdf4150a58993f"
 		},
 		"previews/shop.purchase.webp": {
-			"size": 1352,
-			"sha256": "418f4bff3ed2e0cd67531fda70cbefa81a62724d9f7146541c0a7ca751c4d65e"
+			"size": 1332,
+			"sha256": "61a06cb69a6508e2cc291d81425a618351fdf59ab3dfc81dd53d4ed009579027"
 		},
 		"previews/shop.search--layout-suggestions.webp": {
 			"size": 1882,
@@ -22555,20 +22866,20 @@
 			"sha256": "991508e6db278c8b24a9139c77b101ec4950edae1248755a86d4e3b8b962a89a"
 		},
 		"previews/shop.variant-selector--presentation-dropdowns.webp": {
-			"size": 1212,
-			"sha256": "821795019b2b70d714aaa9afee600cd29260340f8a37335b9d787393b0b52471"
+			"size": 1214,
+			"sha256": "09a15a75bbe9f86b55edc175fd35398bc2bda1bd668960df8d209bb9de8e6a2f"
 		},
 		"previews/shop.variant-selector--presentation-swatches.webp": {
-			"size": 3494,
-			"sha256": "78fc2f59ae228409a8ec2e894c228d98441add3ef52b7c31195b094ad6fd26dc"
+			"size": 3486,
+			"sha256": "578b10d6d18efe28020a0018547d9dda48afc9da5295236136ec882f3ac7f900"
 		},
 		"previews/shop.variant-selector.webp": {
 			"size": 3102,
-			"sha256": "ed95e40b763a032f3c09240c8475794a16d2121b1658cdeee7a085017d51169b"
+			"sha256": "8d074a52d4f7585d10328375d9295b917d103b36254b1e5190da42e3f0893048"
 		},
 		"previews/site.search--tone-inverse.webp": {
-			"size": 2828,
-			"sha256": "4efaf5b1acc315913b635b5be311d4e63e3f0a7d06b81c912974e14aec7948a7"
+			"size": 2830,
+			"sha256": "62ce6ea7b662e61f3f74aef05745f7d7db4aee52da057c75c3f59b27e854fdce"
 		},
 		"previews/site.search--tone-muted.webp": {
 			"size": 2804,
@@ -22576,63 +22887,63 @@
 		},
 		"previews/site.search.webp": {
 			"size": 2794,
-			"sha256": "5f3c1013368cf7dad8e4778e5a4f07399e00653cd22ff16d1fce66fdef8b2090"
+			"sha256": "88b1329ce6b3556c30ee5b89f139adfc32036028b5d1b834aab3329f327441fd"
 		},
 		"previews/stats.row--layout-split.webp": {
-			"size": 3392,
-			"sha256": "fb0cedcdac4d792cca2373daa36617422c76b595e0792fbdb54c06ad922c9d72"
+			"size": 3374,
+			"sha256": "ff66aacb4ce1f29590fb20a049ddf793ac6b4516f2e742e81ac3f32af6c975ef"
 		},
 		"previews/stats.row--layout-three-columns.webp": {
-			"size": 3316,
-			"sha256": "6bdfc6e4585e25e56e825e78edebcad9776ecc8eb11f1d63072a9c502cfb34ca"
+			"size": 3320,
+			"sha256": "22b92b896ba0b2d02e973625880494fc50e49e53d3250d34a43c54c762d0dbdc"
 		},
 		"previews/stats.row--tone-inverse.webp": {
 			"size": 3578,
 			"sha256": "31aa118c25f7c9eea5f07945e4cb2ffb93ecc328095eb0baf98ed6b122913c4a"
 		},
 		"previews/stats.row--tone-muted.webp": {
-			"size": 3344,
-			"sha256": "c7e0b4de3959e6d33156138a14e08512aedf9723c874d145c21a0d8b3bbfcc64"
+			"size": 3342,
+			"sha256": "9715fefd87435c33b2da7cb91c902c2b115f821d7360d216b4658ca612b5f6a7"
 		},
 		"previews/stats.row.webp": {
-			"size": 3344,
-			"sha256": "a8de433e1111f275085d83d7a3214d65fb9e6e3cddcbae2d7abe965ce3a644db"
+			"size": 3336,
+			"sha256": "14669e7a682e8d6b5cc075355898a956a168bf8ef7c0cae076191388471a53fc"
 		},
 		"previews/tabs.showcase--tone-inverse.webp": {
 			"size": 6672,
-			"sha256": "7dad3ac87831c176739d598669d3e550a3fd997ab2b87ac66b8743d0e12356f8"
+			"sha256": "c018a87cd0787d4cc476c63bf7e0e453c0ab1b1404b34bf90eab1677a03e5e66"
 		},
 		"previews/tabs.showcase--tone-muted.webp": {
-			"size": 6194,
-			"sha256": "88ecda24801dc9e98cb33942761f30716caf748764570e82c97e50cd6aed2b21"
+			"size": 6170,
+			"sha256": "4a035d8479cf537e94648ef37db29ccfb707dc3ec37283f7e6fcc9c4abf3572e"
 		},
 		"previews/tabs.showcase.webp": {
-			"size": 6226,
-			"sha256": "3af438e667c57e97b5ed8fcf68354f62115e77ec3a9b9b68a142ad5ddd0ad012"
+			"size": 6232,
+			"sha256": "117d7d05d864fa48064c287b50503b4d08005db6632f8ec6d931002da33d698d"
 		},
 		"previews/team.grid--tone-inverse.webp": {
-			"size": 3204,
-			"sha256": "96c01fdb706790cf3d399808818af975dc4209ec6c7a7868d2910439dae699b4"
+			"size": 3200,
+			"sha256": "e108bad5eb484432d4dde55b21fcd72e5eff64d8701ea449882d90946a4bbb27"
 		},
 		"previews/team.grid--tone-muted.webp": {
 			"size": 3062,
-			"sha256": "b9bc83659001abfa9721e280e425ee3ff9b07d5b4e373e1c99edeee966f0c4b8"
+			"sha256": "36dc3a1c9ca8f0b84fe280b79bb7d9cb0693de3fffdf6096fa117818f078c81b"
 		},
 		"previews/team.grid.webp": {
-			"size": 3102,
-			"sha256": "61c711fc75a88a70700f4c6158ba35d66142e6efa63ea3e830c27d15429b6737"
+			"size": 3110,
+			"sha256": "c2187c9218f5866002e27af54e815353a4324ac1596a6ed00b6dd67f88495b7a"
 		},
 		"previews/testimonials.grid--tone-default.webp": {
-			"size": 7736,
-			"sha256": "6da94504cf91e5c8bfccbd873571ad8aa48df892cf471097dd888411fa51a849"
+			"size": 7740,
+			"sha256": "63ce00c39c5bfa7792902227d75ad8d719294f076cd1282f24789466d9f5943c"
 		},
 		"previews/testimonials.grid--tone-inverse.webp": {
-			"size": 7994,
-			"sha256": "6c7a3f8dcda55c59f574b45ec9378e34c77ae7b8e676556d021de384b435231d"
+			"size": 7976,
+			"sha256": "65b775eaed1f63800a908300865250ff2dc3c8c7fb4f2c4d894012ef7d51cfe4"
 		},
 		"previews/testimonials.grid.webp": {
-			"size": 7748,
-			"sha256": "ccc3b29b5b6e7c24b7b8c8c990f003e077a2257283c9708e7b50b4d893dfa8fc"
+			"size": 7742,
+			"sha256": "1694628c96952273ee66884efd1f3001f410f21ef5591315509aa5c402623dba"
 		}
 	}
 }

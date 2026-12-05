@@ -3,10 +3,30 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import type { ChatMessage } from '@shared/api';
 import type { InstanceNode, ListItem } from '@shared/types';
-import { saysUnchanged, answerOnly, canOpen, changeTarget, changeText, checksOf, continueContext, locationTarget, ownChanges, resumableId, retryableId, standingNote, storedLocations, undoableId } from '../../src/renderer/src/lib/result';
+import { picturedEntryId, saysUnchanged, answerOnly, canOpen, changeTarget, changeText, checksOf, continueContext, locationTarget, ownChanges, resumableId, retryableId, standingNote, storedLocations, undoableId } from '../../src/renderer/src/lib/result';
 import { canCarryOn, resultAsSaid, runStanding, summaryNow, turnState, type TurnHistory } from '@shared/turns';
 
 describe('AI result card', () => {
+  it('pictures the components of its own AI step, whether or not it still offers Undo turn (#3477)', () => {
+    const history = {
+      entries: [
+        { id: 'h1', source: 'ai', runId: 'run_1', components: 1 },
+        { id: 'h2', source: 'ai', runId: 'run_2' },
+        { id: 'h3', source: 'user', runId: 'run_3', components: 1 }
+      ]
+    };
+    const m = (runId?: string, role: 'assistant' | 'user' = 'assistant') => ({ role, runId });
+    expect(picturedEntryId(m('run_1'), history)).toBe('h1');
+    // A step that changed no component in place, one not the AI's, and a turn History no longer holds picture nothing.
+    expect(picturedEntryId(m('run_2'), history)).toBeUndefined();
+    expect(picturedEntryId(m('run_3'), history)).toBeUndefined();
+    expect(picturedEntryId(m('run_9'), history)).toBeUndefined();
+    expect(picturedEntryId(m(), history)).toBeUndefined();
+    expect(picturedEntryId(m('run_1', 'user'), history)).toBeUndefined();
+    // A guest's view of a live session has no History.
+    expect(picturedEntryId(m('run_1'), undefined)).toBeUndefined();
+  });
+
   it("lists a turn's own changes as undone without the History step it took for the author (#2012)", () => {
     const step = { label: 'Undid "Rename Home to Welcome"', historyStep: 'undo' as const };
     const edit = { label: 'Renamed Home to Start here', pageId: 'pg_home' };

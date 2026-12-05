@@ -1,0 +1,13 @@
+@layer components {
+  /* A component's pictures before and after an AI turn (#3477): side by side while each keeps a readable width, one
+     above the other in a narrow chat. Each picture keeps its own proportions and never grows past the column. */
+  .turn-pictures { display: flex; flex-direction: column; gap: 10px; margin: 6px 0; }
+  .turn-picture { display: flex; flex-direction: column; gap: 4px; margin: 0; min-width: 0; }
+  .turn-picture figcaption { font-size: 12px; font-weight: 600; color: var(--text-2); overflow-wrap: anywhere; }
+  .turn-picture-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+  .turn-picture-side { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .turn-picture-label { font-size: 11px; color: var(--text-3); }
+  .turn-picture-side img { display: block; width: 100%; height: auto; max-height: 320px; object-fit: contain; object-position: top left; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--panel); }
+  .turn-picture-note { margin: 0; font-size: 12px; color: var(--text-3); overflow-wrap: anywhere; }
+  .turn-picture.failed .turn-picture-note { color: var(--text-2); }
+}

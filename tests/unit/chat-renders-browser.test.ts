@@ -119,6 +119,15 @@ const ENTRY = [
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), text, result: { status: edit ? 'completed' : 'no-changes', summary: text, changes: edit ? [{ label: 'Renamed the site' }] : [], validation: [], checks: [], canUndo: !!edit, ...(edit ? {} : { ask: true }), files } } });",
   "    applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: edit ? 'completed' : 'no-changes', mode: edit ? 'edit' : 'ask' });",
   '  }),',
+  // The live turn ends having changed a component in place: History holds its step, which main pictures (#3477).
+  "  pictured: (pic) => flushSync(() => {",
+  "    const text = 'Restyled the card.';",
+  "    window.answers['project.aiTurnCaptures'] = { state: 'found', entryId: 'h_live', runId: 'run_live', captures: [{ definitionId: 'c_card', name: 'Card', state: 'ready', before: pic, after: pic }] };",
+  "    const snap = useStore.getState().snapshot;",
+  "    useStore.setState({ snapshot: { ...snap, revision: 2, history: { canUndo: true, canRedo: false, undoLabel: 'AI: Restyle the card', entries: [{ id: 'h_live', label: 'AI: Restyle the card', source: 'ai', time, revision: 2, applied: true, runId: 'run_live', components: 1 }] } } });",
+  "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), text, result: { status: 'completed', summary: text, changes: [{ label: 'Restyled the card' }], validation: [], checks: [], canUndo: true } } });",
+  "    applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: 'completed', mode: 'edit' });",
+  '  }),',
   "  modal: () => useStore.getState().modal,",
   "  chatMode: () => useStore.getState().chatMode,",
   "  scope: () => useStore.getState().chatContextEnabled.scope,",
@@ -340,6 +349,18 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await page.evaluate('so.madeFile(true)');
     await live.locator('.result-body').getByRole('button', { name: 'Save checklist.md…' }).waitFor();
     expect(await live.getByRole('list', { name: 'Files to save' }).getByRole('listitem').innerText()).toMatch(/checklist\.md\s+Markdown · 620 bytes/);
+  });
+
+  it('shows the components a turn changed before and after it on its card, beside Undo turn (#3477)', async () => {
+    const pic = await page.evaluate<string>(`(() => { const c = document.createElement('canvas'); c.width = 40; c.height = 20; return c.toDataURL('image/png'); })()`);
+    await page.evaluate(`so.pictured(${JSON.stringify(pic)})`);
+    const live = page.locator('[data-message-id="m_live"]');
+    const pictures = live.getByRole('group', { name: 'Components before and after this turn' });
+    await pictures.waitFor();
+    expect(await pictures.getByRole('img', { name: 'Card before this turn' }).getAttribute('src')).toBe(pic);
+    expect(await pictures.getByRole('img', { name: 'Card after this turn' }).getAttribute('src')).toBe(pic);
+    expect(await live.getByRole('button', { name: /Undo turn/ }).count()).toBe(1);
+    expect(await page.evaluate('so.calls("project.aiTurnCaptures")')).toEqual([['h_live', 'w']]);
   });
 
   it('renders no message while the composer is typed in', async () => {

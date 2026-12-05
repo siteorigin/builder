@@ -385,6 +385,8 @@
   .composer-attachments .image-chip { min-height: 28px; background: var(--panel-2); }
   .composer-attachments .image-chip-open { min-height: 28px; padding: 2px; gap: 6px; }
   .composer-attachments .image-chip .asset-thumb { width: 24px; height: 24px; object-fit: contain; }
+  .composer-attachments .attach-copy-offer { max-width: 100%; min-width: 0; gap: 4px; color: var(--text-2); }
+  .composer-attachments .attach-copy-offer svg { width: 14px; height: 14px; flex: none; }
   /* The live guest's composer still names its reach in a row under the text. */
   .composer-context { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; max-height: 96px; overflow-y: auto; scrollbar-width: thin; padding: 4px 6px; }
   /* The row scrolls, so the focus ring of what is inside it is drawn 2px in, as in other clipping containers. */
