@@ -625,8 +625,9 @@ describe('component.detachInstance (#373)', () => {
     (s.components[DEF].tree!.nodes.root as GraphNode & { kind: 'element' }).appear = 'fade';
     delete target.appear;
     expect(rootOf(detach(s))).toMatchObject({ appear: 'fade' });
+    // It stays off on what replaces the placement, where the site's motion style would otherwise reach it.
     target.appear = 'none';
-    expect(Object.hasOwn(rootOf(detach(s)), 'appear')).toBe(false);
+    expect(rootOf(detach(s))).toMatchObject({ kind: 'element', appear: 'none' });
     // A design whose root places another design: that placement takes the choice, `none` included.
     const inner = { ...showcase(), id: 'proj.inner-ee1ee', name: 'Inner', properties: {}, parts: { root: { nodeId: 'in', label: 'Root' } }, slots: undefined, variantAxes: undefined, tree: { rootIds: ['in'], nodes: { in: { id: 'in', kind: 'element', tag: 'div', children: [], appear: 'fade' } } } } as unknown as ComponentDefinition;
     s.components[inner.id] = inner;

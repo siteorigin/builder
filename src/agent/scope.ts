@@ -508,6 +508,7 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   'instance.swapComponent': 'node',
   'token.set': 'wider',
   'token.setColorScheme': 'wider',
+  'token.setMotion': 'wider',
   'token.resetAll': 'wider',
   'token.create': 'wider',
   'token.rename': 'wider',

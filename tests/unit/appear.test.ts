@@ -100,11 +100,13 @@ describe('entrance operations', () => {
     expect(Object.hasOwn(home(s).nodes[hero.id], 'appear')).toBe(false);
   });
 
-  it('sets and clears a container’s entrance, where "none" simply clears it', () => {
+  it('sets, turns off and clears a container’s entrance, keeping "none" for the site’s motion style', () => {
     let { s, stack } = withStack();
     s = apply(s, [appear(owner(s), stack, 'fade')]);
     expect((home(s).nodes[stack] as ElementNode).appear).toBe('fade');
     s = apply(s, [appear(owner(s), stack, 'none')]);
+    expect((home(s).nodes[stack] as ElementNode).appear).toBe('none');
+    s = apply(s, [appear(owner(s), stack, null)]);
     expect(Object.hasOwn(home(s).nodes[stack], 'appear')).toBe(false);
     s = apply(s, [appear(owner(s), stack, 'lift'), appear(owner(s), stack, '')]);
     expect(Object.hasOwn(home(s).nodes[stack], 'appear')).toBe(false);

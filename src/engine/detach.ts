@@ -114,12 +114,11 @@ export function detachInstance(state: ProjectState, op: Op<'component.detachInst
   }
   const top = added.find((n) => n.id === roots[0])!;
   if (rootAnchor) top.anchor = rootAnchor;
-  // The placement's entrance lands on what replaces it, as it did on the design's root: `none` turned the root's own off.
+  // The placement's entrance lands on what replaces it, as it did on the design's root: `none` turned the root's own
+  // off, and keeps the site's motion style off what replaces it too.
   const appear = inst.appear === 'none' || isAppearPreset(inst.appear) ? inst.appear : undefined;
-  if (appear && top.kind === 'element') {
-    if (appear === 'none') delete top.appear;
-    else top.appear = appear;
-  } else if (appear && top.kind === 'instance' && entranceCapable(state, own(state.components, top.definitionId))) top.appear = appear;
+  if (appear && top.kind === 'element') top.appear = appear;
+  else if (appear && top.kind === 'instance' && entranceCapable(state, own(state.components, top.definitionId))) top.appear = appear;
   // Named as the placement was in Layers: its own name, or the component's.
   top.name = inst.name ?? def.name;
   for (const n of added) tree.nodes[n.id] = n;

@@ -246,7 +246,7 @@ function lockableTrees(state: ProjectState): Array<{ owner: OwnerRef; tree: Node
  */
 const SITE_WIDE = new Set<EditOperation['type']>([
   'node.setLocked',
-  'token.set', 'token.setColorScheme', 'token.resetAll', 'token.create', 'token.rename', 'token.remove', 'token.replace',
+  'token.set', 'token.setColorScheme', 'token.setMotion', 'token.resetAll', 'token.create', 'token.rename', 'token.remove', 'token.replace',
   'theme.apply', 'theme.applyVariation', 'theme.refresh',
   'asset.add', 'asset.update', 'asset.remove', 'asset.replace', 'asset.relink', 'asset.edit',
   'storefront.customize', 'component.create', 'component.createCode', 'component.upsert', 'component.updateSource', 'component.rename', 'component.setInsertAs',

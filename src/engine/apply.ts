@@ -37,7 +37,8 @@ import { tooLongMessage } from '@shared/text-limits';
 import { notFoundLinkLabel, notFoundLinks } from '@shared/not-found';
 import { handoverPublication } from '@shared/handover-note';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
-import { repeatProp, APPEAR_PRESETS, DIVIDER_SHAPES, ELEMENT_ACTIONS, ICON_POSITIONS, OVERLAY_MODES, SCHEMA_VERSION, conditionRef, isContainerScope, parseStyleScopeKey, styleScopeKey, isAppearPreset, isBinding, isBindingRef, isComparison, isEntryBinding, slotChildren, type AppearPreset, type ElementAction, type ElementTag, type IconPosition, type OverlayMode, type TextTag } from '@shared/types';
+import { repeatProp, APPEAR_PRESETS, DIVIDER_SHAPES, ELEMENT_ACTIONS, ICON_POSITIONS, MOTION_SPEEDS, OVERLAY_MODES, SCHEMA_VERSION, conditionRef, isContainerScope, parseStyleScopeKey, styleScopeKey, isAppearPreset, isBinding, isBindingRef, isComparison, isEntryBinding, slotChildren, type AppearPreset, type ElementAction, type ElementTag, type IconPosition, type OverlayMode, type TextTag } from '@shared/types';
+import { isMotionSpeed } from '@shared/motion';
 import { propertiesHash, type EditOperation, type Op } from '@shared/ops';
 import { editedPoint, editProblem, editSourceOf, sameEdit, settleEdit, turnedSize } from '@shared/image-edit';
 import { moveImageFocus } from './focus-remap';
@@ -448,6 +449,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return op.scheme === 'dark' ? tokenSetDark(state, op) : tokenSet(state, op);
     case 'token.setColorScheme':
       return tokenSetColorScheme(state, op);
+    case 'token.setMotion':
+      return tokenSetMotion(state, op);
     case 'token.resetAll':
       return tokenResetAll(state);
     case 'token.create':
@@ -2767,7 +2770,7 @@ function unwrapProblem(state: ProjectState, def: ComponentDefinition | undefined
   if (n.ariaLabel !== undefined) return `${name} has an accessible name, so it can’t be ungrouped. Remove it first.`;
   // What it holds would follow an outer group, or none, instead of this one.
   if (n.interactionGroup) return `${name} is an interaction group, whose hover and focus the elements inside it respond to, so it can’t be ungrouped. Turn the group off first.`;
-  if (n.appear) return `${name} has an entrance effect, which what it holds would lose, so it can’t be ungrouped. Remove the effect first.`;
+  if (isAppearPreset(n.appear)) return `${name} has an entrance effect, which what it holds would lose, so it can’t be ungrouped. Remove the effect first.`;
   const held = n.children.map((c) => (Object.hasOwn(tree.nodes, c) ? tree.nodes[c] : undefined));
   // Hiding while the list inside it is empty is what shows the author where a list's images go meanwhile.
   if (n.collapseEmpty && held.some((c) => c?.kind === 'repeat')) return `${name} hides while the list inside it is empty, so it can’t be ungrouped. Turn off its hiding when empty first.`;
@@ -3621,11 +3624,10 @@ function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): OpResul
       // its markup puts data-appear={so_appear}. One left behind when the component changed can still be cleared.
       if (a !== null && node.kind === 'instance' && !entranceCapable(state, state.components[node.definitionId])) fail('Entrances can only be set on sections built in the editor, or on code components whose markup places data-appear={so_appear}.');
       if (a !== null && a !== 'none' && !isAppearPreset(a)) fail(`An entrance is ${APPEAR_PRESETS.join(', ')} or none.`);
-      // A placement keeps `none`, which turns its design's own entrance off; clearing it goes back to the design's.
+      // `none` is kept: it turns a design's own entrance off, and the site's motion style for one of a page's top-level
+      // sections (engine/entrance.ts). Clearing it goes back to what the design or the site chooses.
       if (a === null) delete node.appear;
-      else if (node.kind === 'instance') node.appear = a as AppearPreset | 'none';
-      else if (a === 'none') delete node.appear;
-      else node.appear = a as AppearPreset;
+      else node.appear = a as AppearPreset | 'none';
       return {};
     }
     case 'overlay': {
@@ -3974,6 +3976,25 @@ function tokenSetColorScheme(state: ProjectState, op: Op<'token.setColorScheme'>
   }
   delete t.darkPending;
   assertNoTokenCycles(state);
+  return {};
+}
+
+/**
+ * The site's motion style (see shared/motion.ts), or none (`null`). It is the site's to choose, so it reaches every
+ * page at once; which sections take it is engine/entrance.ts's to say.
+ */
+function tokenSetMotion(state: ProjectState, op: Op<'token.setMotion'>): OpResult {
+  const m: unknown = op.motion;
+  if (m === null) {
+    delete state.tokens.motion;
+    return {};
+  }
+  if (!m || typeof m !== 'object' || Array.isArray(m)) fail('Give the site\'s motion style an entrance and a speed, or null to remove it.');
+  const { entrance, speed, ...extra } = m as Record<string, unknown>;
+  if (Object.keys(extra).length) fail(`A motion style has an entrance and a speed only, not ${Object.keys(extra).join(', ')}.`);
+  if (!(entrance === 'none' || isAppearPreset(entrance))) fail(`A site's entrance is none, ${APPEAR_PRESETS.join(', ')}.`);
+  if (!isMotionSpeed(speed)) fail(`A site's motion speed is ${MOTION_SPEEDS.join(', ')}.`);
+  state.tokens.motion = { entrance, speed };
   return {};
 }
 

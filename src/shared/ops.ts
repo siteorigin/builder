@@ -5,7 +5,7 @@ import { DOCUMENT_EXTENSIONS, DOCUMENT_FORMATS } from './document-files';
 import { VIDEO_EXTENSIONS, VIDEO_FORMATS } from './video-files';
 import { AUDIO_EXTENSIONS, AUDIO_FORMATS } from './audio-files';
 import { sha256Hex } from './sha256';
-import { COMPONENT_CATEGORIES, DIVIDER_SHAPES, LINK_RELS, OVERLAY_MODES, SLOT_PRIMITIVES, STYLE_SCOPES, STYLE_STATES, isImportedFile } from './types';
+import { APPEAR_PRESETS, COMPONENT_CATEGORIES, DIVIDER_SHAPES, LINK_RELS, MOTION_SPEEDS, OVERLAY_MODES, SLOT_PRIMITIVES, STYLE_SCOPES, STYLE_STATES, isImportedFile, type AppearPreset, type MotionSpeed } from './types';
 import { CONTAINER_SCOPE_HELP } from './styles';
 import { TEXT_LIMITS, tooLongMessage } from './text-limits';
 import { QUERY_OPERATORS } from './collection-query';
@@ -941,6 +941,21 @@ export const OPERATION_SCHEMAS = {
       regenerate: z.boolean().optional().describe('Make the dark palette afresh from the light one, replacing its colors. It is made automatically the first time it is turned on.')
     })
     .describe('Choose whether the website has a dark palette for visitors. Edit its colors with token.set and scheme "dark".'),
+  'token.setMotion': z
+    .object({
+      type: z.literal('token.setMotion'),
+      motion: z
+        .object({
+          entrance: z
+            .enum(['none', ...APPEAR_PRESETS] as ['none', ...AppearPreset[]])
+            .describe('The entrance the top-level sections of every page take when neither the section nor its design chooses one. "none": no entrance. The shared header and footer, and anything nested, never take it.'),
+          speed: z.enum(MOTION_SPEEDS as [MotionSpeed, ...MotionSpeed[]]).describe('How quickly entrances play: "brisk", "standard" (the presets\' own timing) or "leisurely".')
+        })
+        .strict()
+        .nullable()
+        .describe('The site\'s motion style, or null to remove it, so each section shows only the entrance it or its design chooses.')
+    })
+    .describe('Set or remove the site\'s motion style: one entrance for the top-level sections of its pages, and one speed for every entrance. A section\'s own entrance (node.setContent field "appear", "none" included) and its design\'s come first.'),
   'token.resetAll': z
     .object({ type: z.literal('token.resetAll') })
     .describe('Put every theme style back to its theme value in one step. A dark palette that has been made is made afresh from the restored light colors, replacing all of its colors. Your own styles keep their light values.'),

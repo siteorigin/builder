@@ -26,6 +26,7 @@ import { englishLanguageName } from '@shared/shell-languages';
 import { isNotFoundTextKey } from '@shared/visitor-text';
 import { normalizeRoute } from '@shared/routes';
 import { indexName, publishedEntryAt } from '@shared/inspect-target';
+import { MOTION_ENTRANCE_WORDS } from '@shared/motion';
 
 // ---------------------------------------------------------------------------
 // Changes: what the run did, in words an author can act on
@@ -644,6 +645,12 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           op,
           op.mode === 'single' ? 'Gave the site one color palette' : `Gave the site a dark palette${op.mode === 'toggle' ? ' with a Light/Dark switch in the header' : ' that follows the visitor\'s device'}${op.regenerate ? ', made afresh' : ''}`,
           view({ kind: 'siteStyles', section: 'tok-color', ...(op.mode === 'single' ? {} : { scheme: 'dark' as const }) })
+        );
+      case 'token.setMotion':
+        return plain(
+          op,
+          !op.motion ? 'Removed the site\'s motion style' : op.motion.entrance === 'none' ? `Gave the site no section entrances, at a ${op.motion.speed} speed` : `Gave the site's sections a ${MOTION_ENTRANCE_WORDS[op.motion.entrance]} entrance, at a ${op.motion.speed} speed`,
+          view({ kind: 'siteStyles', section: 'tok-basics' })
         );
       case 'token.resetAll':
         return plain(op, 'Put the site styles back to the theme', view({ kind: 'siteStyles', section: 'tok-basics' }));
