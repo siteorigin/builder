@@ -32,6 +32,22 @@ export function installComponent(state: ProjectState, componentId: string, packI
   return src.id;
 }
 
+/**
+ * A definition of the site's theme by its ID, from the project when it is installed, else from the theme's catalogue:
+ * what an operation that copies a theme component it hasn't placed yet would install (component.duplicate).
+ */
+export function themeDefinition(state: ProjectState, id: string): ComponentDefinition | undefined {
+  if (Object.hasOwn(state.components, id)) return state.components[id];
+  return getTheme(state.site.themeId).components.find((d) => d.id === id);
+}
+
+/** The project's definition by its ID, installing it (with what it needs) from the site's theme when only the catalogue has it. */
+export function installedDefinition(state: ProjectState, id: string): ComponentDefinition | undefined {
+  if (Object.hasOwn(state.components, id)) return state.components[id];
+  const src = themeDefinition(state, id);
+  return src ? state.components[installComponent(state, src.componentId)] : undefined;
+}
+
 /** The installed pack a theme definition came from: its provenance, else the site's theme. */
 export function definitionPack(state: ProjectState, def: ComponentDefinition): string {
   return def.provenance?.pack ?? state.site.themeId;
