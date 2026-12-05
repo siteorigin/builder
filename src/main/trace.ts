@@ -1,4 +1,4 @@
-import { readdirSync, rmSync } from 'node:fs';
+import { readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { createMainLog, type MainLog } from './main-log';
 
@@ -32,6 +32,7 @@ let log: MainLog | null = null;
 let launchFile: string | null = null;
 let began = Date.now();
 let watch: ReturnType<typeof setInterval> | null = null;
+let stallClock = () => performance.now();
 
 export interface TraceOptions {
   /** Past this size the file moves aside (default 2 MiB). */
@@ -66,19 +67,41 @@ function prune(dir: string, current: string): void {
   }
 }
 
+/** Whether `file` has anything in it: false for one that could not be written. */
+function written(file: string): boolean {
+  try {
+    const found = statSync(file);
+    return found.isFile() && found.size > 0;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Say when the event loop ran a tick much later than it was due: something held the main process, or the system did
  * not run it. A hang the process never comes out of leaves no such line, only the last step before it.
  */
-function watchStalls(clock: () => number): void {
-  let last = clock();
+function watchStalls(): void {
+  let last = stallClock();
   watch = setInterval(() => {
-    const now = clock();
+    const now = stallClock();
     const late = now - last - STALL_TICK_MS;
     last = now;
     if (late >= STALL_MS) trace('stall', `the main process's event loop ran ${Math.round(late)}ms late`);
   }, STALL_TICK_MS);
   watch.unref?.();
+}
+
+/** Stop watching for stalls while the computer sleeps: the clock runs on, and the sleep would read as one. */
+export function pauseStallWatch(): void {
+  if (watch) clearInterval(watch);
+  watch = null;
+}
+
+/** Watch again, from now, if a trace is being written. */
+export function resumeStallWatch(): void {
+  pauseStallWatch();
+  if (log) watchStalls();
 }
 
 /** Start tracing into a new file for this launch in `dir`, or `resumed` into the one it has. Returns the file. */
@@ -93,9 +116,10 @@ export function startTrace(dir: string, { maxBytes = 2 * 1024 * 1024, now = () =
   const file = launchFile!;
   log = createMainLog({ file, maxBytes, maxEntry: 2000, now });
   log.write('trace', `+${at.getTime() - began}ms trace: ${again ? 'resumed' : 'started'}`);
-  // Only once this launch's file has its first line: a launch that dies before that costs no earlier trace.
-  if (!again) prune(dir, file);
-  watchStalls(clock);
+  // Only once this launch's file has its first line: one that cannot be written (a full disk) costs no earlier trace.
+  if (!again && written(file)) prune(dir, file);
+  stallClock = clock;
+  watchStalls();
   return file;
 }
 
@@ -110,8 +134,7 @@ export function trace(area: string, ...args: unknown[]): void {
 
 /** Stop tracing and the stall watch: what was written stays. */
 export function stopTrace(): void {
-  if (watch) clearInterval(watch);
-  watch = null;
+  pauseStallWatch();
   log = null;
 }
 
