@@ -89,7 +89,7 @@ const CRAWLER_POLICY_ARG = z
 const SEARCH_ARG = z
   .object({
     provider: z.enum(['builtin', 'searchsocket']).optional(),
-    endpoint: text(SEARCH_ENDPOINT_MAX).describe('Public https://…/api/search address of the author\'s SearchSocket deployment.'),
+    endpoint: text(SEARCH_ENDPOINT_MAX).describe('SearchSocket https://…/api/search address.'),
     pathPrefix: text(SEARCH_PATH_PREFIX_MAX).describe('Only results under it ("/docs/").'),
     scrollToText: z.boolean().optional()
   })
@@ -116,7 +116,7 @@ export const SITE_SEO_ARGS = z
     webmcp: z.boolean().optional().describe('WebMCP: contact and signup forms and site search as tools AI agents in visitors\' browsers can use.'),
     identity: IDENTITY_ARG.nullable().optional().describe('The publisher, for search and AI answer engines. Its email, telephone, address and hours also show in every section, link and footer row that shows the old value or a sample.'),
     crawlerPolicy: CRAWLER_POLICY_ARG.nullable().optional().describe('robots.txt.'),
-    search: SEARCH_ARG.nullable().optional().describe("Site search: its own index (builtin) or Upstash search (searchsocket): an Upstash Vector index (https://console.upstash.com/vector) and a SearchSocket deployment holding its keys (https://github.com/gregpriday/searchsocket#quickstart), set up by the author; only its address goes here."),
+    search: SEARCH_ARG.nullable().optional().describe("Site search: own index (builtin) or Upstash search."),
     verification: z
       .object(Object.fromEntries(VERIFICATION_SERVICES.map(({ id }) => [id, text(VERIFICATION_INPUT_MAX)])) as Record<VerificationServiceId, ReturnType<typeof text>>)
       .strict()
@@ -138,7 +138,7 @@ export const SITE_SEO_DESCRIPTION =
   'Set how search engines and AI agents find and read the whole site: whether search engines may list it at all (noindex), description, public address, language, link preview image (a library assetId), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy, verification codes and Fathom, none needing Developer mode. Send only what changes; "" or [] clears a field, null resets identity or crawlerPolicy, and inside them only the fields given change. Identity only from facts the user gave.';
 /** A focused run's description, with the favicon and Site search its tool also sets (#1950). */
 export const SITE_SEO_FOCUSED_DESCRIPTION =
-  'Set how search engines and AI agents find and read the whole site: whether search engines may list it at all (noindex), description, public address, language, link preview image and favicon (library assetIds), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy, which search the site\'s Site search runs (search: its own index, or Upstash search through the author\'s SearchSocket deployment), verification codes and Fathom, none needing Developer mode. Send only what changes; "" or [] clears a field, null resets identity, crawlerPolicy or search, and inside them only the fields given change. Identity only from facts the user gave.';
+  'Set how search engines and AI agents find and read the whole site: whether search engines may list it at all (noindex), description, public address, language, link preview image and favicon (library assetIds), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy, which search the site\'s Site search runs (search: its own index, or Upstash search), verification codes and Fathom, none needing Developer mode. Send only what changes; "" or [] clears a field, null resets identity, crawlerPolicy or search, and inside them only the fields given change. Identity only from facts the user gave.';
 export const SITE_SEO_BRIEF = '"" or [] clears; null resets identity, crawlerPolicy or search. favicon is a library image assetId. Identity only from facts the user gave.';
 
 /** The page tool's schema; `onlyPageId` is the one page a run limited to it may change. */

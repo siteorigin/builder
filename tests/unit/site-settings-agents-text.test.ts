@@ -70,6 +70,8 @@ describe('Site search', () => {
     const upstash = shown({ search: { provider: 'searchsocket' } });
     expect(upstash).toContain('data-testid="site-search-setup"');
     expect(upstash).toContain('Upstash Vector index');
+    // Upstash no longer offers the BGE model SearchSocket's Quickstart names; the panel names the one to pick.
+    expect(upstash).toContain('openai/text-embedding-3-small');
     expect(upstash).toContain('UPSTASH_VECTOR_REST_URL');
     expect(upstash).toContain('UPSTASH_VECTOR_REST_TOKEN');
     expect(upstash).toContain('data-url="https://console.upstash.com/vector"');

@@ -2320,8 +2320,9 @@ export const SEARCHSOCKET_CONFIG = `// Written by SiteOrigin Builder because Sit
 // Upstash search is SearchSocket (https://github.com/gregpriday/searchsocket) with its index in Upstash Vector, not the
 // separate Upstash Search product. It takes three things:
 //
-// 1. An Upstash Vector index: Hybrid, with an Upstash-hosted dense embedding model and BM25, so it embeds the text
-//    itself. Create it at https://console.upstash.com/vector and copy its UPSTASH_VECTOR_REST_URL and
+// 1. An Upstash Vector index: Hybrid, embedding with openai/text-embedding-3-small (dense) and BM25 (sparse), so it
+//    embeds the text itself. Upstash no longer offers the bge-large-en-v1.5 model SearchSocket's Quickstart names.
+//    Create it at https://console.upstash.com/vector and copy its UPSTASH_VECTOR_REST_URL and
 //    UPSTASH_VECTOR_REST_TOKEN.
 // 2. A deployment running SearchSocket's search endpoint (/api/search), with both variables set on its server, as
 //    https://github.com/gregpriday/searchsocket#quickstart sets it up. It must let this website's address ask it
@@ -2333,7 +2334,7 @@ export const SEARCHSOCKET_CONFIG = `// Written by SiteOrigin Builder because Sit
 //   npm run build
 //   npx searchsocket index
 //
-// (or SEARCHSOCKET_AUTO_INDEX=1 on a deployment that indexes as it builds). Keep the keys out of this file and out of
+// (or add SearchSocket's Vite plugin and set SEARCHSOCKET_AUTO_INDEX=1 to index on every build). Keep the keys out of this file and out of
 // the website: visitors' browsers only ever ask the public search address. Index into the same project and scope the
 // deployment searches: give project.id (and scope) here as that deployment has them.
 //

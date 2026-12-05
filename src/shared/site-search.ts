@@ -22,8 +22,8 @@ export const SEARCH_PROVIDERS = [
 
 /**
  * Where Upstash search is set up. SearchSocket keeps its index in Upstash Vector (not the separate Upstash Search
- * product): a Hybrid index that embeds text itself, with an Upstash-hosted dense model and BM25, created in the
- * console. Its Quickstart covers the SvelteKit hook that serves /api/search and deploying it with the two variables.
+ * product): a Hybrid index that embeds text itself (openai/text-embedding-3-small with BM25; Upstash dropped the BGE
+ * models SearchSocket's README still names), created in the console. Its Quickstart covers the SvelteKit hook that serves /api/search and deploying it with the two variables.
  */
 export const UPSTASH_VECTOR_CONSOLE_URL = 'https://console.upstash.com/vector';
 export const SEARCHSOCKET_SETUP_URL = 'https://github.com/gregpriday/searchsocket#quickstart';

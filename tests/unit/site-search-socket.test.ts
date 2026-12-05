@@ -362,6 +362,8 @@ describe('what the website tells services that index it', () => {
     expect(written).toContain(UPSTASH_VECTOR_CONSOLE_URL);
     expect(written).toContain(SEARCHSOCKET_SETUP_URL);
     for (const name of UPSTASH_VECTOR_ENV) expect(written).toContain(name);
+    expect(written).toContain('openai/text-embedding-3-small');
+    expect(written).toContain('Vite plugin');
     writeFileSync(join(dir, SEARCHSOCKET_CONFIG_FILE), 'export default { mine: true };\n');
     await finishExportedSource(dir, socket(withSearch()), notice);
     expect(readFileSync(join(dir, SEARCHSOCKET_CONFIG_FILE), 'utf8')).toBe('export default { mine: true };\n');

@@ -61,7 +61,7 @@ export function SiteSearchFields({ state, onChange }: { state: ProjectState; onC
         <div className="agents-sub">
           <div className="site-search-setup" data-testid="site-search-setup">
             <p className="agents-intro">
-              Upstash search needs an Upstash Vector index (Hybrid, with an Upstash-hosted embedding model) and a deployment running SearchSocket with {UPSTASH_VECTOR_ENV[0]} and {UPSTASH_VECTOR_ENV[1]} set on its server. Paste that deployment’s public search address below. The keys stay with the deployment, never in Site settings or the website.
+              Upstash search needs an Upstash Vector index (Hybrid, embedding with openai/text-embedding-3-small and BM25) and a deployment running SearchSocket with {UPSTASH_VECTOR_ENV[0]} and {UPSTASH_VECTOR_ENV[1]} set on its server. Paste that deployment’s public search address below. The keys stay with the deployment, never in Site settings or the website.
             </p>
             <div className="site-search-links">
               <SetupLink url={UPSTASH_VECTOR_CONSOLE_URL}>Create an Upstash Vector index</SetupLink>
