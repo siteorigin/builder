@@ -7,6 +7,8 @@
  * portable project source.
  */
 import type {
+  AppearDelay,
+  AppearFrom,
   AppearPreset,
   AssetRecord,
   Binding,
@@ -48,7 +50,7 @@ import type {
 import { COPYRIGHT_PROP, copyrightYearParts } from '@shared/site-name';
 import { CODE_TEXT_HOOK, CODE_TEXT_HOOK_JS } from '@shared/code-text';
 import { audioAssetPath, audioUrlProblem, isAudioValue, type ResolvedAudio } from '@shared/audio';
-import { isCollectionLoop, isRowLoop, repeatProp, CONTAINER_SCOPES, DIVIDER_ICON, ELEMENT_TAGS, GENERATOR_VERSION, LIST_FEEDS, STYLE_SCOPES, STYLE_STATES, TEXT_TAGS, conditionRef, isAppearPreset, isImageAppearPreset, isBinding, isBindingRef, isHeadingTag, revealsWords, isComparison, isContainerScope, isEntryBinding, isGroupStyleState, isStateRef, parseStyleScopeKey, slotChildren, slotFallback, stateInitial, styleScopeKey, type Condition, type ContainerScope, type GroupStyleState, type StyleScope } from '@shared/types';
+import { isCollectionLoop, isRowLoop, repeatProp, CONTAINER_SCOPES, DIVIDER_ICON, ELEMENT_TAGS, GENERATOR_VERSION, LIST_FEEDS, STYLE_SCOPES, STYLE_STATES, TEXT_TAGS, conditionRef, isAppearDelay, isAppearFrom, isAppearPreset, isImageAppearPreset, isBinding, isBindingRef, isHeadingTag, revealsWords, isComparison, isContainerScope, isEntryBinding, isGroupStyleState, isStateRef, parseStyleScopeKey, slotChildren, slotFallback, stateInitial, styleScopeKey, type Condition, type ContainerScope, type GroupStyleState, type StyleScope } from '@shared/types';
 import { INTERACTION_GROUP_CLASS, groupLookup, isInteractionGroup, partInInteractionGroup } from '@shared/interaction-groups';
 import {
   CONTAINER_QUERIES,
@@ -89,7 +91,7 @@ import {
 } from '@shared/styles';
 import { RANGE_WIDTHS, SCRIM_PROPERTY_CSS, SCRIM_VAR, backgroundImageAt, backgroundImageDecls, paintDecls, resetDecls } from './background';
 import { hasBackgroundImage } from '@shared/background-image';
-import { getTheme } from '@catalogue/index';
+import { getTheme, packsGeneration } from '@catalogue/index';
 import { fontFamilies, usedPackFonts } from '@catalogue/fonts';
 import { ICONS } from '@shared/icons';
 import { resolveAssetIcon } from '@shared/asset-icons';
@@ -156,13 +158,14 @@ import { MARKET_ENDPOINT_FILE, MARKET_SELECTOR_FILE, SHOPIFY_MARKET_CSS, SHOPIFY
 import { isShopifyConnection, shopifyBindingProblem, type ShopifyBinding, type ShopifyConnection } from '@shared/shopify/connection';
 import { isVideoValue, parseVideoUrl, videoAssetPath } from '@shared/video';
 import { APPEAR_FILE, appearJs, siteAppearCss, siteEntrances, usesAppear } from './appear';
+import { PARALLAX_CSS, PARALLAX_HOST_CLASS, parallaxLayerMarkup, setsParallax, whereMoving } from './parallax';
 import { THEME_TOGGLE_CSS, THEME_TOGGLE_FILE, themeBootstrap, themeStorageKey, themeToggleJs, usesThemeToggle } from './color-scheme';
 import { LANGUAGE_SELECTOR_CSS, LANGUAGE_SELECTOR_MARKUP, languageChoice, type LanguageChoice } from './language-selector';
 // static-pages imports this module too: only its functions are used here, at generation time, never while loading.
 import { HEADER_MENU_SCRIPT, HYDRATED_PAGE_JS, STATIC_HTML_DATA, STATIC_PAGE_JS, staticHeaderPageIds, staticPageIds, staticPageModule } from './static-pages';
 import { generateWebManifest, siteColors, HEAD_ASSET, HEAD_ASSET_SCRIPT, siteIconLinks, themeColorMeta } from './site-icons';
 import { WEB_MANIFEST } from '@shared/site-icons';
-import { SO_STAGGER_ATTR, childLists, elementKind, entranceCapable, isEmptyLayout, liveShell, shellMenus } from '@engine/tree';
+import { SO_STAGGER_ATTR, childLists, elementKind, entranceCapable, entranceModifiers, isEmptyLayout, liveShell, shellMenus } from '@engine/tree';
 import { menuItems } from '@engine/header-order';
 import { rendersAsShipped } from '@engine/shipped-copy';
 import { shellLanguage, shellLanguages, shellMarkFor, shownShellRoots } from '@shared/shell-languages';
@@ -300,14 +303,14 @@ const RESERVED_WORDS = new Set(
   ).split(' ')
 );
 /** Names a generated managed component declares itself. Properties never use them as local variables. */
-const INTERNAL_LOCALS = new Set(['variant', 'className', 'so_o', 'so_oi', 'so_id', 'so_appear', 'so_stagger', 'so_eager', 'so_pages', 'so_editing', 'globalThis', '__so', '__so_at', 'has', 'isDate', 'uid', 'children', 'SoImage', 'SoLink', 'SoRichText', 'SoIcon', 'SoAction', 'SoCarousel', 'richParagraphs', 'thumbnail', 'stepState', 'tabKey', 'activeItem', 'stepItem', 'itemKey', 'filterKey', 'filterCategories', 'so_text', 'so_fill', 'so_visitorText', 'so_rememberSearch', 'overlayOpen', 'overlayDismissal', 'overlayClosed', 'beforeNavigate', 'so_previewing', 'SoBrowse', 'so_address', 'browseAddress', 'so_bar', 'so_more', 'so_matches', 'so_m', 'so_e', 'so_i', 'soOnDay', 'soPickOnDay', 'soToday', 'soBuiltOn']);
+const INTERNAL_LOCALS = new Set(['variant', 'className', 'so_o', 'so_oi', 'so_id', 'so_appear', 'so_appear_from', 'so_appear_delay', 'so_stagger', 'so_eager', 'so_pages', 'so_editing', 'globalThis', '__so', '__so_at', 'has', 'isDate', 'uid', 'children', 'SoImage', 'SoLink', 'SoRichText', 'SoIcon', 'SoAction', 'SoCarousel', 'richParagraphs', 'thumbnail', 'stepState', 'tabKey', 'activeItem', 'stepItem', 'itemKey', 'filterKey', 'filterCategories', 'so_text', 'so_fill', 'so_visitorText', 'so_rememberSearch', 'overlayOpen', 'overlayDismissal', 'overlayClosed', 'beforeNavigate', 'so_previewing', 'SoBrowse', 'so_address', 'browseAddress', 'so_bar', 'so_more', 'so_matches', 'so_m', 'so_e', 'so_i', 'soOnDay', 'soPickOnDay', 'soToday', 'soBuiltOn']);
 /**
  * Svelte's runes, by the name a local would hide them under: a property local named `state` would make `$state(...)`
  * read it as a store, so properties never take these names as locals either.
  */
 const RUNE_NAMES = new Set(['state', 'derived', 'effect', 'props', 'bindable', 'inspect', 'host']);
 /** Prop keys a generated managed component already receives; a property with one of these names is renamed. */
-const INTERNAL_KEYS = new Set(['class', 'variant', 'so_o', 'so_oi', 'so_id', 'so_appear', 'so_stagger', 'so_eager', 'so_pages', '__so', '__so_at', 'children']);
+const INTERNAL_KEYS = new Set(['class', 'variant', 'so_o', 'so_oi', 'so_id', 'so_appear', 'so_appear_from', 'so_appear_delay', 'so_stagger', 'so_eager', 'so_pages', '__so', '__so_at', 'children']);
 
 /**
  * The key a managed component's property is passed under (instance attribute and `$props()` key). Names the
@@ -1068,6 +1071,12 @@ interface RuleOpts {
    */
   media?: MediaOpts;
   /**
+   * Set for a node whose picture drifts in its frame (see parallaxFrame): an image's styles land on its frame, where
+   * Auto width keeps the picture's own width, and a box's picture paints for its moving layer, which an explicit
+   * Normal position would cut loose from the box (a relative one sits where a normal one does).
+   */
+  frame?: ParallaxFrame;
+  /**
    * Overrides of what a code component renders: its own scoped styles can be more specific than any number of
    * classes (an id, a long descendant chain), so every declaration is important. Only its own important ones win.
    */
@@ -1164,17 +1173,40 @@ interface MediaOpts {
  * and a tablet's screen need, in those sizes' own rules. Written by the generator from the library, never through
  * safeDecl, which refuses url() everywhere else.
  */
-function addBackgroundImage(rules: RuleSet, selector: string, value: StyleValue, scope: StyleScope, state: StyleState | null, media: MediaOpts, decls: string[], strong?: boolean) {
+function addBackgroundImage(rules: RuleSet, selector: string, value: StyleValue, scope: StyleScope, state: StyleState | null, media: MediaOpts, decls: string[], strong?: boolean, parallax = false) {
   const span = scope === 'phone' ? RANGE_WIDTHS.phone : scope === 'tablet' ? RANGE_WIDTHS.tablet : undefined;
-  const own = backgroundImageDecls(value, media.assets, span, media.files);
+  const own = backgroundImageDecls(value, media.assets, span, media.files, parallax);
   if (!own.length) return;
   decls.push(...own);
   if (scope !== 'base') return;
   for (const size of ['phone', 'tablet'] as const) {
-    const at = backgroundImageAt(value, media.assets, RANGE_WIDTHS[size], media.files);
-    if (at) rules.copies[state ?? 'rest'][size].push(`${selector} {\n\t${strong ? important(at) : at};\n}`);
+    const at = backgroundImageAt(value, media.assets, RANGE_WIDTHS[size], media.files, parallax);
+    if (at) rules.copies[state ?? 'rest'][size].push(`${selector} {\n${at.map((d) => `\t${strong ? important(d) : d};`).join('\n')}\n}`);
   }
 }
+
+/** A framed node's declarations for one style (see RuleOpts.frame). */
+function framedDecls(frame: ParallaxFrame | undefined, decls: string[]): string[] {
+  return frame === 'image' ? decls.map((d) => (d === 'width: auto' ? 'width: fit-content' : d)) : decls;
+}
+
+/**
+ * A box set to Normal position that carries a moving picture is positioned only where the picture moves, so its layer
+ * stays inside it there. Offsets kept from another position stay as idle as Normal leaves them, unless some size (or a
+ * weaker layer) places the box another way, which may need them. Its layer (z-index) is left alone: a flex or grid
+ * parent honours it at Normal. Anywhere else (print, reduced motion, an older browser) it is Normal, as the author set it.
+ */
+const movesNormal = (frame: ParallaxFrame | undefined, decls: string[]) => frame === 'box' && decls.includes('position: static');
+function movingNormal(input: ResponsiveStyles, opts: RuleOpts): string[] {
+  const placed = [input, ...(opts.under ?? [])].some((layer) => Object.values(layer ?? {}).some((p) => !!p && typeof p === 'object' && p.position !== undefined && p.position !== 'static'));
+  return placed ? ['position: relative'] : ['position: relative', 'inset: auto'];
+}
+
+/** A framed image is its frame, a flex box (see SoImage): shown again, it is laid out as one. */
+const framedUnhide = (unhide: NonNullable<RuleOpts['unhide']>): NonNullable<RuleOpts['unhide']> => (scope) => {
+  const d = unhide(scope);
+  return d === 'block' ? 'flex' : d;
+};
 
 /** Each declaration once, at its last place in the rule: for the generated declarations the builder writes itself. */
 const lastCopies = (decls: string[]) => decls.filter((d, i) => decls.lastIndexOf(d) === i);
@@ -1185,6 +1217,7 @@ const oneStartLine = (decls: string[]) => decls.filter((d, i) => d !== COLUMN_ST
 
 function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefined, opts: RuleOpts = {}) {
   if (!input) return;
+  if (opts.frame === 'image' && opts.unhide) opts = { ...opts, unhide: framedUnhide(opts.unhide) };
   const wrap = opts.wrap ?? ((sel: string) => sel);
   const selector = wrap(raw);
   // Starting values for the element itself at zero specificity, which every rule naming it overrides.
@@ -1210,10 +1243,10 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
     for (const k of keys) {
       if (gated && k === 'hidden') continue;
       if (k === 'backgroundImage') {
-        if (media) addBackgroundImage(rules, selector, props[k], scope, null, media, decls, opts.important);
+        if (media) addBackgroundImage(rules, selector, props[k], scope, null, media, decls, opts.important, opts.frame === 'box');
         continue;
       }
-      const out = styleToCss(k, props[k]);
+      const out = framedDecls(opts.frame, styleToCss(k, props[k]));
       // Links and buttons paint from --so-btn-bg / --so-btn-fg, so a styled button keeps its hover state
       // whatever the specificity of the rule that styles it.
       // A gradient cannot go through the hover state's color-mix(), so it stays as it is on hover.
@@ -1232,6 +1265,7 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
     }
     if (fallback.length) rules[scope].push(`${quiet} {\n${lastCopies(fallback).map((d) => `\t${d};`).join('\n')}\n}`);
     if (decls.length) rules[scope].push(rule(oneStartLine(oneTranslate(decls))));
+    if (movesNormal(opts.frame, decls)) rules[scope].push(whereMoving(rule(movingNormal(input, opts))));
     // The hide right after the rule it came from, per size, so it keeps its place in the cascade.
     if (gated && scope === 'base') for (const size of ['phone', 'tablet', 'desktop'] as const) rules.base.push(`@media ${MEDIA_QUERIES[size]} {\n\t${wrap(shownGate(raw, size, opts.gateHides!))} {\n\t\tdisplay: none;\n\t}\n}`);
     else if (gated && scope !== 'base') rules[scope].push(`${wrap(shownGate(raw, scope, opts.gateHides!))} {\n\tdisplay: none;\n}`);
@@ -1275,10 +1309,10 @@ function addContainerRules(rules: RuleSet, raw: string, styles: ResponsiveStyles
       // Validation reports what a container range cannot hold (visibility); nothing is written for it.
       if (containerStyleError(k)) continue;
       if (k === 'backgroundImage') {
-        if (media) addBackgroundImage(rules, selector, props[k], scope, null, media, decls, opts.important);
+        if (media) addBackgroundImage(rules, selector, props[k], scope, null, media, decls, opts.important, opts.frame === 'box');
         continue;
       }
-      const out = styleToCss(k, props[k]);
+      const out = framedDecls(opts.frame, styleToCss(k, props[k]));
       if (opts.link && k === 'background' && out.length) {
         const v = props[k];
         out.splice(0, out.length, ...out.map((d) => d.replace(/^background:/, '--so-btn-bg:')), `--so-btn-bg-hover: ${typeof v === 'string' && isValidGradient(v) ? v.trim() : 'initial'}`);
@@ -1293,6 +1327,7 @@ function addContainerRules(rules: RuleSet, raw: string, styles: ResponsiveStyles
     const list = rules.container[scope];
     if (fallback.length) list.push(`${quiet} {\n${lastCopies(fallback).map((d) => `\t${d};`).join('\n')}\n}`);
     if (decls.length) list.push(`${selector} {\n${oneStartLine(oneTranslate(decls)).map((d) => `\t${mark(d)};`).join('\n')}\n}`);
+    if (movesNormal(opts.frame, decls)) list.push(whereMoving(`${selector} {\n${movingNormal(input, opts).map((d) => `\t${mark(d)};`).join('\n')}\n}`));
     if (reduced.length) rules.reduced.push(`${opts.important ? selector : quiet} {\n${lastCopies(reduced).map((d) => `\t${d};`).join('\n')}\n}`);
     if (decls.some((d) => /^display\s*:/i.test(d))) {
       // Hidden at a screen size by this layer's own rules there: hidden in every container too. A stronger layer's
@@ -1356,7 +1391,7 @@ function addStateRules(rules: RuleSet, raw: string, input: ResponsiveStyles, opt
       for (const k of Object.keys(props).sort((a, b) => ORDER(a) - ORDER(b) || a.localeCompare(b))) {
         if (!isStateStyleProp(k, state)) continue;
         if (k === 'backgroundImage') {
-          if (media) addBackgroundImage(rules, selector, props[k], scope, state, media, decls, opts.important);
+          if (media) addBackgroundImage(rules, selector, props[k], scope, state, media, decls, opts.important, opts.frame === 'box');
           continue;
         }
         const out = styleToCss(k, props[k]);
@@ -1473,6 +1508,74 @@ function designMedia(state: ProjectState, def: ComponentDefinition | undefined, 
   return !!inner?.tree && designMedia(state, inner, inner.tree.rootIds[0], seen);
 }
 
+/** How a node's picture is framed for parallax: an image inside a frame, or a box with a moving layer. */
+type ParallaxFrame = 'image' | 'box';
+
+/**
+ * Where some style anywhere in the project turns parallax on (see generator/parallax.ts): a design's node, as
+ * "{definition ID}/{node ID}", from its own rules, a variant option's, or any placement's override or item styles for
+ * its part; a page's node (or the shell's, or a layout's), as "/{node ID}", from its own rules. Only those nodes are
+ * framed, so every other image and box is written as before, and a design is framed wherever any placement needs it.
+ */
+function parallaxNodes(state: ProjectState): ReadonlySet<string> {
+  const keys = isTracked(state) ? derived(state, 'parallaxNodes', findParallaxNodes) : perRun(state, 'parallaxNodes', findParallaxNodes);
+  let set = PARALLAX_SETS.get(keys);
+  if (!set) PARALLAX_SETS.set(keys, (set = new Set(keys)));
+  return set;
+}
+
+/** Each list of framed nodes as a set to look in, made once per list. */
+const PARALLAX_SETS = new WeakMap<readonly string[], ReadonlySet<string>>();
+
+/**
+ * The framed nodes, sorted: a list, which the tracked cache compares by value, so an edit that leaves the same nodes
+ * framed (any other style) leaves every file that asked where they are as it was.
+ */
+function findParallaxNodes(state: ProjectState): readonly string[] {
+  const out = new Set<string>();
+  const placed = (n: InstanceNode) => {
+    const placedDef = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
+    if (!placedDef) return;
+    const design = designCalled(state, placedDef);
+    const mark = (partId: string, styles: ResponsiveStyles | undefined) => {
+      if (!setsParallax(styles)) return;
+      const def = calledFor(placedDef, design, partId);
+      const nodeId = Object.hasOwn(def.parts, partId) ? def.parts[partId].nodeId : partId === 'root' ? def.tree?.rootIds[0] : undefined;
+      if (def.tree && nodeId) out.add(`${def.id}/${nodeId}`);
+    };
+    for (const partId of Object.keys(n.overrides ?? {})) mark(partId, n.overrides![partId]);
+    for (const partId of Object.keys(n.itemOverrides ?? {})) {
+      const items = n.itemOverrides![partId]?.items;
+      if (items && typeof items === 'object') for (const own of Object.values(items)) mark(partId, own);
+    }
+  };
+  const walk = (tree: NodeTree, defId = '') => {
+    for (const id of Object.keys(tree.nodes ?? {})) {
+      const n = tree.nodes[id];
+      if (n.kind === 'instance') placed(n);
+      else if ('styles' in n && setsParallax(n.styles)) out.add(`${defId}/${id}`);
+    }
+  };
+  for (const { tree } of treeOwners(state)) walk(tree);
+  for (const def of Object.values(state.components)) {
+    if (!def.tree) continue;
+    walk(def.tree, def.id);
+    for (const [, axis] of axesOf(def))
+      for (const option of Object.values(axis.options)) for (const nodeId of Object.keys(option.styles ?? {})) if (setsParallax(option.styles![nodeId])) out.add(`${def.id}/${nodeId}`);
+  }
+  return [...out].sort();
+}
+
+/**
+ * How a node's picture is framed for parallax, when some style gives it parallax: an image always, and a box (an
+ * element) unless it is a carousel's track, whose children are its slides. Undefined for every other node.
+ */
+function parallaxFrame(state: ProjectState, def: ComponentDefinition | null | undefined, node: GraphNode | undefined): ParallaxFrame | undefined {
+  if (!node || (node.kind !== 'image' && node.kind !== 'element')) return undefined;
+  if (!parallaxNodes(state).has(`${def?.id ?? ''}/${node.id}`)) return undefined;
+  return node.kind === 'image' ? 'image' : isCarouselTrack(node) ? undefined : 'box';
+}
+
 /** The background image options for an element that can carry one (see RuleOpts.media). */
 function mediaFor(state: ProjectState, capable: boolean, files?: Map<string, string>): MediaOpts | undefined {
   return capable ? { assets: state.assets.assets, ...(files ? { files } : {}) } : undefined;
@@ -1574,7 +1677,7 @@ function definitionRules(state: ProjectState, def: ComponentDefinition, standalo
   const lookups = new Map<string, (nodeId: string) => string | null>();
   for (const id of Object.keys(def.tree.nodes).sort()) {
     const n = def.tree.nodes[id];
-    addRules(rules, `.${nodeClass(def, id)}`, boundStyles(def, n, n.styles), { link: n.kind === 'link', wrap, gateHides: standalone ? shownMark(def) : undefined, media: mediaFor(state, designMedia(state, def, id), files), grouped: group(id) !== null });
+    addRules(rules, `.${nodeClass(def, id)}`, boundStyles(def, n, n.styles), { link: n.kind === 'link', wrap, gateHides: standalone ? shownMark(def) : undefined, media: mediaFor(state, designMedia(state, def, id), files), frame: parallaxFrame(state, def, n), grouped: group(id) !== null });
     if (n.kind === 'instance' && n.overrides) addOverrideRules(rules, state, def, n, `.${nodeClass(def, id)}`, wrap, files, group(id) !== null, lookups);
   }
   const axes = axesOf(def);
@@ -1591,7 +1694,7 @@ function definitionRules(state: ProjectState, def: ComponentDefinition, standalo
         const earlier = axes.slice(0, index).flatMap(([, x]) => Object.values(x.options).flatMap((o) => (o.styles?.[nid] ? [o.styles[nid]] : [])));
         // No container layout is restored for an option's show (see restoreContainerLayouts): its options and the other
         // axes' share one stylesheet block, where it would come after another option's hide.
-        const opts = { link: def.tree!.nodes[nid]?.kind === 'link', wideColumns: true, unhide: unhider(def, nid, null, v.styles![nid], earlier), wrap, gateHides: standalone ? shownMark(def) : undefined, media: mediaFor(state, designMedia(state, def, nid), files), grouped: group(nid) !== null };
+        const opts = { link: def.tree!.nodes[nid]?.kind === 'link', wideColumns: true, unhide: unhider(def, nid, null, v.styles![nid], earlier), wrap, gateHides: standalone ? shownMark(def) : undefined, media: mediaFor(state, designMedia(state, def, nid), files), frame: parallaxFrame(state, def, def.tree!.nodes[nid]), grouped: group(nid) !== null };
         const styles = boundStyles(def, def.tree!.nodes[nid], v.styles![nid]);
         addRules(rules, sel, styles, opts);
       }
@@ -1880,7 +1983,8 @@ function overrideOpts(state: ProjectState, def: ComponentDefinition, inst: Insta
     unhide: unhider(def, nodeId, inst.variants, inst.overrides?.[partId] ?? {}),
     under: [def.tree?.nodes[nodeId]?.styles, ...selectedVariantStyles(def, inst.variants, nodeId)].filter(Boolean) as ResponsiveStyles[],
     important: stylesCode(state, def, partId),
-    media: mediaFor(state, designMedia(state, def, nodeId) || hasBackgroundImage(inst.overrides?.[partId]), files)
+    media: mediaFor(state, designMedia(state, def, nodeId) || hasBackgroundImage(inst.overrides?.[partId]), files),
+    frame: parallaxFrame(state, def, def.tree?.nodes[nodeId])
   };
 }
 
@@ -1931,7 +2035,8 @@ function itemOverrideOpts(state: ProjectState, def: ComponentDefinition, inst: I
     unhide: unhider(def, nodeId, inst.variants, own, [], inst.overrides?.[partId] ? [inst.overrides[partId]] : []),
     under: [def.tree?.nodes[nodeId]?.styles, ...selectedVariantStyles(def, inst.variants, nodeId), inst.overrides?.[partId]].filter(Boolean) as ResponsiveStyles[],
     important: stylesCode(state, def, partId),
-    media: mediaFor(state, designMedia(state, def, nodeId) || hasBackgroundImage(inst.overrides?.[partId]) || hasBackgroundImage(own))
+    media: mediaFor(state, designMedia(state, def, nodeId) || hasBackgroundImage(inst.overrides?.[partId]) || hasBackgroundImage(own)),
+    frame: parallaxFrame(state, def, def.tree?.nodes[nodeId])
   };
 }
 
@@ -1997,12 +2102,14 @@ export function generateSiteCss(state: ProjectState): string {
           }
         }
       } else {
-        addRules(rules, `.${pageNodeClass(id)}`, n.styles, { link: n.kind === 'link', media: mediaFor(state, hasBackgroundImage(n.styles)), grouped: group(id) !== null });
+        addRules(rules, `.${pageNodeClass(id)}`, n.styles, { link: n.kind === 'link', media: mediaFor(state, hasBackgroundImage(n.styles)), frame: parallaxFrame(state, undefined, n), grouped: group(id) !== null });
       }
     }
   }
   // The entrance rules, while the site has entrances, at its speed: they only ever animate what the observer arms.
   const appear = appearPlumbing(state) ? `\n${siteAppearCss(state)}` : '';
+  // The parallax rules, while some node has parallax.
+  const parallax = parallaxNodes(state).size ? `\n${PARALLAX_CSS}` : '';
   // The visitor's Light/Dark switch, while the site has one.
   const toggle = usesThemeToggle(state) ? `\n${THEME_TOGGLE_CSS}` : '';
   // The consent banner and its Privacy settings button, while the site asks visitors before analytics load.
@@ -2012,7 +2119,7 @@ export function generateSiteCss(state: ProjectState): string {
   // The buyer's cart, its header button and drawer, while the site sells from a Shopify store.
   const cart = sellsOnline(state) ? `\n${SHOPIFY_CART_CSS}${SHOPIFY_MARKET_CSS}` : '';
   // The draft keeper's note, which every site has with the keeper (see DRAFTS_JS).
-  return withScrimProperty(`/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${emitRules(rules)}\n${appear}${toggle}${consent}${selector}${cart}\n${DRAFT_NOTE_CSS}`);
+  return withScrimProperty(`/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${emitRules(rules)}\n${appear}${parallax}${toggle}${consent}${selector}${cart}\n${DRAFT_NOTE_CSS}`);
 }
 
 /** The cards that must render as their plain container, in a stable order so an unchanged answer compares equal. */
@@ -2077,15 +2184,15 @@ interface EmitCtx {
   /** The direct children of the repeat being emitted, while it staggers its items' entrances (`appearStagger`). */
   staggered?: Set<string>;
   /**
-   * A page's own top-level sections that take their entrance from the site's motion style, with that entrance, by
-   * node ID (see siteEntrances in ./appear). Set only while a page is written.
+   * The top-level sections of a page, or of a collection's entry or archive layout, that take their entrance from the
+   * site's motion style, with that entrance, by node ID (see siteEntrances in ./appear). Set only while one is written.
    */
   siteAppear?: Readonly<Record<string, AppearPreset>>;
   /**
    * A design written as a code component of its own (generateStandaloneComponent): its root shows the entrance its one
    * placement chose (`appear`, or the design's own while that is unset), written in, since code takes none.
    */
-  standalone?: { appear?: AppearPreset | 'none' };
+  standalone?: PlacedEntrance;
   /** The definition's UI state, by name, with the `$state` local each one lives in (definitions only). */
   states?: Map<string, UiStateLocal>;
   /** The tab lists, disclosures and choice buttons the design's state makes (see stateWidgets). */
@@ -2989,15 +3096,35 @@ function staggerKey(ctx: EmitCtx): string {
   return `{\`${ctx.def ? '${uid}' : ''}.${repeat}${outer.map((v) => `.\${itemKey(${v}.id)}`).join('')} \${${items[items.length - 1]}.id}\`}`;
 }
 
-/** The entrance a page's own top-level section takes from the site's motion style, when that is where its entrance comes from. */
+/** The entrance a top-level section of a page or collection layout takes from the site's motion style, when that is where its entrance comes from. */
 function siteAppearOf(ctx: EmitCtx, nodeId: string): AppearPreset | undefined {
   return ctx.siteAppear && Object.hasOwn(ctx.siteAppear, nodeId) ? ctx.siteAppear[nodeId] : undefined;
 }
 
 /**
- * The entrance as data attributes (see generator/appear.ts): the container's own preset (or, for a page's own
- * top-level section that chooses none, the site's), and, for an item of a staggered list, the item it belongs to. A
- * definition's root takes what its placement gives it first; `none` there turns the design's own entrance off.
+ * The entrance a placement chose for its design's root, as a design converted to code writes it in (EmitCtx.standalone):
+ * its preset, the way its lift travels and its wait, each unset where the placement follows the design.
+ */
+export type PlacedEntrance = { appear?: AppearPreset | 'none'; from?: AppearFrom; delay?: AppearDelay };
+
+/** A node's own lift direction and wait (`appearFrom`, `appearDelay`), each only while it is one the editor knows. */
+function ownModifiers(node: GraphNode): { from?: AppearFrom; delay?: AppearDelay } {
+  const from = (node.kind === 'element' || node.kind === 'instance') && isAppearFrom(node.appearFrom) ? node.appearFrom : undefined;
+  const delay = (node.kind === 'element' || node.kind === 'instance' || node.kind === 'text' || node.kind === 'image') && isAppearDelay(node.appearDelay) ? node.appearDelay : undefined;
+  return { from, delay };
+}
+
+/** The data attributes a chosen preset's lift direction and wait add: only a lift travels, and no wait says nothing. */
+function modifierAttrs(preset: string | undefined, from: AppearFrom | undefined, delay: AppearDelay | undefined): string {
+  if (!preset) return '';
+  return `${preset === 'lift' && from === 'above' ? ' data-appear-from="above"' : ''}${delay ? ` data-appear-delay="${delay}"` : ''}`;
+}
+
+/**
+ * The entrance as data attributes (see generator/appear.ts): the container's own preset (or, for a top-level section
+ * of a page or collection layout that chooses none, the site's), and, for an item of a staggered list, the item it belongs to. A
+ * definition's root takes what its placement gives it first; `none` there turns the design's own entrance off. Its
+ * lift direction and wait follow the same way, each on its own.
  */
 function appearAttrs(ctx: EmitCtx, node: GraphNode): string {
   // A site no visitor can meet an entrance on (a design's only placement turned it off, nothing places it) shows none.
@@ -3007,7 +3134,7 @@ function appearAttrs(ctx: EmitCtx, node: GraphNode): string {
     // SoImage frames it, so the picture settles or uncovers inside a box that stays where it is. In a staggered list
     // its key names the list and the item, as a container's does, so the list's photos count their steps together.
     if (!isImageAppearPreset(node.appear)) return '';
-    const out = ` data-appear=${js(node.appear)}`;
+    const out = ` data-appear=${js(node.appear)}${modifierAttrs(node.appear, undefined, ownModifiers(node).delay)}`;
     if (isDefRoot(ctx, node)) return ctx.standalone ? out : `${out} data-appear-stagger={so_stagger}`;
     return ctx.staggered?.has(node.id) ? `${out} data-appear-stagger=${staggerKey(ctx)}` : out;
   }
@@ -3015,15 +3142,20 @@ function appearAttrs(ctx: EmitCtx, node: GraphNode): string {
   // rich text that is one heading (a link in it) fades in whole.
   const words = node.kind === 'text' && revealsWords(node) && (node.rich || tagChoices(ctx, node).tags.every(isHeadingTag));
   const own = node.kind === 'element' && isAppearPreset(node.appear) ? node.appear : words ? (node.kind === 'text' && node.rich ? 'fade' : 'words') : undefined;
+  const mods = ownModifiers(node);
   let out = '';
   if (isDefRoot(ctx, node) && ctx.standalone) {
     const chosen = ctx.standalone.appear === 'none' ? undefined : isAppearPreset(ctx.standalone.appear) ? ctx.standalone.appear : own;
-    if (chosen) out = ` data-appear=${js(chosen)}`;
+    if (chosen) out = ` data-appear=${js(chosen)}${modifierAttrs(chosen, ctx.standalone.from ?? mods.from, ctx.standalone.delay ?? mods.delay)}`;
   } else if (isDefRoot(ctx, node)) {
     out = ` data-appear={so_appear === 'none' ? undefined : so_appear${own ? ` ?? ${js(own)}` : ''}} data-appear-stagger={so_stagger}`;
+    // Its placement's lift direction and wait, else its own: the observer reads them only beside an entrance, and only
+    // a lift travels (a root heading has no direction of its own, but its placement's lift has one).
+    out += ` data-appear-from={so_appear_from${mods.from ? ` ?? ${js(mods.from)}` : ''}}`;
+    out += ` data-appear-delay={so_appear_delay${mods.delay !== undefined ? ` ?? ${js(mods.delay)}` : ''}}`;
   } else {
     const shown = own ?? siteAppearOf(ctx, node.id);
-    if (shown) out = ` data-appear=${js(shown)}`;
+    if (shown) out = ` data-appear=${js(shown)}${modifierAttrs(shown, mods.from, mods.delay)}`;
   }
   if (own && ctx.staggered?.has(node.id)) out += ` data-appear-stagger=${staggerKey(ctx)}`;
   return out;
@@ -3773,14 +3905,16 @@ function emitNodeInner(ctx: EmitCtx, node: GraphNode): string {
       if (acting) ctx.indent++;
       const q = pad(ctx);
       ctx.indent++;
-      const children = emitNodes(ctx, node.children);
+      // A box whose background picture drifts paints it in a layer of its own, beneath its content.
+      const drifts = parallaxFrame(ctx.state, ctx.def, node) === 'box';
+      const children = [...(drifts ? [parallaxLayerMarkup(pad(ctx))] : []), emitNodes(ctx, node.children)].filter(Boolean).join('\n');
       ctx.indent--;
       const list = !!ctx.widgets?.lists.has(node.id);
       const group = !list && !!ctx.widgets?.groups.has(node.id);
       // A tab list or a group of a choice's buttons is named by stateElementAttrs.
       const label = list || group ? '' : elementLabelAttrs(ctx, node);
       const choices = tagChoices(ctx, node);
-      const attrs = `class=${classExpr(ctx, node, list ? [js('so-tablist')] : group ? [js(CHOICE_GROUP_CLASS)] : [])}${anchorAttr(ctx, node)}${label}${stateElementAttrs(ctx, node)}${ids}${emptyFrameAttr(ctx, node)}`;
+      const attrs = `class=${classExpr(ctx, node, [...(list ? [js('so-tablist')] : group ? [js(CHOICE_GROUP_CLASS)] : []), ...(drifts ? [js(PARALLAX_HOST_CLASS)] : [])])}${anchorAttr(ctx, node)}${label}${stateElementAttrs(ctx, node)}${ids}${emptyFrameAttr(ctx, node)}`;
       let markup: string;
       if (card && !acting) {
         // One link around the whole card; the runtime helper renders the container's own tag without a destination.
@@ -3844,7 +3978,9 @@ function emitNodeInner(ctx: EmitCtx, node: GraphNode): string {
       const eager = ctx.def ? (ctx.items.length ? '' : ' eager={so_eager}') : ctx.firstSection ? ' eager' : '';
       const sizes = imageSizes(ctx, node);
       const fallback = node.fallbackAlt !== undefined ? ` fallbackAlt={${bindExpr(ctx, node.fallbackAlt)}}` : '';
-      return `${p}<SoImage image={${val}}${eager}${sizes ? ` sizes=${js(sizes)}` : ''}${fallback} class=${classExpr(ctx, node)}${anchorAttr(ctx, node)}${ids} />`;
+      // A picture that drifts in its frame sits in one, which takes the image's classes and attributes.
+      const frame = parallaxFrame(ctx.state, ctx.def, node) === 'image' ? ' frame' : '';
+      return `${p}<SoImage image={${val}}${eager}${sizes ? ` sizes=${js(sizes)}` : ''}${fallback}${frame} class=${classExpr(ctx, node)}${anchorAttr(ctx, node)}${ids} />`;
     }
     case 'link': {
       useImport(ctx, 'SoLink', `${RUNTIME_DIR}/Link.svelte`);
@@ -4204,37 +4340,57 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
   else if (node.anchor) attrs.push(`so_id=${attrJs(node.anchor)}`);
   // So does its entrance, and its place in a staggered list, when the site has entrances.
   const ownAppear = node.appear === 'none' || isAppearPreset(node.appear) ? node.appear : undefined;
+  const mods = ownModifiers(node);
   const takesAppear = def.kind === 'managed' || !!design;
+  // Its lift direction and wait, as the props the design (or code placing them) takes: a written-in choice, or at a
+  // design's root what its own placement gives first.
+  const modifierProps = (from: boolean, delay: boolean, chosen?: { from?: AppearFrom; delay?: AppearDelay }) => {
+    const pass = (prop: string, own: unknown) => {
+      if (chosen) {
+        if (own !== undefined) attrs.push(`${prop}=${attrJs(own)}`);
+      } else if (isDefRoot(ctx, node)) attrs.push(own !== undefined ? `${prop}={${prop} ?? ${js(own)}}` : `${prop}={${prop}}`);
+      else if (own !== undefined) attrs.push(`${prop}=${attrJs(own)}`);
+    };
+    if (from) pass('so_appear_from', chosen ? chosen.from : mods.from);
+    if (delay) pass('so_appear_delay', chosen ? chosen.delay : mods.delay);
+  };
   if (takesAppear && isDefRoot(ctx, node) && ctx.standalone) {
     // Written in: the code copy passes its one placement's choice (or its root's own) straight to the design inside.
     const chosen = ctx.standalone.appear ?? ownAppear;
     if (chosen) attrs.push(`so_appear=${attrJs(chosen)}`);
+    modifierProps(true, true, { from: ctx.standalone.from ?? mods.from, delay: ctx.standalone.delay ?? mods.delay });
   } else if (takesAppear && (ctx.standalone || appearPlumbing(ctx.state))) {
     // A code copy writes in what every placement inside it chose, whatever the site uses today.
     const own = ownAppear;
     if (isDefRoot(ctx, node)) attrs.push(own ? `so_appear={so_appear ?? ${js(own)}}` : 'so_appear={so_appear}', 'so_stagger={so_stagger}');
     else {
-      // A page's own top-level section the design and its placement leave to the site takes the site's entrance.
+      // A top-level section of a page or layout the design and its placement leave to the site takes the site's entrance.
       const placed = own ?? siteAppearOf(ctx, node.id);
       if (placed) attrs.push(`so_appear=${attrJs(placed)}`);
       if (ctx.staggered?.has(node.id)) attrs.push(`so_stagger=${staggerKey(ctx)}`);
     }
+    const takes = entranceModifiers(ctx.state, def);
+    modifierProps(takes.from, takes.delay);
   } else if (code && (ctx.standalone || appearPlumbing(ctx.state)) && entranceCapable(ctx.state, def)) {
     // Code that places data-appear={so_appear} takes a preset only: it has no entrance of its own for `none` to turn
     // off, so `none` (the placement's, or a design's placement's for the code at its root) passes nothing. Its place
     // in a staggered list goes only to code that places that too (data-appear-stagger={so_stagger}).
     const own = isAppearPreset(node.appear) ? node.appear : undefined;
     const staggers = SO_STAGGER_ATTR.test(def.source ?? '');
+    const takes = entranceModifiers(ctx.state, def);
     if (isDefRoot(ctx, node) && ctx.standalone) {
       const chosen = ctx.standalone.appear ?? node.appear;
       if (isAppearPreset(chosen)) attrs.push(`so_appear=${attrJs(chosen)}`);
+      modifierProps(takes.from, takes.delay, { from: ctx.standalone.from ?? mods.from, delay: ctx.standalone.delay ?? mods.delay });
     } else if (isDefRoot(ctx, node)) {
       attrs.push(`so_appear={so_appear === 'none' ? undefined : so_appear${own ? ` ?? ${js(own)}` : ''}}`);
       if (staggers) attrs.push('so_stagger={so_stagger}');
+      modifierProps(takes.from, takes.delay);
     } else {
       const placed = own ?? siteAppearOf(ctx, node.id);
       if (placed) attrs.push(`so_appear=${attrJs(placed)}`);
       if (staggers && ctx.staggered?.has(node.id)) attrs.push(`so_stagger=${staggerKey(ctx)}`);
+      modifierProps(takes.from, takes.delay);
     }
   }
   // A design with a computed list somewhere inside gets the page's rows: worked out here for a page (or, in the
@@ -4850,7 +5006,7 @@ function managedComponent(state: ProjectState, def: ComponentDefinition, opts: G
   propDecls.push(`\t\tso_o = undefined,`);
   if (Object.keys(def.parts).some((pid) => repeatedPartList(def, pid))) propDecls.push(`\t\tso_oi = undefined,`);
   propDecls.push(`\t\tso_id = undefined,`);
-  if (appearPlumbing(state) && !standalone) propDecls.push(`\t\tso_appear = undefined,`, `\t\tso_stagger = undefined,`);
+  if (appearPlumbing(state) && !standalone) propDecls.push(`\t\tso_appear = undefined,`, `\t\tso_appear_from = undefined,`, `\t\tso_appear_delay = undefined,`, `\t\tso_stagger = undefined,`);
   // A converted copy is generated before its source exists, so its markup decides, not the source.
   if (treeTakesEager(state, def, new Map(), new Set())) propDecls.push(`\t\tso_eager = false,`);
   // A converted copy is generated before its source exists, so its tree decides, as for `so_eager`.
@@ -4890,8 +5046,8 @@ function managedComponent(state: ProjectState, def: ComponentDefinition, opts: G
  * to code, so the result keeps its appearance without the original definition's stylesheet. `appear` is the entrance
  * the placement being converted chose for the root (see EmitCtx.standalone), since a code component takes none.
  */
-export function generateStandaloneComponent(state: ProjectState, def: ComponentDefinition, appear?: AppearPreset | 'none'): string {
-  const body = generateManagedComponent(state, def, { instrument: false }, { appear });
+export function generateStandaloneComponent(state: ProjectState, def: ComponentDefinition, entrance: PlacedEntrance = {}): string {
+  const body = generateManagedComponent(state, def, { instrument: false }, entrance);
   // A category filter's hiding and print rules, and the decorative dividers' layout, come along, as the site's own
   // stylesheet has them only for designs.
   const css = [emitRules(definitionRules(state, def, true)), repeatFilters(def).length ? filterCss(true) : '', drawsBand(def.tree) ? bandCss(true) : '', saysWhenEmpty(def.tree) ? listEmptyCss(true) : ''].filter(Boolean).join('\n');
@@ -5124,7 +5280,7 @@ function pageSource(state: ProjectState, page: PageDoc, opts: GenerateOptions): 
     indent: 0,
     locals: new Map(),
     // The sections that come in as the site's motion style says, unless the page is served as plain HTML.
-    siteAppear: siteEntrances(state, page.id)
+    siteAppear: siteEntrances(state, { kind: 'page', id: page.id })
   };
   if (!opts.instrument && webMcpOn(state.site)) ctx.toolNames = pageToolNames(state, page, shellTools(state).names);
   // The first section is usually what fills the first screen; its images load eagerly (see eagerSection).
@@ -6096,7 +6252,9 @@ export function generateEntry(state: ProjectState, collectionId: string, entryId
     indent: 0,
     locals: new Map(),
     articleBody: articleBodyIds(collection),
-    entryNav: entryNavIds(collection, neighbours)
+    entryNav: entryNavIds(collection, neighbours),
+    // The layout's sections that come in as the site's motion style says (#3506).
+    siteAppear: siteEntrances(state, { kind: 'template', id: collectionId })
   };
   if (!opts.instrument && webMcpOn(state.site)) ctx.toolNames = pageToolNames(state, tree, shellTools(state).names);
   // The first section is usually what fills the first screen; its images load eagerly (see eagerSection).
@@ -6167,6 +6325,8 @@ export function emitArchiveLayout(state: ProjectState, collectionId: string, ent
     rctx,
     indent: 0,
     locals: new Map(),
+    // The layout's sections that come in as the site's motion style says (#3506).
+    siteAppear: siteEntrances(state, { kind: 'archive', id: collectionId }),
     // While visitors browse the index, its loops over the page's entries show the ones that match (see generateArchive).
     ...(browse ? { archiveBrowse: { matches: browse.matches, slots: new Map(archiveLoopIds(layout).map((id, i) => [id, i])) } } : {})
   };
@@ -7326,7 +7486,7 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   put(`${RUNTIME_DIR}/${VISITOR_TEXT_FILE}`, () => file('visitor-text.js', generateVisitorTextJs));
   put(`${RUNTIME_DIR}/Link.svelte`, () => linkSvelte(!!opts.instrument));
   // A site with entrances gets the picture that frames an image settling in; any other, the plain one.
-  put(`${RUNTIME_DIR}/Image.svelte`, () => imageSvelte(appearPlumbing(state)));
+  put(`${RUNTIME_DIR}/Image.svelte`, () => imageSvelte(appearPlumbing(state), parallaxNodes(state).size > 0));
   put(`${RUNTIME_DIR}/Action.svelte`, () => ACTION_SVELTE);
   put(`${RUNTIME_DIR}/Carousel.svelte`, () => CAROUSEL_SVELTE);
   put(`${RUNTIME_DIR}/carousel.js`, () => CAROUSEL_JS);
@@ -7480,16 +7640,18 @@ export function generateProject(state: ProjectState, opts: GenerateOptions = {},
  * nothing that makes the website is ever handed them. One object for each state (states never change), so every run over a state, and
  * whatever asks a cache what a run worked out for it, sees the same one.
  */
-const withoutBriefs = new WeakMap<ProjectState, ProjectState>();
+const withoutBriefs = new WeakMap<ProjectState, { packs: number; site: ProjectState }>();
 function websiteState(state: ProjectState): ProjectState {
   if (!state.brief && !state.tasks && !isShopifyConnection(state.site.shopify)) return state;
-  let site = withoutBriefs.get(state);
-  if (!site) {
+  // The default Product template places a theme's Product details, so it is worked out again when the packs change.
+  const packs = packsGeneration();
+  let made = withoutBriefs.get(state);
+  if (made?.packs !== packs) {
     const { brief: _brief, tasks: _tasks, ...rest } = state;
     // A connected store's pages are made from a template's default design until the author makes it the project's own.
-    withoutBriefs.set(state, (site = withStorefrontTemplates(rest)));
+    withoutBriefs.set(state, (made = { packs, site: withStorefrontTemplates(rest) }));
   }
-  return site;
+  return made.site;
 }
 
 function generateFiles(state: ProjectState, opts: GenerateOptions, cache?: GenerationCache): FileMap {

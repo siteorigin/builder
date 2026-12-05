@@ -653,7 +653,7 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         return plain(
           op,
           !op.motion ? 'Removed the site\'s motion style' : `Set the site's default section entrance to ${op.motion.entrance === 'none' ? 'none' : MOTION_ENTRANCE_WORDS[op.motion.entrance]}, at a ${op.motion.speed} speed`,
-          view({ kind: 'siteStyles', section: 'tok-basics' })
+          view({ kind: 'siteStyles', section: 'tok-motion' })
         );
       case 'token.resetAll':
         return plain(op, 'Put the site styles back to the theme', view({ kind: 'siteStyles', section: 'tok-basics' }));

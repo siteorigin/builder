@@ -497,8 +497,9 @@ export function projectSummary(state: ProjectState, revision: number) {
       direction: { runs: siteDirection(state.site), automatic: state.site.direction !== 'ltr' && state.site.direction !== 'rtl' },
       // Whether pages with linked translations show visitors a language selector (site.update languageSelector).
       ...(state.site.languageSelector === true ? { languageSelector: true } : {}),
-      // The site's motion style (update_site_brand motionEntrance, motionSpeed): the entrance its pages' top-level
-      // sections take unless they or their designs choose one, and how quickly every entrance plays.
+      // The site's motion style (update_site_brand motionEntrance, motionSpeed): the entrance the top-level sections of
+      // its pages and collection layouts take unless they or their designs choose one, and how quickly every entrance
+      // plays.
       ...(siteMotion(state.tokens) ? { motion: siteMotion(state.tokens) } : {}),
       baseUrl: state.site.baseUrl ?? null,
       seo: siteSeoSummary(state),
@@ -784,6 +785,8 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
       if (n.overrides) base.styleOverrides = n.overrides;
       if (n.itemOverrides) base.itemStyleOverrides = n.itemOverrides;
       if (n.appear) base.appear = n.appear;
+      if (n.appearFrom) base.appearFrom = n.appearFrom;
+      if (n.appearDelay !== undefined) base.appearDelay = n.appearDelay;
       // A contact form's questions whose choices are a collection's entries (instance.setChoiceSource), by question ID:
       // their own options wait unused while connected.
       if (n.choiceSources && typeof n.choiceSources === 'object' && Object.keys(n.choiceSources).length) base.choiceSources = n.choiceSources;
@@ -809,6 +812,8 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
       if (n.overlay) base.overlay = n.overlay;
       if (n.styles) base.styles = n.styles;
       if (n.appear) base.appear = n.appear;
+      if (n.appearFrom) base.appearFrom = n.appearFrom;
+      if (n.appearDelay !== undefined) base.appearDelay = n.appearDelay;
       if (depth < 5) base.children = n.children.map((c) => compactNode(state, tree, c, depth + 1));
       break;
     case 'text':
@@ -816,6 +821,7 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
       base.tag = n.tag;
       base.text = isBinding(n.text) ? n.text : summarizeValue(n.text, state.pages);
       if (n.appear) base.appear = n.appear;
+      if (n.appearDelay !== undefined) base.appearDelay = n.appearDelay;
       if (n.styles) base.styles = n.styles;
       break;
     case 'image':
@@ -823,6 +829,7 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
       base.image = n.image;
       if (n.styles) base.styles = n.styles;
       if (n.appear) base.appear = n.appear;
+      if (n.appearDelay !== undefined) base.appearDelay = n.appearDelay;
       break;
     case 'link':
       base.kind = 'button';

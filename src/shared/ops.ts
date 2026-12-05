@@ -232,6 +232,8 @@ const DESIGN_NODE = z.discriminatedUnion('kind', [
         .optional()
         .describe('An interaction group (a card): hovering it, or focus inside it, shows the groupHover and groupFocus styles of the elements inside whose nearest group it is.'),
       appear: z.string().optional(),
+      appearFrom: z.string().optional().describe('A lift only: "below" (the default) rises into place, "above" comes down into it.'),
+      appearDelay: z.number().optional().describe('Its entrance waits 1 to 3 short steps before it starts, so a design brings its parts in one after another; 0 or left out: none.'),
       overlay: z
         .enum(OVERLAY_MODES as unknown as [string, ...string[]])
         .optional()
@@ -246,10 +248,11 @@ const DESIGN_NODE = z.discriminatedUnion('kind', [
       text: bindable(z.union([z.string(), z.array(z.unknown())])),
       rich: z.boolean().optional().describe(`Rich text: paragraphs, lists and links. ${RICH_TEXT_VALUE}`),
       datetime: bindable(z.string()).optional(),
-      appear: z.string().optional().describe('A plain-text heading only: "words" brings its words in one after another as it first scrolls into view.')
+      appear: z.string().optional().describe('A plain-text heading only: "words" brings its words in one after another as it first scrolls into view.'),
+      appearDelay: z.number().optional().describe('Its entrance waits 1 to 3 short steps before it starts, so a design brings its parts in one after another; 0 or left out: none.')
     })
     .strict(),
-  z.object({ kind: z.literal('image'), ...DESIGN_NODE_BASE, image: bindable(z.record(z.string(), z.unknown())), fallbackAlt: bindable(z.string()).optional(), appear: z.string().optional() }).strict(),
+  z.object({ kind: z.literal('image'), ...DESIGN_NODE_BASE, image: bindable(z.record(z.string(), z.unknown())), fallbackAlt: bindable(z.string()).optional(), appear: z.string().optional(), appearDelay: z.number().optional().describe('Its entrance waits 1 to 3 short steps before it starts, so a design brings its parts in one after another; 0 or left out: none.') }).strict(),
   z
     .object({
       kind: z.literal('link'),
@@ -829,8 +832,8 @@ export const OPERATION_SCHEMAS = {
     owner,
     nodeId: z.string(),
     field: z
-      .enum(['text', 'image', 'link', 'label', 'appearance', 'icon', 'iconPosition', 'ariaLabel', 'tag', 'action', 'anchor', 'collapseEmpty', 'appear', 'appearStagger', 'overlay', 'webmcpToolName', 'webmcpToolDescription', 'shape', 'interactionGroup', 'carousel'])
-      .describe('"shape" (dividers): "line", "angle", "wave" or "icon"; "icon" on a divider of shape "icon" picks its icon. "webmcpToolName" / "webmcpToolDescription" (contact and signup form placements): the name and description AI agents in visitors\' browsers know the form by while the site has WebMCP on; "" or null goes back to the default. "interactionGroup" (containers): true makes it an interaction group (a card), whose hover or inner focus shows the groupHover and groupFocus styles of the elements inside it; false turns it off. "carousel" (a container whose tag is "ul" and that is not itself a link): true makes the list a carousel, which scrolls sideways a slide at a time with Previous and Next buttons; false turns it off. "collapseEmpty" (containers of a component\'s design, or of a collection\'s entry layout (owner "template") outside a collection loop): true hides it when all children are hidden. "overlay" (a plain div in a definition whose one condition reads a yes/no UI state): "dialog", "drawer-start", "drawer-end" or "drawer-bottom" shows it over the page while that condition holds, opened and closed by the state\'s buttons; null shows it in its place again. "tag" must fit where the node sits: li in ul/ol, dt/dd in dl, figcaption in figure, summary in details, only inline content in a p or span. "appear": a section or container enters as "fade", "lift" or "scale-subtle", and a plain-text heading (h1 to h6) as "words" (its words rise in one after another); null clears, "none" turns a design\'s off. An image enters as "settle" (fades in, easing to its size in its frame) or "reveal" (uncovers from its bottom edge; "reveal-top", "reveal-left", "reveal-right" from that edge; append "-settle" to any reveal to also ease), or null. "appearStagger" (repeats): true staggers item entrances.'),
+      .enum(['text', 'image', 'link', 'label', 'appearance', 'icon', 'iconPosition', 'ariaLabel', 'tag', 'action', 'anchor', 'collapseEmpty', 'appear', 'appearFrom', 'appearDelay', 'appearStagger', 'overlay', 'webmcpToolName', 'webmcpToolDescription', 'shape', 'interactionGroup', 'carousel'])
+      .describe('"shape" (dividers): "line", "angle", "wave" or "icon"; "icon" on a divider of shape "icon" picks its icon. "webmcpToolName" / "webmcpToolDescription" (contact and signup form placements): the name and description AI agents in visitors\' browsers know the form by while the site has WebMCP on; "" or null goes back to the default. "interactionGroup" (containers): true makes it an interaction group (a card), whose hover or inner focus shows the groupHover and groupFocus styles of the elements inside it; false turns it off. "carousel" (a container whose tag is "ul" and that is not itself a link): true makes the list a carousel, which scrolls sideways a slide at a time with Previous and Next buttons; false turns it off. "collapseEmpty" (containers of a component\'s design, or of a collection\'s entry layout (owner "template") outside a collection loop): true hides it when all children are hidden. "overlay" (a plain div in a definition whose one condition reads a yes/no UI state): "dialog", "drawer-start", "drawer-end" or "drawer-bottom" shows it over the page while that condition holds, opened and closed by the state\'s buttons; null shows it in its place again. "tag" must fit where the node sits: li in ul/ol, dt/dd in dl, figcaption in figure, summary in details, only inline content in a p or span. "appear": a section or container enters as "fade", "lift" or "scale-subtle", and a plain-text heading (h1 to h6) as "words" (its words rise in one after another); null clears, "none" turns a design\'s off. An image enters as "settle" (fades in, easing to its size in its frame) or "reveal" (uncovers from its bottom edge; "reveal-top", "reveal-left", "reveal-right" from that edge; append "-settle" to any reveal to also ease), or null. "appearFrom" (sections and containers): "below" or "above", which way a lift travels; null follows the design\'s (else below). "appearDelay" (anything with an entrance): 0 to 3 short steps its entrance waits, added to a staggered item\'s own step, so a design brings its parts in one after another; null follows the design\'s (else none). "appearStagger" (repeats): true staggers item entrances.'),
     value: z.unknown().describe(RICH_TEXT_VALUE)
   }),
   'node.setBinding': z.object({
@@ -993,14 +996,14 @@ export const OPERATION_SCHEMAS = {
         .object({
           entrance: z
             .enum(['none', ...APPEAR_PRESETS] as ['none', ...AppearPreset[]])
-            .describe('The entrance the top-level sections of every page take when neither the section nor its design chooses one. "none": no entrance. The shared header and footer, and anything nested, never take it.'),
+            .describe('The entrance the top-level sections of every page and collection layout take when neither the section nor its design chooses one. "none": no entrance. The shared header and footer, and anything nested, never take it.'),
           speed: z.enum(MOTION_SPEEDS as [MotionSpeed, ...MotionSpeed[]]).describe('How quickly entrances play: "brisk", "standard" (the presets\' own timing) or "leisurely".')
         })
         .strict()
         .nullable()
         .describe('The site\'s motion style, or null to remove it, so each section shows only the entrance it or its design chooses.')
     })
-    .describe('Set or remove the site\'s motion style: one entrance for the top-level sections of its pages, and one speed for every entrance. A section\'s own entrance (node.setContent field "appear", "none" included) and its design\'s come first.'),
+    .describe('Set or remove the site\'s motion style: one entrance for the top-level sections of its pages and collection layouts, and one speed for every entrance. A section\'s own entrance (node.setContent field "appear", "none" included) and its design\'s come first.'),
   'token.resetAll': z
     .object({ type: z.literal('token.resetAll') })
     .describe('Put every theme style back to its theme value in one step. A dark palette that has been made is made afresh from the restored light colors, replacing all of its colors. Your own styles keep their light values.'),

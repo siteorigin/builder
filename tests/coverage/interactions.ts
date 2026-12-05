@@ -1499,6 +1499,22 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'components.copy-paste-across',
+    area: 'components',
+    intent: 'Paste a component copied in one project into another project',
+    start: 'Blank project with a project component that places another, copied from Insert › Your components, then closed for a second project',
+    routes: ['item:Insert:Copy component', 'key:v', 'item:CopyPaste:<data>'],
+    outcome: 'Paste lands the component with what it places, its styles and pictures, as one change the Inspector calls imported; an identical one already there is placed again, a changed one is kept beside it as "Pricing card 2", and one Undo takes each back',
+    scenario: 'Blank starter · none',
+    proof: [
+      { test: 'tests/e2e/component-copy-paste.mjs', kind: 'e2e', step: 'Absent: Paste lands Pricing card with its Plan title, placed, as one change the Inspector calls imported' },
+      { test: 'tests/e2e/component-copy-paste.mjs', kind: 'e2e', step: 'Identical: ⌘V places the Pricing card B has now, and nothing else lands' },
+      { test: 'tests/e2e/component-copy-paste.mjs', kind: 'e2e', step: 'Changed in B: ⌘V keeps the copy beside it as Pricing card 2, and leaves B’s own as it is' },
+      { test: 'tests/unit/component-cross-paste.test.ts', kind: 'unit' },
+      { test: 'tests/unit/component-clipboard.test.ts', kind: 'unit' }
+    ]
+  },
+  {
     id: 'components.theme-code-copy',
     area: 'components',
     intent: 'Make an editable copy of a theme code component, from the library, one placement or every placement (#3463)',

@@ -78,10 +78,13 @@ export function linkSvelte(instrument = false): string {
 export const LINK_SVELTE = linkSvelte();
 
 /**
- * The Image helper. A site with entrances (`framing`) gets the one that frames an image entering (settling in or
- * revealing), so the picture moves inside a box that never does.
+ * The Image helper, with a frame where some image needs one: one that enters (`entrances`, a site with entrances:
+ * settling in or revealing) or one whose picture drifts as the page scrolls (`parallax`, a site where some image has
+ * parallax, see generator/parallax.ts), so the picture moves inside a box that never does. A site that needs neither
+ * gets the plain helper.
  */
-export function imageSvelte(framing = false): string {
+export function imageSvelte(entrances = false, parallax = false): string {
+  const framing = entrances || parallax;
   return `<script>
 	/**
 	 * Renders a resolved image, or a neutral placeholder when no image is chosen.
@@ -91,7 +94,7 @@ export function imageSvelte(framing = false): string {
 	 * An image with WebP or AVIF copies (\`sources\`) is a <picture>: the browser takes the first set it can show,
 	 * at the width \`sizes\` says, and falls back to the image's own format. The <picture> lays out no box of its
 	 * own, so the <img> sits in the layout, with its classes and attributes, as it does without one.${
-     framing
+     entrances
        ? `
 	 * An image that enters (\`data-appear\`, settling in or revealing: see the site's entrances) sits in a frame
 	 * instead: a <span> that is the image to the page (\`so-img\`, its classes and its attributes) and clips the
@@ -99,16 +102,36 @@ export function imageSvelte(framing = false): string {
 	 * <picture> slides in from an edge while the <img> slides the other way, uncovering it in place, inside a box
 	 * that never moves. Its placeholder shows at once.`
        : ''
+   }${
+     parallax
+       ? `
+	 * An image whose picture drifts as the page scrolls (\`frame\`, see generator/parallax.ts) sits in the same frame,
+	 * marked \`so-px-frame\`, which the site's parallax rules move the picture inside.${
+     entrances
+       ? ` One that also enters (settling in
+	 * or revealing) gives its entrance to the frame, which fades in, so the picture inside drifts all the while and
+	 * never jumps.`
+       : ''
+   }`
+       : ''
    }
 	 */
 	import { asset } from '$app/paths';
-	let { image = null, class: className = '', eager = false, sizes = '100vw', fallbackAlt = '', ${framing ? "'data-appear': appear = undefined, 'data-appear-stagger': stagger = undefined, " : ''}...rest } = $props();${
+	let { image = null, class: className = '', eager = false, sizes = '100vw', fallbackAlt = '', ${parallax ? 'frame = false, ' : ''}${entrances ? "'data-appear': appear = undefined, 'data-appear-stagger': stagger = undefined, 'data-appear-delay': delay = undefined, " : ''}...rest } = $props();${
      framing
+       ? `${
+           entrances
+             ? `
+	const entering = $derived(${JSON.stringify(IMAGE_APPEAR_PRESETS).replace(/"/g, "'").replace(/,/g, ', ')}.includes(appear));`
+             : ''
+         }
+	const framed = $derived(${entrances && parallax ? '(entering || frame)' : entrances ? 'entering' : 'frame'} && !!image?.src);${
+     entrances
        ? `
-	const entering = $derived(${JSON.stringify(IMAGE_APPEAR_PRESETS).replace(/"/g, "'").replace(/,/g, ', ')}.includes(appear));
-	const framed = $derived(entering && !!image?.src);
-	// The placeholder has nothing to uncover: it shows at once. Any other entrance is the image's own, as ever.
-	const entrance = $derived(entering && !image?.src ? {} : { 'data-appear': appear, 'data-appear-stagger': stagger });
+	// The placeholder has nothing to settle or uncover: it shows at once. Any other entrance is the image's own, as ever.
+	const entrance = $derived(entering && !image?.src ? {} : { 'data-appear': appear, 'data-appear-stagger': stagger, 'data-appear-delay': delay });`
+       : ''
+   }
 	// In a frame, what only an <img> understands (how it loads, its load and error handlers, its words) stays on it;
 	// the frame takes the rest (classes, styles, IDs, focus, roles and other handlers, which the picture's events
 	// bubble to).
@@ -147,7 +170,7 @@ export function imageSvelte(framing = false): string {
 		loading={eager ? 'eager' : 'lazy'}
 		fetchpriority={eager ? 'high' : undefined}
 		decoding={eager ? undefined : 'async'}
-		${framing ? 'class={cls}\n\t\t{...entrance}\n\t\t{...attrs}' : "class={['so-img', className]}\n\t\t{...rest}"}
+		${framing ? `class={cls}${entrances ? (parallax ? '\n\t\t{...(frame ? {} : entrance)}' : '\n\t\t{...entrance}') : ''}\n\t\t{...attrs}` : "class={['so-img', className]}\n\t\t{...rest}"}
 	/>
 {/snippet}
 
@@ -155,7 +178,7 @@ export function imageSvelte(framing = false): string {
     framing
       ? `
 	{#if framed}
-		<span class={['so-img', 'so-img-frame', className]} {...frameAttrs}>
+		<span class={['so-img', 'so-img-frame', ${parallax ? "frame && 'so-px-frame', " : ''}className]} {...frameAttrs}${entrances && parallax ? ' {...(frame ? entrance : {})}' : ''}>
 			<picture class="so-img-mask">
 				{#each sources as source (source.type)}
 					<source type={source.type} srcset={source.srcset} {sizes} />
@@ -182,7 +205,7 @@ export function imageSvelte(framing = false): string {
 		class={['so-img', 'so-img--placeholder', className]}
 		role={label ? 'img' : undefined}
 		aria-label={label || undefined}
-		aria-hidden={label ? undefined : 'true'}${framing ? '\n\t\t{...entrance}' : ''}
+		aria-hidden={label ? undefined : 'true'}${entrances ? '\n\t\t{...entrance}' : ''}
 		{...rest}
 	>
 		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
@@ -205,7 +228,7 @@ export function imageSvelte(framing = false): string {
 	}${
     framing
       ? `
-	/* A picture entering sits in its frame, which is the image to the page: it takes the image's place, size and
+	/* A picture ${entrances ? 'entering' : 'drifting as the page scrolls'} sits in its frame, which is the image to the page: it takes the image's place, size and
 	   styles, and clips the <picture>, which fills it and clips the <img>, which fills that in turn (stretched to a
 	   frame whose height is capped too) and keeps its fit and focus. Any style of the image's beats these. */
 	:global(:where(.so-img-frame)) {
@@ -594,6 +617,15 @@ export const RICHTEXT_SVELTE = `<script>
 		{/each}
 	</div>
 {/if}
+
+<style>
+	/* A wide table or a long line of code scrolls in its own box, wherever the text is, and never widens the page. */
+	:global(.so-rich__table),
+	:global(.so-rich__code) {
+		max-inline-size: 100%;
+		overflow-x: auto;
+	}
+</style>
 `;
 
 export function iconSvelte(): string {

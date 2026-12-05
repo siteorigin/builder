@@ -20,6 +20,7 @@ On the relay's own host, where the guest's viewer lives:
 
 | Route | What it does |
 | --- | --- |
+| `GET /` | The home page (`src/home.ts`): what the address is, how a live session works, and what to do with an invite link, for anyone who lands on the bare domain or finds it in their logs. One screen, no script. |
 | `GET /ws/host` (WebSocket) | Opens a new room. The first frame is `room:create` with the host's public key; the relay answers `room:ready` with the room ID. Limited per client IP. |
 | `GET /s/:roomId/ws` (WebSocket) | A host taking its room back (`host:reconnect`, then signing the relay's single-use nonce), or a guest asking to join (`guest:join`). |
 | `GET /s/:roomId` | The invite link: the guest's viewer (see below). The same page for every well-formed room ID, open or not. |

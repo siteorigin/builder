@@ -1,8 +1,9 @@
 /**
  * The site's motion style and the entrance resolver (#3490): the operation that sets and clears the style, validated
  * and undone in one step, and the one answer to which entrance a section or container gets and where it comes from: its
- * own choice, then its design's, then the site's, which reaches only a page's own top-level sections. `none` at each
- * level, the shared header and footer, and the edits that move a turned-off entrance around.
+ * own choice, then its design's, then the site's, which reaches only the top-level sections of a page or of a
+ * collection's entry or archive layout. `none` at each level, the shared header and footer, and the edits that move a
+ * turned-off entrance around.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -15,7 +16,10 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { inheritedEntrance, resolveEntrance } from '@engine/entrance';
 import { GenerationCache } from '@generator/cache';
-import { RUNTIME_DIR, STYLES_DIR, generateProject, pageFile, publishedState } from '@generator/index';
+import { RUNTIME_DIR, STYLES_DIR, entryFile, generateProject, pageFile, publishedState } from '@generator/index';
+import { archiveFile } from '@generator/archive';
+import { siteEntries } from '@shared/collections';
+import { archivePages } from '@shared/archives';
 import { APPEAR_FILE, APPEAR_TIMING, usesAppear } from '@generator/appear';
 import { executeTool, toolsForRun, type ToolHost } from '@agent/tools';
 import { ProjectSession } from '../../src/main/project/session';
@@ -337,6 +341,147 @@ describe('the site’s motion style in the generated site (#3497)', () => {
   });
 });
 
+describe('the site’s motion style on a collection’s layouts (#3506)', () => {
+  const runtime = `${RUNTIME_DIR}/${APPEAR_FILE}`;
+  const plays = (files: Map<string, string>) => {
+    const parts = [files.has(runtime), files.get('src/routes/+layout.svelte')!.includes('observeAppear'), files.get(`${STYLES_DIR}/site.css`)!.includes('so-appear-wait')];
+    expect(new Set(parts).size, 'the observer, its start and its rules go together').toBe(1);
+    return parts[0];
+  };
+  const ENTRANCE = /\b(?:so_appear=\{"[^"]*"\}|data-appear="[^"]*")/g;
+  /** The entrances a generated file passes or puts on anything, in order. */
+  const given = (text: string | undefined) => (text?.match(ENTRANCE) ?? []).map((m) => m.replace(/=\{("[^"]*")\}$/, '=$1'));
+  const template: OwnerRef = { kind: 'template', id: 'notes' };
+  const archive: OwnerRef = { kind: 'archive', id: 'notes' };
+  const layoutOf = (s: ProjectState, owner: OwnerRef) => (owner.kind === 'template' ? s.collections.notes.settings.template! : s.collections.notes.settings.archiveTemplate!);
+  const entryPage = (files: Map<string, string>, s: ProjectState) => files.get(entryFile(siteEntries(s)[0].route));
+  const archivePage = (files: Map<string, string>) => files.get(archiveFile('/notes/'));
+  const entry = (): EditOperation[] => [{ type: 'entry.create', collectionId: 'notes', entryId: 'en_first', title: 'First note', draft: false } as EditOperation];
+
+  /**
+   * A blank site whose Home has no sections, with a Notes collection whose entry and archive layouts hold a section
+   * each, as they start: the only entrances the site's style can reach are on the layouts.
+   */
+  function notesSite(pages = { detail: true, archive: true }) {
+    const s = apply(
+      createStarterState('blank', 'Motion Studio', false),
+      { type: 'collection.create', collectionId: 'notes', name: 'Notes', kind: 'editorial', route: '/notes/', pages } as EditOperation,
+      ...(pages.archive ? [{ type: 'collection.update', collectionId: 'notes', archiveTemplate: 'start' } as EditOperation] : [])
+    );
+    expect(home(s).rootIds).toEqual([]);
+    return s;
+  }
+
+  it('plays the site’s entrance on the top-level sections of an entry layout and an archive layout', () => {
+    const start = notesSite();
+    expect(siteEntries(start)).toEqual([]);
+    expect(usesAppear(start)).toBe(false);
+    expect(plays(generateProject(start))).toBe(false);
+
+    // No entry has a page yet, so only the index shows its layout's section.
+    const s = lift(start);
+    expect(layoutOf(s, archive).rootIds.map((id) => resolveEntrance(s, archive, id).source)).toEqual(['site']);
+    expect(usesAppear(s)).toBe(true);
+    const files = generateProject(s);
+    expect(plays(files)).toBe(true);
+    expect(given(archivePage(files))).toEqual(['data-appear="lift"']);
+    expect(given(files.get(pageFile(home(s))))).toEqual([]);
+
+    // With an entry, its page shows the entry layout's, and a section placed there takes it as its placement.
+    const withEntry = apply(s, ...entry());
+    const { s: placed } = place(withEntry, template, projectDesign(withEntry, HERO));
+    expect(layoutOf(placed, template).rootIds.map((id) => resolveEntrance(placed, template, id))).toEqual(layoutOf(placed, template).rootIds.map(() => ({ preset: 'lift', source: 'site' })));
+    const out = generateProject(placed);
+    expect(plays(out)).toBe(true);
+    expect(given(entryPage(out, placed))).toEqual(['data-appear="lift"', 'so_appear="lift"']);
+    // The shared header and footer still never take it.
+    expect(given(out.get('src/routes/+layout.svelte'))).toEqual([]);
+  });
+
+  it('keeps each layout section’s own choice, `none` included, and the site’s own `none`', () => {
+    const s = apply(lift(notesSite()), ...entry());
+    for (const owner of [template, archive]) {
+      const root = layoutOf(s, owner).rootIds[0];
+      const at = (t: ProjectState) => {
+        const files = generateProject(t);
+        return given(owner.kind === 'template' ? entryPage(files, t) : archivePage(files));
+      };
+      expect(at(s), owner.kind).toEqual(['data-appear="lift"']);
+      expect(at(apply(s, appear(owner, root, 'fade'))), owner.kind).toEqual(['data-appear="fade"']);
+      expect(at(apply(s, appear(owner, root, 'none'))), owner.kind).toEqual([]);
+      // A container nested in the layout's section takes nothing from the site.
+      const inner = applyOperations(s, [{ type: 'node.insert', owner, parentId: root, primitive: 'container' }]).state;
+      expect(at(inner), owner.kind).toEqual(['data-appear="lift"']);
+    }
+    // Both turned off: nothing plays, and the observer stays out.
+    const off = apply(s, appear(template, layoutOf(s, template).rootIds[0], 'none'), appear(archive, layoutOf(s, archive).rootIds[0], 'none'));
+    expect(usesAppear(off)).toBe(false);
+    expect(plays(generateProject(off))).toBe(false);
+    // The site's own `none`.
+    const siteOff = apply(s, motion({ entrance: 'none', speed: 'brisk' }));
+    expect(usesAppear(siteOff)).toBe(false);
+    expect(plays(generateProject(siteOff))).toBe(false);
+  });
+
+  it('ships the observer only while an entry or archive page shows the layout', () => {
+    // Pages turned off: the entry and both layouts are kept, and still take the site's entrance, but no page shows them.
+    const shown = apply(lift(notesSite()), ...entry());
+    expect(usesAppear(shown)).toBe(true);
+    const dataOnly = apply(shown, { type: 'collection.update', collectionId: 'notes', pages: { detail: false, archive: false } } as EditOperation);
+    expect(Object.keys(dataOnly.collections.notes.entries)).toEqual(['en_first']);
+    for (const owner of [template, archive]) expect(layoutOf(dataOnly, owner).rootIds.map((id) => resolveEntrance(dataOnly, owner, id).source), owner.kind).toEqual(['site']);
+    expect(siteEntries(dataOnly)).toEqual([]);
+    expect(archivePages(dataOnly)).toEqual([]);
+    expect(usesAppear(dataOnly)).toBe(false);
+    const off = generateProject(dataOnly);
+    expect(plays(off)).toBe(false);
+    expect(off.has(archiveFile('/notes/'))).toBe(false);
+    // An index whose address a page holds has no archive page, so its layout's section plays nowhere.
+    const held = structuredClone(lift(notesSite({ detail: true, archive: true })));
+    held.pages[held.site.homePageId].route = '/notes/';
+    expect(layoutOf(held, archive).rootIds.map((id) => resolveEntrance(held, archive, id).source)).toEqual(['site']);
+    expect(archivePages(held)).toEqual([]);
+    expect(usesAppear(held)).toBe(false);
+    // Another collection's index showing a layout without an entrance does not turn it on either.
+    const other = apply(held, { type: 'collection.create', collectionId: 'events', name: 'Events', kind: 'editorial', route: '/events/', pages: { detail: true, archive: true } } as EditOperation);
+    expect(archivePages(other).map((a) => a.collectionId)).toEqual(['events']);
+    expect(usesAppear(other)).toBe(false);
+    // Entry pages without an index: the observer ships for the entries, and only once one has a page.
+    const noIndex = lift(notesSite({ detail: true, archive: false }));
+    expect(usesAppear(noIndex)).toBe(false);
+    const withEntry = apply(noIndex, ...entry());
+    expect(usesAppear(withEntry)).toBe(true);
+    const files = generateProject(withEntry);
+    expect(plays(files)).toBe(true);
+    expect(given(entryPage(files, withEntry))).toEqual(['data-appear="lift"']);
+    // A draft entry has a page while editing, and none in the published site.
+    const draft = apply(noIndex, { type: 'entry.create', collectionId: 'notes', entryId: 'en_soon', title: 'Soon', draft: true } as EditOperation);
+    expect(usesAppear(draft)).toBe(true);
+    expect(plays(generateProject(publishedState(draft)))).toBe(false);
+  });
+
+  it('follows the style through cached runs, in the website and the editor’s preview', () => {
+    const cache = new GenerationCache();
+    const start = apply(notesSite(), ...entry());
+    const run = (s: ProjectState, preset: string | undefined) => {
+      for (const opts of [{}, { instrument: true }]) {
+        const files = generateProject(s, opts, cache);
+        expect([...files]).toEqual([...generateProject(s, opts)]);
+        expect(plays(files)).toBe(!!preset);
+        if (preset) {
+          expect(given(entryPage(files, s)).at(0)).toBe(`data-appear="${preset}"`);
+          expect(given(archivePage(files)).at(0)).toBe(`data-appear="${preset}"`);
+        }
+      }
+    };
+    run(start, undefined);
+    run(lift(start), 'lift');
+    run(apply(start, motion({ entrance: 'fade', speed: 'leisurely' })), 'fade');
+    run(apply(start, motion({ entrance: 'none', speed: 'leisurely' })), undefined);
+    run(start, undefined);
+  });
+});
+
 describe('the entrance a section or container gets', () => {
   it('takes the placement’s choice, then its design’s, then the site’s, for a section built in the editor', () => {
     const { s: start, hero, design, def } = withHero();
@@ -447,7 +592,7 @@ describe('the entrance a section or container gets', () => {
     expect(resolveEntrance(off, page(s), box)).toEqual({ preset: undefined, source: 'off' });
   });
 
-  it('reaches only a page’s own top-level sections: never the shared header or footer, or anything nested', () => {
+  it('reaches only the top-level sections of a page or collection layout: never the shared header or footer, or anything nested', () => {
     const { s: start, def } = withHero();
     let s = lift(start);
     // The starter's header and footer, whose code takes no entrance of the editor's.
@@ -491,14 +636,23 @@ describe('the entrance a section or container gets', () => {
     const draft = place(apply(s, { type: 'page.update', pageId: about, draft: true }), { kind: 'page', id: about }, def);
     expect(draft.s.pages[about].draft).toBe(true);
     expect(resolveEntrance(draft.s, { kind: 'page', id: about }, draft.id)).toEqual({ preset: 'lift', source: 'site' });
-    // A collection's layout, though its sections are at its top level: that is #3506's to decide.
+    // A collection's entry and archive layouts take it on their own top-level sections, as a page does (#3506), and
+    // never on what is nested in them.
     const withNotes = apply(s, { type: 'collection.create', collectionId: 'notes', name: 'Notes', kind: 'editorial', route: '/notes/', pages: { detail: true, archive: true } }, { type: 'collection.update', collectionId: 'notes', archiveTemplate: 'start' });
     for (const layout of [{ kind: 'template', id: 'notes' }, { kind: 'archive', id: 'notes' }] as OwnerRef[]) {
       const inLayout = place(withNotes, layout, def);
       const tree = layout.kind === 'template' ? inLayout.s.collections.notes.settings.template : inLayout.s.collections.notes.settings.archiveTemplate;
       expect(tree!.rootIds).toContain(inLayout.id);
-      expect(resolveEntrance(inLayout.s, layout, inLayout.id)).toEqual(NOTHING);
+      expect(resolveEntrance(inLayout.s, layout, inLayout.id)).toEqual({ preset: 'lift', source: 'site' });
       expect(resolveEntrance(apply(inLayout.s, appear(layout, inLayout.id, 'fade')), layout, inLayout.id)).toEqual({ preset: 'fade', source: 'node' });
+      expect(resolveEntrance(apply(inLayout.s, appear(layout, inLayout.id, 'none')), layout, inLayout.id)).toEqual({ preset: undefined, source: 'off' });
+      // Its design's own choice comes before the site's, `none` included.
+      const root = def.tree!.rootIds[0];
+      const design: OwnerRef = { kind: 'component', id: def.id };
+      expect(resolveEntrance(apply(inLayout.s, appear(design, root, 'fade')), layout, inLayout.id)).toEqual({ preset: 'fade', source: 'design' });
+      expect(resolveEntrance(apply(inLayout.s, appear(design, root, 'none')), layout, inLayout.id)).toEqual({ preset: undefined, source: 'design' });
+      const inner = applyOperations(inLayout.s, [{ type: 'node.insert', owner: layout, parentId: tree!.rootIds[0], primitive: 'container' }]);
+      expect(resolveEntrance(inner.state, layout, inner.results[0].nodeId as string)).toEqual(NOTHING);
     }
     // What isn't a section or container, and what isn't there, has none.
     const text = Object.values(banner.tree!.nodes).find((n) => n.kind === 'text')!;

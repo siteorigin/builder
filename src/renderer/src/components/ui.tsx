@@ -1108,7 +1108,7 @@ export interface SegmentedOption<T extends string> {
  * line under it: for a choice whose options need a word of explanation (where a website publishes, which kind of site
  * it is). The label alone names each option; its detail describes it.
  */
-export function Segmented<T extends string>({ value, options, onChange, full, label, tabs, cards, labelledBy, describedBy, onMouseDown }: { value: T | null; options: Array<SegmentedOption<T>>; onChange: (v: T) => void; full?: boolean; label?: string; /** A radio group: the default, said for readers of the call. */ radio?: boolean; tabs?: boolean; /** Radio cards, each with a detail line. */ cards?: boolean; labelledBy?: string; describedBy?: string; onMouseDown?: (e: React.MouseEvent<HTMLDivElement>) => void }) {
+export function Segmented<T extends string>({ value, options, onChange, full, label, tabs, cards, labelledBy, describedBy, onMouseDown, onRefused }: { value: T | null; options: Array<SegmentedOption<T>>; onChange: (v: T) => void; full?: boolean; label?: string; /** A radio group: the default, said for readers of the call. */ radio?: boolean; tabs?: boolean; /** Radio cards, each with a detail line. */ cards?: boolean; labelledBy?: string; describedBy?: string; onMouseDown?: (e: React.MouseEvent<HTMLDivElement>) => void; /** An unavailable option was pressed: the moment to say why. */ onRefused?: (v: T) => void }) {
   const cardId = useId();
   const chosen = options.findIndex((o) => o.value === value);
   const firstOn = options.findIndex((o) => !o.disabled);
@@ -1173,7 +1173,7 @@ export function Segmented<T extends string>({ value, options, onChange, full, la
           );
         return (
           <Tooltip key={o.value} {...tip}>
-            <button type="button" {...state} {...off} tabIndex={i === current ? 0 : -1} onClick={() => !on && !o.disabled && onChange(o.value)} aria-label={o.name ?? (o.label ? undefined : o.title)}>
+            <button type="button" {...state} {...off} tabIndex={i === current ? 0 : -1} onClick={() => (o.disabled ? onRefused?.(o.value) : !on && onChange(o.value))} aria-label={o.name ?? (o.label ? undefined : o.title)}>
               {o.icon}
               {/* A text label reserves its chosen (bold) width, so choosing an option never moves its neighbours. */}
               {typeof o.label === 'string' ? (

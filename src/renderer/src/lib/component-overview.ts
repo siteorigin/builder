@@ -67,9 +67,17 @@ export function componentLineage(state: ProjectState, def: ComponentDefinition):
   if (forked) {
     const from = Object.hasOwn(state.components, forked) ? state.components[forked] : undefined;
     out.push(!from ? 'Copy of a component no longer in this project' : from.owner === 'theme' ? `Copy of the theme’s ${from.name}` : `Copy of ${from.name}`);
-  } else if (prov?.importedFrom) out.push('Imported from a component file or your personal library');
+  } else if (prov?.importedFrom) out.push('Imported from another project, a component file or your personal library');
   if (prov?.createdBy === 'ai') out.push('Made with AI');
   return out;
+}
+
+/**
+ * What the Inspector says of a component brought into this project from another (#3475): pasted, inserted from the
+ * personal library or imported from a file, it is the project's own copy, which goes its own way. Null otherwise.
+ */
+export function importedNote(def: Pick<ComponentDefinition, 'provenance'>): string | null {
+  return def.provenance?.importedFrom ? 'Imported into this project. It is independent of the site it came from: changes here don’t reach it, and changes there don’t reach here.' : null;
 }
 
 /**

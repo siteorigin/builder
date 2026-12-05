@@ -12,6 +12,7 @@ import type { StorefrontClient } from '../shopify/client';
 import { compareMoney, formatMoney, isMoney, isSalePrice, type MoneyV2 } from '../shopify/money';
 import type { Collection, CollectionSummary, Page, Product, ProductSummary, ProductVariant, SearchResults, ShopifyImage } from '../shopify/operations';
 import { crawlerPathMatches } from './crawler-paths';
+import { shownDescription } from './description';
 import { cataloguePath, STOREFRONT_PAGES, storefrontPath } from './routes';
 
 /** What a storefront page is made from, as its `data.storefront`: only what visitors may see. */
@@ -129,7 +130,7 @@ const crumbs = (data: StorefrontData, words: StorefrontWords) =>
     .slice(0, -1)
     .map((step, i) => ({ id: `step-${i}`, label: step.name, link: { href: step.path } }));
 
-/** What the Product template's properties show of a product: its selected variant's price and availability. */
+/** What the Product template's properties show of a product: its selected variant's price and availability, and its description as the merchant wrote it. */
 export function productProps(data: Extract<StorefrontData, { kind: 'product' }>, site: StorefrontSite, words: StorefrontWords) {
   const { product } = data;
   const variant = product.selectedOrFirstAvailableVariant;
@@ -144,7 +145,7 @@ export function productProps(data: Extract<StorefrontData, { kind: 'product' }>,
     compareAtPrice: isSalePrice(now, variant?.compareAtPrice) ? words.storeWas.replace('{price}', () => price(variant!.compareAtPrice, site.locale)) : '',
     availability: available ? words.storeInStock : words.storeSoldOut,
     soldOut: !available,
-    description: product.description ?? ''
+    description: shownDescription(product.descriptionHtml, product.description)
   };
 }
 
@@ -159,7 +160,7 @@ export function collectionProps(data: Extract<StorefrontData, { kind: 'collectio
   return {
     trail: crumbs(data, words),
     title: collection.title,
-    description: collection.description ?? '',
+    description: shownDescription(collection.descriptionHtml, collection.description),
     image: shownImage(collection.image, collection.title),
     products: rows,
     emptyText: rows.length ? '' : words.storeEmpty,
@@ -297,7 +298,7 @@ export function listProps(data: Exclude<StorefrontData, { kind: 'product' }>, si
   return {
     trail: crumbs(data, words),
     title: data.kind === 'shop' ? words.storeShop : words.searchButton,
-    description: '',
+    description: [],
     image: null,
     products: rows,
     emptyText: rows.length || !asked ? '' : data.kind === 'shop' ? words.storeEmpty : words.storeNone.replace('{query}', () => data.query),

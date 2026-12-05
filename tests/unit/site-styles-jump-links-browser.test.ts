@@ -1,6 +1,6 @@
 /**
  * Site styles' jump links in a real browser (#2896): with the site's own settings in Site settings, Site styles holds
- * the theme and the design tokens alone, and its jump links (Basics, Colors, Text, Buttons, Layout, Yours) fit on one
+ * the theme and the design tokens alone, and its jump links (Basics, Colors, Text, Buttons, Layout, Motion, Yours) fit on one
  * row in the right panel's default width.
  */
 import { existsSync } from 'node:fs';
@@ -10,7 +10,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
-import { PANEL_DEFAULTS } from '../../src/renderer/src/lib/layout';
+import { PANEL_DEFAULTS, PANEL_LIMITS } from '../../src/renderer/src/lib/layout';
 // The panel reaches the page through the bundle alone: imported here too, so a change to it runs this file.
 import '../../src/renderer/src/panels/SiteStyles.tsx?raw';
 
@@ -100,9 +100,7 @@ describe.skipIf(!browserInstalled)('Site styles’ jump links (#2896)', { timeou
     await expect.poll(() => links.count()).toBeGreaterThanOrEqual(5);
     const names = await links.allTextContents();
     expect(await links.first().isVisible()).toBe(true);
-    for (const name of ['Basics', 'Colors', 'Text', 'Layout', 'Yours']) expect(names, name).toContain(name);
-    expect(names).not.toContain('Site');
-    expect(names.every((n) => ['Basics', 'Colors', 'Text', 'Buttons', 'Layout', 'Yours'].includes(n))).toBe(true);
+    expect(names).toEqual(['Basics', 'Colors', 'Text', 'Buttons', 'Layout', 'Motion', 'Yours']);
     const tops = await links.evaluateAll((els) => (els as unknown as Array<{ getBoundingClientRect(): { top: number } }>).map((e) => Math.round(e.getBoundingClientRect().top)));
     expect(new Set(tops).size, `the links sit on ${new Set(tops).size} rows: ${tops.join(', ')}`).toBe(1);
     // Only the design sections are in the panel: none of the site's own settings.
@@ -110,5 +108,13 @@ describe.skipIf(!browserInstalled)('Site styles’ jump links (#2896)', { timeou
     for (const gone of ['Site visibility', 'Site search', 'AI agents', 'Crawlers', 'Search engine verification', 'Integrations', 'Custom code', 'Deployment', 'API endpoints', 'Redirects', 'Visitor text', 'Not-found page']) {
       expect(sections.some((s) => s.startsWith(gone)), gone).toBe(false);
     }
+  });
+
+  it('stay on one row in the narrowest panel', async () => {
+    await page.evaluate(`window.mount(${JSON.stringify(createStarterState('business', 'Test Studio', false))}, ${PANEL_LIMITS.right.min})`);
+    const links = page.locator('.ss-head .insp-jump button');
+    await expect.poll(() => links.count()).toBeGreaterThanOrEqual(5);
+    const tops = await links.evaluateAll((els) => (els as unknown as Array<{ getBoundingClientRect(): { top: number } }>).map((e) => Math.round(e.getBoundingClientRect().top)));
+    expect(new Set(tops).size, `the links sit on rows at ${tops.join(', ')}`).toBe(1);
   });
 });

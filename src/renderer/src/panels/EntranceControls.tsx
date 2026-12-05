@@ -1,11 +1,15 @@
 import { useRef } from 'react';
-import type { ElementNode, EntranceEffect, ImageNode, InstanceNode, OwnerRef, ProjectState, RepeatNode, RevealEdge, TextNode } from '@shared/types';
-import { APPEAR_PRESETS, REVEAL_EDGES, TEXT_APPEAR_PRESETS, isAppearPreset, isImageAppearPreset, isTextAppearPreset, revealParts, revealPreset } from '@shared/types';
-import { entranceCapable } from '@engine/tree';
+import type { AppearDelay, AppearFrom, ElementNode, EntranceEffect, ImageNode, InstanceNode, OwnerRef, ProjectState, RepeatNode, RevealEdge, TextNode } from '@shared/types';
+import { APPEAR_DELAYS, APPEAR_FROMS, APPEAR_PRESETS, REVEAL_EDGES, TEXT_APPEAR_PRESETS, isAppearDelay, isAppearFrom, isAppearPreset, isImageAppearPreset, isTextAppearPreset, revealParts, revealPreset } from '@shared/types';
+import { designModifiers, entranceCapable, entranceModifiers } from '@engine/tree';
 import { inheritedEntrance, resolveEntrance, type EntranceResolution, type EntranceSource } from '@engine/entrance';
-import { applyOps, getState } from '../store';
+import { wordsCapable } from '@engine/schema';
+import { applyOps, getState, useStore } from '../store';
 import { Field, SwitchRow } from '../components/ui';
+import { Disclosure } from '../components/Disclosure';
+import { Tooltip } from '../components/Tooltip';
 import { forLabel, refTo } from '../lib/edit-label';
+import { replayEntrance } from '../lib/entrance-replay';
 
 /** `what` was done to the entrance of `nodeId`, named for History from the project as it is now. */
 function named(what: string, owner: OwnerRef, nodeId: string): string {
@@ -47,8 +51,127 @@ export function appearSummary(state: ProjectState, owner: OwnerRef, node: Elemen
   return entrance.source ? entranceWords(entrance) : undefined;
 }
 
+/** Which way a lift travels, as the Inspector names it. */
+export const APPEAR_FROM_LABELS: Record<AppearFrom, string> = { below: 'From below', above: 'From above' };
+
+/** How long an entrance waits, as the Inspector names it. */
+export const APPEAR_DELAY_LABELS: Record<AppearDelay, string> = { 0: 'No delay', 1: '1 step', 2: '2 steps', 3: '3 steps' };
+
+const FROM_HINT = 'Only a lift travels: from below it rises into place, from above it comes down into it, for content that sits low on the screen.';
+const DELAY_HINT = 'Waits this many short steps before it starts, so the parts of a section can come in one after another. In a staggered list it adds to the item’s own step.';
+
+/**
+ * An entrance's advanced options: which way a lift travels, and how many steps the entrance waits. Shown while there is
+ * an entrance to change (a direction only for a lift), and while one is set, so it can be cleared. A placement follows
+ * its design's choice for its root until it makes its own; anything else starts from below, with no wait.
+ */
+function EntranceOptions({ state, owner, node, preset }: { state: ProjectState; owner: OwnerRef; node: ElementNode | InstanceNode | TextNode | ImageNode; preset: string | undefined }) {
+  const placed = node.kind === 'instance';
+  const def = placed ? state.components[node.definitionId] : undefined;
+  // Body text (a heading changed to a paragraph) keeps only what it can clear.
+  const takes = placed ? entranceModifiers(state, def) : { from: node.kind === 'element', delay: node.kind !== 'text' || wordsCapable(owner.kind === 'component' ? state.components[owner.id] : undefined, node) };
+  const design = placed ? designModifiers(state, def) : {};
+  const from = (node.kind === 'element' || node.kind === 'instance') && isAppearFrom(node.appearFrom) ? node.appearFrom : undefined;
+  const delay = isAppearDelay(node.appearDelay) ? node.appearDelay : undefined;
+  const showFrom = (takes.from && preset === 'lift') || from !== undefined;
+  const showDelay = (takes.delay && !!preset) || delay !== undefined;
+  if (!showFrom && !showDelay) return null;
+  const set = (field: 'appearFrom' | 'appearDelay', value: string) => {
+    const v = value === '' ? null : field === 'appearDelay' ? Number(value) : value;
+    void applyOps([{ type: 'node.setContent', owner, nodeId: node.id, field, value: v }], named(field === 'appearFrom' ? 'Set entrance direction' : 'Set entrance delay', owner, node.id));
+  };
+  const shownFrom = from ?? design.from ?? 'below';
+  const shownDelay = delay ?? design.delay ?? 0;
+  const said = [showFrom ? APPEAR_FROM_LABELS[shownFrom] : '', showDelay && shownDelay ? `waits ${APPEAR_DELAY_LABELS[shownDelay]}` : ''].filter(Boolean).join(' · ');
+  return (
+    <Disclosure
+      className="insp-entrance-more"
+      testId="entrance-options"
+      summary={
+        <>
+          <span>Advanced options</span>
+          {said && <span className="insp-link-more-state">{said}</span>}
+        </>
+      }
+    >
+      {showFrom && (
+        <Field label="Direction" hint={FROM_HINT}>
+          <select className="select" value={placed ? (from ?? '') : from === 'above' ? 'above' : ''} onChange={(e) => set('appearFrom', e.target.value)}>
+            {placed ? (
+              <option value="">Follow ({APPEAR_FROM_LABELS[design.from ?? 'below']})</option>
+            ) : (
+              <option value="">{APPEAR_FROM_LABELS.below}</option>
+            )}
+            {APPEAR_FROMS.filter((f) => placed || f !== 'below').map((f) => (
+              <option key={f} value={f} disabled={!takes.from}>
+                {APPEAR_FROM_LABELS[f]}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+      {showDelay && (
+        <Field label="Delay" hint={DELAY_HINT}>
+          <select className="select" value={placed ? (delay === undefined ? '' : String(delay)) : delay ? String(delay) : ''} onChange={(e) => set('appearDelay', e.target.value)}>
+            {placed ? (
+              <option value="">Follow ({APPEAR_DELAY_LABELS[design.delay ?? 0]})</option>
+            ) : (
+              <option value="">{APPEAR_DELAY_LABELS[0]}</option>
+            )}
+            {APPEAR_DELAYS.filter((d) => placed || d !== 0).map((d) => (
+              <option key={d} value={String(d)} disabled={!takes.delay}>
+                {APPEAR_DELAY_LABELS[d]}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+    </Disclosure>
+  );
+}
+
 const HINT = 'Plays the first time it scrolls into view. Without JavaScript, in print and for visitors who ask for reduced motion, it simply shows.';
 const WORDS_HINT = 'Its words rise in one after another the first time it scrolls into view. A heading that can’t be split without changing how it wraps fades in whole. Without JavaScript, in print and for visitors who ask for reduced motion, it simply shows.';
+
+/** Why Replay is off while the canvas shows reduced motion. */
+export const REPLAY_REDUCED = 'Replay is off while the canvas shows reduced motion.';
+
+/** Whether the canvas shows reduced motion: the author's Reduced motion preview (#3491), or what its page last said. */
+const useCanvasReduced = () => useStore((s) => s.previewReducedMotion || s.canvasReducedMotion);
+
+/** The section's or container's entrance Replay can play, as the Inspector resolves it, or none. */
+function replayable(state: ProjectState | undefined, owner: OwnerRef, nodeId: string): EntranceResolution | undefined {
+  const resolved = state ? resolveEntrance(state, owner, nodeId) : undefined;
+  return resolved && isAppearPreset(resolved.preset) ? resolved : undefined;
+}
+
+/**
+ * Plays the entrance `node` gets once in the canvas, where it is (#3500): its own, its design's or the site's motion
+ * style's, as the Inspector resolves it. Nothing to show for a node with none; off, and saying why, while the canvas
+ * shows reduced motion.
+ */
+function ReplayButton({ owner, node }: { owner: OwnerRef; node: ElementNode | InstanceNode }) {
+  const state = useStore((s) => s.snapshot?.state);
+  const reduced = useCanvasReduced();
+  const resolved = replayable(state, owner, node.id);
+  if (!resolved || !isAppearPreset(resolved.preset)) return null;
+  const { preset, source } = resolved;
+  return (
+    <Tooltip state={reduced ? REPLAY_REDUCED : `Plays the ${APPEAR_LABELS[preset].toLowerCase()} entrance once in the canvas`}>
+      <button
+        type="button"
+        className="link-btn"
+        disabled={reduced}
+        // The page plays the entrance it gives the element. The editor names one the page may not have: the site's motion
+        // style's (#3497), and in Component Studio, which shows the design alone with no placement to turn it off, the
+        // design's own (a design nothing places yet has no entrance on its page).
+        onClick={() => replayEntrance(source === 'site' || getState().definitionMode?.studio ? preset : undefined)}
+      >
+        Replay
+      </button>
+    </Tooltip>
+  );
+}
 
 /**
  * How a section, container or heading enters when it first scrolls into view. A section or container can follow what
@@ -58,8 +181,10 @@ const WORDS_HINT = 'Its words rise in one after another the first time it scroll
 export function EntranceField({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: ElementNode | InstanceNode | TextNode }) {
   const set = (value: string) =>
     void applyOps([{ type: 'node.setContent', owner, nodeId: node.id, field: 'appear', value: value || null }], named(value === 'none' ? 'Turn entrance off' : value ? 'Set entrance' : node.kind === 'text' ? 'Clear entrance' : 'Follow inherited entrance', owner, node.id));
+  const reduced = useCanvasReduced();
   if (node.kind === 'text') {
     return (
+      <>
       <Field label="Entrance" hint={WORDS_HINT}>
         <select className="select" value={isTextAppearPreset(node.appear) ? node.appear : ''} onChange={(e) => set(e.target.value)}>
           <option value="">None</option>
@@ -70,6 +195,8 @@ export function EntranceField({ state, owner, node }: { state: ProjectState; own
           ))}
         </select>
       </Field>
+      <EntranceOptions state={state} owner={owner} node={node} preset={isTextAppearPreset(node.appear) ? node.appear : undefined} />
+      </>
     );
   }
   // A value the editor does not know (a hand-edited file) is no choice, as it is to the site.
@@ -77,15 +204,19 @@ export function EntranceField({ state, owner, node }: { state: ProjectState; own
   const inherited = inheritedEntrance(state, owner, node.id);
   // A choice left from before the component changed: it can only be cleared (the engine refuses any other).
   const leftover = node.kind === 'instance' && !entranceCapable(state, state.components[node.definitionId]);
+  const resolved = resolveEntrance(state, owner, node.id);
+  const playable = !!replayable(state, owner, node.id);
   return (
+    <>
     <Field
       label="Entrance"
       hint={
         <>
-          {entranceWords(resolveEntrance(state, owner, node.id))}
-          <span className="field-hint-note">{HINT}</span>
+          {entranceWords(resolved)}
+          <span className="field-hint-note">{playable && reduced ? `${HINT} ${REPLAY_REDUCED}` : HINT}</span>
         </>
       }
+      action={<ReplayButton owner={owner} node={node} />}
     >
       <select className="select" value={value} onChange={(e) => set(e.target.value)}>
         <option value="">Follow ({inherited.source ? entranceWords(inherited) : 'no entrance'})</option>
@@ -99,6 +230,9 @@ export function EntranceField({ state, owner, node }: { state: ProjectState; own
         ))}
       </select>
     </Field>
+    {/* The site's motion style doesn't play on page sections yet (#3497): nothing to time until it does. */}
+    <EntranceOptions state={state} owner={owner} node={node} preset={resolved.source === 'site' ? undefined : resolved.preset} />
+    </>
   );
 }
 
@@ -110,9 +244,10 @@ const IMAGE_HINTS = {
 
 /**
  * How an image enters when it first scrolls into view: it settles in, reveals (from an edge, settling in as it
- * uncovers or not), or simply shows. Each choice is one value, written in one edit.
+ * uncovers or not), or simply shows. Each choice is one value, written in one edit. Its advanced options set how
+ * long it waits.
  */
-export function ImageEntranceField({ owner, node }: { owner: OwnerRef; node: ImageNode }) {
+export function ImageEntranceField({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: ImageNode }) {
   // The value last sent and not yet landed: a second change made before the first lands (an edge, then Settle in)
   // builds on it rather than on what the Inspector last drew, so neither undoes the other.
   const sent = useRef<{ value: string; seq: number } | undefined>(undefined);
@@ -151,6 +286,7 @@ export function ImageEntranceField({ owner, node }: { owner: OwnerRef; node: Ima
           <SwitchRow checked={reveal.settle} label="Settle in as it uncovers" hint="Eases the picture from slightly larger to its size while the edge moves." onChange={(v) => set(revealPreset(latest().edge, v), 'Set entrance')} />
         </>
       )}
+      <EntranceOptions state={state} owner={owner} node={node} preset={preset} />
     </>
   );
 }

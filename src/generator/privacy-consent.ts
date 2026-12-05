@@ -355,7 +355,7 @@ export const CONSENT_CSS = `/* The consent banner and the Privacy settings butto
 .so-consent, .so-consent-settings { display: none; }
 html[${CONSENT_UI_ATTR}="choose"] .so-consent { display: block; }
 html[${CONSENT_UI_ATTR}="saved"] .so-consent-settings { display: block; }
-:where(.so-consent) { border-block-end: 1px solid var(--so-border-default, color-mix(in srgb, currentColor 20%, transparent)); background: var(--so-color-background, Canvas); color: var(--so-color-text, CanvasText); }
+:where(.so-consent) { border-block-end: 1px solid var(--so-color-border, color-mix(in srgb, currentColor 20%, transparent)); background: var(--so-color-background, Canvas); color: var(--so-color-text, CanvasText); }
 :where(.so-consent__inner) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--so-space-sm, 0.75rem) var(--so-space-md, 1rem); max-width: 72rem; margin-inline: auto; padding: var(--so-space-md, 1rem); }
 :where(.so-consent__title) { flex: 1 0 100%; margin: 0; font-size: 1.0625rem; line-height: 1.3; }
 :where(.so-consent__title:focus) { outline: none; }

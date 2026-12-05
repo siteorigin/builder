@@ -61,6 +61,19 @@ const GRID_AUTO_ROWS_HELP =
   'How tall the rows a grid makes for its items are. A preset, or one row size: a length, auto, min-content, max-content, 1fr or minmax(min, max) with a min that is not fr, ' +
   'such as "minmax(12rem, auto)", which keeps every row at least 12rem and lets it grow with its content. A fixed length lets taller content spill out of its row.';
 
+/**
+ * Parallax: the picture drifts inside its frame as the frame crosses the screen, drawn slightly larger than the frame
+ * so the drift never shows an edge. `shift` is how far it travels each way, as a share of the frame's height, and
+ * `scale` how much larger it is drawn: half of the extra (4% and 7%) is more than the shift, so the frame stays
+ * covered. None draws it at its own size, still, for a size or a placement that turns a design's parallax off.
+ */
+export const PARALLAX_PRESETS = { none: { shift: '0%', scale: 1 }, subtle: { shift: '3%', scale: 1.08 }, standard: { shift: '6%', scale: 1.14 } } as const;
+/** The variables a parallax preset sets on its frame, read by the moving picture inside it (generator/parallax.ts). */
+export const PARALLAX_VARS = { shift: '--so-px-shift', scale: '--so-px-scale' } as const;
+const PARALLAX_HELP =
+  'An image cropped to a frame, or a box\'s background image set to fill it, drifts gently inside its frame as the page scrolls past: drawn slightly larger, it moves within the crop while the frame and everything around it stay put. ' +
+  'Pure CSS, in browsers with scroll-driven animations; elsewhere, in print and for visitors who ask for reduced motion, the picture stays still and framed as set. None turns a design\'s parallax off.';
+
 const GUTTER_ONLY = ['container.gutter'];
 const edge = (id: string, label: string, group: StylePropDef['group'], kind: 'length' | 'border', tokenGroup: TokenGroup | TokenGroup[], placeholder: string, containerTokens?: string[]): StylePropDef => ({ id, label, group, kind, tokenGroup, ...(containerTokens ? { containerTokens } : {}), placeholder, advanced: true });
 
@@ -203,6 +216,9 @@ export const STYLE_PROPS: StylePropDef[] = [
     { value: 'ease', label: 'Ease' }, { value: 'ease-out', label: 'Ease out' }, { value: 'ease-in', label: 'Ease in' }, { value: 'ease-in-out', label: 'Ease in and out' },
     { value: 'linear', label: 'Linear' }, { value: 'smooth', label: 'Smooth' }, { value: 'overshoot', label: 'Overshoot' }
   ] },
+  { id: 'parallax', label: 'Parallax', group: 'motion', kind: 'enum', advanced: true, description: PARALLAX_HELP, options: [
+    { value: 'none', label: 'None' }, { value: 'subtle', label: 'Subtle' }, { value: 'standard', label: 'Standard' }
+  ] },
   { id: 'hidden', label: 'Hidden', group: 'visibility', kind: 'boolean' },
   { id: 'customCss', label: 'Custom CSS', group: 'custom', kind: 'css', advanced: true, placeholder: 'filter: saturate(1.2); mix-blend-mode: multiply', description: 'Extra property declarations for this element only. No selectors, at-rules, url() or comments.' }
 ];
@@ -284,17 +300,19 @@ export function styleSetFor(node: { kind: string }): string[] | undefined {
   const placed = ['position', 'inset', 'zIndex'];
   const motion = ['translateX', 'translateY', 'scale', 'rotate', 'transformOrigin', 'transition', 'transitionDuration', 'transitionEasing'];
   const end = [...motion, 'hidden', 'customCss'];
+  // A picture that drifts inside its frame: an image's own crop, or a box's background image.
+  const drifting = [...motion, 'parallax', 'hidden', 'customCss'];
   switch (node.kind) {
     case 'text':
       return ['textStyle', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'textTransform', 'lineHeight', 'letterSpacing', 'textAlign', 'maxWidth', ...spacing, ...appearance, ...child, ...placed, ...end];
     case 'image':
-      return ['width', 'maxWidth', 'minWidth', 'height', 'maxHeight', 'aspectRatio', 'objectFit', 'objectPosition', 'radius', 'shadow', ...borders, ...margins, 'opacity', ...child, ...placed, ...end];
+      return ['width', 'maxWidth', 'minWidth', 'height', 'maxHeight', 'aspectRatio', 'objectFit', 'objectPosition', 'radius', 'shadow', ...borders, ...margins, 'opacity', ...child, ...placed, ...drifting];
     case 'link':
       return ['width', 'minWidth', ...margins, 'color', 'background', 'radius', 'backdropBlur', 'underlineReveal', ...child, ...placed, ...end];
     case 'icon':
       return ['color', 'fontSize', 'background', 'radius', ...margins, ...child, ...placed, ...end];
     case 'element':
-      return ['layout', 'columns', 'gridTemplate', 'gridAutoFlow', 'gridAutoRows', 'containerType', 'align', 'justify', 'wrap', 'gap', 'rowGap', 'columnGap', ...child, ...spacing, 'width', 'minWidth', 'maxWidth', 'height', 'minHeight', 'maxHeight', 'marginInline', 'overflow', 'textAlign', ...boxAppearance, ...placed, ...end];
+      return ['layout', 'columns', 'gridTemplate', 'gridAutoFlow', 'gridAutoRows', 'containerType', 'align', 'justify', 'wrap', 'gap', 'rowGap', 'columnGap', ...child, ...spacing, 'width', 'minWidth', 'maxWidth', 'height', 'minHeight', 'maxHeight', 'marginInline', 'overflow', 'textAlign', ...boxAppearance, ...placed, ...drifting];
     default:
       return undefined;
   }
@@ -309,8 +327,9 @@ const CODE_PHOTO_SECTIONS = ['layout.section', 'hero.centered'];
 /**
  * The style controls a component part offers: the part's own list, plus Image focus on an image it lets authors
  * crop to an aspect ratio (and before it Image fit, on a release section's picture part, which its code always crops,
- * so the whole picture can show instead), and Background image on a box whose background it lets authors change. An
- * image is an image node of a design, or any part of a release section written in code that offers an aspect ratio: the release
+ * so the whole picture can show instead), and Background image on a box whose background it lets authors change,
+ * each followed by Parallax on a design's own image or box. An image is an image node of a design, or any part of a
+ * release section written in code that offers an aspect ratio: the release
  * crops only pictures that way. A box is an element of a design, or the whole of one of CODE_PHOTO_SECTIONS: no tree
  * says what other code draws. Derived rather than stored, so components already in a project offer them too.
  */
@@ -330,7 +349,11 @@ export function partStyleControls(def: StyleControlsDef, partId: string): string
   const fitted = release && image && partId !== 'root' ? after(list, 'aspectRatio', 'objectFit') : list;
   const ratioAt = fitted.indexOf('aspectRatio');
   const cropped = image ? after(fitted, ratioAt >= 0 && fitted[ratioAt + 1] === 'objectFit' ? 'objectFit' : 'aspectRatio', 'objectPosition') : fitted;
-  return node?.kind === 'element' || photoSection ? after(cropped, 'background', 'backgroundImage') : cropped;
+  const pictured = node?.kind === 'element' || photoSection ? after(cropped, 'background', 'backgroundImage') : cropped;
+  // Parallax on a design's own cropped image or picture-backed box, which its markup frames (generator/parallax.ts);
+  // a release written in code draws its own markup, and offers it only once that markup frames the picture.
+  if (node?.kind === 'image') return list.includes('aspectRatio') ? after(pictured, 'objectPosition', 'parallax') : pictured;
+  return node?.kind === 'element' ? after(pictured, 'backgroundImage', 'parallax') : pictured;
 }
 
 /** What a code component's part offers when it names no controls of its own. */
@@ -1509,6 +1532,10 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
       return [`transition-duration: ${Number(value)}ms`];
     case 'transitionEasing':
       return [`transition-timing-function: ${EASING_CURVES[String(value)] ?? v}`];
+    case 'parallax': {
+      const preset = Object.hasOwn(PARALLAX_PRESETS, String(value)) ? PARALLAX_PRESETS[String(value) as keyof typeof PARALLAX_PRESETS] : undefined;
+      return preset ? [`${PARALLAX_VARS.shift}: ${preset.shift}`, `${PARALLAX_VARS.scale}: ${preset.scale}`] : [];
+    }
     case 'hidden':
       return value ? ['display: none'] : [];
     case 'customCss':

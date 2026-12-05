@@ -2362,6 +2362,7 @@ function valueHint(p: StylePropDef): string {
   if (p.kind === 'color') return ' (a color token at part strength is {"token": "color.surface", "alpha": 0.7} for 70%, a see-through surface)';
   if (p.kind === 'media') return ': {"assetId": a library image\'s ID, "size": "cover" (default), "contain" or "tile" (repeat it, for a pattern or grain), "tileSize": one tile\'s width in whole CSS pixels (tile only; default the picture\'s own size), "position": "X% Y%" focus (default center), "scrim": a color or one gradient over the picture}; give it a scrim whenever text sits on top, so the text stays readable';
   if (p.group !== 'motion') return '';
+  if (p.id === 'parallax') return ' (an image cropped to a frame, or a box whose backgroundImage fills it: the picture drifts gently inside its frame as the page scrolls, in CSS alone; "subtle" suits most, "standard" a hero or banner; "none" turns a design\'s off; resting styles only, never a state)';
   if (p.id === 'translateX' || p.id === 'translateY') return ` (0 or one length such as "-4px": at most ${TRANSLATE_LIMITS.px}px, ${TRANSLATE_LIMITS.rem}rem or em, or ${TRANSLATE_LIMITS['%']}% either way)`;
   if (p.kind === 'number') return ` (${p.integer ? 'whole number ' : ''}${p.min} to ${p.max}${p.unit ? ` ${p.unit}` : ''})`;
   return '';

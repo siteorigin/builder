@@ -44,9 +44,9 @@ export function marketConfigJs(state: ProjectState, instrument: boolean, serverP
 
 /** The selector's rules, appended to site.css with the cart's. They add no weight (`:where`), so a theme's own win. */
 export const SHOPIFY_MARKET_CSS = `/* The Market Selector (runtime/${MARKET_SELECTOR_FILE}): the country and language the buyer shops in. */
-:where(.so-market) { display: flex; flex-wrap: wrap; align-items: end; justify-content: center; gap: var(--so-space-sm, 0.75rem); margin: 0; padding: var(--so-space-sm, 0.75rem) var(--so-space-md, 1rem); border-block-start: 1px solid var(--so-border-default, color-mix(in srgb, currentColor 15%, transparent)); background: var(--so-color-background, Canvas); color: var(--so-color-text, CanvasText); font-size: 0.875rem; }
+:where(.so-market) { display: flex; flex-wrap: wrap; align-items: end; justify-content: center; gap: var(--so-space-sm, 0.75rem); margin: 0; padding: var(--so-space-sm, 0.75rem) var(--so-space-md, 1rem); border-block-start: 1px solid var(--so-color-border, color-mix(in srgb, currentColor 15%, transparent)); background: var(--so-color-background, Canvas); color: var(--so-color-text, CanvasText); font-size: 0.875rem; }
 :where(.so-market__field) { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
-:where(.so-market__field select) { min-height: 44px; max-width: 100%; padding: 0.4rem 0.6rem; border: 1px solid var(--so-border-default, color-mix(in srgb, currentColor 30%, transparent)); border-radius: var(--so-radius-md, 8px); background: transparent; color: inherit; font: inherit; }
+:where(.so-market__field select) { min-height: 44px; max-width: 100%; padding: 0.4rem 0.6rem; border: 1px solid var(--so-color-border, color-mix(in srgb, currentColor 30%, transparent)); border-radius: var(--so-radius-md, 8px); background: transparent; color: inherit; font: inherit; }
 :where(.so-market__apply) { min-height: 44px; }
 :where(.so-market__status) { flex-basis: 100%; margin: 0; text-align: center; }
 :where(.so-market__status:empty) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

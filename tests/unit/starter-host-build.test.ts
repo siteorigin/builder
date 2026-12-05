@@ -747,6 +747,10 @@ process.stdout.write('\\n' + JSON.stringify(out), () => process.exit(0));
     expect(got['/venue/cart/']).toMatchObject({ status: 200, cache: 'private, no-store' });
     expect(got['/venue/collections/earthen-glow-vessels/'].body).toMatch(/<h1[^>]*>(<!--.*?-->)*Earthen Glow Vessels/);
     expect(product.body).toMatch(/<h1[^>]*>(<!--.*?-->)*Deep Orange Soy Candle/);
+    // The default Product template sells from the first answer (#3533): the product's options and its Add to cart.
+    expect(product.body).toContain('shop-options');
+    // Ready to buy: the first variant is in stock, so the button is not disabled.
+    expect(product.body).toMatch(/<button(?![^>]*disabled)[^>]*shop-buy__button[^>]*>(<!--.*?-->)*Add to cart/);
     expect(product.cache).toBe('private, no-cache');
     expect(got['/venue/shop/']).toMatchObject({ status: 200, body: expect.stringMatching(/href="[^"]*products\/rust-red-campfire-candle\/"/) });
     expect(got['/venue/search/?q=candle']).toMatchObject({ status: 200, cache: 'private, no-store' });
@@ -805,6 +809,9 @@ process.stdout.write('\\n' + JSON.stringify(out), () => process.exit(0));
     expect(code, out).toBe(0);
     const built = read('build/products/deep-orange-soy-candle/index.html');
     expect(built).toMatch(/<title>Deep Orange Soy Candle · Harbour Lane<\/title>/);
+    // Built with the product in it, ready to buy (#3533).
+    expect(built).toMatch(/<h1[^>]*>(<!--.*?-->)*Deep Orange Soy Candle/);
+    expect(built).toMatch(/<button(?![^>]*disabled)[^>]*shop-buy__button[^>]*>(<!--.*?-->)*Add to cart/);
     expect(built).toMatch(/application\/ld\+json">\{[^<]*"@type":"Offer"[^<]*"price":"25\.0"/);
     const other = read('build/products/rust-red-campfire-candle/index.html');
     expect(other).toMatch(/<title>Rust Red Campfire Candle · Harbour Lane<\/title>/i);

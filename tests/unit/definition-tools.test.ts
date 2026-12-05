@@ -163,13 +163,13 @@ describe('choosing the definition tools', () => {
     expect(names(inner)).not.toContain('set_component_placement');
     expect(prop(tool(inner, 'add_definition_variant'), 'axis').enum).toEqual(['tone', 'layout']);
     // Only nodes that are not parts yet can be exposed, and the content fields are those of the nodes here (a container
-    // can be made an interaction group).
-    expect(Object.keys(prop(tool(inner, 'edit_definition_node'), 'content').properties!)).toEqual(['interactionGroup', 'text', 'tag', 'label', 'link', 'appearance']);
+    // can be made an interaction group, and its entrance sequenced).
+    expect(Object.keys(prop(tool(inner, 'edit_definition_node'), 'content').properties!)).toEqual(['interactionGroup', 'appear', 'appearFrom', 'appearDelay', 'text', 'tag', 'label', 'link', 'appearance']);
     expect(Object.keys(prop(tool(inner, 'edit_definition_node'), 'exposeAsPart').properties!)).toEqual(['partId', 'label']);
     // A selected node that is already a part offers its content but nothing to expose (its level is a property's,
     // so not its tag), and cannot remove the root.
     const leaf = definitionTools(state, { definitionId: id, nodeId: 'heading' })!;
-    expect(Object.keys(prop(tool(leaf, 'edit_definition_node'), 'content').properties!)).toEqual(['text']);
+    expect(Object.keys(prop(tool(leaf, 'edit_definition_node'), 'content').properties!)).toEqual(['text', 'appear', 'appearDelay']);
     expect(tool(leaf, 'edit_definition_node').parameters).not.toHaveProperty('properties.exposeAsPart');
     expect(names(leaf)).not.toContain('insert_definition_node');
     expect(prop(tool(whole, 'remove_definition_node'), 'nodeId').enum).not.toContain(def.tree!.rootIds[0]);
@@ -201,6 +201,30 @@ describe('choosing the definition tools', () => {
     expect(errorOf(await run(host, 'edit_definition_node', { nodeId: image.id, content: { appear: 'lift' } })).code).toBeTruthy();
     expect((await run(host, 'edit_definition_node', { nodeId: image.id, content: { appear: '' } })).ok).toBe(true);
     expect(Object.hasOwn(nodeNow(), 'appear')).toBe(false);
+  });
+
+  it('sequences an existing design’s parts: a lift from above and a wait, where each part takes them (#3509)', async () => {
+    const { session, id } = await hero();
+    const nodes = () => session.state.components[id].tree!.nodes;
+    const tools = definitionTools(session.state, { definitionId: id, nodeId: 'content' })!;
+    expect(prop(tool(tools, 'edit_definition_node'), 'content', 'appearFrom').enum).toEqual(['', 'below', 'above']);
+    expect(prop(tool(tools, 'edit_definition_node'), 'content', 'appearDelay').enum).toEqual(['', '0', '1', '2', '3']);
+    const { owner } = { owner: { kind: 'component' as const, id } };
+    const host = hostFor(session, authorityOf(session.state, id, { owner, instancePath: [], nodeId: 'content' }));
+    const before = JSON.stringify(nodes().actions);
+    expect((await run(host, 'edit_definition_node', { nodeId: 'content', content: { appear: 'lift', appearFrom: 'above', appearDelay: '2' } })).ok).toBe(true);
+    expect(nodes().content).toMatchObject({ appear: 'lift', appearFrom: 'above', appearDelay: 2 });
+    // The heading waits a step; a paragraph has no entrance to delay, and nothing is applied for it.
+    expect((await run(host, 'edit_definition_node', { nodeId: 'heading', content: { appearDelay: '1' } })).ok).toBe(true);
+    expect(nodes().heading).toMatchObject({ appearDelay: 1 });
+    const refused = errorOf(await run(host, 'edit_definition_node', { nodeId: 'lead', content: { appearDelay: '1' } }));
+    expect(JSON.stringify(refused.details)).toContain('content.appearDelay');
+    expect(Object.hasOwn(nodes().lead, 'appearDelay')).toBe(false);
+    // "" clears each, and nothing else in the design moved.
+    expect((await run(host, 'edit_definition_node', { nodeId: 'content', content: { appearFrom: '', appearDelay: '' } })).ok).toBe(true);
+    expect(Object.hasOwn(nodes().content, 'appearFrom') || Object.hasOwn(nodes().content, 'appearDelay')).toBe(false);
+    expect(nodes().content).toMatchObject({ appear: 'lift' });
+    expect(JSON.stringify(nodes().actions)).toBe(before);
   });
 
   it('offers a part picked inside a placement in the design its own styles alone', async () => {

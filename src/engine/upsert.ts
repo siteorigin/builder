@@ -7,8 +7,8 @@
  * contract can no longer take.
  */
 import { isBackgroundImageValue } from '@shared/background-image';
-import type { Binding, ComponentDefinition, DividerNode, ElementNode, GraphNode, ImageNode, InstanceNode, LinkNode, LinkValue, ListItem, ListProp, NodeTree, ObjectProp, OverlayMode, PartDef, ProjectState, PropSchema, SlotDef, StateAction, StyleValue, TextAppear, TextNode, UiStateSchema, VariantAxis } from '@shared/types';
-import { ELEMENT_ACTIONS, ICON_POSITIONS, IMAGE_APPEAR_PRESETS, SCHEMA_VERSION, isCollectionLoop, isAppearPreset, isImageAppearPreset, isBinding, isHeadingTag, isRichHeading, isTextAppearPreset, isStateRef, parseStyleScopeKey } from '@shared/types';
+import type { AppearDelay, AppearFrom, Binding, ComponentDefinition, DividerNode, ElementNode, GraphNode, ImageNode, InstanceNode, LinkNode, LinkValue, ListItem, ListProp, NodeTree, ObjectProp, OverlayMode, PartDef, ProjectState, PropSchema, SlotDef, StateAction, StyleValue, TextAppear, TextNode, UiStateSchema, VariantAxis } from '@shared/types';
+import { APPEAR_DELAYS, ELEMENT_ACTIONS, ICON_POSITIONS, IMAGE_APPEAR_PRESETS, SCHEMA_VERSION, isCollectionLoop, isAppearDelay, isAppearFrom, isAppearPreset, isImageAppearPreset, isBinding, isHeadingTag, isRichHeading, isTextAppearPreset, isStateRef, parseStyleScopeKey } from '@shared/types';
 import type { Op } from '@shared/ops';
 import { STYLE_PROP_MAP, isStylePropRef, partStyleControls, styleSetFor } from '@shared/styles';
 import { slugify } from '@shared/routes';
@@ -105,7 +105,8 @@ export function componentUpsert(state: ProjectState, given: UpsertOp, helpers: U
       repeatFilterProblem(candidate, n) ??
       (n.kind === 'link' && n.stateAction !== undefined ? actionProblem(candidate, n.stateAction, n.id) : null) ??
       overlayProblem(candidate, n) ??
-      (n.kind === 'text' && n.appear !== undefined && !wordsCapable(candidate, n) ? 'reveals its words, which only a heading can: its choice of tags must all be headings (h1 to h6).' : null);
+      (n.kind === 'text' && n.appear !== undefined && !wordsCapable(candidate, n) ? 'reveals its words, which only a heading can: its choice of tags must all be headings (h1 to h6).' : null) ??
+      (n.kind === 'text' && n.appearDelay !== undefined && !wordsCapable(candidate, n) ? 'delays its entrance, which only a heading has: its choice of tags must all be headings (h1 to h6).' : null);
     if (problem) fail(`${describeNode(n)} ${problem}`);
   }
 
@@ -487,6 +488,11 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
         if (s.appear !== 'none' && !isAppearPreset(s.appear)) refuse('an entrance is fade, lift, scale-subtle or none.');
         n.appear = s.appear as ElementNode['appear'];
       }
+      if (s.appearFrom !== undefined && s.appearFrom !== '') {
+        if (!isAppearFrom(s.appearFrom)) refuse('a lift comes from below or above.');
+        n.appearFrom = s.appearFrom as AppearFrom;
+      }
+      entranceDelay(n, s.appearDelay, refuse);
       if (s.carousel) {
         n.carousel = true;
         if (!isCarouselTrack(n)) refuse('only a bulleted list (ul) that is not itself a link can be a carousel.');
@@ -508,6 +514,8 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
           if (!isRichHeading(n.text)) refuse('only rich text that is one heading takes an entrance; other rich text is body text.');
           n.appear = s.appear as TextAppear;
         }
+        entranceDelay(n, s.appearDelay, refuse);
+        if (n.appearDelay !== undefined && !isRichHeading(n.text)) refuse('only rich text that is one heading takes an entrance to delay; other rich text is body text.');
         if (s.datetime !== undefined) refuse('rich text cannot state a date; only plain text can.');
         return n;
       }
@@ -518,6 +526,8 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
         if (!bound(n.tag) && !isHeadingTag(n.tag)) refuse('only a heading (h1 to h6) can reveal its words, never body text.');
         n.appear = s.appear as TextAppear;
       }
+      entranceDelay(n, s.appearDelay, refuse);
+      if (n.appearDelay !== undefined && !bound(n.tag) && !isHeadingTag(n.tag)) refuse('only a heading (h1 to h6) has an entrance to delay, never body text.');
       const plain = s.text;
       if (bound(plain)) n.text = clone(plain);
       else if (typeof plain === 'string') n.text = plain;
@@ -537,6 +547,7 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
         if (!isImageAppearPreset(s.appear)) refuse(`an image's entrance is ${IMAGE_APPEAR_PRESETS.join(', ')} or none.`);
         (n as ImageNode).appear = s.appear as ImageNode['appear'];
       }
+      entranceDelay(n as ImageNode, s.appearDelay, refuse);
       return n;
     }
     case 'link': {
@@ -636,6 +647,13 @@ function defaultFields(def: ComponentDefinition): ListItem[] {
 }
 
 /** A literal tag of the node's kind. */
+/** A design node's wait before its entrance (`appearDelay`): 0 to 3 steps, or left out. */
+function entranceDelay(n: { appearDelay?: AppearDelay }, v: unknown, refuse: (message: string) => never): void {
+  if (v === undefined || v === null) return;
+  if (!isAppearDelay(v)) refuse(`a delay is ${APPEAR_DELAYS.join(', ')} steps.`);
+  n.appearDelay = v;
+}
+
 function tagged(node: GraphNode, tag: unknown, refuse: (message: string) => never): unknown {
   const problem = tagKindProblem(node, tag);
   if (problem) refuse(problem);

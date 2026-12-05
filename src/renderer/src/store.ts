@@ -398,6 +398,8 @@ export interface State {
    * off, as that setting says. Never saved: each opening starts off.
    */
   previewReducedMotion: boolean;
+  /** Whether the canvas shows the page with reduced motion, as its page last said: the Inspector's Replay is off then. */
+  canvasReducedMotion: boolean;
   zoom: number | 'fit';
   /** The scale Fit to window draws the page at, in whole percent (from the canvas's width), so Zoom can name it. */
   fitScale: number | null;
@@ -660,9 +662,10 @@ export interface State {
   /**
    * What Copy last took, for the menus that offer Paste (kept by lib/clipboard). Never saved. Content copied from a page
    * (`element`) pastes in the opening it was copied in (`opening`); a component (#3467) in the project it was copied in
-   * (`dir` and `projectId`, as the app's clipboard names it), opened again or not.
+   * (`dir` and `projectId`, as the app's clipboard names it), opened again or not, and one that `travels` (#3475) in
+   * any other project too.
    */
-  copyNote: { kind: 'element'; opening: string; label: string; count: number } | { kind: 'component'; dir: string; projectId: string; definitionId: string; label: string; count: 1 } | null;
+  copyNote: { kind: 'element'; opening: string; label: string; count: number } | { kind: 'component'; dir: string; projectId: string; definitionId: string; label: string; count: 1; travels: boolean } | null;
   setState: (p: Partial<State>) => void;
 }
 
@@ -753,6 +756,7 @@ const live = create<State>((set) => ({
   viewport: 1280,
   previewScheme: 'system',
   previewReducedMotion: false,
+  canvasReducedMotion: false,
   zoom: 'fit',
   fitScale: null,
   mode: 'edit',

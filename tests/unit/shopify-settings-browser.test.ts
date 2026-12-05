@@ -283,6 +283,9 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     // Named as the test found it, with its address in the details under it.
     expect(await page.locator('.shopify-summary strong').textContent()).toBe('Harbour Lane');
     expect(await page.locator('.shopify-meta').textContent()).toContain('harbour-lane.myshopify.com');
+    // One fact to a line, and no middle dot joining them: the whole screen is free of the separator.
+    expect(await page.locator('.shopify-meta li').count()).toBeGreaterThan(1);
+    expect(await page.locator('.shopify-settings').innerText()).not.toContain('·');
     expect(await page.getByRole('switch', { name: 'Allow publishing a demo website' }).count()).toBe(0);
     // The same store with another public token is a connection the report was not of.
     await show(connected({ ...LIVE, publicToken: 'ffffffffffffffffffffffffffffffff' }));

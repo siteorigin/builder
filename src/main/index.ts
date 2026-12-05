@@ -1133,14 +1133,28 @@ function registerIpc() {
       (r) => (r.ok && from ? { kind: 'element', ...from } : null)
     );
   });
-  handle('project:copyComponent', (definitionId: unknown, key: unknown) =>
-    typeof definitionId === 'string' && typeof key === 'string'
-      ? appClipboard.copy(
-          () => controller.copyComponent(definitionId, key),
-          (r) => (r.ok ? r.copy : null)
-        )
-      : { ok: false, message: 'Nothing to copy.' }
-  );
+  // What a component's copy captured for another project (#3475) stays here: the editor is told only of the copy.
+  handle('project:copyComponent', async (definitionId: unknown, key: unknown) => {
+    if (typeof definitionId !== 'string' || typeof key !== 'string') return { ok: false, message: 'Nothing to copy.' };
+    const r = await appClipboard.copy(
+      () => controller.copyComponent(definitionId, key),
+      (a) => (a.ok ? a.copy : null),
+      (a) => (a.ok ? a.capture : undefined)
+    );
+    return r.ok ? { ok: true, copy: r.copy } : r;
+  });
+  // A copied component pasted into another project (#3475): only the copy the editor named, while the app still holds it.
+  handle('project:pasteComponent', (copyId: unknown, place: unknown, opening: unknown, revision: unknown, again: unknown) => {
+    const at = readInsertPlace(place);
+    if (typeof copyId !== 'string' || !at || typeof opening !== 'string' || !Number.isInteger(revision)) return { ok: false, message: 'Nothing to paste.' };
+    const beside = again && typeof again === 'object' && typeof (again as { definitionId?: unknown }).definitionId === 'string' ? readInsertPlace((again as { place?: unknown }).place) : null;
+    // The other place is in the same tree: where it goes decides nothing of what lands.
+    if (again !== undefined && (!beside || beside.owner.kind !== at.owner.kind || beside.owner.id !== at.owner.id)) return { ok: false, message: 'Nothing to paste.' };
+    const rev = revision as number;
+    const held = appClipboard.component(copyId);
+    if (!held) return { ok: false, gone: true, message: 'Nothing was pasted. Something else has been copied since. Paste again to paste it.' };
+    return controller.pasteComponent(held, at, opening, rev, beside ? { definitionId: (again as { definitionId: string }).definitionId, place: beside } : undefined);
+  });
   // The focused field's own Undo and Redo (in the editor, a dialog or the preview frame): the renderer sends
   // these only when a text field owns history; project history goes through project:undo and project:redo.
   handle('edit:undo', () => win?.webContents.undo());
