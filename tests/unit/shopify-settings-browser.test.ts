@@ -419,6 +419,9 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await answer('project.shopifyStatus', endpoints());
     await show(onServer(connected(LIVE)));
     await expect.poll(() => button('Save token').count()).toBe(1);
+    // The private token is found where the public one is, and starts as Headless issues it.
+    expect(await page.getByText(/Signs the endpoints in as a server \(Shopify admin > Sales channels > Headless > your storefront > Storefront API > Manage > Credentials\)/).count()).toBe(1);
+    expect(await page.getByLabel('Private access token').getAttribute('placeholder')).toBe('shpat_…');
     await page.getByLabel('Private access token').fill('shpss_refused');
     await answer('project.shopifySetPrivateToken', { ok: false, message: REFUSED.message, check: REFUSED });
     await button('Save token').click();

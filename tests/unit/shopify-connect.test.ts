@@ -218,6 +218,13 @@ describe('a draft from the editor', () => {
     expect(draftShopifyConnection(broken, { mode: 'live', shopDomain: 'harbour-lane.myshopify.com' }, ids('shop-new5'))).toMatchObject({ connection: { connectionId: 'shop-new5', publicToken: LIVE.publicToken } });
   });
 
+  it('sends the author to the tokens where Shopify admin shows them', () => {
+    const path = 'Shopify admin > Sales channels > Headless > your storefront > Storefront API > Manage > Credentials';
+    expect(REMEDIES.token).toContain(path);
+    expect(REMEDIES['private-token']).toContain(path);
+    expect(draftShopifyConnection(SAVED, { mode: 'live', shopDomain: 'harbour-lane.myshopify.com', publicToken: 'short' })).toEqual({ message: expect.stringContaining(path) });
+  });
+
   it('refuses what is not a store: a token for a demo, a private token, a bad address or mode', () => {
     for (const [draft, message] of [
       [{ mode: 'mock', shopDomain: 'candles.mock.shop', publicToken: 'ffffffffffffffffffffffffffffffff' }, /takes no token/],

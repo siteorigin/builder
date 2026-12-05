@@ -287,8 +287,9 @@ import { catalogueHandles, loadCollection, loadProduct, loadSearch, loadShop } f
 /** Catalogue answers every visitor gets alike: never a cart, nor what a visitor searched for. */
 const kept = catalogueCache(KEEP_SECONDS);
 
-// Set where the site runs (Shopify admin > Headless > Storefront API), and read there whether or not src/env.js declares
-// it. Without it the server asks with the store's public token.
+// Set where the site runs, and read there whether or not src/env.js declares it. Without it the server asks with the
+// store's public token. Shopify admin shows the private token under Sales channels > Headless > your storefront >
+// Storefront API > Manage > Credentials.
 const TOKEN = ${js(PRIVATE_TOKEN_VARIABLE)};
 
 /** The buyer's market, as their cookie keeps it (runtime/shopify-market.svelte.js), else the site's own. */

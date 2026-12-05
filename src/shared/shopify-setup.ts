@@ -28,11 +28,14 @@ export type ShopifyConnectionState = 'disconnected' | 'validating' | 'connected-
 /** What the author can do about a state: each says itself in REMEDIES. */
 export type ShopifyRemedy = 'domain' | 'token' | 'private-token' | 'headless-channel' | 'market' | 'network' | 'store-status' | 'retry';
 
+/** Where Shopify admin shows a Headless storefront's tokens, public and private alike. */
+export const SHOPIFY_TOKENS_PATH = 'Shopify admin > Sales channels > Headless > your storefront > Storefront API > Manage > Credentials';
+
 /** What each remedy tells the author. */
 export const REMEDIES: Record<ShopifyRemedy, string> = {
   domain: 'Check the store’s address: use its permanent your-store.myshopify.com address (Shopify admin > Settings > Domains), not a custom domain.',
-  token: 'Check the public token: copy the Storefront API public access token from Shopify admin > Sales channels > Headless > your storefront > API access, or leave it empty to connect without one.',
-  'private-token': 'Check the private token: copy the private access token from the same Headless storefront’s API access page, or leave it empty.',
+  token: `Check the public token: copy the Storefront API public access token from ${SHOPIFY_TOKENS_PATH}, or leave it empty to connect without one.`,
+  'private-token': `Check the private token: copy the private access token from ${SHOPIFY_TOKENS_PATH}, or leave it empty.`,
   'headless-channel': 'Publish products and collections to the Headless sales channel: a storefront only sees what is published to its channel.',
   market: 'Check that the store sells in the market the site asks for (Shopify admin > Settings > Markets).',
   network: 'Check this computer’s internet connection, then test the connection again.',
