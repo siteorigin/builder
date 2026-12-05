@@ -260,9 +260,9 @@ function waits(el) {
 	return Number.isInteger(n) && n > 0 ? Math.min(n, ${MAX_DELAY}) : 0;
 }
 /** Characters that set the direction of a stretch of text, which may run on past the end of a line. */
-const BIDI_CONTROL = /[\\u202a-\\u202e\\u2066-\\u2069]/;
-/** Letters written right to left: Hebrew, Arabic, Syriac, Thaana, N'Ko and their neighbours. */
-const RTL = /[\\u0590-\\u08ff\\ufb1d-\\ufdff\\ufe70-\\ufefc\\u{10800}-\\u{10fff}\\u{1e800}-\\u{1efff}]/u;
+const BIDI_CONTROL = /[\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]/;
+/** Letters written right to left: Hebrew, Arabic, Syriac, Thaana, N'Ko and their neighbours (letters only, not their digits). */
+const RTL = /(?=\\p{L})[\\u0590-\\u08ff\\ufb1d-\\ufdff\\ufe70-\\ufefc\\u{10800}-\\u{10fff}\\u{1e800}-\\u{1efff}]/u;
 const RTL_ALL = new RegExp(RTL.source, 'gu');
 /** Where a line may break between words: every space but those that keep words together (no-break spaces). */
 const WORD = /[^\\t\\n\\f\\r \\u1680\\u2000-\\u2006\\u2008-\\u200a\\u205f\\u3000]+/g;
@@ -315,9 +315,9 @@ export function observeAppear() {
 	const runs = new Map();
 	// When each entrance coming in starts to show (after its place in a list), so words inside one wait for it.
 	const starts = new WeakMap();
-	// Headings in view whose lines wait for the page's fonts, each with the time its first line may start: lines are
-	// only found once the fonts that draw them are in, or the heading would be split where they no longer fall.
-	const fontWait = new Map();
+	// Headings that came into view while the page's fonts were still loading: lines are only found once the fonts that
+	// draw them are in, or the heading would be split where they no longer fall.
+	const fontWait = new Set();
 	// The size each heading whose lines are coming in had when they were set apart (from its first report here): one
 	// that changes width (its column did) or height (a line no longer fits its mask: a font swapped in) shows whole.
 	const widths = typeof ResizeObserver === 'function'
@@ -495,7 +495,8 @@ export function observeAppear() {
 		});
 		run.watch.observe(text, { characterData: true });
 		if (widths) widths.observe(el);
-		if (document.fonts) run.fonts = document.fonts.ready;
+		// Fonts the split itself sent for (a rule for the lines' own spans) are not the ones they were found in.
+		if (document.fonts && !fontsLoading()) run.fonts = document.fonts.ready;
 		run.timer = setTimeout(() => clear(el), start + ${LINE_SPREAD_MS} + ${LINE_MS} + 2000);
 		return true;
 	};
@@ -530,38 +531,29 @@ export function observeAppear() {
 			}, 100);
 		}
 	};
-	const holdForFonts = (el, due) => {
-		fontWait.set(el, due);
+	const holdForFonts = (el) => {
+		fontWait.add(el);
 		// Fonts that never come (a slow or failed source): it simply shows, as written in the fonts it has.
 		if (!limits.has(el)) limits.set(el, setTimeout(() => fontWait.has(el) && clear(el), ${FONT_WAIT_MS}));
 		afterFonts();
 	};
-	// The fonts are in: each heading still on screen (measured now, not as last reported) starts, its first line when it
-	// would have (or, left whole, after its place in a list), and one that has left starts the next time it scrolls
-	// into view, as any entrance does.
+	// The fonts are in: each heading that waited on them is watched afresh, so the observer reports where it is now, as
+	// for any element it starts watching. One still in view comes in (taking its place among others that come in with
+	// it), and one that has left comes in the next time it scrolls into view.
 	const fontsIn = () => {
 		if (!fontWait.size) return;
 		if (fontsLoading()) return afterFonts();
-		const now = performance.now();
-		for (const [el, due] of [...fontWait]) {
+		for (const el of [...fontWait]) {
 			fontWait.delete(el);
 			clearTimeout(limits.get(el));
 			limits.delete(el);
-			const box = el.getBoundingClientRect();
-			if (!el.getClientRects().length || box.bottom <= 0 || box.top >= innerHeight) continue;
 			io.unobserve(el);
-			const rest = Math.max(0, Math.round(due - now));
-			const step = Math.min(Math.round(rest / ${STEP_MS}), ${MAX_STEP});
-			if (step) el.setAttribute('data-appear-step', String(step));
-			reveal(el, rest);
-			el.setAttribute('data-appear-state', 'running');
+			io.observe(el);
 		}
 	};
-	// Fonts arriving while lines rise wrap the heading anew, so it shows whole once the round is over: lines that began
-	// once the fonts before were in are held to those fonts, so the end of the round they waited for (told late) never
-	// ends them.
+	// Fonts arriving while lines rise wrap the heading anew, so it shows whole: lines that began once the fonts before
+	// were in are held to those fonts, so the end of the round they waited for (told late) never ends them.
 	const fontsChanged = () => {
-		if (fontsLoading()) return;
 		for (const [el, run] of [...runs]) if (run.lines && run.fonts !== document.fonts.ready) clear(el);
 	};
 	const clear = (el) => {
@@ -619,22 +611,22 @@ export function observeAppear() {
 			// An entrance that waits (data-appear-delay, in steps) starts that much after its place in a list, all told
 			// no more than the longest wait.
 			step = Math.min(step + waits(el), ${MAX_STEP});
+			// Lines are the fonts': a heading whose fonts are still coming waits for them, unseen, as an image waits for
+			// its picture, and is looked at afresh once they are in (see fontsIn).
+			const preset = el.getAttribute('data-appear');
+			if (preset === 'lines' && fontsLoading()) {
+				holdForFonts(el);
+				continue;
+			}
 			// A heading's words or lines start with its place in a list, and never before every entrance around it has
 			// started to show (an item further down a list waits out its delay, unseen); one left whole fades in as other
 			// entrances do.
 			const now = performance.now();
-			const preset = el.getAttribute('data-appear');
 			let wait = step * unit;
 			if (preset === 'words' || preset === 'lines') {
 				for (let up = el.parentElement && el.parentElement.closest(${running}); up; up = up.parentElement && up.parentElement.closest(${running})) {
 					if (starts.has(up)) wait = Math.max(wait, starts.get(up) - now);
 				}
-			}
-			// Lines are the fonts': a heading whose fonts are still coming waits for them, unseen, as an image waits for
-			// its picture, keeping the time its first line would have started.
-			if (preset === 'lines' && fontsLoading()) {
-				holdForFonts(el, now + wait);
-				continue;
 			}
 			io.unobserve(el);
 			if (step) el.setAttribute('data-appear-step', String(step));

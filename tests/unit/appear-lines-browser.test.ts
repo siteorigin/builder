@@ -253,6 +253,23 @@ describe.each(ENGINES)('line reveals in %s', { timeout: 20_000 }, (name, engine)
     }
   });
 
+  it('starts a heading that waited for its font at the very foot of the screen once the font is in', async () => {
+    const { page, release, close } = await open({ extraCss: SLOW, hold: true });
+    try {
+      // Its top exactly at the screen's foot: just touching the view, as the observer counts it.
+      await page.evaluate(`scrollTo(0, ${q('#long')}.getBoundingClientRect().top + scrollY - innerHeight)`);
+      await page.waitForTimeout(300);
+      expect(await page.evaluate<number>(`${q('#long')}.getBoundingClientRect().top - innerHeight`)).toBe(0);
+      expect(await read(page, '#long')).toMatchObject({ state: 'waiting', split: false });
+      await release();
+      await page.evaluate('scrollBy(0, 200)');
+      await page.waitForFunction(`${stateOf('#long')} === 'running'`, undefined, { timeout: 2_000 });
+      expect((await read(page, '#long')).split).toBe(true);
+    } finally {
+      await close();
+    }
+  });
+
   it('lets go of a heading waiting for its font when stopped, and does nothing when the font comes after', async () => {
     const { page, release, close } = await open({ hold: true });
     try {
