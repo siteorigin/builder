@@ -3222,8 +3222,8 @@ describe('page scope (#513)', () => {
     ['a large model', undefined],
     ['a small model', { toolCalling: 'constrained-json' as const }],
     // Under the focused tools' window (FOCUSED_WINDOW_TOKENS), with room for the theme catalogue's property signatures and the site
-    // and page settings the focused macro tools carry (#1950), request_tools' menu of what the request may ask for (#2342), and
-    // the brand tool's site motion fields (#3499).
+    // and page settings the focused macro tools carry (#1950), request_tools' menu of what the request may ask for (#2342),
+    // the brand tool's site motion fields (#3499), and the heroes' Heading entrance in their signatures (#3503).
     ['a native model with a small window', { contextWindowTokens: 28_000 }],
     ['a small model asked for Svelte by name', { toolCalling: 'constrained-json' as const }, 'Write a custom Svelte countdown']
   ])('lets %s write the code component a page run asked to widen for (#1143)', async (_, capabilities, asks = 'Create a countdown as a custom code component') => {
