@@ -17,6 +17,7 @@ import { countSiteEntryWalks } from '@shared/collections';
 import { APPEAR_FILE, usesAppear } from '@generator/appear';
 import { compile } from 'svelte/compiler';
 import { projectDesign } from './fixtures/packs';
+import { P, item } from '@catalogue/dsl';
 import { BANNER, HERO } from './fixtures/appear-designs';
 import { FEATURES } from './fixtures/wrap-designs';
 
@@ -335,7 +336,7 @@ describe('entrances in the generated site', () => {
     for (const id of Object.keys(tree.nodes)) if (id === 'card-title' || id === 'card-text') delete tree.nodes[id];
     expect(usesAppear(s)).toBe(true);
     const files = generateProject(s);
-    expect(files.get(defFile(s.components[design.id]))).toMatch(/<C_\w+\s[^>]*so_appear=\{"lift"\}\s+so_stagger=\{item\.id\}/);
+    expect(files.get(defFile(s.components[design.id]))).toMatch(/<C_\w+\s[^>]*so_appear=\{"lift"\}\s+so_stagger=\{`\$\{uid\}\.cards \$\{item\.id\}`\}/);
     compiles(files);
     // Code that places no stagger is given its entrance, and not its item.
     feature.source = feature.source!.replace(/ data-appear-stagger=\{so_stagger\}/, '');
@@ -398,8 +399,35 @@ describe('entrances in the generated site', () => {
     const file = () => generateProject(s).get(defFile(s.components[design.id]))!;
     expect(file()).toMatch(/data-appear="lift"(?! data-appear-stagger)/);
     s = apply(s, [stagger(design, 'cards', true)]);
-    expect(file()).toContain('data-appear="lift" data-appear-stagger={item.id}');
+    // Keyed by its list (the placement and the repeat), then its item, so lists that enter together count their own steps.
+    expect(file()).toContain('data-appear="lift" data-appear-stagger={`${uid}.cards ${item.id}`}');
+    expect(file()).toContain('const uid = $props.id();');
     compiles(generateProject(s));
+  });
+
+  it('keys a staggered list shown in each item of another by that item too, so each copy counts its own steps', () => {
+    let s = fresh();
+    const def = projectDesign(s, {
+      componentId: 'project.nested',
+      name: 'Nested',
+      properties: {
+        groups: P.list('Groups', 'Group', { title: P.str('Title', 'Group') }, [{ title: 'One' }, { title: 'Two' }]),
+        tags: P.list('Tags', 'Tag', { label: P.str('Label', 'Tag') }, [{ label: 'A' }, { label: 'B' }])
+      },
+      parts: { root: { nodeId: 'root', label: 'Nested' } },
+      build: (b) =>
+        b.el('root', 'section', { name: 'Nested' }, [
+          b.repeat('groups-each', 'groups', [
+            b.el('group', 'div', { name: 'Group' }, [b.el('tag-list', 'ul', { name: 'Tags' }, [b.repeat('tags-each', 'tags', [b.el('tag', 'li', { name: 'Tag' }, [b.text('tag-label', 'span', item('label'), { name: 'Label' })])])])])
+          ])
+        ])
+    });
+    s = placeOn(s, owner(s), def);
+    const design: OwnerRef = { kind: 'component', id: def.id };
+    s = apply(s, [appear(design, 'tag', 'fade'), stagger(design, 'tags-each', true)]);
+    const files = generateProject(s);
+    expect(files.get(defFile(s.components[def.id]))).toContain('data-appear="fade" data-appear-stagger={`${uid}.tags-each.${itemKey(item.id)} ${item2.id}`}');
+    compiles(files);
   });
 
   it('passes a staggered list’s item on to a component placed as the item', () => {
@@ -410,7 +438,7 @@ describe('entrances in the generated site', () => {
     const card = r.results[1].definitionId as string;
     s = apply(s, [appear({ kind: 'component', id: card }, s.components[card].tree!.rootIds[0], 'lift')]);
     const files = generateProject(s);
-    expect(files.get(defFile(s.components[design.id]))).toMatch(/<C_\w+\s[^>]*so_stagger=\{item\.id\}/);
+    expect(files.get(defFile(s.components[design.id]))).toMatch(/<C_\w+\s[^>]*so_stagger=\{`\$\{uid\}\.cards \$\{item\.id\}`\}/);
     expect(files.get(defFile(s.components[card]))).toContain('data-appear={so_appear === \'none\' ? undefined : so_appear ?? "lift"} data-appear-stagger={so_stagger}');
     compiles(files);
   });
