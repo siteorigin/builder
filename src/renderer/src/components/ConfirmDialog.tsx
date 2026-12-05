@@ -69,14 +69,18 @@ const NO_SEARCH_ADDRESS = 'No search address in use';
 
 /**
  * A review of where forms send, as words to announce: each form, then each setting, before and after; then head code;
- * then where site search sends.
+ * then where site search sends; then what loads without asking once the site stops asking for consent.
  */
 const routingText = (req: ConfirmRequest): string[] => [
   ...(req.formRouting?.forms ?? []).flatMap((f) => [`${f.title}.`, ...f.rows.map((r) => (r.before === r.after ? `${r.label}: stays ${r.after}.` : `${r.label}: before ${r.before}, after ${r.after}.`)), ...(f.note ? [f.note] : [])]),
   // Head code is read from the dialog itself: announced whole, a long script would come before the warning about it.
   ...(req.formRouting?.headCode ? ['The head code is shown before and after.'] : []),
-  ...(req.formRouting?.search ? [`Site search address: before ${req.formRouting.search.before ?? NO_SEARCH_ADDRESS}, after ${req.formRouting.search.after}.`] : [])
+  ...(req.formRouting?.search ? [`Site search address: before ${req.formRouting.search.before ?? NO_SEARCH_ADDRESS}, after ${req.formRouting.search.after}.`] : []),
+  ...(req.formRouting?.consent ? [`Loads without asking visitors for consent: ${req.formRouting.consent.loads.join('; ')}.`] : [])
 ];
+
+/** An item of a list shown on its own line, which a sentence would start lowercase: “the head code’s scripts”. */
+const listItem = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 const NO_HEAD_CODE = 'No head code';
 /** Characters that reorder the text around them (bidirectional controls): shown by name, so markup reads as it runs. */
@@ -90,6 +94,7 @@ const markup = (text: string) => text.replace(BIDI, (c) => `<U+${c.codePointAt(0
 function FormRoutingList({ prompt }: { prompt: FormRoutingPrompt }) {
   const head = prompt.headCode;
   const search = prompt.search;
+  const consent = prompt.consent;
   return (
     <div className="confirm-routing">
       {/* Head code is shown whole, as text, on each side (#2048): what the author allows is what they read. */}
@@ -123,6 +128,18 @@ function FormRoutingList({ prompt }: { prompt: FormRoutingPrompt }) {
               </dd>
             </div>
           </dl>
+        </section>
+      )}
+      {/* Everything that waited for a visitor's consent and loads without asking once the site stops asking (#3615). */}
+      {consent && (
+        <section className="confirm-routing-form confirm-consent" aria-label="Visitor consent">
+          <h3 className="confirm-routing-title">Loads without asking visitors for consent</h3>
+          <ul className="confirm-consent-loads">
+            {consent.loads.map((l, i) => (
+              <li key={i}>{listItem(l)}</li>
+            ))}
+          </ul>
+          <p className="confirm-routing-note">The published website stops asking visitors before these load.</p>
         </section>
       )}
       {prompt.forms.map((f, i) => (

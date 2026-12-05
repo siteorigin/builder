@@ -39,6 +39,7 @@ import { formRoutingChanges, formRoutingRefusal, type FormRoutingGrant, type For
 import { admits, FormRoutingGrants, reviewed } from './form-routing-grants';
 import { headCodeChange } from '@engine/head-code-review';
 import { searchServiceChange } from '@engine/search-review';
+import { consentChange } from '@engine/consent-review';
 import { codeNeeds, declareCodeNames, dependentsOf, filledSlots, removalWithPlacements } from '@engine/definitions';
 import { publicationPlan } from '@generator/checks';
 import { adviceValidation, blocksSaving, coreValidation, diagnosticKey, introducedDiagnostics, joinValidation, stopsExportOnly, validateState, type CoreValidation, type Diagnostic } from '@engine/validate';
@@ -4633,11 +4634,12 @@ export class ProjectSession extends EventEmitter {
       // gets there: it lands only with the user's say for exactly the changes it makes, given when the app asked them
       // (agent/orchestrator.ts), at the revision it was asked at (#1129). Asked last, so the user is never asked about a
       // batch that could not land anyway. So is the site's head code, which runs in every visitor's browser (#2048),
-      // and where Site search sends visitors' searches (#2269): the same review asks about all three, so one answer
-      // allows the whole batch.
+      // where Site search sends visitors' searches (#2269), and the site no longer asking visitors for consent while
+      // something would still have waited for it (#3615): the same review asks about all four, so one answer allows the
+      // whole batch.
       if (ai) {
         const routing = formRoutingChanges(this.state, next);
-        const site = { headCode: headCodeChange(this.state, next), search: searchServiceChange(this.state, next) };
+        const site = { headCode: headCodeChange(this.state, next), search: searchServiceChange(this.state, next), consent: consentChange(this.state, next) };
         if (!admits(routingGrant, this.revision, run, fingerprint, routing, site)) {
           const review: FormRoutingReview = this.routingGrants.review(this.revision, run, fingerprint, routing, site, { base: this.state, state: next, results });
           return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: formRoutingRefusal(routing, site), recoverable: true, details: { formRouting: review } } };

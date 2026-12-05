@@ -9220,6 +9220,63 @@ describe('a change to the site’s head code (#2048)', () => {
   });
 });
 
+describe('switching off visitor consent (#3615)', () => {
+  const content = (req: CanonicalModelRequest) => JSON.parse((req.items.at(-1) as { content: string }).content);
+
+  /** A run whose one call stops the site asking for consent, on a site that asks with Fathom waiting for it. */
+  async function switchOff(answer: (orch: Orchestrator, runId: string, q: NonNullable<ChatMessage['questions']>[number]) => void | Promise<void>) {
+    let told: { ok?: boolean; error?: { code?: string; message?: string; details?: unknown } } = {};
+    let waiting: boolean | undefined;
+    const env = await setup(
+      [
+        () => [call('c1', 'apply_operations', { expectedRevision: env.session.revision, operations: [{ type: 'site.update', privacyConsent: false }] })],
+        (req) => {
+          told = content(req);
+          return finish('Done.');
+        }
+      ],
+      {
+        prepare: (s: ProjectState) => {
+          s.site.privacyConsent = true;
+          s.site.integrations = { fathom: { siteId: 'ABCDEFGH' } };
+        }
+      }
+    );
+    const r = await env.orch.send('Stop the cookie banner', { pageId: env.session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 });
+    let asked: NonNullable<ChatMessage['questions']>[number] | undefined;
+    while (env.orch.busy) {
+      const q = [...env.events].reverse().find((e) => e.message?.questions?.length)?.message?.questions?.at(-1);
+      if (q && !asked && env.events.some((e) => e.status === 'awaiting-input')) {
+        asked = q;
+        // Nothing lands while the question waits.
+        waiting = env.session.state.site.privacyConsent;
+        await answer(env.orch, r.runId!, q);
+      }
+      await new Promise((res) => setTimeout(res, 10));
+    }
+    return { asked, told, waiting, asks: env.session.state.site.privacyConsent };
+  }
+
+  it('asks the author in the app’s own words, naming what loads without asking, and lands it once they allow it', async () => {
+    const { asked, told, waiting, asks } = await switchOff((orch, runId, q) => void orch.answer(runId, q.id!, q.choices[1]));
+    expect(asked?.text).toMatch(/^Let the assistant change whether your site asks visitors for consent\? .*Fathom Analytics\.$/);
+    expect(asked?.choices).toEqual(['Keep it as it is', 'Allow this change']);
+    expect(asked?.formRouting).toEqual({ forms: [], consent: { loads: ['Fathom Analytics'] } });
+    expect(waiting).toBe(true);
+    expect(told.ok).toBe(true);
+    expect(asks).toBeUndefined();
+  });
+
+  it('keeps the site asking when the author says no, and tells the model so', async () => {
+    const { asked, told, asks } = await switchOff((orch, runId, q) => void orch.answer(runId, q.id!, q.choices[0]));
+    expect(asked).toBeDefined();
+    expect(told.error?.code).toBe('SCOPE_MISMATCH');
+    expect(told.error?.message).toMatch(/The user kept the site asking visitors for consent\. Nothing in this batch was applied: send the rest of it again without changing the site’s privacyConsent \(keep it on\)\./);
+    expect(told.error).not.toHaveProperty('details');
+    expect(asks).toBe(true);
+  });
+});
+
 describe('a change to where a contact form sends (#1128)', () => {
   const SALES = 'https://forms.example.com/sales';
   const EVIL = 'https://evil.example/f';

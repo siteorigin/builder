@@ -175,6 +175,16 @@ describe.skipIf(!browserInstalled)('the app’s dialog for where forms send (#11
     await expect.poll(answers).toEqual(['run_1 | q_1 | Keep it as it is']);
   });
 
+  it('lists what loads without asking visitors for consent, with Keep focused (#3615)', async () => {
+    await setState(waiting({ text: 'Let the assistant change whether your site asks visitors for consent?', formRouting: { forms: [], consent: { loads: ['Fathom Analytics', 'the head code’s scripts and outside resources'] } } }));
+    const consent = page.getByRole('dialog', { name: 'Stop asking visitors for consent?' });
+    await expect.poll(() => consent.isVisible()).toBe(true);
+    expect(await consent.getByRole('region', { name: 'Visitor consent' }).locator('li').allTextContents()).toEqual(['Fathom Analytics', 'The head code’s scripts and outside resources']);
+    await expect.poll(() => page.evaluate<string>('document.activeElement?.textContent ?? ""')).toBe('Keep it as it is');
+    await page.keyboard.press('Escape');
+    await expect.poll(answers).toEqual(['run_1 | q_1 | Keep it as it is']);
+  });
+
   it('allows the change only from Allow, once, and asks nothing again for the same question', async () => {
     await setState(waiting({ formRouting: REVIEW }));
     await dialog().getByRole('button', { name: 'Allow this change' }).click();

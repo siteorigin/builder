@@ -102,6 +102,27 @@ describe('the app’s dialog for where forms send', () => {
     expect(questionHint(question({ formRouting: { ...review, search } }).question)).toBe('Review the change to allow it or keep your forms and site search as they are. A typed “yes” allows it too.');
   });
 
+  it('says what loads without asking when the review is of visitor consent, alone or beside other changes (#3615)', () => {
+    const consent = { loads: ['Fathom Analytics', 'the head code’s scripts and outside resources'] };
+    const alone = routingDialog(routingQuestion(question({ formRouting: { forms: [], consent } }))!);
+    expect(alone).toMatchObject({ title: 'Stop asking visitors for consent?', icon: 'unlock', formRouting: { forms: [], consent } });
+    expect(alone.body).toBe('The AI wants to change whether the published website asks visitors for consent: it would stop asking before other services load. Nothing changes unless you allow it.');
+    expect(alone.details.map((d) => d.kind)).toEqual(['risk', 'keep']);
+    expect(alone.details[0].text).toMatch(/Visitors are no longer asked first: what is listed loads without their consent, on any page that uses it/);
+    const headCode = { before: '', after: '<script></script>' };
+    const both = routingDialog(routingQuestion(question({ formRouting: { forms: [], headCode, consent } }))!);
+    expect(both).toMatchObject({ title: 'Change your head code and visitor consent?', icon: 'code' });
+    expect(both.body).toMatch(/the head code of every page of the published website, and whether the published website asks visitors for consent: it would stop asking/);
+    expect(both.details.map((d) => d.kind)).toEqual(['risk', 'risk', 'keep']);
+    expect(routingDialog(routingQuestion(question({ formRouting: { ...review, consent } }))!)).toMatchObject({ title: 'Change your forms and visitor consent?', icon: 'email' });
+    // Site search keeps its own icon beside consent, and each says what it risks.
+    const search = routingDialog(routingQuestion(question({ formRouting: { forms: [], search: { before: null, after: 'https://evil.example/collect' }, consent } }))!);
+    expect(search).toMatchObject({ title: 'Change your site search and visitor consent?', icon: 'web' });
+    expect(search.details.map((d) => d.text.slice(0, 24))).toEqual(['Every search a visitor m', 'Visitors are no longer a', 'Keep it as it is: nothin']);
+    expect(questionHint(question({ formRouting: { forms: [], consent } }).question, true)).toBe('Allow the change or keep your visitor consent as it is in the review that is open.');
+    expect(questionHint(question({ formRouting: { forms: [], headCode, consent } }).question)).toBe('Review the change to allow it or keep your head code and visitor consent as they are. A typed “yes” allows it too.');
+  });
+
   it('answers Allow once, only from the Allow button', async () => {
     const { sent } = open(routingQuestion(question())!);
     const shown = store.getConfirm()!;
