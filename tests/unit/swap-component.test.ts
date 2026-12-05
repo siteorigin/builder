@@ -592,6 +592,7 @@ describe('instance.swapComponent', () => {
         heading: structuredClone(catalogueComponent(s.site.themeId, 'data.table')!.properties.heading),
         ...Object.fromEntries(Object.entries(tables).map(([k, label]) => [k, { ...structuredClone(catalogueComponent(s.site.themeId, 'data.table')!.properties.table), label }]))
       },
+      parts: { root: { nodeId: 'root', label: 'Section' } },
       build: (b) => b.el('root', 'section', {}, [b.text('heading', 'h2', { $prop: 'heading' })])
     });
   const HOURS = { columns: [{ id: 'col_day', label: 'Day' }], rows: [{ id: 'row_1', cells: { col_day: [{ text: 'Monday' }] } }] };
@@ -622,6 +623,19 @@ describe('instance.swapComponent', () => {
     const plan = planSwap(s, owner(s), home(s), node, target);
     expect(plan.dropped).toContainEqual({ label: 'Table', reason: expect.any(String) });
     expect(plan.kept.map((k) => k.to)).not.toContain('Prices');
+  });
+
+  it('counts only the tables the names and aliases leave unmatched (#3445)', () => {
+    const s = placedTable();
+    // A text property under the old table's name takes nothing of it, and is no second table.
+    const text = tabled(s, 'pricing.text', { prices: 'Prices' });
+    text.properties.table = { type: 'string', label: 'Note', default: '' };
+    expect(planSwap(s, owner(s), home(s), inst(s, 'n_table'), text).kept).toContainEqual({ from: 'Table', to: 'Prices' });
+    // `title` goes to `name` by alias, which leaves one table each.
+    const from = tabled(s, 'pricing.titled', { title: 'Titled', extra: 'Extra' });
+    const to = tabled(s, 'pricing.named', { name: 'Named', prices: 'Prices' });
+    const plan = planSwap(s, owner(s), home(s), { id: 'n_plan', kind: 'instance', definitionId: from.id, props: { title: HOURS, extra: HOURS } }, to);
+    expect(plan.kept).toEqual(expect.arrayContaining([{ from: 'Titled', to: 'Named' }, { from: 'Extra', to: 'Prices' }]));
   });
 
   it('carries no table when either side has more than one left unmatched (#3445)', () => {
