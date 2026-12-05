@@ -288,7 +288,7 @@ import { MAX_PACKAGE_BYTES, decodeComponentPackage, packageFileName, type Compon
 import { packFileInfo, readPackFile, readRegularFile } from './packs/files';
 import { sampleAssetId } from '@engine/theme-content';
 import { carryOver } from '@engine/redesign';
-import { codeBrought, collectionsRead, importedCode, missingFontNote, packagedDefinitions, planComponentPackage, reusedComponent, updatableComponent, type ImportPlacement } from '@engine/component-package';
+import { codeBrought, collectionsRead, importedCode, missingFontNote, packagedDefinitions, planComponentPackage, reusedComponent, reusedDefinitions, updatableComponent, type ImportPlacement } from '@engine/component-package';
 import { lineageOf } from '@shared/component-lineage';
 import { definitionRole } from '@engine/insert-role';
 import { findSaved, hasSavedThumb, keepSavedThumb, listSaved, readSavedThumb, removeSaved, renameSaved, SaveCanceled, SaveStale, saveToLibrary, savedPackagePath } from './saved-components';
@@ -5152,7 +5152,7 @@ export class Controller {
       const { text, links } = await packComponent(dir, state, definitionId, `SiteOrigin Builder ${app.getVersion()}`);
       // Held as an import reads a package file: what lands is what a file of it would land.
       const pkg = decodeComponentPackage(text);
-      return { ok: true, pkg, links, collections: collectionsRead(state, pkg.definitions) };
+      return { ok: true, pkg, links, collections: collectionsRead(state, pkg.definitions, pkg.rootId) };
     } catch (e) {
       return { ok: false, message: (e as Error).message };
     }
@@ -5163,9 +5163,11 @@ export class Controller {
    * one it was copied in, which may have closed since. What was captured when it was copied is landed as a saved
    * component's package is (#3468): a component here that matches it is used, one that differs is kept beside it under
    * a numbered name, and nothing here is replaced. Its placement goes at `place`, by the role it had where it was
-   * copied, in the same change, so one Undo takes it all back. Code it brings asks first, as an import does.
+   * copied, in the same change, so one Undo takes it all back, or at `again.place` when it lands as the component
+   * `again.definitionId` this project has: another placement of the one selected goes beside it, as Insert puts it.
+   * Code it brings asks first, as an import does.
    */
-  async pasteComponent(held: { copy: ComponentCopy; capture?: ComponentCapture }, place: SavedInsertPlace, opening: string, revision: number): Promise<SavedInsertResult & LandingFailure> {
+  async pasteComponent(held: { copy: ComponentCopy; capture?: ComponentCapture }, place: SavedInsertPlace, opening: string, revision: number, again?: { definitionId: string; place: SavedInsertPlace }): Promise<SavedInsertResult & LandingFailure> {
     const s = this.openedAs(opening);
     const closed = { ok: false, message: 'The project was closed before the component could be pasted.' };
     if (!s) return closed;
@@ -5186,7 +5188,7 @@ export class Controller {
     }
     const pkg = capture.pkg;
     const name = pkg.definitions.find((d) => d.id === pkg.rootId)?.name ?? copy.label;
-    const r = await this.landPackage(s, pkg, { ask: true, closed, opening, revision, place: { ...place, role: copy.role }, label: `Paste ${name}`, pasting: true });
+    const r = await this.landPackage(s, pkg, { ask: true, closed, opening, revision, place: { ...place, role: copy.role }, ...(again ? { again: { definitionId: again.definitionId, place: { ...again.place, role: copy.role } } } : {}), label: `Paste ${name}`, pasting: true });
     if (!r.ok || !capture.links) return r;
     // Said where it lands: the links it had to its own site's pages went nowhere here.
     const n = capture.links;
@@ -5865,7 +5867,7 @@ export class Controller {
   private async landPackage(
     s: ProjectSession,
     pkg: ComponentPackage,
-    opts: { ask: boolean; closed: ComponentImportResult; opening?: string; place?: Omit<ImportPlacement, 'nodeId'>; revision?: number; label?: string; run?: LandingRun; update?: boolean; pasting?: boolean }
+    opts: { ask: boolean; closed: ComponentImportResult; opening?: string; place?: Omit<ImportPlacement, 'nodeId'>; again?: { definitionId: string; place: Omit<ImportPlacement, 'nodeId'> }; revision?: number; label?: string; run?: LandingRun; update?: boolean; pasting?: boolean }
   ): Promise<ComponentImportResult & LandingFailure & { nodeId?: string; ops?: EditOperation[]; results?: unknown[] }> {
     const { closed, run } = opts;
     const current = () => this.session === s && !this.closing && (opts.opening === undefined || this.workspaceKey === opts.opening);
@@ -5962,7 +5964,11 @@ export class Controller {
           const busyNow = held();
           if (busyNow) return busyNow;
           const nodeId = opts.place ? newId('n') : undefined;
-          if (opts.place) prepared.input.place = { ...opts.place, nodeId: nodeId! };
+          // Landing as the component a place was planned beside (#3475), on the project as it is now: it goes there. Both
+          // places are in one owner, which is all of a place that reuse reads.
+          const inside = opts.place?.owner.kind === 'component' ? opts.place.owner.id : undefined;
+          const place = opts.again && reusedDefinitions(s.state, prepared.input.pkg, undefined, inside).fromProject.get(prepared.input.pkg.rootId) === opts.again.definitionId ? opts.again.place : opts.place;
+          if (place) prepared.input.place = { ...place, nodeId: nodeId! };
           // What the author chose to update must be what is updated: a change to the project since asks them again.
           if (replace) {
             if (s.revision !== replace.revision) return stale;

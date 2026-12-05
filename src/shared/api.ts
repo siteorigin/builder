@@ -2498,9 +2498,10 @@ export interface BuilderApi {
      * Paste the copied component `copyId` into the project open as `opening`, another than the one it was copied in
      * (#3475), still at `revision`: what was captured when it was copied is imported as a package is, reusing a component
      * this project has that matches it, and placed at `place` as its role says, as one change that one Undo takes back.
-     * Code it would bring asks first, as an import does. `gone` when the app holds another copy now.
+     * Code it would bring asks first, as an import does. `gone` when the app holds another copy now. `again` is where it
+     * goes instead when it lands as the component `again.definitionId` this project has: beside a selected placement of it.
      */
-    pasteComponent(copyId: string, place: SavedInsertPlace, opening: string, revision: number): Promise<SavedInsertResult>;
+    pasteComponent(copyId: string, place: SavedInsertPlace, opening: string, revision: number, again?: { definitionId: string; place: SavedInsertPlace }): Promise<SavedInsertResult>;
     /**
      * Undo the latest History step. A live-session guest's step is taken back only with `confirmed`: the opening it
      * was confirmed in, and that step's id and revision as History showed it (#2192). Without it, or once History has

@@ -190,10 +190,12 @@ describe('pasting a copied component into another project (#3475)', () => {
     ok(await s.redo());
     const landed = counts(s);
 
-    // Identical: the one here is used, and only a placement is added.
-    const again = await c.pasteComponent(held, atEnd(s), c.openingKey!, s.revision);
+    // Identical: the one here is used, and only a placement is added, at the place planned for landing as it.
+    const atStart = { definitionId: card.id, place: { owner: home(s), parentId: null, index: 0 } };
+    const again = await c.pasteComponent(held, atEnd(s), c.openingKey!, s.revision, atStart);
     expect(again).toMatchObject({ ok: true, definitionId: card.id, name: 'Pricing card' });
     expect(again.nodeId).not.toBe(first.nodeId);
+    expect(s.state.pages[home(s).id].rootIds[0]).toBe(again.nodeId);
     expect(counts(s)).toEqual(landed);
     ok(await s.undo());
     expect(s.state.pages[home(s).id].nodes[again.nodeId!]).toBeUndefined();
@@ -203,9 +205,11 @@ describe('pasting a copied component into another project (#3475)', () => {
     const title = named(s, 'Plan title')[0];
     ok(await s.apply({ operations: [{ type: 'node.setStyle', owner: { kind: 'component', id: title.id }, nodeId: title.tree!.rootIds[0], scope: 'base', property: 'color', value: '#123456' }] }, { label: 'Recolour' }));
     const edited = s.state.components[card.id];
-    const kept = await c.pasteComponent(held, atEnd(s), c.openingKey!, s.revision);
+    const kept = await c.pasteComponent(held, atEnd(s), c.openingKey!, s.revision, atStart);
     expect(kept).toMatchObject({ ok: true, name: 'Pricing card 2' });
     expect(kept.definitionId).not.toBe(card.id);
+    // Not the component the place beside was planned for: it goes where one of another goes.
+    expect(s.state.pages[home(s).id].rootIds.at(-1)).toBe(kept.nodeId);
     expect(s.state.components[card.id]).toEqual(edited);
     expect(named(s, 'Plan title 2')).toHaveLength(1);
     expect(steps(s).at(-1)?.label).toBe('Paste Pricing card');
@@ -339,13 +343,17 @@ describe('the collections a copied design reads (#3475)', () => {
         }
       }
     };
-    expect(collectionsRead(state, [card, feed, pinned] as never)).toEqual([
+    expect(collectionsRead(state, [card, feed, pinned] as never, 'card')).toEqual([
       { id: 'posts', name: 'Journal', by: 'Card' },
       { id: 'team', name: 'People', by: 'Card' },
       { id: 'events', name: 'events', by: 'Card' },
       { id: 'news', name: 'news', by: 'Card' }
     ]);
     // A list of posts with no collection of its own lists whichever the project has: it needs none.
-    expect(collectionsRead(state, [{ ...card, tree: { rootIds: ['any'], nodes: { any: card.tree.nodes.any } } }, feed] as never)).toEqual([]);
+    expect(collectionsRead(state, [{ ...card, tree: { rootIds: ['any'], nodes: { any: card.tree.nodes.any } } }, feed] as never, 'card')).toEqual([]);
+    // The default of one it places, where that placement chose its own, is never read; pasted itself, it is.
+    const wrapper = { ...card, tree: { rootIds: ['news'], nodes: { news: { ...card.tree.nodes.news, definitionId: 'pinned' } } } };
+    expect(collectionsRead(state, [wrapper, pinned] as never, 'card')).toEqual([{ id: 'news', name: 'news', by: 'Card' }]);
+    expect(collectionsRead(state, [pinned] as never, 'pinned')).toEqual([{ id: 'team', name: 'People', by: 'Team list' }]);
   });
 });

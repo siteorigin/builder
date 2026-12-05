@@ -438,11 +438,12 @@ export interface PackageCollection {
 
 /**
  * The collections `defs` read, each once (#3475): a collection loop's, a list connected to one, a form question whose
- * answers are its entries, or the one an entry feed (a list of posts) is set to list, by its placement or by default. A
+ * answers are its entries, or the one an entry feed (a list of posts) is set to list, by its placement or by default
+ * (the default of `rootId`'s own, which is placed with nothing set). A
  * design shows these wherever it is placed, so a project taking it needs a collection by that ID, which its own checks
  * then hold the query to. Named as `state` has them.
  */
-export function collectionsRead(state: ProjectState, defs: readonly ComponentDefinition[]): PackageCollection[] {
+export function collectionsRead(state: ProjectState, defs: readonly ComponentDefinition[], rootId: string): PackageCollection[] {
   const out = new Map<string, PackageCollection>();
   const named = (id: string | undefined, by: string) => {
     if (!id || id === CURRENT_COLLECTION || out.has(id)) return;
@@ -454,8 +455,10 @@ export function collectionsRead(state: ProjectState, defs: readonly ComponentDef
     if (def && listsEntries(def)) named(entryQuery(def.properties, props).collection || undefined, by);
   };
   const byId = new Map(defs.map((d) => [d.id, d]));
+  // The pasted component is placed with nothing set, so a feed it is reads its own default; one it places reads what
+  // that placement chose, its default only where it chose nothing.
+  feed(byId.get(rootId), {}, byId.get(rootId)?.name ?? '');
   for (const def of defs) {
-    feed(def, {}, def.name);
     for (const n of Object.values(def.tree?.nodes ?? {})) {
       if (n?.kind === 'repeat' && isRecord(n.list) && Object.hasOwn(n.list, '$query')) add((n.list as { $query: unknown }).$query, def.name);
       if (n?.kind !== 'instance') continue;

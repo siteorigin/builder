@@ -19,7 +19,7 @@ import { currentOwner, focusInLayers, focusSelectedRow, groupName, insertionPoin
 import { markArrival } from './arrival';
 import { isRemoteShell } from './remote-session';
 import { originOf } from '@shared/component-lineage';
-import { insertAt, insertOps, insertRole, insertSelection, listPlace, slotRefusal } from './insert-at';
+import { insertAt, insertOps, insertRole, insertSelection, listPlace, placementOf, slotRefusal } from './insert-at';
 import { layerRef } from './layer-set';
 import { refLabel, treeFor } from './model';
 import { newId } from '@shared/ids';
@@ -392,10 +392,13 @@ async function pasteElsewhere(copy: ComponentCopy, pressed: State, follow: boole
   if (!snap) return;
   const opening = snap.workspaceKey;
   const owner = currentOwner(pressed);
-  const at = owner ? insertAt(snap.state, owner, copy.role, pressed.selection, sameHere(snap, copy, pressed.selection), pressed.slotTarget) : null;
+  const at = owner ? insertAt(snap.state, owner, copy.role, pressed.selection, undefined, pressed.slotTarget) : null;
   if (!at) return void toast(`Nothing was pasted. There is no place here for ${copy.label}.`, 'info');
-  const place = { owner: at.owner, parentId: at.parentId, ...(at.slot !== undefined ? { slot: at.slot } : {}), ...(at.index !== undefined ? { index: at.index } : {}) };
-  const r = await api.project.pasteComponent(copy.id, place, opening, snap.revision).catch((e: Error) => ({ ok: false, message: `${copy.label} couldn’t be pasted: ${e.message}`, nodeId: undefined, revision: undefined }));
+  // Beside the selected placement instead, should it land as the component placed there; main knows whether it does.
+  const same = owner ? sameHere(snap, copy, pressed.selection) : undefined;
+  const beside = same ? insertAt(snap.state, owner!, copy.role, pressed.selection, same, pressed.slotTarget) : null;
+  const again = same && beside && JSON.stringify(placeOf(beside)) !== JSON.stringify(placeOf(at)) ? { definitionId: same, place: placeOf(beside) } : undefined;
+  const r = await api.project.pasteComponent(copy.id, placeOf(at), opening, snap.revision, again).catch((e: Error) => ({ ok: false, message: `${copy.label} couldn’t be pasted: ${e.message}`, nodeId: undefined, revision: undefined }));
   if (!r.ok || !r.nodeId || r.revision === undefined) {
     // Said in the project it was pasted in; one closed meanwhile took the paste with it.
     if (r.message && openingNow() === opening) toast(r.message, 'error');
@@ -421,13 +424,18 @@ async function pasteElsewhere(copy: ComponentCopy, pressed: State, follow: boole
 }
 
 /**
- * A component of `snap`'s that the selection places and that a paste of `copy` would land as (#3475): one first made
+ * A component of `snap`'s that the selection places and that a paste of `copy` may land as (#3475): one first made
  * where the copied one was (engine/component-package originOf), which the import uses again when it is unchanged. A
- * paste then goes beside that placement, as Insert puts another of the same, rather than into its slot.
+ * paste that does land as it goes beside that placement, as Insert puts another of the same, rather than into its slot.
  */
-function sameHere(snap: ProjectSnapshot, copy: ComponentCopy, sel: ElementRef | null): string | undefined {
+function sameHere(snap: ProjectSnapshot, copy: ComponentCopy, from: ElementRef | null): string | undefined {
+  // A part of a placement counts as the placement, as Insert reads the selection.
+  const sel = placementOf(from);
   const tree = sel && copy.origin ? treeFor(snap.state, sel.owner) : undefined;
   const node = tree && Object.hasOwn(tree.nodes, sel!.nodeId) ? tree.nodes[sel!.nodeId] : undefined;
   const def = node?.kind === 'instance' && Object.hasOwn(snap.state.components, node.definitionId) ? snap.state.components[node.definitionId] : undefined;
   return def && originOf(def, snap.state.manifest.projectId) === copy.origin ? def.id : undefined;
 }
+
+/** An insertion point as the app takes a placement's place. */
+const placeOf = (at: InsertAt) => ({ owner: at.owner, parentId: at.parentId, ...(at.slot !== undefined ? { slot: at.slot } : {}), ...(at.index !== undefined ? { index: at.index } : {}) });

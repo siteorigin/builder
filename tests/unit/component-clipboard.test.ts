@@ -323,7 +323,7 @@ describe('Copy component', () => {
     const revision = getState().snapshot!.revision;
     expect(clipboard.pasteCopy()).toBe(true);
     await vi.waitFor(() => expect(bridge.project.pasteComponent).toHaveBeenCalledTimes(1));
-    expect(bridge.project.pasteComponent).toHaveBeenCalledWith(held.id, { owner: contact(), parentId: null, index: 1 }, opening, revision);
+    expect(bridge.project.pasteComponent).toHaveBeenCalledWith(held.id, { owner: contact(), parentId: null, index: 1 }, opening, revision, undefined);
     await vi.waitFor(() => expect(nodeOf(contactId(), roots(contactId())[1]).definitionId).toBe(definitionId));
     const pasted = roots(contactId())[1];
     // Selected where it went, and what landed differently said: its own name here, and what was left out.
@@ -410,20 +410,33 @@ describe('a component pasted into another project (#3475)', () => {
     expect(held.origin).toBe(`${session.state.manifest.projectId}/${definitionId}`);
     const section = Object.values(session.state.pages[contactId()].nodes).find((n) => n.kind === 'instance' && Object.values(n.slots ?? {}).some((ids) => ids.includes(placed.nodeId))) as InstanceNode;
     const index = Object.values(section.slots!).find((ids) => ids.includes(placed.nodeId))!.indexOf(placed.nodeId);
-    // Another project's Callout of its own, which the paste would not land as: the copy goes into its slot.
+    const inSlot = { owner: contact(), parentId: placed.nodeId, slot: 'content' };
+    // Another project's Callout of its own, which the paste never lands as: the copy goes into its slot.
     clipboard.forgetCopy();
     asAnother();
     setState({ selection: placed });
     expect(clipboard.pasteCopy()).toBe(true);
     await vi.waitFor(() => expect(bridge.project.pasteComponent).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(bridge.project.pasteComponent).mock.calls[0][1]).toEqual({ owner: contact(), parentId: placed.nodeId, slot: 'content' });
+    expect(vi.mocked(bridge.project.pasteComponent).mock.calls[0][1]).toEqual(inSlot);
+    expect(vi.mocked(bridge.project.pasteComponent).mock.calls[0][4]).toBeUndefined();
     await pending;
-    // One that came from the Callout copied, which the paste lands as again: beside it, as Insert puts another of it.
-    asAnother((st) => ({ ...st, components: { ...st.components, [definitionId]: { ...st.components[definitionId], provenance: { importedFrom: definitionId, importedFromProject: session.state.manifest.projectId } } } }));
+    // One that came from the Callout copied, which the paste lands as while it is unchanged: beside it then, as Insert
+    // puts another of it, and into its slot when it has changed here and the paste lands as a component of its own.
+    const imported = (st: typeof session.state) => ({ ...st, components: { ...st.components, [definitionId]: { ...st.components[definitionId], provenance: { importedFrom: definitionId, importedFromProject: session.state.manifest.projectId } } } });
+    const beside = { definitionId, place: { owner: contact(), parentId: section.id, slot: Object.keys(section.slots!).find((k) => section.slots![k].includes(placed.nodeId)), index: index + 1 } };
+    asAnother(imported);
     setState({ selection: placed });
     expect(clipboard.pasteCopy()).toBe(true);
     await vi.waitFor(() => expect(bridge.project.pasteComponent).toHaveBeenCalledTimes(2));
-    expect(vi.mocked(bridge.project.pasteComponent).mock.calls[1][1]).toEqual({ owner: contact(), parentId: section.id, slot: Object.keys(section.slots!).find((k) => section.slots![k].includes(placed.nodeId)), index: index + 1 });
+    expect(vi.mocked(bridge.project.pasteComponent).mock.calls[1].slice(1, 5)).toEqual([inSlot, opening, expect.any(Number), beside]);
+    await pending;
+    // A part of the placement selected counts as the placement, as Insert reads it.
+    const root = session.state.components[definitionId].tree!.rootIds[0];
+    asAnother(imported);
+    setState({ selection: { owner: placed.owner, instancePath: [placed.nodeId], nodeId: root } });
+    expect(clipboard.pasteCopy()).toBe(true);
+    await vi.waitFor(() => expect(bridge.project.pasteComponent).toHaveBeenCalledTimes(3));
+    expect(vi.mocked(bridge.project.pasteComponent).mock.calls[2][4]).toEqual(beside);
   });
 
   it('says at Copy when it can’t go into another project, and is then offered only in its own', async () => {
