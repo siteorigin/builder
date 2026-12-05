@@ -63,6 +63,7 @@ const PARTS_SVELTE = `<script>
 <div style="--so-table-cell-padding-block: 4px; --so-table-cell-padding-inline: 6px">
 	<SoTable table={hours} caption="Compact" class="compact" {...parts} />
 	<SoTable table={hours} caption="Pinned" class="pinned" rowHeaders {...parts} />
+	<SoTable table={hours} caption="Pinned, unstyled" class="pinned-plain" rowHeaders />
 </div>
 <SoTable table={hours} caption="Standard" class="standard" {...parts} />
 `;
@@ -452,7 +453,7 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
       // before the helper's own so that they win by weight alone, pinned headings included.
       await page.evaluate(() => {
         const style = document.createElement('style');
-        style.textContent = '.t-row.t-row.t-row { background-color: rgb(1, 2, 3); color: rgb(4, 5, 6); padding-inline-end: 7px } .t-cell.t-cell.t-cell { border-block-end-color: rgb(7, 8, 9) } .t-col.t-col.t-col { padding-block-start: 11px } .t-table.t-table.t-table { background-color: rgb(9, 9, 9) }';
+        style.textContent = '.t-row.t-row.t-row { background: rgb(1, 2, 3); color: rgb(4, 5, 6); padding-inline-end: 7px } .t-cell.t-cell.t-cell { border-block-end-color: rgb(7, 8, 9) } .t-col.t-col.t-col { padding-block-start: 11px } .t-table.t-table.t-table { background-color: rgb(9, 9, 9) }';
         document.head.prepend(style);
       });
       const classes = await page.evaluate(() =>
@@ -479,7 +480,7 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
       const style = (sel: string) =>
         page.locator(sel).first().evaluate((el: any) => {
           const s = getComputedStyle(el);
-          return { block: s.paddingTop, start: s.paddingLeft, end: s.paddingRight, position: s.position, fill: s.backgroundColor, ink: s.color, rule: s.borderBottomColor };
+          return { block: s.paddingTop, start: s.paddingLeft, end: s.paddingRight, position: s.position, fill: s.backgroundColor, image: s.backgroundImage, ink: s.color, rule: s.borderBottomColor };
         });
       // Tightened through the variables: the cells' padding, the first column still flush with the table's start.
       expect(await style('.compact tbody td:nth-child(2)')).toMatchObject({ block: '4px', start: '6px', end: '6px', rule: 'rgb(7, 8, 9)' });
@@ -487,7 +488,10 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
       // Pinned, the values' padding follows the variable too, and a row heading takes the styles set on it over the
       // pinned fill, still sticking at the start.
       expect(await style('.pinned tbody td')).toMatchObject({ block: '4px', start: '6px', end: '6px' });
-      expect(await style('.pinned tbody th')).toEqual({ block: '4px', start: '0px', end: '7px', position: 'sticky', fill: 'rgb(1, 2, 3)', ink: 'rgb(4, 5, 6)', rule: expect.any(String) });
+      // The fill is set whole, as the generator writes a Background, so it replaces the pinned fill's layers too.
+      expect(await style('.pinned tbody th')).toEqual({ block: '4px', start: '0px', end: '7px', position: 'sticky', fill: 'rgb(1, 2, 3)', image: 'none', ink: 'rgb(4, 5, 6)', rule: expect.any(String) });
+      // Unstyled, a pinned row heading's gap before the values is three quarters of the cells' own padding.
+      expect(await style('.pinned-plain tbody th')).toMatchObject({ block: '4px', start: '0px', end: '4.5px', position: 'sticky', image: expect.stringContaining('linear-gradient') });
       // Untouched, a cell keeps the helper's own padding; a column heading and the table take what is set on them.
       expect(await style('.standard tbody td:nth-child(2)')).toMatchObject({ block: '12.8px', start: '16px', end: '16px' });
       expect(await style('.standard thead th')).toMatchObject({ block: '11px' });

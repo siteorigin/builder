@@ -343,7 +343,7 @@ describe('Foundation’s Table block in a design (#3451)', () => {
     const { state, owner, design, tableNode, nodeId } = placedRates();
     const moved = applyOperations(state, [{ type: 'theme.apply', themeId: 'foundation-alt' }]).state;
     expect(moved.site.themeId).toBe('foundation-alt');
-    // Only pages and the shell move to the new theme; a project design keeps the blocks it was built with.
+    // A theme switch moves what the site places on its pages, shell and layouts; a project design keeps the blocks it was built with.
     const inner = moved.components[design].tree!.nodes[tableNode] as InstanceNode;
     expect(inner).toMatchObject({ definitionId: 'foundation.block.table', props: { table: { $prop: 'rates' }, rowHeaders: true }, variants: { density: 'compact' }, overrides: { rowHead: { base: { color: '#1d4e89' } }, cell: { base: { paddingBlock: '6px' } } } });
     const found = on(moved, owner).filter((o) => o.nodeId === nodeId);

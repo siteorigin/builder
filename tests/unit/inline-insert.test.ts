@@ -517,9 +517,11 @@ describe('what each Add button offers', () => {
     const at = resolvePoint(p.state, inside)!;
     const offered = offeredAt(p.state, at, 'element').filter((it) => it.kind === 'block');
     expect(offered).toHaveLength(17);
+    expect(offered.some((it) => it.spec.componentId === 'block.table')).toBe(true);
     for (const it of offered) {
       const { state } = applyOperations(p.state, insertOps(at, it.spec, 'element', 'n_block'));
       expect((home(state).nodes[p.empty] as ElementNode).children).toEqual(['n_block']);
+      expect((home(state).nodes.n_block as InstanceNode).definitionId).toBe(`foundation.${it.spec.componentId}`);
       expect(home(state).rootIds).toEqual(home(p.state).rootIds);
     }
   });
