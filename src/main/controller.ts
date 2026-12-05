@@ -17,8 +17,9 @@ import { formRoutingReview } from '@engine/form-routing';
 import { handoverPublicationOf } from '@shared/handover-note';
 import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, HandoverPublication, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
 import type { WebServerHostReport } from '@shared/web-server-app';
-import type { AppSettings, DamagedProject, NearbyProject, SavedCopy, ShopifyCatalogueResult, SourceReply, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Downloading, Unpacking } from '@shared/api';
+import type { AppSettings, ComponentCopy, DamagedProject, NearbyProject, SavedCopy, ShopifyCatalogueResult, SourceReply, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Downloading, Unpacking } from '@shared/api';
 import { EXPORT_CANCELLED } from '@shared/api';
+import { componentCopy } from './app-clipboard';
 import { maskSecrets } from '../runtime/build-diagnostics';
 import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
 import { createStarterState, startersFor, starterProblem, starterTakesSamples } from '@catalogue/starters';
@@ -5016,6 +5017,18 @@ export class Controller {
     const s = this.openedAs(key);
     if (!s) return Promise.resolve({ ok: false, message: 'That project is no longer open.' });
     return s.copy(pageId, nodeId, expectedRevision);
+  }
+
+  /** The project open in the opening `key`, as the app's clipboard names it (shared/api HeldCopy), or null. */
+  copiedFrom(key: string): { dir: string; projectId: string } | null {
+    const s = this.openedAs(key);
+    return s ? { dir: s.dir, projectId: s.state.manifest.projectId } : null;
+  }
+
+  /** The component `definitionId` of the opening `key`, as the app's clipboard holds it (#3467; see componentCopy). */
+  copyComponent(definitionId: string, key: string): { ok: true; copy: ComponentCopy } | { ok: false; message: string } {
+    const s = this.openedAs(key);
+    return s ? componentCopy(s.state, s.dir, definitionId) : { ok: false, message: 'That project is no longer open.' };
   }
 
   /** Save the site as it is now as a named version (issue 260), in the opening `key` only. */

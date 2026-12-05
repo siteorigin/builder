@@ -95,6 +95,7 @@ import type { Diagnostic } from '@engine/validate';
 import { declareCodeNames } from '@engine/definitions';
 import { svelteCompiler } from './lazy-packages';
 import type { ComponentDefinition } from '@shared/types';
+import { AppClipboard } from './app-clipboard';
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** Load the Svelte compiler ahead of the first open; a failure here is left for the check that needs it to report. */
@@ -145,6 +146,8 @@ function applyWindowAppearance() {
   if (windowChrome(process.platform).titleBar === 'overlay') win.setTitleBarOverlay(titleBarOverlay(windowScheme()));
 }
 const controller = new Controller(() => win);
+/** The editor's Copy, held for the life of the app (#3467). */
+const appClipboard = new AppClipboard();
 /** Images pasted into the AI composer, written as files for the importer while it reads them (#1410). */
 const pastedImages = new PastedImages();
 /**
@@ -844,6 +847,7 @@ function traceWindow(self: BrowserWindow) {
 
 function registerIpc() {
   handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, dev: !app.isPackaged }), { anytime: true });
+  handle('app:heldCopy', () => appClipboard.get(), { anytime: true });
   handle('app:catalogue', () => installedCatalogue());
   // For the failure screens (FailureScreen.tsx): the build to quote in a report, the themes folder, and Quit.
   handle('app:buildDetails', () => buildDetails(), { anytime: true });
@@ -1096,9 +1100,22 @@ function registerIpc() {
   handle('project:warmPreviewRoute', (route) => (typeof route === 'string' ? controller.warmPreviewRoute(route) : undefined));
   // One node, or several siblings copied together (the session checks they are siblings on that page).
   const nodeIds = (v: unknown): v is string | string[] => typeof v === 'string' || (Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'string'));
-  handle('project:copy', (pageId: unknown, nodeId: unknown, rev: unknown, key: unknown) =>
-    typeof pageId === 'string' && nodeIds(nodeId) && typeof rev === 'number' && typeof key === 'string'
-      ? controller.copy(pageId, nodeId, rev, key)
+  // Each Copy, of content or of a component, replaces what the app's clipboard held once its project has taken it, in
+  // the order the Copies were asked for (app-clipboard.ts).
+  handle('project:copy', (pageId: unknown, nodeId: unknown, rev: unknown, key: unknown) => {
+    if (!(typeof pageId === 'string' && nodeIds(nodeId) && typeof rev === 'number' && typeof key === 'string')) return { ok: false, message: 'Nothing to copy.' };
+    const from = controller.copiedFrom(key);
+    return appClipboard.copy(
+      () => controller.copy(pageId, nodeId, rev, key),
+      (r) => (r.ok && from ? { kind: 'element', ...from } : null)
+    );
+  });
+  handle('project:copyComponent', (definitionId: unknown, key: unknown) =>
+    typeof definitionId === 'string' && typeof key === 'string'
+      ? appClipboard.copy(
+          () => controller.copyComponent(definitionId, key),
+          (r) => (r.ok ? r.copy : null)
+        )
       : { ok: false, message: 'Nothing to copy.' }
   );
   // The focused field's own Undo and Redo (in the editor, a dialog or the preview frame): the renderer sends

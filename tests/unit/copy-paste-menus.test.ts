@@ -130,7 +130,7 @@ describe('Copy and Paste in the menus', () => {
     expect([copy.shortcut, paste.shortcut]).toEqual(['Ctrl+C', 'Ctrl+V']);
     await chooseCopy();
     expect(items().paste.disabled).toBe(false);
-    expect(clipboard.copiedHere()).toEqual({ label: 'Gallery', count: 1, opening });
+    expect(clipboard.copiedHere()).toEqual({ kind: 'element', label: 'Gallery', count: 1, opening });
   });
 
   it('leaves a menu without Copy when the selection cannot be copied, and without either when asked for neither', () => {

@@ -650,8 +650,12 @@ export interface State {
   styleCopy: (StyleCopy & { opening: string }) | null;
   /** The labels a rename left behind, offered until the author updates or keeps them. Never saved. */
   renameOffer: RenameOffer | null;
-  /** What Copy last took and the project still holds, for the menus that offer Paste (kept by lib/clipboard). Never saved. */
-  copyNote: { opening: string; label: string; count: number } | null;
+  /**
+   * What Copy last took, for the menus that offer Paste (kept by lib/clipboard). Never saved. Content copied from a page
+   * (`element`) pastes in the opening it was copied in (`opening`); a component (#3467) in the project it was copied in
+   * (`dir` and `projectId`, as the app's clipboard names it), opened again or not.
+   */
+  copyNote: { kind: 'element'; opening: string; label: string; count: number } | { kind: 'component'; dir: string; projectId: string; label: string; count: 1 } | null;
   setState: (p: Partial<State>) => void;
 }
 

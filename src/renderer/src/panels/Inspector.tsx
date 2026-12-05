@@ -42,7 +42,8 @@ import {
   Repeat,
   CheckCheck,
   Lock,
-  LockOpen
+  LockOpen,
+  ClipboardCopy
 } from 'lucide-react';
 import type { CopyOnlyGrant } from '@shared/api';
 import type { ComponentDefinition, DividerNode, ElementNode, ElementRef, GraphNode, ImageValue, InstanceNode, LinkValue, ListItem, ListProp, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles, ScalarPropSchema, StyleScope, StyleState, StyleValue, TextNode } from '@shared/types';
@@ -113,7 +114,7 @@ import { isWebMcpForm, webMcpOn } from '@shared/webmcp';
 import { useGroupStyleItems, useStyleCopyItems } from './StylePaste';
 import { layerRef } from '../lib/layer-set';
 import { useCopyPasteItems, type CopyPasteActions } from './CopyPaste';
-import { copySelection, pasteFromMenu } from '../lib/clipboard';
+import { copyComponent, copySelection, pasteFromMenu } from '../lib/clipboard';
 import type { FocusImage } from './FocusEditor';
 import { repeatAsListTarget } from '../lib/repeat-as-list';
 import { turnIntoSlotItem, turnIntoSlotTarget } from '../lib/turn-into-slot';
@@ -1499,7 +1500,10 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   // Making a code component unique copies its source into the project, which is only editable in developer mode.
   const canMakeUnique = def.kind === 'managed' || dev;
   // Whether the Component section has anything to offer beyond its name and use count.
-  const componentActions = def.kind === 'managed' || canMakeUnique || canDuplicate(def, dev) || dev;
+  // The component itself, for a Paste to add another placement of it (#3467). Not the shared header or footer, which
+  // no page places.
+  const copyable = def.category !== 'shell';
+  const componentActions = copyable || def.kind === 'managed' || canMakeUnique || canDuplicate(def, dev) || dev;
   // An entrance lands on the design's root element, or where code places data-appear={so_appear}.
   const entrance = entranceCapable(state, def);
   const origin = def.owner === 'project' ? (def.kind === 'code' ? 'Code component' : 'Your component') : 'From the theme';
@@ -1989,6 +1993,13 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
             <button className="btn btn-sm" onClick={editEverywhere}>
               <Pencil /> Edit everywhere…
             </button>
+          )}
+          {copyable && (
+            <Tooltip state="Then paste it to add another placement">
+              <button className="btn btn-sm" onClick={() => void copyComponent(def.id)}>
+                <ClipboardCopy /> Copy component
+              </button>
+            </Tooltip>
           )}
           {canMakeUnique && (
             <Tooltip state="A separate copy for this placement, so its design can change on its own">

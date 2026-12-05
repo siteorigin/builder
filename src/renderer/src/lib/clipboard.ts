@@ -4,20 +4,34 @@
  * depends on the original. A copy belongs to the opening of the project it was made in (#240): a duplicated project
  * shares its page and element IDs with the original, so nothing copied in one is ever looked up in another, and a
  * Paste there says why nothing was pasted.
+ *
+ * Copy component (#3467) copies a component itself, its design rather than one placement's content: a Paste then adds
+ * a fresh placement of that same definition where Insert would put it, in the project it was copied in, also once it
+ * has been closed and opened again. The app holds the latest Copy of either kind (main/app-clipboard.ts), so a copy of
+ * content replaces a copied component and the other way round.
  */
-import { api, applyOps, getState, setState, toast } from '../store';
+import type { ComponentCopy, ProjectSnapshot } from '@shared/api';
+import type { ElementRef } from '@shared/types';
+import { api, applyOps, commitOps, getState, setState, toast, type State } from '../store';
 import { currentOwner, focusInLayers, focusSelectedRow, groupName, insertionPoint, planLayers, type InsertAt, type LayersPlan } from './actions';
+import { markArrival } from './arrival';
+import { insertAt, insertOps, insertRole, insertSelection, listPlace, slotRefusal } from './insert-at';
 import { layerRef } from './layer-set';
 import { refLabel } from './model';
+import { newId } from '@shared/ids';
 
 /** What Cmd+C last copied: a section or element on a page, or several side by side selected together in Layers.
  *  The open project holds the content itself, taken when it was copied, so editing or deleting the original
  *  afterwards does not change what is pasted. `opening` is the snapshot's workspaceKey of the project it was copied
  *  in, the only one it can be pasted in. `clipboardId` settles once the project has taken the copy, or to null when
- *  it could not; `previous` is the copy before it in the same opening, which a paste falls back to while this one is
- *  failing (dropped once it succeeds). `primary` and `anchor`: which of several was the selection, and where its
- *  Shift range started, for the paste to select the copies the same way. */
-type Copied = { dir: string; opening: string; label: string; section: boolean; count: number; primary: number; anchor: number; clipboardId: Promise<string | null>; previous: Copied | null; refused?: boolean };
+ *  it could not; `previous` is the copy before it, which a paste falls back to while this one is failing (dropped
+ *  once it succeeds). `primary` and `anchor`: which of several was the selection, and where its Shift range started,
+ *  for the paste to select the copies the same way. */
+type ElementCopied = { kind: 'element'; dir: string; opening: string; label: string; section: boolean; count: number; primary: number; anchor: number; clipboardId: Promise<string | null>; previous: Copied | null; refused?: boolean };
+/** A component copied with Copy component (#3467): its definition, in the project named by `dir` and `projectId` (as the
+ *  app's clipboard names it). `copy` settles once the app holds it, or to null when it was refused. */
+type ComponentCopied = { kind: 'component'; dir: string; projectId: string; definitionId: string; label: string; count: 1; copy: Promise<ComponentCopy | null>; previous: Copied | null; refused?: boolean };
+type Copied = ElementCopied | ComponentCopied;
 let copied: Copied | null = null;
 /** The latest copy, once its project has closed or another has opened: kept only to say why a Paste there does
  *  nothing. Its project folder tells another project from the same one opened again. */
@@ -30,29 +44,69 @@ function latest(): Copied | null {
   return kept;
 }
 
+/** What the menus are told of `kept`. */
+function noteOf(kept: Copied | null): State['copyNote'] {
+  if (!kept) return null;
+  return kept.kind === 'element' ? { kind: 'element', opening: kept.opening, label: kept.label, count: kept.count } : { kind: 'component', dir: kept.dir, projectId: kept.projectId, label: kept.label, count: 1 };
+}
+
 /** Tell the menus that offer Paste (and say what it pastes) whether there is something to paste now. */
 function publish() {
-  const kept = latest();
-  const next = kept ? { opening: kept.opening, label: kept.label, count: kept.count } : null;
+  const next = noteOf(latest());
   const now = getState().copyNote;
-  if (now?.opening === next?.opening && now?.label === next?.label && now?.count === next?.count) return;
+  if (JSON.stringify(now) === JSON.stringify(next)) return;
   setState({ copyNote: next });
 }
 
-/** What a Paste would paste here, for a menu: the latest copy made in the project open now. Null when there is none, or
- *  it was made before the project was closed and opened again. */
-export function copiedHere(s = getState()): { label: string; count: number } | null {
+/** Whether the project `snap` shows is the one `copy` was copied in: the same folder, with the same projectId (see
+ *  shared/api HeldCopy). */
+const sameProject = (copy: { dir: string; projectId: string }, snap: ProjectSnapshot | null | undefined) => !!snap && copy.dir === snap.dir && copy.projectId === snap.state.manifest?.projectId;
+
+/** What a Paste would paste here, for a menu: the latest copy, made in the opening of the project open now (content),
+ *  or in this project (a component). Null when there is none, or content was copied before the project was closed and
+ *  opened again. */
+export function copiedHere(s = getState()): State['copyNote'] {
   const note = s.copyNote;
-  return note && note.opening === s.snapshot?.workspaceKey ? note : null;
+  if (!note || !s.snapshot) return null;
+  return (note.kind === 'element' ? note.opening === s.snapshot.workspaceKey : sameProject(note, s.snapshot)) ? note : null;
 }
 
-/** Each project holds its own copies, so they are forgotten when the project closes; a Paste in the next one says why
- *  nothing was pasted, naming the latest copy not refused in front of the author (one still being taken counts). */
+/** Each project holds its own copies of content, so they are forgotten when the project closes; a Paste in the next
+ *  one says why nothing was pasted, naming the latest copy not refused in front of the author (one still being taken
+ *  counts). A copied component is the app's, and stays (with nothing before it to fall back to). */
 export function forgetCopy() {
   const kept = latest();
+  if (kept?.kind === 'component') {
+    kept.previous = null;
+    copied = kept;
+    return publish();
+  }
   if (kept) left = { dir: kept.dir, label: kept.label, count: kept.count };
   copied = null;
   publish();
+}
+
+/** Content copied in another opening is never pasted, nor fallen back to, in `opening`. */
+function leaveOtherOpenings(opening: string) {
+  for (let c = copied; c; c = c.previous) if (c.kind === 'element' && c.opening !== opening) return forgetCopy();
+}
+
+/** Whether anything has been copied since the editor loaded: a copy the app held before then is taken up only if not. */
+let copiedSinceLoad = false;
+
+/** Take up the component the app holds, copied before the editor last loaded (#3467), unless something has been copied
+ *  since. Content copied then was the project's, for an opening this editor never saw, and is not taken up. */
+export function restoreHeldCopy() {
+  void Promise.resolve()
+    .then(() => api.app.heldCopy())
+    .then(
+    (held) => {
+      if (held?.kind !== 'component' || copiedSinceLoad || copied) return;
+      copied = { kind: 'component', dir: held.dir, projectId: held.projectId, definitionId: held.definitionId, label: held.label, count: 1, copy: Promise.resolve(held), previous: null };
+      publish();
+    },
+    () => undefined
+  );
 }
 
 /** The opening of the project shown now, or null while none is (or one is closing). */
@@ -85,8 +139,9 @@ export function copySelection(plan: LayersPlan | null = planLayers()): boolean {
   };
   const at = (id: string | undefined) => Math.max(0, g.ids.indexOf(id ?? ''));
   // A copy left in another opening is never a fallback here.
-  if (copied && copied.opening !== snap.workspaceKey) forgetCopy();
-  const entry: Copied = {
+  leaveOtherOpenings(snap.workspaceKey);
+  const entry: ElementCopied = {
+    kind: 'element',
     dir: snap.dir,
     opening: snap.workspaceKey,
     label,
@@ -109,6 +164,51 @@ export function copySelection(plan: LayersPlan | null = planLayers()): boolean {
     )
   };
   copied = entry;
+  copiedSinceLoad = true;
+  publish();
+  return true;
+}
+
+/**
+ * Copy the component `definitionId` itself, its design rather than one placement's content (#3467), from the project
+ * shown now: the app holds it in place of whatever was copied before, and a Paste adds a fresh placement of it. False
+ * when no project is open or the component is not in it.
+ */
+export function copyComponent(definitionId: string): boolean {
+  const snap = getState().snapshot;
+  const def = snap && Object.hasOwn(snap.state.components, definitionId) ? snap.state.components[definitionId] : undefined;
+  if (!snap?.workspaceKey || !def) return false;
+  const opening = snap.workspaceKey;
+  const label = def.name;
+  // Said only while the author is still in the project it was copied from; refused either way, so it is never pasted.
+  const failed = (message?: string) => {
+    entry.refused = true;
+    publish();
+    if (openingNow() === opening) toast(message ?? `${label} could not be copied.`, 'error');
+    return null;
+  };
+  leaveOtherOpenings(opening);
+  const entry: ComponentCopied = {
+    kind: 'component',
+    dir: snap.dir,
+    projectId: snap.state.manifest.projectId,
+    definitionId,
+    label,
+    count: 1,
+    previous: copied,
+    copy: api.project.copyComponent(definitionId, opening).then(
+      (r) => {
+        if (!r.ok) return failed(r.message);
+        entry.previous = null;
+        if (copied === entry) left = null;
+        if (copied === entry && openingNow() === opening) toast(`Copied ${label}. Paste it on any page with ⌘V to add another.`, 'info');
+        return r.copy;
+      },
+      () => failed()
+    )
+  };
+  copied = entry;
+  copiedSinceLoad = true;
   publish();
   return true;
 }
@@ -119,7 +219,7 @@ export function copySelection(plan: LayersPlan | null = planLayers()): boolean {
 export function pasteCopy(follow = focusInLayers()): boolean {
   const opening = openingNow();
   if (!opening) return false;
-  if (copied && copied.opening !== opening) forgetCopy();
+  leaveOtherOpenings(opening);
   // A copy that was refused is not one to paste (it has said so); a refused latest one falls back to the copy before it.
   if (copied && latest()) {
     void pasteCopied(copied, opening, follow);
@@ -143,11 +243,23 @@ export function pasteFromMenu(follow = false) {
   if (!pasteCopy(follow)) toast('Nothing is copied. Copy a section or element first.', 'info');
 }
 
+/** What `entry` pastes, once it has been taken: the project's clipboard ID for content, the app's copy of a component;
+ *  null when it was refused. */
+const taken = (entry: Copied): Promise<string | ComponentCopy | null> => (entry.kind === 'element' ? entry.clipboardId : entry.copy);
+
+/** Selected only while the author is still where they pressed it (`s`): the same page, or the same component edited
+ *  everywhere, with nothing else selected or picked (another slot for Insert, say) meanwhile. */
+function stillWhere(s: State, opening: string, owner: InsertAt['owner']): boolean {
+  const here = getState();
+  const now = currentOwner();
+  return here.snapshot?.workspaceKey === opening && now?.kind === owner.kind && now.id === owner.id && here.mode === 'edit' && here.selection === s.selection && here.layerSet === s.layerSet && here.slotTarget === s.slotTarget;
+}
+
 /**
  * Paste the latest copy that worked, as it was when copied, with new IDs, and select it: after the selection, or
  * after the last of the layers selected together (elements in their list, never into one of them), or at the end of
  * the page. The place is taken when ⌘V is pressed, even if the copy is still being taken; the copies are selected
- * only while the author is still where they pressed it.
+ * only while the author is still where they pressed it. A copied component goes as a fresh placement (pasteComponent).
  */
 async function pasteCopied(latest: Copied, opening: string, follow: boolean) {
   const s = getState();
@@ -160,10 +272,13 @@ async function pasteCopied(latest: Copied, opening: string, follow: boolean) {
     element: group && group.parentId !== null ? { owner: group.owner, parentId: group.parentId, slot: group.slot, index: group.indexes[group.indexes.length - 1] + 1 } : insertionPoint('element', last, undefined, undefined, s.slotTarget)
   };
   let entry: Copied | null = latest;
-  let clipboardId: string | null = null;
-  while (entry && !(clipboardId = await entry.clipboardId)) entry = entry.previous;
+  let got: string | ComponentCopy | null = null;
+  while (entry && !(got = await taken(entry))) entry = entry.previous;
   // A copy that failed has said so; a project closed in the meantime (even if opened again) took its copies with it.
-  if (!entry || !clipboardId || openingNow() !== opening || entry.opening !== opening) return;
+  if (!entry || !got || openingNow() !== opening) return;
+  if (entry.kind === 'component') return pasteComponent(got as ComponentCopy, s, opening, follow);
+  const clipboardId = got as string;
+  if (entry.opening !== opening) return;
   // A component edited everywhere has no sections: what was copied goes where an element does, into the selected
   // container, else into the component's own root.
   const at = places[entry.section && !s.definitionMode ? 'section' : 'element'];
@@ -175,13 +290,48 @@ async function pasteCopied(latest: Copied, opening: string, follow: boolean) {
   const r = await applyOps([{ type: 'node.paste', clipboardId, toOwner: at.owner, parentId: at.parentId, slot: at.slot, index: at.index }], `Paste ${entry.label}`, undefined, beside ? s.snapshot?.revision : undefined);
   const id = r?.[0]?.nodeId as string | undefined;
   const ids = Array.isArray(r?.[0]?.nodeIds) ? (r[0].nodeIds as string[]) : id ? [id] : [];
-  const here = getState();
-  // Selected only while the author is still where they pressed it: the same page, or the same component edited everywhere,
-  // with nothing else selected or picked (another slot for Insert, say) meanwhile.
-  const now = currentOwner();
-  if (!ids.length || here.snapshot?.workspaceKey !== opening || now?.kind !== at.owner.kind || now.id !== at.owner.id || here.mode !== 'edit' || here.selection !== s.selection || here.layerSet !== s.layerSet || here.slotTarget !== s.slotTarget) return;
+  if (!ids.length || !stillWhere(s, opening, at.owner)) return;
   const pick = (i: number) => ids[Math.min(i, ids.length - 1)];
   // Several pasted together stay selected together, as they were when copied.
   setState({ selection: layerRef(at.owner, pick(entry.primary)), layerSet: ids.length > 1 ? { owner: at.owner, ids, anchor: pick(entry.anchor) } : null, rightTab: 'inspect' });
+  if (follow) focusSelectedRow();
+}
+
+/**
+ * Where a fresh placement of the component `definitionId` goes for a Paste (#3467), with the editor as `s` has it:
+ * where its Insert tile would put it, by its role (a section, or a block that goes inside one), the selection and a
+ * slot picked for Insert (see insertPlan). Why it can't go there, when the slot refuses it; null `at` when there is
+ * nowhere for it.
+ */
+export function componentPastePlace(definitionId: string, s: State = getState()): { at: InsertAt | null; refusal: string | null } {
+  const owner = currentOwner(s);
+  const state = s.snapshot?.state;
+  if (!state || !owner) return { at: null, refusal: null };
+  const spec = { definitionId };
+  const at = listPlace(state, insertAt(state, owner, insertRole(state, spec), s.selection, definitionId, s.slotTarget), spec);
+  return { at, refusal: slotRefusal(state, at, spec) };
+}
+
+/**
+ * Paste a copied component as one fresh placement of the same definition (#3467), with its starting content, where
+ * Insert would put it as the author was when they pressed it (`s`), as one change, and select it. Only in the project
+ * it was copied in: the definition is never copied, so one of the theme's goes in as the installed original. One
+ * deleted since it was copied, or copied in another project, is said, rather than nothing happening.
+ */
+async function pasteComponent(copy: ComponentCopy, s: State, opening: string, follow: boolean) {
+  const snap = s.snapshot;
+  if (!snap) return;
+  if (!sameProject(copy, snap)) return void toast(`Nothing was pasted. ${copy.label} was copied in another project, and a component can only be pasted in the project it was copied in for now.`, 'info');
+  if (!Object.hasOwn(snap.state.components, copy.definitionId)) return void toast(`Nothing was pasted. ${copy.label} has been deleted from this project since it was copied.`, 'info');
+  const { at, refusal } = componentPastePlace(copy.definitionId, s);
+  if (refusal) return void toast(`${copy.label} can’t go here. ${refusal}`, 'error');
+  if (!at) return void toast(`Nothing was pasted. There is no place here for ${copy.label}.`, 'info');
+  const named = newId('n');
+  const ops = insertOps(at, { definitionId: copy.definitionId }, insertRole(snap.state, { definitionId: copy.definitionId }), named);
+  const r = await commitOps(ops, `Paste ${copy.label}`);
+  if (!r?.ok || !r.results?.some((x) => x?.nodeId === named) || !stillWhere(s, opening, at.owner)) return;
+  const ref: ElementRef = { owner: at.owner, instancePath: [], nodeId: insertSelection(ops, named) };
+  markArrival(ref);
+  setState({ selection: ref, layerSet: null, rightTab: 'inspect' });
   if (follow) focusSelectedRow();
 }

@@ -66,8 +66,7 @@ import { partDelete } from './part-delete';
 
 export type { InsertSpec, Primitive } from './insert-search';
 
-export function currentOwner(): OwnerRef | null {
-  const s = getState();
+export function currentOwner(s: Pick<State, 'definitionMode' | 'templateMode' | 'pageId'> = getState()): OwnerRef | null {
   if (s.definitionMode) return { kind: 'component', id: s.definitionMode.definitionId };
   if (s.templateMode) return templateOwner(s.templateMode);
   return s.pageId ? { kind: 'page', id: s.pageId } : null;
