@@ -14,8 +14,8 @@ import { resolveEntrance } from '@engine/entrance';
 /**
  * Entrances: a section or container with an `appear` preset fades, lifts or scales in the first time it scrolls into
  * view, an image that settles in fades in while it eases to its size inside its own frame (or reveals, uncovering from
- * one edge within it), and a heading with `words`
- * brings its words in one after another. The markup only names the preset (`data-appear`); a site that uses one also
+ * one edge within it), and a heading with `words` brings its words in one after another, or with `lines` its lines,
+ * each rising out of its own line. The markup only names the preset (`data-appear`); a site that uses one also
  * gets a small observer, started by its layout, and the rules below in its site stylesheet. Content is never hidden until the observer arms it, so a
  * page without JavaScript (or before it runs), a printout, a visitor who asks for reduced motion and the editor's
  * Edit mode all show everything as designed. A site without entrances gets none of it.
@@ -29,6 +29,8 @@ export const APPEAR_FILE = 'appear.js';
 
 /** How long an image in view waits for its picture before it simply shows (a slow or failed source), in ms. */
 const IMAGE_WAIT_MS = 2500;
+/** How long a heading in view waits for the page's fonts before it simply shows, in ms: its lines are theirs. */
+const FONT_WAIT_MS = 2500;
 
 /** The longest stagger, in steps: later items that enter together start with the last of them. */
 const MAX_STAGGER = 4;
@@ -38,6 +40,11 @@ const MAX_STEP = 6;
 /** A heading's words: the most time between one word and the next, and the most from its first word to its last. */
 const WORD_GAP_MS = 70;
 const WORD_SPREAD_MS = 350;
+/** A heading's lines: the same (each rises at the site's speed, as other entrances play). */
+const LINE_GAP_MS = 110;
+const LINE_SPREAD_MS = 350;
+/** How far, in CSS px, a word may sit from where it was written before splitting would show: subpixel rounding only. */
+const LINE_SLACK = 0.5;
 
 /** How long an entrance takes (at the site's speed), and how a reveal moves: slow off the edge and slow into place. */
 const DURATION = 'var(--so-appear-duration)';
@@ -96,7 +103,9 @@ export const APPEAR_TIMING: Readonly<Record<MotionSpeed, { duration: number; ste
  * never use, so a moved card lands where it was placed. Keyboard focus inside shows an element at once. A heading
  * whose words the observer split (`data-appear-words`) does not fade itself: each word rises and fades in after its own
  * delay, as an inline block (a transform needs one) only while it does, so the heading lays out as written before and
- * after.
+ * after. One whose lines the observer set apart (`data-appear-lines`) holds each line in a block of its own, as tall as
+ * the line, that clips it (its mask, `data-so-line`, reaching past the line by as much as the font itself does, which
+ * the observer measures, and a little more for the ink), while the line inside rises from just below that edge.
  *
  * An image that enters sits in a frame (SoImage's <span class="so-img so-img-frame">, whose own rules lay it out
  * wherever SoImage draws it), which takes the image's place, size and styles, while the <picture> inside fills it and
@@ -118,6 +127,7 @@ export function appearCss(speed: MotionSpeed = 'standard'): string {
 @keyframes so-appear-settle { from { transform: scale(1.03); } }
 ${REVEAL_KEYFRAMES}
 @keyframes so-appear-word { from { opacity: 0; transform: translateY(0.75rem); } }
+@keyframes so-appear-line { from { transform: translateY(calc(100% + 0.2em + var(--so-line-top, 0px) + var(--so-line-bottom, 0px))); } }
 @media screen and (prefers-reduced-motion: no-preference) {
   [data-appear][data-appear-state="waiting"]:not(:focus-within) { animation: so-appear-wait 1s paused both; }
   [data-appear][data-appear-state="running"]:not(:focus-within) { animation: so-appear-fade var(--so-appear-duration) cubic-bezier(0.22, 1, 0.36, 1) backwards; }
@@ -129,6 +139,10 @@ ${Array.from({ length: MAX_STEP }, (_, i) => `  [data-appear][data-appear-state=
   [data-appear-words][data-appear-state] [data-so-word] { display: inline-block; }
   [data-appear-words][data-appear-state="running"]:not(:focus-within) { animation: none; }
   [data-appear-words][data-appear-state="running"]:not(:focus-within) [data-so-word] { animation: so-appear-word 0.5s cubic-bezier(0.22, 1, 0.36, 1) var(--so-word-delay, 0ms) backwards; }
+  [data-appear-lines][data-appear-state] [data-so-line], [data-appear-lines][data-appear-state] [data-so-line] > span { display: block; }
+  [data-appear-lines][data-appear-state="running"]:not(:focus-within) { animation: none; }
+  [data-appear-lines][data-appear-state="running"]:not(:focus-within) [data-so-line] { clip-path: inset(calc(-0.1em - var(--so-line-top, 0px)) -1em calc(-0.1em - var(--so-line-bottom, 0px)) -1em); }
+  [data-appear-lines][data-appear-state="running"]:not(:focus-within) [data-so-line] > span { animation: so-appear-line ${DURATION} cubic-bezier(0.22, 1, 0.36, 1) var(--so-line-delay, 0ms) backwards; }
 ${revealRules()}
 }
 `;
@@ -225,7 +239,9 @@ export function appearJs(instrument = false): string {
  * after a space the item. An entrance marked data-appear-delay waits that many steps more (its place in a list
  * included, up to a limit), and a lift marked data-appear-from="above" comes down rather than up. A heading marked
  * data-appear="words" brings its words in one after another: its text is split into words only while they come in,
- * and only where that moves nothing (see split).
+ * and only where that moves nothing (see split). One marked data-appear="lines" brings its lines up one after another,
+ * each out of its own line, found once the page's fonts have loaded and only where setting them apart moves nothing
+ * (see splitLines); otherwise its words come in.
  */
 const PRESETS = [${[...APPEAR_PRESETS, ...IMAGE_APPEAR_PRESETS, ...TEXT_APPEAR_PRESETS].map((p) => `'${p}'`).join(', ')}];
 /**
@@ -242,6 +258,11 @@ function waits(el) {
 	const n = Number(el.getAttribute('data-appear-delay'));
 	return Number.isInteger(n) && n > 0 ? Math.min(n, ${MAX_DELAY}) : 0;
 }
+/** Characters that set the direction of a stretch of text, which may run on past the end of a line. */
+const BIDI_CONTROL = /[\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]/;
+/** Letters written right to left: Hebrew, Arabic, Syriac, Thaana, N'Ko and their neighbours (letters only, not their digits). */
+const RTL = /(?=\\p{L})[\\u0590-\\u08ff\\ufb1d-\\ufdff\\ufe70-\\ufefc\\u{10800}-\\u{10fff}\\u{1e800}-\\u{1efff}]/u;
+const RTL_ALL = new RegExp(RTL.source, 'gu');
 /** Where a line may break between words: every space but those that keep words together (no-break spaces). */
 const WORD = /[^\\t\\n\\f\\r \\u1680\\u2000-\\u2006\\u2008-\\u200a\\u205f\\u3000]+/g;
 
@@ -293,6 +314,22 @@ export function observeAppear() {
 	const runs = new Map();
 	// When each entrance coming in starts to show (after its place in a list), so words inside one wait for it.
 	const starts = new WeakMap();
+	// Headings that came into view while the page's fonts were still loading: lines are only found once the fonts that
+	// draw them are in, or the heading would be split where they no longer fall.
+	const fontWait = new Set();
+	// The size each heading whose lines are coming in had when they were set apart (from its first report here): one
+	// that changes width (its column did) or height (a line no longer fits its mask: a font swapped in) shows whole.
+	const widths = typeof ResizeObserver === 'function'
+		? new ResizeObserver((entries) => {
+				for (const e of entries) {
+					const run = runs.get(e.target);
+					if (!run || !run.lines) continue;
+					const { width, height } = e.contentRect;
+					if (!run.size) run.size = { width, height };
+					else if (width !== run.size.width || height !== run.size.height) clear(e.target);
+				}
+			})
+		: null;
 	// The page's own text goes back where it was (unless the page has replaced what stood there), so the heading is as
 	// it was written, and the page's updates to that text (a list item changed) show in it again.
 	const unsplit = (el) => {
@@ -301,7 +338,9 @@ export function observeAppear() {
 		runs.delete(el);
 		run.watch.disconnect();
 		clearTimeout(run.timer);
+		if (widths) widths.unobserve(el);
 		el.removeAttribute('data-appear-words');
+		el.removeAttribute('data-appear-lines');
 		const first = run.nodes.find((n) => n.parentNode === run.parent);
 		if (first && !run.text.parentNode) run.parent.insertBefore(run.text, first);
 		for (const n of run.nodes) if (n.parentNode === run.parent) n.remove();
@@ -362,9 +401,171 @@ export function observeAppear() {
 		run.timer = setTimeout(() => clear(el), start + ${WORD_SPREAD_MS} + 2000);
 		return true;
 	};
+	/**
+	 * Sets a heading's lines apart, each starting \`start\` ms in plus its place in turn, or brings its words in instead
+	 * (see split) and says whether either split it. Lines are read from the heading as the page drew it: each word is
+	 * measured where it is written, and words are grouped by the row they sit on, in the order they are read, so a
+	 * right-to-left heading's lines are found as a left-to-right one's are. Each line then goes in a block of its own
+	 * (the mask, and the line inside it that rises) and every word is measured again: a heading whose words or box
+	 * moved at all (justified text, an indented first line, bidirectional text whose order depends on its neighbours
+	 * across a line break) is put back as it was and comes in word by word, so setting lines apart never changes how a
+	 * heading wraps or reads. The lines stay the heading's own text, so its name to assistive technology is the same.
+	 */
+	const splitLines = (el, start) => {
+		const text = headingText(el, served.has(el));
+		if (!text) return false;
+		const value = text.nodeValue;
+		const words = [...value.matchAll(WORD)].map((m) => [m.index, m.index + m[0].length]);
+		if (!words.length) return false;
+		// Text whose order across a line break depends on its neighbours (both directions, or directional controls), or
+		// lines that run down the page, comes in word by word: a line on its own could read differently.
+		const look = getComputedStyle(text.parentNode);
+		const rtl = look.direction === 'rtl';
+		const against = rtl ? /\\p{L}/u.test(value.replace(RTL_ALL, '')) : RTL.test(value);
+		if (against || BIDI_CONTROL.test(value) || look.writingMode !== 'horizontal-tb') return split(el, start);
+		const range = document.createRange();
+		const rectsOf = (node, a, b) => {
+			range.setStart(node, a);
+			range.setEnd(node, b);
+			return range.getClientRects();
+		};
+		const before = words.map(([a, b]) => rectsOf(text, a, b));
+		// A word broken across lines has no one line to rise with.
+		if (before.some((rects) => rects.length !== 1)) return split(el, start);
+		// Rows from the top down: a word starts the next when its middle sits below the row so far, or (lines set tighter
+		// than the font) when it goes back to where lines start instead of on from the word before.
+		const rows = [];
+		for (let i = 0; i < words.length; i++) {
+			const r = before[i][0];
+			const row = rows[rows.length - 1];
+			const middle = (r.top + r.bottom) / 2;
+			const back = i > 0 && (rtl ? r.right > before[i - 1][0].right + ${LINE_SLACK} : r.left < before[i - 1][0].left - ${LINE_SLACK});
+			if (row && middle < row.top) return split(el, start);
+			if (row && middle < row.bottom && !back) {
+				row.top = Math.min(row.top, r.top);
+				row.bottom = Math.max(row.bottom, r.bottom);
+				continue;
+			}
+			rows.push({ first: i, top: r.top, bottom: r.bottom });
+		}
+		const box = el.getBoundingClientRect();
+		const ends = rows.map((row, k) => [k ? words[row.first][0] : 0, k + 1 < rows.length ? words[rows[k + 1].first][0] : value.length]);
+		const masks = [];
+		const inners = [];
+		for (const [a, b] of ends) {
+			const mask = document.createElement('span');
+			mask.setAttribute('data-so-line', '');
+			const inner = document.createElement('span');
+			inner.textContent = value.slice(a, b);
+			mask.append(inner);
+			masks.push(mask);
+			inners.push(inner);
+		}
+		const parent = text.parentNode;
+		const run = { text, parent, nodes: masks, spans: inners, watch: new MutationObserver(() => clear(el)), timer: 0, lines: true, size: null, fonts: null };
+		runs.set(el, run);
+		const lines = document.createDocumentFragment();
+		for (const mask of masks) lines.appendChild(mask);
+		text.before(lines);
+		text.remove();
+		el.setAttribute('data-appear-lines', '');
+		const near = (x, y) => Math.abs(x - y) <= ${LINE_SLACK};
+		const now = el.getBoundingClientRect();
+		let moved = !near(box.left, now.left) || !near(box.right, now.right) || !near(box.top, now.top) || !near(box.bottom, now.bottom);
+		for (let k = 0; k < rows.length && !moved; k++) {
+			const node = inners[k].firstChild;
+			const from = ends[k][0];
+			const last = k + 1 < rows.length ? rows[k + 1].first : words.length;
+			for (let i = rows[k].first; i < last && !moved; i++) {
+				const rects = rectsOf(node, words[i][0] - from, words[i][1] - from);
+				const was = before[i][0];
+				moved = rects.length !== 1 || !near(was.left, rects[0].left) || !near(was.right, rects[0].right) || !near(was.top, rects[0].top) || !near(was.bottom, rects[0].bottom);
+			}
+		}
+		if (moved) {
+			unsplit(el);
+			return split(el, start);
+		}
+		const gap = rows.length > 1 ? Math.min(${LINE_GAP_MS}, ${LINE_SPREAD_MS} / (rows.length - 1)) : 0;
+		masks.forEach((mask, k) => {
+			// How far the font reaches past the line above and below (a tight line height), so the mask clips none of it.
+			const line = mask.getBoundingClientRect();
+			mask.style.setProperty('--so-line-top', Math.max(0, line.top - rows[k].top) + 'px');
+			mask.style.setProperty('--so-line-bottom', Math.max(0, rows[k].bottom - line.bottom) + 'px');
+			mask.style.setProperty('--so-line-delay', Math.round(start + k * gap) + 'ms');
+		});
+		run.watch.observe(text, { characterData: true });
+		if (widths) widths.observe(el);
+		// Fonts the split itself sent for (a rule for the lines' own spans) are not the ones they were found in.
+		if (document.fonts && !fontsLoading()) run.fonts = document.fonts.ready;
+		run.timer = setTimeout(() => clear(el), start + ${LINE_SPREAD_MS} + ${APPEAR_TIMING.leisurely.duration} + 2000);
+		return true;
+	};
+	/** Splits a heading as its entrance asks, its first word or line \`start\` ms in; anything else comes in whole. */
+	const reveal = (el, start) => {
+		const preset = el.getAttribute('data-appear');
+		if (preset === 'words') split(el, start);
+		else if (preset === 'lines') splitLines(el, start);
+	};
+	const fontsLoading = () => !!document.fonts && document.fonts.status === 'loading';
+	// The round of font loading the waiting headings are subscribed to (one subscription each round, however many
+	// wait), and whether it has ended. A round can end while another has already begun and kept its promise (fonts
+	// asked for as the last ones came in): the fonts are then looked at again a moment later, never at once, which
+	// would never let the page draw.
+	let ready = null;
+	let settled = false;
+	let recheck = 0;
+	const afterFonts = () => {
+		const round = document.fonts.ready;
+		if (round !== ready) {
+			ready = round;
+			settled = false;
+			const done = () => {
+				if (ready === round) settled = true;
+				fontsIn();
+			};
+			round.then(done, done);
+		} else if (settled && !recheck) {
+			recheck = setTimeout(() => {
+				recheck = 0;
+				fontsIn();
+			}, 100);
+		}
+	};
+	const holdForFonts = (el) => {
+		fontWait.add(el);
+		// Fonts that never come (a slow or failed source): it simply shows, as written in the fonts it has. The limit runs
+		// from when it first waited, through any later round of fonts, so a page that keeps loading fonts never keeps it
+		// hidden for longer.
+		if (!limits.has(el)) {
+			limits.set(el, setTimeout(() => {
+				limits.delete(el);
+				if (fontWait.has(el)) clear(el);
+			}, ${FONT_WAIT_MS}));
+		}
+		afterFonts();
+	};
+	// The fonts are in: each heading that waited on them is watched afresh, so the observer reports where it is now, as
+	// for any element it starts watching. One still in view comes in (taking its place among others that come in with
+	// it), and one that has left comes in the next time it scrolls into view.
+	const fontsIn = () => {
+		if (!fontWait.size) return;
+		if (fontsLoading()) return afterFonts();
+		for (const el of [...fontWait]) {
+			fontWait.delete(el);
+			io.unobserve(el);
+			io.observe(el);
+		}
+	};
+	// Fonts arriving while lines rise wrap the heading anew, so it shows whole: lines that began once the fonts before
+	// were in are held to those fonts, so the end of the round they waited for (told late) never ends them.
+	const fontsChanged = () => {
+		for (const [el, run] of [...runs]) if (run.lines && run.fonts !== document.fonts.ready) clear(el);
+	};
 	const clear = (el) => {
 		marked.delete(el);
 		loading.delete(el);
+		fontWait.delete(el);
 		inView.delete(el);
 		clearTimeout(limits.get(el));
 		limits.delete(el);
@@ -402,7 +603,6 @@ export function observeAppear() {
 					continue;
 				}
 			}
-			io.unobserve(el);
 			const key = el.getAttribute('data-appear-stagger');
 			let step = 0;
 			if (key !== null) {
@@ -417,18 +617,26 @@ export function observeAppear() {
 			// An entrance that waits (data-appear-delay, in steps) starts that much after its place in a list, all told
 			// no more than the longest wait.
 			step = Math.min(step + waits(el), ${MAX_STEP});
-			if (step) el.setAttribute('data-appear-step', String(step));
-			// A heading's words start with its place in a list, and never before every entrance around it has started
-			// to show (an item further down a list waits out its delay, unseen); one left whole fades in as other
+			// Lines are the fonts': a heading whose fonts are still coming waits for them, unseen, as an image waits for
+			// its picture, and is looked at afresh once they are in (see fontsIn).
+			const preset = el.getAttribute('data-appear');
+			if (preset === 'lines' && fontsLoading()) {
+				holdForFonts(el);
+				continue;
+			}
+			// A heading's words or lines start with its place in a list, and never before every entrance around it has
+			// started to show (an item further down a list waits out its delay, unseen); one left whole fades in as other
 			// entrances do.
 			const now = performance.now();
-			if (el.getAttribute('data-appear') === 'words') {
-				let wait = step * unit;
+			let wait = step * unit;
+			if (preset === 'words' || preset === 'lines') {
 				for (let up = el.parentElement && el.parentElement.closest(${running}); up; up = up.parentElement && up.parentElement.closest(${running})) {
 					if (starts.has(up)) wait = Math.max(wait, starts.get(up) - now);
 				}
-				split(el, Math.round(wait));
 			}
+			io.unobserve(el);
+			if (step) el.setAttribute('data-appear-step', String(step));
+			reveal(el, Math.round(wait));
 			starts.set(el, now + step * unit);
 			el.setAttribute('data-appear-state', 'running');
 		}
@@ -503,15 +711,16 @@ export function observeAppear() {
 		for (const el of marked) if (!el.isConnected) clear(el);
 		later(found);
 	});
-	// An entrance is over when it ends, or when it stops early (the element was hidden). A heading's words are over when
-	// the last of them ends, or when any stops early.
+	// An entrance is over when it ends, or when it stops early (the element was hidden). A heading's words or lines are
+	// over when the last of them ends, or when any stops early.
 	const done = (e) => {
 		if ((e.animationName === 'so-appear-fade' || e.animationName.startsWith('so-appear-reveal-')) && marked.has(e.target) && e.target.getAttribute('data-appear-state') === 'running') clear(e.target);
-		if (e.animationName !== 'so-appear-word') return;
+		if (e.animationName !== 'so-appear-word' && e.animationName !== 'so-appear-line') return;
 		for (const [el, run] of runs) if (run.spans.includes(e.target) && (e.type === 'animationcancel' || e.target === run.spans[run.spans.length - 1])) clear(el);
 	};
-	// A heading laid out afresh while its words come in (the window made narrower or wider) could wrap differently split:
-	// it shows whole. Only the width counts: a phone's address bar showing and hiding as it scrolls changes the height.
+	// A heading laid out afresh while its words or lines come in (the window made narrower or wider) could wrap
+	// differently split: it shows whole. Only the width counts: a phone's address bar showing and hiding as it scrolls
+	// changes the height. (A heading whose lines rise is watched for its own width too, see widths.)
 	let width = innerWidth;
 	const resized = () => {
 		if (innerWidth === width) return;
@@ -527,7 +736,11 @@ export function observeAppear() {
 	const stop = () => {
 		on = false;
 		mo.disconnect();
+		// Reports already queued are dropped with the rest, so none reaches an element armed afresh later.
+		io.takeRecords();
 		io.disconnect();
+		clearTimeout(recheck);
+		recheck = 0;
 		clearTimeout(timer);
 		timer = 0;
 		removeEventListener('scroll', quiet);
@@ -549,7 +762,8 @@ export function observeAppear() {
 	document.addEventListener('focusin', focused, true);
 	document.addEventListener('load', loaded, true);
 	document.addEventListener('error', loaded, true);
-	addEventListener('resize', resized);${watchMode}
+	addEventListener('resize', resized);
+	if (document.fonts) document.fonts.addEventListener('loadingdone', fontsChanged);${watchMode}
 	update();
 	return () => {
 		motion.removeEventListener('change', update);
@@ -558,8 +772,10 @@ export function observeAppear() {
 		document.removeEventListener('focusin', focused, true);
 		document.removeEventListener('load', loaded, true);
 		document.removeEventListener('error', loaded, true);
-		removeEventListener('resize', resized);${instrument ? "\n\t\tmode.disconnect();\n\t\tdocument.removeEventListener('so-appear-release', release);" : ''}
+		removeEventListener('resize', resized);
+		if (document.fonts) document.fonts.removeEventListener('loadingdone', fontsChanged);${instrument ? "\n\t\tmode.disconnect();\n\t\tdocument.removeEventListener('so-appear-release', release);" : ''}
 		stop();
+		if (widths) widths.disconnect();
 	};
 }
 `;
@@ -576,11 +792,11 @@ const CODE_ENTRANCE = /\bdata-appear\s*=(?!\s*\{\s*so_appear\s*\})|\bso_appear\s
 /**
  * An element's entrance a code component's placements choose through one of its own properties, written exactly as
  * `data-appear={headingEntrance === 'words' ? 'words' : undefined}` (Foundation's heroes, #3503), for a heading's
- * words or an image's settle-in. Such a gate shows an entrance only on a placement whose property names that preset,
+ * words or lines or an image's settle-in. Such a gate shows an entrance only on a placement whose property names that preset,
  * so a site whose placements all leave it off is generated without entrances. A gate on a name the component does not
  * declare as a property is like any other entrance in its markup.
  */
-const GATED_ENTRANCE = /\bdata-appear\s*=\s*\{\s*([A-Za-z_$][\w$]*)\s*===\s*(["'])(words|settle)\2\s*\?\s*(["'])\3\4\s*:\s*undefined\s*\}/g;
+const GATED_ENTRANCE = /\bdata-appear\s*=\s*\{\s*([A-Za-z_$][\w$]*)\s*===\s*(["'])(words|lines|settle)\2\s*\?\s*(["'])\3\4\s*:\s*undefined\s*\}/g;
 
 /**
  * A gated preset written as a value rather than compared with: handed on to a component the code places
@@ -588,7 +804,7 @@ const GATED_ENTRANCE = /\bdata-appear\s*=\s*\{\s*([A-Za-z_$][\w$]*)\s*===\s*(["'
  * records. Read in one pass, it may also count a value that never reaches a gate (`<p class="words">`), which only
  * ships the observer; a comparison (`=== 'words'`, `<= 'words'`) passes nothing.
  */
-const PASSES_GATED = /(?:(?<![=!<>])=(?!=)\s*(?:\{\s*)?|:\s*)(["'`])(?:words|settle)\1/;
+const PASSES_GATED = /(?:(?<![=!<>])=(?!=)\s*(?:\{\s*)?|:\s*)(["'`])(?:words|lines|settle)\1/;
 
 /** A code component's entrance its placements choose: the property, and the preset it shows when set to it. */
 export type CodeGate = { prop: string; preset: string };

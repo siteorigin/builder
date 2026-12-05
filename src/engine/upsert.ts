@@ -105,7 +105,7 @@ export function componentUpsert(state: ProjectState, given: UpsertOp, helpers: U
       repeatFilterProblem(candidate, n) ??
       (n.kind === 'link' && n.stateAction !== undefined ? actionProblem(candidate, n.stateAction, n.id) : null) ??
       overlayProblem(candidate, n) ??
-      (n.kind === 'text' && n.appear !== undefined && !wordsCapable(candidate, n) ? 'reveals its words, which only a heading can: its choice of tags must all be headings (h1 to h6).' : null) ??
+      (n.kind === 'text' && n.appear !== undefined && !wordsCapable(candidate, n) ? 'reveals its words or lines, which only a heading can: its choice of tags must all be headings (h1 to h6).' : null) ??
       (n.kind === 'text' && n.appearDelay !== undefined && !wordsCapable(candidate, n) ? 'delays its entrance, which only a heading has: its choice of tags must all be headings (h1 to h6).' : null);
     if (problem) fail(`${describeNode(n)} ${problem}`);
   }
@@ -510,7 +510,7 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
         n.text = bound(s.text) ? clone(s.text) : normalizeRichText(s.text, state, label);
         // Rich text that is one heading (with a link in it) fades in whole; other rich text is body text.
         if (s.appear !== undefined && s.appear !== 'none' && s.appear !== '') {
-          if (!isTextAppearPreset(s.appear)) refuse('a heading\'s entrance is words or none.');
+          if (!isTextAppearPreset(s.appear)) refuse('a heading\'s entrance is words, lines or none.');
           if (!isRichHeading(n.text)) refuse('only rich text that is one heading takes an entrance; other rich text is body text.');
           n.appear = s.appear as TextAppear;
         }
@@ -522,8 +522,8 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
       if (s.tag !== undefined) n.tag = (bound(s.tag) ? clone(s.tag) : tagged(n, s.tag, refuse)) as TextNode['tag'];
       // Whether a choice of tags holds only headings is checked against the finished component's properties.
       if (s.appear !== undefined && s.appear !== 'none' && s.appear !== '') {
-        if (!isTextAppearPreset(s.appear)) refuse('a heading\'s entrance is words or none.');
-        if (!bound(n.tag) && !isHeadingTag(n.tag)) refuse('only a heading (h1 to h6) can reveal its words, never body text.');
+        if (!isTextAppearPreset(s.appear)) refuse('a heading\'s entrance is words, lines or none.');
+        if (!bound(n.tag) && !isHeadingTag(n.tag)) refuse('only a heading (h1 to h6) can reveal its words or lines, never body text.');
         n.appear = s.appear as TextAppear;
       }
       entranceDelay(n, s.appearDelay, refuse);

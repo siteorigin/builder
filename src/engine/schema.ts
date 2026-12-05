@@ -681,7 +681,7 @@ export function boundSchema(def: ComponentDefinition, nodeId: string, b: Binding
 }
 
 /**
- * Whether a text node can reveal its words (`appear: 'words'`): plain text whose tag is a heading, or, in a design
+ * Whether a text node can reveal its words or lines (`appear: 'words' | 'lines'`): plain text whose tag is a heading, or, in a design
  * (`def`), a choice of tags every one of which is a heading, so whichever tag a placement picks still is one. Rich text
  * that is one heading (one with a link in it) takes it too, and fades in whole.
  */

@@ -119,7 +119,7 @@ const APPEAR_DELAY = z
   .max(3)
   .optional()
   .describe('Steps (1 to 3) its entrance waits, so a design brings its parts in one after another: a hero\'s heading, then its text (1), then its button (2). Adds to a staggered item\'s own step.');
-const TEXT_APPEAR = z.enum(TEXT_APPEAR_PRESETS as unknown as [string, ...string[]]).optional().describe('A plain-text heading (h1 to h6) only: its words rise in one after another as it first scrolls into view. Never body text.');
+const TEXT_APPEAR = z.enum(TEXT_APPEAR_PRESETS as unknown as [string, ...string[]]).optional().describe('A plain-text heading (h1 to h6) only, as it first scrolls into view: "words" brings its words in one after another; "lines" brings its lines up one after another, each rising out of its own line. Never body text.');
 
 const DESIGN_NODES = [
   z

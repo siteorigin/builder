@@ -21,7 +21,7 @@ export type EntranceSource = 'node' | 'off' | 'design' | 'site';
 /**
  * A node's entrance and its source. A design or the site can choose `none` too: no preset, from there. Neither field
  * set: nothing chooses one (or the node can't take one: not a section or container, or a placement whose component
- * places no entrance). A design whose root is a heading can choose its word reveal (`words`), which only it can.
+ * places no entrance). A design whose root is a heading can choose its word or line reveal (`words`, `lines`), which only it can.
  */
 export type EntranceResolution =
   | { preset: AppearPreset; source: 'node' | 'site' }

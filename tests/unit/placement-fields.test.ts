@@ -312,7 +312,7 @@ describe('a heading’s word reveal in the selection tool (#3495)', () => {
   it('offers a selected heading words, sets and clears it, and refuses a box entrance there', async () => {
     const { s, heading } = withTexts();
     const target = { owner: home(s), nodeId: heading };
-    expect(params(s, target).appear).toMatchObject({ enum: ['', 'words'] });
+    expect(params(s, target).appear).toMatchObject({ enum: ['', 'words', 'lines'] });
     const { host, state } = hostFor(s, { kind: 'selection', owner: home(s), nodeId: heading, label: 'the heading' }, target);
     expect((await executeTool('update_selected_props', JSON.stringify({ appear: 'words' }), host, 'c1')).ok).toBe(true);
     expect((state().pages[s.site.homePageId].nodes[heading] as TextNode).appear).toBe('words');
@@ -322,6 +322,12 @@ describe('a heading’s word reveal in the selection tool (#3495)', () => {
     expect(lift.ok).toBe(false);
     expect(fieldsOf(lift)).toEqual(['appear']);
     expect((await executeTool('update_selected_props', JSON.stringify({ appear: '' }), host, 'c3')).ok).toBe(true);
+    expect(Object.hasOwn(state().pages[s.site.homePageId].nodes[heading], 'appear')).toBe(false);
+    // Its lines (#3505), the same way.
+    expect((await executeTool('update_selected_props', JSON.stringify({ appear: 'lines' }), host, 'c4')).ok).toBe(true);
+    expect((state().pages[s.site.homePageId].nodes[heading] as TextNode).appear).toBe('lines');
+    expect(compactNode(state(), state().pages[s.site.homePageId], heading)).toMatchObject({ kind: 'text', appear: 'lines' });
+    expect((await executeTool('update_selected_props', JSON.stringify({ appear: '' }), host, 'c5')).ok).toBe(true);
     expect(Object.hasOwn(state().pages[s.site.homePageId].nodes[heading], 'appear')).toBe(false);
   });
 
