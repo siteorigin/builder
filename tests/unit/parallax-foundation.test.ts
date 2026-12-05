@@ -12,7 +12,7 @@ import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import { partStyleControls, placementStyleControls } from '@shared/styles';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations, convertEditedDesign } from '@engine/apply';
 import { GenerationCache } from '@generator/cache';
 import { RUNTIME_DIR, STYLES_DIR, defFile as defFileOf, generateProject, overrideClass, pageFile } from '@generator/index';
 import { PARALLAX_CSS } from '@generator/parallax';
@@ -238,6 +238,28 @@ describe("Foundation's centred hero inside a design", () => {
     expect(css).toMatch(/--so-px-image: url\("\/assets\/field\.jpg"\)/);
   });
 
+  it('refuses Parallax in a look on the hero a design places, which its code would never be told of', () => {
+    const { s, design, nested } = wrapped({ backgroundImage: { assetId: 'a_hero' } });
+    const withLook = apply(s, [{ type: 'component.setVariant', definitionId: design.id, axis: 'style', variant: 'dark', label: 'Dark' }]);
+    const look = { type: 'node.setStyle', owner: { kind: 'component', id: design.id }, nodeId: nested.id, variant: 'dark', axis: 'style', scope: 'base', property: 'parallax' };
+    expect(() => apply(withLook, [{ ...look, value: 'standard' }])).toThrow(/Parallax on a placed component is set on that placement itself/);
+    // Clearing one is always allowed.
+    expect(() => apply(withLook, [{ ...look, value: null }])).not.toThrow();
+  });
+
+  it('moves a placement’s photograph through code converted from the design, as through the design', () => {
+    const { s: base, design, placed } = wrapped({ backgroundImage: { assetId: 'a_hero' }, parallax: 'standard' });
+    // The design's file, edited outside the app and made code (generatedFrom): its placements now place the code.
+    const s = structuredClone(base);
+    convertEditedDesign(s, design.id, '<script>let { so_o = undefined } = $props();</script><div class={so_o?.root}></div>');
+    const moved = s.pages[s.site.homePageId].nodes[placed.id] as InstanceNode;
+    expect(s.components[moved.definitionId].generatedFrom).toBe(design.id);
+    moved.overrides = { ...moved.overrides, root: { base: { backgroundImage: { assetId: 'a_other' } } } };
+    const css = allCss(generateProject(s));
+    expect(css).not.toMatch(/--so-bg-image: url\("\/assets\/field\.jpg"\)/);
+    expect(css).toMatch(/--so-px-image: url\("\/assets\/field\.jpg"\)/);
+  });
+
   it('leaves a design’s photograph still where the hero it places has no Parallax of its own', () => {
     const { s: base, placed } = wrapped({ backgroundImage: { assetId: 'a_hero' } });
     const s = apply(base, [{ type: 'node.setStyle', owner: pageOwner(base), nodeId: placed.id, partId: 'root', scope: 'base', property: 'backgroundImage', value: { assetId: 'a_other' } }]);
@@ -265,5 +287,21 @@ describe("Foundation's split hero image, framed", () => {
     const { def } = twice(CASES[3]);
     expect(def.source).toContain('frame={so_px?.media}');
     expect(eagerCodeImage(def.source!, 'image', true)).toEqual({ thumbnail: false, sizes: '(min-width: 1024px) 59vw, 100vw' });
+  });
+});
+
+describe('a design made from a design whose own photo box drifts', () => {
+  it('keeps Parallax on its root, which its own rules frame for every placement', () => {
+    let s = createStarterState('blank', 'Harbour Studio', false);
+    s.assets.assets.a_hero = structuredClone(HERO);
+    const page = s.pages[s.site.homePageId];
+    page.nodes.n_band = { id: 'n_band', kind: 'element', tag: 'section', children: [], styles: { base: { minHeight: '480px', backgroundImage: { assetId: 'a_hero' }, parallax: 'subtle' } } } as unknown as InstanceNode;
+    page.rootIds = ['n_band'];
+    const first = applyOperations(s, [{ type: 'component.createFromNode', owner: pageOwner(s), nodeId: 'n_band', name: 'Band' } as EditOperation]);
+    s = first.state;
+    const inner = Object.values(s.pages[s.site.homePageId].nodes).find((n) => n.kind === 'instance') as InstanceNode;
+    expect(partStyleControls(s.components[first.results[0].definitionId as string], 'root')).toContain('parallax');
+    const second = applyOperations(s, [{ type: 'component.createFromNode', owner: pageOwner(s), nodeId: inner.id, name: 'Outer band' } as EditOperation]);
+    expect(partStyleControls(second.state.components[second.results[0].definitionId as string], 'root')).toContain('parallax');
   });
 });

@@ -3313,6 +3313,10 @@ function nodeSetStyle(state: ProjectState, op: Op<'node.setStyle'>): OpResult {
     const err = stateStyleError(op.property, op.state);
     if (err) fail(err);
   }
+  // Code is told which picture to frame by its own placement only (the generator's instanceFrame), so a look's Parallax on
+  // a placed component would be saved and move nothing. Clearing one is always allowed.
+  if (op.property === 'parallax' && op.value !== null && op.variant !== undefined && node.kind === 'instance')
+    fail('Parallax on a placed component is set on that placement itself, not in a look: set it on the placement, with no variant.');
   // A hex colour typed without its # is saved with one.
   if (STYLE_PROP_MAP[op.property].kind === 'color' && typeof op.value === 'string') op = { ...op, value: normalizeColorText(op.value) };
   if (isStylePropRef(op.value)) {
@@ -5196,8 +5200,10 @@ function withControls(node: GraphNode): { styleControls?: string[] } {
  * component's placements pass nothing on to it.
  */
 function rootControls(state: ProjectState, node: InstanceNode): { styleControls?: string[] } {
+  // A design's root keeps it: its own element is framed by its own rules, which every placement's class reaches.
   const def = own(state.components, node.definitionId);
-  const controls = def ? partStyleControls(def, 'root')?.filter((c) => c !== 'parallax') : undefined;
+  const listed = def ? partStyleControls(def, 'root') : undefined;
+  const controls = def?.kind === 'code' ? listed?.filter((c) => c !== 'parallax') : listed;
   // Kept as listed, an empty list included: it offers only Hidden on a placement, never every property.
   return controls ? { styleControls: [...controls] } : {};
 }

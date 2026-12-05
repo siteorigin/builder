@@ -1621,9 +1621,10 @@ function instanceFrame(state: ProjectState, node: InstanceNode): ParallaxFrame |
   const seen = new Set<string>();
   for (let at: InstanceNode | undefined = node; at && !seen.has(at.definitionId); ) {
     seen.add(at.definitionId);
-    const placed = Object.hasOwn(state.components, at.definitionId) ? state.components[at.definitionId] : undefined;
+    const placed: ComponentDefinition | undefined = Object.hasOwn(state.components, at.definitionId) ? state.components[at.definitionId] : undefined;
+    // Code converted from a design is styled as its design (calledFor), whose rules frame it there.
     if (placed?.kind === 'code') return designCalled(state, placed) ? undefined : codeParallaxFrame(placed, 'root', at.overrides?.root);
-    const root = placed?.kind === 'managed' && placed.tree ? placed.tree.nodes[placed.tree.rootIds[0]] : undefined;
+    const root: GraphNode | undefined = placed?.kind === 'managed' && placed.tree ? placed.tree.nodes[placed.tree.rootIds[0]] : undefined;
     at = root?.kind === 'instance' ? root : undefined;
   }
   return undefined;
