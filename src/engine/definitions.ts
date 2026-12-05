@@ -145,6 +145,29 @@ export function uniqueCopyName(state: ProjectState, name: string): string {
   }
 }
 
+/** A component name as two are told apart: case and spacing aside. */
+export const nameKey = (name: string): string => name.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * The name an imported component lands under beside another of the same name (#3468): its own when none has it (by
+ * `nameKey`, among `taken`), and otherwise "Pricing card 2", then "Pricing card 3" and so on, the name cut to make room
+ * for the number without splitting a character in two. A number the name ends in already is its own, and stays.
+ */
+export function numberedName(taken: ReadonlySet<string>, name: string): string {
+  if (!taken.has(nameKey(name))) return name;
+  const own = name.trim() || 'Component';
+  for (let i = 2; ; i++) {
+    const suffix = ` ${i}`;
+    let stem = own;
+    if (stem.length > NAME_MAX - suffix.length) {
+      const max = NAME_MAX - suffix.length;
+      stem = stem.slice(0, /[\uD800-\uDBFF]/.test(stem[max - 1]) ? max - 1 : max).trimEnd();
+    }
+    const candidate = `${stem}${suffix}`;
+    if (!taken.has(nameKey(candidate))) return candidate;
+  }
+}
+
 /**
  * The one change that removes a component together with every placement of it (#1540): each placement that is not
  * inside another one being removed, then the component. `placements` counts every placement that goes, nested ones too.

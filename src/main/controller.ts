@@ -287,7 +287,7 @@ import { MAX_PACKAGE_BYTES, packageFileName, type ComponentPackage } from '@shar
 import { packFileInfo, readPackFile, readRegularFile } from './packs/files';
 import { sampleAssetId } from '@engine/theme-content';
 import { carryOver } from '@engine/redesign';
-import { codeBrought, importedCode, missingFontNote, packagedDefinitions, planComponentPackage, updatableComponent, type ImportPlacement } from '@engine/component-package';
+import { codeBrought, importedCode, missingFontNote, packagedDefinitions, planComponentPackage, reusedComponent, updatableComponent, type ImportPlacement } from '@engine/component-package';
 import { lineageOf } from '@shared/component-lineage';
 import { definitionRole } from '@engine/insert-role';
 import { findSaved, hasSavedThumb, keepSavedThumb, listSaved, readSavedThumb, removeSaved, renameSaved, SaveCanceled, SaveStale, saveToLibrary, savedPackagePath } from './saved-components';
@@ -5754,6 +5754,14 @@ export class Controller {
     const stale = { ok: false, stale: true, message: opts.place ? STALE_INSERT : `The project changed while “${name}” was being imported. Import it again.` };
     // The code it brings, worked out for the project as the place to put it was: the revision named must be this one.
     if (opts.revision !== undefined && s.revision !== opts.revision) return stale;
+    // A file of a component this project has already, the same on either side (#3468), adds nothing: the one here is it,
+    // and nothing is asked or written. Inserting one places it, in the change that lands it.
+    const same = opts.place || run ? undefined : reusedComponent(s.state, pkg);
+    if (same) {
+      if (!current()) return closed;
+      const fonts = await this.packageFontNote(s, pkg, same.name);
+      return { ok: true, definitionId: same.id, name: same.name, reused: true, ...(fonts ? { notes: [fonts] } : {}) };
+    }
     const code = importedCode(s.state, { id: '', pkg, images: {} });
     // A component of the project's own it matches (#2204) may be updated in place, keeping its placements, rather than
     // joined by a copy of the same name: only the editor's own import of a file asks, before anything is written.
@@ -5865,15 +5873,15 @@ export class Controller {
           const last = r.results?.at(-1);
           const definitionId = last?.definitionId;
           const notes = Array.isArray(last?.notes) ? last.notes.filter((n): n is string => typeof n === 'string') : [];
-          // The package's own fonts stay with the project it came from: one this project lacks is named (#1418).
-          const fontAssets = Object.fromEntries(Object.entries(s.state.assets.assets).filter(([, a]) => a?.kind === 'font'));
-          const gone = new Set((await findMissingAssetFiles(s.dir, fontAssets).catch(() => [])).map((m) => m.assetId));
-          const fonts = missingFontNote(s.state, pkg, replace?.name ?? name, gone);
+          // The name it has here: an update's keeps its own, and a copy landing beside one of the same name takes its own (#3468).
+          const landedName = (typeof definitionId === 'string' && Object.hasOwn(s.state.components, definitionId) ? s.state.components[definitionId].name : undefined) ?? replace?.name ?? name;
+          const fonts = await this.packageFontNote(s, pkg, landedName);
           if (fonts) notes.push(fonts);
           return {
             ok: true,
             definitionId: typeof definitionId === 'string' ? definitionId : undefined,
-            name: replace?.name ?? name,
+            name: landedName,
+            ...(last?.reused === true ? { reused: true } : {}),
             ...(replace ? { updated: true } : {}),
             entryId: r.entryId,
             revision: r.revision,
@@ -5889,6 +5897,13 @@ export class Controller {
         }
       })
     );
+  }
+
+  /** What a package's components use of the fonts of the project it came from that `s` lacks (#1418), said for the author. */
+  private async packageFontNote(s: ProjectSession, pkg: ComponentPackage, name: string): Promise<string | undefined> {
+    const fontAssets = Object.fromEntries(Object.entries(s.state.assets.assets).filter(([, a]) => a?.kind === 'font'));
+    const gone = new Set((await findMissingAssetFiles(s.dir, fontAssets).catch(() => [])).map((m) => m.assetId));
+    return missingFontNote(s.state, pkg, name, gone);
   }
 
   /** The personal component library's folder (#372): on this computer, for every project. */

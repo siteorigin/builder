@@ -1825,7 +1825,9 @@ export function InsertPanel() {
       if (r.message) toast(r.message, 'error');
       return;
     }
-    toast([`${r.updated ? 'Updated' : 'Imported'} ${r.name ?? 'the component'}.`, ...(r.notes ?? [])].join(' '), 'info', workspaceKey && r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey }) : undefined);
+    // One this project has already, the same as the file's, adds nothing to take back (#3468).
+    const said = r.reused ? `${r.name ?? 'The component'} is already in this project.` : `${r.updated ? 'Updated' : 'Imported'} ${r.name ?? 'the component'}.`;
+    toast([said, ...(r.notes ?? [])].join(' '), 'info', workspaceKey && r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey }) : undefined);
   };
   // A saved component's own menu: where it came from, and taking it out of the library.
   const savedItemsMenu = (c: SavedComponent): MenuItem[] => {

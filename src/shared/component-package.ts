@@ -111,6 +111,8 @@ export interface ComponentPackage {
   /** The app that wrote it ("SiteOrigin Builder 0.1.0"), for people reading the file. */
   app?: string;
   exportedAt?: string;
+  /** The project it was exported from, which, with a component's ID, says where the component came from (#3468). */
+  projectId?: string;
   /** The component the package is for; the other definitions are what it needs. */
   rootId: string;
   /** Each in the current document format: a package holding any other is refused (see decodeComponentPackage). */
@@ -178,6 +180,7 @@ const packageSchema = z.object({
   version: z.number().int().positive(),
   app: z.string().max(200).optional(),
   exportedAt: z.string().max(60).optional(),
+  projectId: z.string().min(1).max(120).optional(),
   rootId: ID,
   definitions: z.array(definition).min(1).max(MAX_PACKAGE_DEFINITIONS),
   tokens: z

@@ -1519,3 +1519,126 @@ describe('updating a component from a newer package (#2204)', () => {
     await prepared.discard();
   });
 });
+
+describe('reusing a matching component on import, or keeping both (#3468)', () => {
+  let placements = 0;
+  /** Import a package file and place its component on the home page in the same change, as Insert does with a saved component (#372). */
+  async function insertInto(s: Session, path: string) {
+    const pkg = await readComponentPackage(path);
+    const prepared = await preparePackageImport(s.dir, s.state, pkg, { codeAllowed: true });
+    prepared.input.place = { owner: home(s), parentId: null, role: 'element', nodeId: `n_insert${++placements}` };
+    return s.apply({ operations: [...prepared.assets, { type: 'component.import', importId: prepared.input.id }] }, { label: 'Insert', source: 'user', codeAllowed: true, componentImport: prepared.input });
+  }
+  const landed = (r: { results?: Array<Record<string, unknown>> }) => r.results!.at(-1)!.definitionId as string;
+  const counts = (s: Session) => ({ components: Object.keys(s.state.components).length, styles: s.state.tokens.custom.length, images: Object.keys(s.state.assets.assets).length });
+  const placedOf = (s: Session, defId: string) => Object.values(s.state.pages[home(s).id].nodes).filter((n) => n.kind === 'instance' && n.definitionId === defId).length;
+  const named = (s: Session, name: string) => Object.values(s.state.components).filter((d) => d.name === name);
+  /** The component a design places directly, by name. */
+  const placedIn = (s: Session, defId: string, name: string) =>
+    Object.values(s.state.components[defId].tree!.nodes)
+      .flatMap((n) => (n.kind === 'instance' ? [s.state.components[n.definitionId]] : []))
+      .find((d) => d?.name === name)!;
+  /** Give a component's own design another colour, as an edit in Component Studio does. */
+  const recolour = (s: Session, defId: string, value: string) =>
+    s.apply({ operations: [{ type: 'node.setStyle', owner: { kind: 'component', id: defId }, nodeId: s.state.components[defId].tree!.rootIds[0], scope: 'base', property: 'color', value }] }, { label: 'Recolour' });
+
+  it('lands a package the project lacks, recording where it came from, then places that component again for an identical package: no new component, style or image', async () => {
+    const src = await pricingCard();
+    const dest = await blank('Destination');
+    const first = ok(await insertInto(dest, (await exportTo(src.s, src.rootId)).path));
+    const rootId = landed(first);
+    const root = dest.state.components[rootId];
+    expect(root).toMatchObject({ name: 'Pricing card', provenance: { importedFrom: src.rootId } });
+    expect(root.provenance?.importedHash).toMatch(/^sha256:/);
+    expect(placedIn(dest, rootId, 'Plan title').provenance?.importedFrom).toBe(src.childId);
+    const before = counts(dest);
+
+    // A later export of the unchanged component: the one here is placed again, and nothing else lands.
+    const again = ok(await insertInto(dest, (await exportTo(src.s, src.rootId)).path));
+    expect(landed(again)).toBe(rootId);
+    expect(counts(dest)).toEqual(before);
+    expect(placedOf(dest, rootId)).toBe(2);
+    expect(named(dest, 'Pricing card')).toHaveLength(1);
+    expect(validateState(dest.state).filter((d) => d.severity === 'error')).toEqual([]);
+    // Taking it back takes only the placement.
+    ok(await dest.undo());
+    expect(placedOf(dest, rootId)).toBe(1);
+    expect(dest.state.components[rootId]).toEqual(root);
+
+    // The project saved and opened again still knows it.
+    await dest.close();
+    const reopened = await ProjectSession.open(dest.dir, 'test');
+    expect(landed(ok(await insertInto(reopened, (await exportTo(src.s, src.rootId)).path)))).toBe(rootId);
+    expect(counts(reopened)).toEqual(before);
+    // A file import of it, with nothing to place, adds nothing either.
+    expect(landed(ok(await importInto(reopened, (await exportTo(src.s, src.rootId)).path)))).toBe(rootId);
+    expect(counts(reopened)).toEqual(before);
+    await Promise.all([src.s.close(), reopened.close()]);
+  });
+
+  it('keeps both when the source changed since, naming the new one apart, and reuses that copy for the same package again', async () => {
+    const src = await pricingCard();
+    const dest = await blank('Destination');
+    const rootId = landed(ok(await insertInto(dest, (await exportTo(src.s, src.rootId)).path)));
+    const titleId = placedIn(dest, rootId, 'Plan title').id;
+    ok(await recolour(src.s, src.childId, '#aa2200'));
+    const v2 = await exportTo(src.s, src.rootId);
+
+    const copy = landed(ok(await insertInto(dest, v2.path)));
+    expect(copy).not.toBe(rootId);
+    expect(dest.state.components[copy]).toMatchObject({ name: 'Pricing card 2', provenance: { importedFrom: src.rootId } });
+    expect(dest.state.components[rootId].name).toBe('Pricing card');
+    // The nested component that changed lands beside the one here too; the copy places it, the original keeps its own.
+    const newTitle = placedIn(dest, copy, 'Plan title 2');
+    expect(newTitle.id).not.toBe(titleId);
+    expect(placedIn(dest, rootId, 'Plan title').id).toBe(titleId);
+    // The site's style and the picture are the ones the first import brought.
+    expect(dest.state.tokens.custom.filter((t) => t.label === 'Sea')).toHaveLength(1);
+    expect(validateState(dest.state).filter((d) => d.severity === 'error')).toEqual([]);
+
+    // The same newer package again places the copy it landed as.
+    const before = counts(dest);
+    expect(landed(ok(await insertInto(dest, v2.path)))).toBe(copy);
+    expect(counts(dest)).toEqual(before);
+    expect(placedOf(dest, copy)).toBe(2);
+    // And the first package still places the first.
+    expect(landed(ok(await insertInto(dest, (await exportTo(dest, rootId)).path)))).toBe(rootId);
+    expect(counts(dest)).toEqual(before);
+    await Promise.all([src.s.close(), dest.close()]);
+  });
+
+  it('keeps both when the component here changed since it was imported, and when both changed', async () => {
+    const src = await pricingCard();
+    const dest = await blank('Destination');
+    const v1 = await exportTo(src.s, src.rootId);
+    const rootId = landed(ok(await insertInto(dest, v1.path)));
+    const titleId = placedIn(dest, rootId, 'Plan title').id;
+    // Changed here: the same package lands beside it.
+    ok(await recolour(dest, titleId, '#123456'));
+    const copy = landed(ok(await insertInto(dest, v1.path)));
+    expect(copy).not.toBe(rootId);
+    expect(dest.state.components[copy].name).toBe('Pricing card 2');
+    expect(placedIn(dest, copy, 'Plan title 2').id).not.toBe(titleId);
+    // Changed on both sides since: a third, named apart from both.
+    ok(await recolour(src.s, src.childId, '#aa2200'));
+    const third = landed(ok(await insertInto(dest, (await exportTo(src.s, src.rootId)).path)));
+    expect([rootId, copy]).not.toContain(third);
+    expect(dest.state.components[third].name).toBe('Pricing card 3');
+    expect(placedIn(dest, third, 'Plan title 3')).toBeDefined();
+    expect(validateState(dest.state).filter((d) => d.severity === 'error')).toEqual([]);
+    await Promise.all([src.s.close(), dest.close()]);
+  });
+
+  it('keeps a component of the same name that did not come from the package, naming the new one apart without offering to update it', async () => {
+    const src = await pricingCard();
+    const { path } = await exportTo(src.s, src.rootId);
+    const dest = await blank('Destination');
+    const own = ok(await dest.apply({ operations: [{ type: 'component.upsert', name: 'pricing  CARD', properties: {}, nodes: [{ kind: 'element', id: 'root', children: [] }] } as never] }, { label: 'Create' })).results![0].definitionId as string;
+    expect(updatableComponent(dest.state, await readComponentPackage(path))).toBeUndefined();
+    const id = landed(ok(await importInto(dest, path)));
+    expect(id).not.toBe(own);
+    expect(dest.state.components[id].name).toBe('Pricing card 2');
+    expect(dest.state.components[own].name).toBe('pricing  CARD');
+    await Promise.all([src.s.close(), dest.close()]);
+  });
+});
