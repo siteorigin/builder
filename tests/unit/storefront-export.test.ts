@@ -54,6 +54,7 @@ describe('the storefront’s files', () => {
     const server = text(files, 'src/lib/siteorigin/storefront/storefront.server.js');
     expect(server).toContain('kept.read(scope(market, kind');
     expect(server).toContain("kept.read(scope(CONNECTION.market, 'handles'");
+    expect(server).toContain('Sales channels > Headless > your storefront >\n// Storefront API > Manage > Credentials.');
   });
 
   it('ask with the public token alone on a static website, whose files name no private one', () => {

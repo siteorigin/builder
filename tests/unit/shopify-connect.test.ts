@@ -220,8 +220,8 @@ describe('a draft from the editor', () => {
 
   it('sends the author to the tokens where Shopify admin shows them', () => {
     const path = 'Shopify admin > Sales channels > Headless > your storefront > Storefront API > Manage > Credentials';
-    expect(REMEDIES.token).toContain(path);
-    expect(REMEDIES['private-token']).toContain(path);
+    expect(REMEDIES.token).toContain(`public access token from ${path}`);
+    expect(REMEDIES['private-token']).toContain(`private access token from ${path}`);
     expect(draftShopifyConnection(SAVED, { mode: 'live', shopDomain: 'harbour-lane.myshopify.com', publicToken: 'short' })).toEqual({ message: expect.stringContaining(path) });
   });
 

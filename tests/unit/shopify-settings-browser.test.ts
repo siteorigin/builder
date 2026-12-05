@@ -84,6 +84,7 @@ const DEMO: ShopifyConnection = { connectionId: 'shop-demo1', provider: 'shopify
 const LIVE: ShopifyConnection = { connectionId: 'shop-live1', provider: 'shopify', mode: 'live', shopDomain: 'harbour-lane.myshopify.com', apiVersion: '2026-10', publicToken: '0123456789abcdef0123456789abcdef' };
 const SHOP = { name: 'Candles', currency: 'USD', products: [{ id: 'gid://shopify/Product/4444', handle: 'deep-orange-soy-candle', title: 'Deep Orange Soy Candle', price: { amount: '25.0', currencyCode: 'USD' }, imageUrl: null }], collections: [{ id: 'gid://shopify/Collection/616', handle: 'earthen-glow-vessels', title: 'Earthen Glow Vessels' }], moreProducts: true, moreCollections: false };
 const CONNECTED: ShopifyCheck = { state: 'connected-demo', message: 'Connected to the Candles demo store.', remedies: [], shop: SHOP, checkedAt: '2026-12-02T00:00:00.000Z' };
+const TOKENS_PATH = 'Shopify admin > Sales channels > Headless > your storefront > Storefront API > Manage > Credentials';
 const REFUSED: ShopifyCheck = { state: 'invalid-credentials', message: 'Shopify refused the token.', remedies: ['token', 'headless-channel'], checkedAt: '2026-12-02T00:00:00.000Z' };
 const LIVE_SHOP = { name: 'Harbour Lane', currency: 'NZD', products: [{ id: 'gid://shopify/Product/9001', handle: 'linen-apron', title: 'Linen Apron', price: { amount: '48.0', currencyCode: 'NZD' }, imageUrl: null }], collections: [], moreProducts: false, moreCollections: false };
 const LIVE_CHECK: ShopifyCheck = { state: 'connected-live', message: 'Connected to Harbour Lane.', remedies: [], shop: LIVE_SHOP, checkedAt: '2026-12-02T00:00:00.000Z' };
@@ -180,6 +181,17 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await expect.poll(() => button('Connect').isDisabled()).toBe(false);
     await page.getByRole('textbox', { name: 'Store address' }).fill('other.myshopify.com');
     expect(await button('Connect').isDisabled()).toBe(true);
+    // A store tested with no token is told where the public one is.
+    await page.getByRole('textbox', { name: 'Public access token' }).fill('');
+    await answer('project.shopifyTest', { ok: true, check: REFUSED });
+    await button('Test connection').click();
+    await expect.poll(() => page.getByText(`Add the storefront’s token: copy the Storefront API public access token from ${TOKENS_PATH}.`).count()).toBe(1);
+    // So is a saved store's replacement token that Shopify refuses.
+    await mount(connected(LIVE));
+    await button('Replace token').click();
+    await page.getByRole('textbox', { name: 'Public access token' }).fill('ffffffffffffffffffffffffffffffff');
+    await button('Test connection').click();
+    await expect.poll(() => page.getByText(`Check the token: copy the Storefront API public access token from ${TOKENS_PATH}.`).count()).toBe(1);
   });
 
   it('sends a new store to Shopify, then on to connecting it', async () => {
