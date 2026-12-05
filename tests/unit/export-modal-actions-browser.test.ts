@@ -3232,6 +3232,36 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await publishButton().getAttribute('aria-disabled')).toBe(null);
   });
 
+  it('sets each Setup Node.js App hint right under its own value, well apart from the next row (#3515)', async () => {
+    const server = { protocol: 'ftps', host: 'ftp.example.com', port: 21, username: 'books', folder: 'apps/books', publicUrl: 'https://books.example', auth: 'password', trustedFingerprint: null };
+    const app = { id: 'hb_5a5a5a5a5a5a5a5a5a5a5a5a', provider: 'web-server', connectionId: 'hc_5a5a5a5a5a5a5a5a5a5a5a5a', accountId: 'ftps://books@ftp.example.com:21', kind: 'app', siteId: 'apps/books', siteName: 'books.example', mode: 'full', receipt: null, replaces: null, server, app: { root: 'apps/books', startupFile: 'app.cjs', minNode: '22.17.0', manualSetup: { confirmed: true }, nodeUnavailable: null } };
+    const state = blank();
+    state.site.deployTarget = 'node';
+    await open({ state, setup: `window.__binding = ${JSON.stringify(app)}; window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } };` });
+    const values = page.getByTestId('publish-target').getByTestId('web-server-app-values');
+    await values.locator('summary').click();
+    await expect.poll(() => values.getAttribute('open')).toBe('');
+    type Measured = { top: number; copyBottom: number | null; valueH: number; textH: number; valueBottom: number; hint: { top: number; bottom: number } | null };
+    const rows = await page.evaluate<Measured[]>(`[...document.querySelectorAll('[data-testid="publish-target"] [data-testid="web-server-app-field"]')].map((el) => {
+      const box = (sel) => el.querySelector(sel)?.getBoundingClientRect() ?? null;
+      const value = box('.web-server-app-value');
+      const text = box('.web-server-app-value > code, .web-server-app-value > .faint');
+      const hint = box('.web-server-app-hint');
+      return { top: Math.min(box('dt').top, value.top), copyBottom: box('.copy-text')?.bottom ?? null, valueH: value.height, textH: text.height, valueBottom: value.bottom, hint: hint && { top: hint.top, bottom: hint.bottom } };
+    })`);
+    expect(rows.length).toBe(6);
+    for (const [i, row] of rows.entries()) {
+      // The Copy button adds no height to the value's line, and stays clear of its hint.
+      expect(row.valueH).toBeLessThanOrEqual(row.textH + 1);
+      if (row.copyBottom !== null && row.hint) expect(row.copyBottom).toBeLessThanOrEqual(row.hint.top);
+      if (!row.hint || i === rows.length - 1) continue;
+      const own = row.hint.top - row.valueBottom;
+      const next = rows[i + 1].top - row.hint.bottom;
+      expect(own).toBeLessThanOrEqual(3);
+      expect(next).toBeGreaterThanOrEqual(own + 10);
+    }
+  });
+
   it('publishes nothing on trusting a changed identity of a server whose Node.js app the author set up: the step is asked for again (#3343)', async () => {
     const was = 'SHA256:' + 'k'.repeat(43);
     const next = 'SHA256:' + 'n'.repeat(43);
@@ -4493,6 +4523,25 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await page.getByRole('dialog', { name: /on your web server|couldn’t say/ }).count()).toBe(0);
     });
 
+    it('leaves the section off the card where the site’s code reads no variables, whether the app’s are read or set in cPanel (#3515)', async () => {
+      await open({ state: full(), setup: `${APP} window.__env = [];` });
+      await expect.poll(() => page.evaluate("window.__calls.filter((c) => c[0] === 'env').length")).toBeGreaterThan(0);
+      await page.waitForTimeout(200);
+      expect(await section().count()).toBe(0);
+      await page.context().close();
+      await open({ state: full(), setup: `${APP} window.__envAnswer = { ok: true, setup: 'cpanel', names: [] };` });
+      await expect.poll(() => page.evaluate("window.__calls.filter((c) => c[0] === 'env').length")).toBeGreaterThan(0);
+      await page.waitForTimeout(200);
+      expect(await section().count()).toBe(0);
+      expect(await page.getByText('The site’s code reads no variables.').count()).toBe(0);
+      await page.context().close();
+      // The same on any host: a Netlify site whose code reads none.
+      await open({ state: full(), setup: "window.__binding = { ...window.__binding, mode: 'full' }; window.__env = [];" });
+      await expect.poll(() => page.evaluate("window.__calls.filter((c) => c[0] === 'env').length")).toBeGreaterThan(0);
+      await page.waitForTimeout(200);
+      expect(await section().count()).toBe(0);
+    });
+
     it('says to publish first where the app isn’t set up for the site yet, and offers each one to set once it is', async () => {
       await open({ state: full(), setup: `${APP} window.__envAnswer = { ok: true, setup: 'publish-first', names: ['API_KEY'] };` });
       await expect.poll(() => section().getAttribute('data-setup')).toBe('publish-first');
@@ -4527,7 +4576,15 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     it('sets and removes one on the app, saying the app is restarted, and what to do when it couldn’t be', async () => {
       await open({ state: full(), setup: `${APP} window.__env = [{ name: 'API_KEY', host: true, local: false }, { name: 'MAIL_KEY', host: false, local: false }];` });
       await expect.poll(() => row('API_KEY').getAttribute('data-place')).toBe('host');
-      expect(await section().locator('.publish-env-intro').first().innerText()).toContain('restarts the app after each change so the live site uses it');
+      // Only what to know before setting one is said; the rest waits under How variables work (#3515).
+      expect(await section().locator('.publish-env-intro').first().innerText()).toBe('The site’s code reads these. Values stay hidden once entered.');
+      const how = section().getByTestId('publish-env-how');
+      expect(await how.getAttribute('open')).toBe(null);
+      await how.locator('summary').click();
+      expect(await how.locator('summary').innerText()).toBe('How variables work');
+      expect(await how.innerText()).toContain('restarts the app after each change so the live site uses it');
+      expect(await how.innerText()).toContain('A value in .env on this computer goes to your web server only when you send it.');
+      expect(await how.innerText()).toContain('A public one’s value is sent to every visitor’s browser.');
       expect(await row('API_KEY').textContent()).toContain('Set on your web server');
       await row('API_KEY').getByRole('button', { name: 'Remove API_KEY from your web server' }).click();
       const question = page.getByRole('dialog', { name: 'Remove API_KEY from your web server?' });
