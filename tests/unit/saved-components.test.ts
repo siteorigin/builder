@@ -661,6 +661,27 @@ describe('the library through the app (#372)', () => {
     expect(s.state.pages[place.owner.id].nodes[r.nodeId!]).toMatchObject({ kind: 'instance', definitionId: r.definitionId });
     expect(s.historyInfo().entries.length).toBe(entries + 1);
     expect(env.asked).toEqual([]);
+    // Inserted again, unchanged on either side, it places the definition the first insert landed (#3474).
+    const defs = Object.keys(s.state.components).length;
+    const twice = await b.insertSavedComponent(band.id, band.digest, place, b.openingKey!, s.revision);
+    expect(twice).toMatchObject({ ok: true, name: 'Feature band', definitionId: r.definitionId });
+    expect(twice.nodeId).not.toBe(r.nodeId);
+    expect(s.state.pages[place.owner.id].nodes[twice.nodeId!]).toMatchObject({ kind: 'instance', definitionId: r.definitionId });
+    expect(s.state.pages[place.owner.id].rootIds).toEqual(expect.arrayContaining([r.nodeId, twice.nodeId]));
+    expect(Object.keys(s.state.components)).toHaveLength(defs);
+    expect(Object.values(s.state.components).filter((d) => d.name === 'Feature band')).toHaveLength(1);
+    expect(s.historyInfo().entries.length).toBe(entries + 2);
+    // Changed here since, the saved one lands beside it under a name of its own, as an import does (#3468).
+    const landed = s.state.components[r.definitionId!];
+    ok(await s.apply({ operations: [{ type: 'node.insert', owner: { kind: 'component', id: landed.id }, parentId: landed.tree!.rootIds[0], slot: 'content', primitive: 'heading', text: 'Changed here' }] }, { label: 'Edit' }));
+    const third = await b.insertSavedComponent(band.id, band.digest, place, b.openingKey!, s.revision);
+    expect(third).toMatchObject({ ok: true, name: 'Feature band 2' });
+    expect(third.definitionId).toEqual(expect.any(String));
+    expect(third.definitionId).not.toBe(r.definitionId);
+    expect(s.state.components[third.definitionId!]).toMatchObject({ name: 'Feature band 2' });
+    expect(s.state.pages[place.owner.id].nodes[third.nodeId!]).toMatchObject({ kind: 'instance', definitionId: third.definitionId });
+    expect(Object.keys(s.state.components)).toHaveLength(defs + 1);
+    expect(env.asked).toEqual([]);
     // Out of date: the project has moved on since the place was worked out.
     expect(await b.insertSavedComponent(band.id, band.digest, place, b.openingKey!, s.revision - 1)).toMatchObject({ ok: false, message: expect.stringMatching(/changed/) });
     // Nor a revision the project hasn't reached, even code it would ask about: refused before anything is asked.

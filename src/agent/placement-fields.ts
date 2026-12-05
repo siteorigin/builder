@@ -25,7 +25,7 @@ const TEXT_APPEAR_CHOICES = ['', ...TEXT_APPEAR_PRESETS] as const;
 
 const DESCRIPTIONS: Record<PlacementField, string> = {
   anchor: 'The #id links jump to, such as "pricing".',
-  appear: 'Entrance on scroll; "none" turns the design\'s off.',
+  appear: 'Entrance on scroll; "none" turns the design\'s or the site\'s off.',
   webmcpToolName: 'What AI agents in visitors\' browsers call this form (WebMCP). "": the default.',
   webmcpToolDescription: 'What the form is for, as those agents are told. "": the default.'
 };
