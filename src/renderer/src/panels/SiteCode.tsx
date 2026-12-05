@@ -164,6 +164,20 @@ function placeholderFor(field: IntegrationField, site: SiteDoc): string {
   }
 }
 
+/** The other settings a value pasted into one names, where they differ from what `current` gives for them. */
+const filledBy = (field: IntegrationField, value: string, current: (key: string) => string): Array<[string, string]> => Object.entries(field.fills?.(value) ?? {}).filter(([key, v]) => current(key) !== v);
+
+/** Why what is typed for a setting cannot be used: its own problem, or that of another setting it names. */
+function typedProblem({ fields }: Integration, field: IntegrationField, value: string): string | null {
+  const own = integrationFieldProblem(field, value);
+  if (own) return own;
+  for (const [key, v] of Object.entries(field.fills?.(value) ?? {})) {
+    const problem = integrationFieldProblem(fields.find((f) => f.key === key)!, v);
+    if (problem) return problem;
+  }
+  return null;
+}
+
 /** The settings typed in an integration's Add form, as the operation takes them: what is typed, kept as its setting keeps it. */
 const typedSettings = ({ fields }: Integration, typed: Record<string, string>) => Object.fromEntries(fields.map((f) => [f.key, f.text(typed[f.key] ?? '')]));
 
@@ -212,6 +226,12 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
         const otherProblem = on && !working && !broken ? integrationProblem(site, id) : null;
         const add = async (e: FormEvent) => {
           e.preventDefault();
+          // An address typed rather than pasted names another setting too: it is shown there before anything is saved.
+          const named = fields.flatMap((f) => filledBy(f, typed[f.key] ?? '', (key) => fields.find((other) => other.key === key)!.text(typed[key] ?? '')).length ? [f] : []);
+          if (named.length) {
+            setAddProblem(null);
+            return setTyped((t) => Object.fromEntries([...Object.entries(t), ...named.flatMap((f) => [[f.key, f.text(t[f.key])], ...Object.entries(f.fills!(t[f.key])!)])]));
+          }
           for (const field of fields) {
             const p = integrationFieldProblem(field, typed[field.key] ?? '');
             if (p) return setAddProblem({ key: field.key, message: p });
@@ -258,17 +278,25 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
                     <DraftInput
                       id={`integration-${id}-${field.key}`}
                       className="input site-code-id"
-                      limit={field.max}
+                      // An address is cut down to what is kept before its length counts (its check).
+                      limit={field.takesAddress ? undefined : field.max}
                       quietCount
                       spellCheck={false}
                       value={value}
                       placeholder={placeholderFor(field, site)}
                       check={(v) => {
-                        const p = integrationFieldProblem(field, v);
+                        const p = typedProblem(integration, field, v);
                         return p ? { message: p } : null;
                       }}
                       onProblem={(p) => setProblems((all) => ({ ...all, [`${id}.${field.key}`]: p }))}
-                      onCommit={(v) => ((typeof stored === 'string' ? field.text(v) === value : stored === undefined && field.text(v) === '') ? undefined : onChange({ integrations: { [id]: { [field.key]: field.text(v) } } }))}
+                      onCommit={(v) => {
+                        const same = typeof stored === 'string' ? field.text(v) === value : stored === undefined && field.text(v) === '';
+                        // What a pasted address names is saved with it in one change, even where it matches what was there:
+                        // the two go together, so one changed meanwhile (by the AI) is noticed.
+                        if (same && !filledBy(field, v, (key) => String(own?.[key] ?? '')).length) return undefined;
+                        const others = Object.entries(field.fills?.(v) ?? {});
+                        return onChange({ integrations: { [id]: Object.fromEntries([[field.key, field.text(v)], ...others]) } });
+                      }}
                     />
                   </Field>
                 );
@@ -282,14 +310,16 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
                       className="input site-code-id"
                       value={typed[field.key] ?? ''}
                       readOnly={saving}
-                      maxLength={field.max}
+                      maxLength={field.takesAddress ? undefined : field.max}
                       placeholder={placeholderFor(field, site)}
                       spellCheck={false}
                       autoComplete="off"
                       autoFocus={i === 0}
                       onChange={(e) => {
                         const v = e.target.value;
-                        setTyped((t) => ({ ...t, [field.key]: v }));
+                        // Pasted or dropped, an address that names other settings fills them in at once.
+                        const fills = (e.nativeEvent as InputEvent).inputType?.startsWith('insertFrom') ? field.fills?.(v) : null;
+                        setTyped((t) => ({ ...t, [field.key]: fills ? field.text(v) : v, ...fills }));
                         setAddProblem(null);
                       }}
                     />
