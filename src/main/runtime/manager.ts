@@ -103,7 +103,8 @@ const toolsMarker = (dir: string) => join(dir, '.siteorigin', 'cache', 'deps.jso
 /**
  * Whether `dir`'s website tools are set up for its package files as they are now. The app's marker says so at once; one
  * lost or out of date (a cloud drive renamed or emptied `.siteorigin/cache`, #3434) leaves it to npm's own record of a
- * whole install (installedForLock), so tools that are in place are never installed again for want of the marker.
+ * whole install (installedForLock), as the app noted it in node_modules, so tools that are in place are never installed
+ * again for want of the marker.
  */
 export async function dependenciesReady(dir: string): Promise<boolean> {
   if (!existsSync(join(dir, 'node_modules', '@sveltejs', 'kit', 'package.json'))) return false;
@@ -126,7 +127,9 @@ export async function dependenciesReady(dir: string): Promise<boolean> {
   // Looked at for the cloud first: reading a file left in the cloud only would download it.
   if (await toolsInCloud(dir)) return false;
   const looking = perf.span('tools.recordCheck');
-  const installed = await installedForLock(npmDir(), dir).catch(() => false);
+  // npm's record counts only as the app noted it once an install it ran had finished (notedRecord): npm also writes it
+  // on a run that writes only a lock, and once a repair in place ends, which the app may not have seen through.
+  const installed = (await notedRecord(dir)) !== null && (await installedForLock(npmDir(), dir).catch(() => false));
   looking({ installed });
   trace('preview', installed ? 'website tools found set up by npm\'s own record, with no marker for their package files' : 'website tools have no marker for their package files, and npm\'s record does not show them set up');
   return installed;
@@ -272,6 +275,17 @@ const recordNote = (dir: string) => join(dir, 'node_modules', '.siteorigin-tools
 /** npm's record in `dir`, as text, or null when there is none. */
 const readRecord = (dir: string) => fs.readFile(npmRecord(dir), 'utf8').catch(() => null);
 
+/** npm's record in `dir` while it is still the one the app noted once an install it ran had finished, else null. */
+async function notedRecord(dir: string): Promise<string | null> {
+  const [record, note] = await Promise.all([readRecord(dir), fs.readFile(recordNote(dir), 'utf8').catch(() => null)]);
+  return record !== null && field(parsed(note), 'record') === sha(record) ? record : null;
+}
+
+/** The app's note of npm's `record` of an install it ran, read as the install ended: rewritten since, it never matches. */
+async function noteRecord(dir: string, record: string | null): Promise<void> {
+  if (record !== null && (await ownModules(dir))) await fs.writeFile(recordNote(dir), JSON.stringify({ record: sha(record) }));
+}
+
 /** `dir`'s node_modules, there as a folder of its own (npm installs into no other). */
 const ownModules = async (dir: string) => (await fs.lstat(join(dir, 'node_modules')).catch(() => null))?.isDirectory() === true;
 
@@ -331,8 +345,8 @@ const lockEntries = (lock: unknown): LockEntries | null => {
  * - when that record shows a package installed at the version the lock names but not the lock's own (samePackage: other
  *   bytes or patches, or for one with no digest another source; a local tarball packed again, another commit of a Git
  *   dependency): npm compares what is installed with the lock by version, and would keep it;
- * - when a package npm removes or replaces has a command of the same name as one it keeps: npm removes the command,
- *   and links again only those of the packages it installs;
+ * - when a package npm removes, replaces or adds has a command of the same name as one it keeps: npm would leave the
+ *   command unlinked, or refuse to link it;
  * - when anything in node_modules, or in a scope's folder there, is a link (a scope's folder, `.bin`, a package linked
  *   from elsewhere): npm reads what is in the folder it links to as installed, and would remove what it removes there;
  * - in a project of workspaces, whose own node_modules `npm ci` clears too.
@@ -343,8 +357,8 @@ async function keepable(dir: string): Promise<boolean> {
   if (!(await ownModules(dir)) || !(await there(npmRecord(dir))) || !(await there(recordNote(dir)))) return false;
   if (await cloudFiles().cloudOnly(modules)) return false;
   const read = (path: string) => fs.readFile(path, 'utf8').catch(() => null);
-  const [record, note, pkg, lock] = await Promise.all([readRecord(dir), read(recordNote(dir)), read(join(dir, 'package.json')), read(join(dir, 'package-lock.json'))]);
-  if (record === null || field(parsed(note), 'record') !== sha(record) || field(parsed(pkg), 'workspaces') !== undefined) return false;
+  const [record, pkg, lock] = await Promise.all([notedRecord(dir), read(join(dir, 'package.json')), read(join(dir, 'package-lock.json'))]);
+  if (record === null || field(parsed(pkg), 'workspaces') !== undefined) return false;
   const installed = lockEntries(parsed(record));
   if (!installed) return false;
   const wanted = lockEntries(parsed(lock)) ?? {};
@@ -359,8 +373,10 @@ async function keepable(dir: string): Promise<boolean> {
     const bin = field(entry, 'bin');
     return bin && typeof bin === 'object' ? Object.keys(bin) : [];
   };
-  const going = new Set(Object.entries(installed).flatMap(([at, had]) => (kept.has(at) ? [] : commands(had))));
-  if ([...kept].some((at) => commands(wanted[at]).some((name) => going.has(name)))) return false;
+  // Linked by a package npm removes, replaces or adds: npm unlinks a command it removes and links again only those of
+  // the packages it installs, and refuses to link one over another package's.
+  const changing = new Set([...Object.entries(installed), ...Object.entries(wanted)].flatMap(([at, entry]) => (kept.has(at) || at === '' ? [] : commands(entry))));
+  if ([...kept].some((at) => commands(wanted[at]).some((name) => changing.has(name)))) return false;
   const entries = await fs.readdir(modules, { withFileTypes: true }).catch(() => null);
   if (entries === null || entries.some((e) => e.isSymbolicLink())) return false;
   for (const scope of entries.filter((e) => e.isDirectory() && e.name.startsWith('@'))) {
@@ -509,7 +525,7 @@ async function markTools(dir: string, stillMine: () => Promise<void>, hash: stri
  */
 async function writeMarker(dir: string, hash: string, record: string | null): Promise<void> {
   const local = await cloudFiles().keepLocal(join(dir, 'node_modules'));
-  if (record !== null && (await ownModules(dir))) await fs.writeFile(recordNote(dir), JSON.stringify({ record: sha(record) }));
+  await noteRecord(dir, record);
   await fs.mkdir(join(dir, '.siteorigin', 'cache'), { recursive: true });
   await fs.writeFile(toolsMarker(dir), JSON.stringify({ lockHash: hash, preparedAt: new Date().toISOString(), ...(local ? { local } : {}) }));
 }
@@ -637,6 +653,8 @@ export function stageDependencies(dir: string, files: PackageFiles, signal?: Abo
     warmer = startWarmer(abort.signal);
     try {
       await installTools(cwd, onLine, abort.signal, ownership(abort.signal, async () => true));
+      // Noted as the install ended, so the record moves in with the tools as one the app saw finish (#3434).
+      await noteRecord(cwd, await readRecord(cwd));
       // What there is to load is read while it is all still here; the tools move in once installed, loaded or not.
       warmer?.load(cwd, await nativeModules(cwd));
       return true;

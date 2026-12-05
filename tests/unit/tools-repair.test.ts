@@ -258,6 +258,8 @@ describe('website tools set up again at open', () => {
     const helper = (file: string) => JSON.parse(readFileSync(file, 'utf8')).packages['node_modules/helper'];
     expect(helper(record())).toMatchObject({ version: '1.0.0', resolved: expect.stringContaining('repacked'), integrity: helper(join(project, 'package-lock.json')).integrity });
     expect(readFileSync(at('helper/index.js'), 'utf8')).not.toContain('repacked');
+    // Nor is the record taken for the tools being set up, with the marker out of date for the new lock (#3434).
+    expect(await dependenciesReady(project)).toBe(false);
 
     await repair();
     expect(await dependenciesReady(project)).toBe(true);
@@ -331,6 +333,19 @@ describe('website tools set up again at open', () => {
     await repair();
     expect(await dependenciesReady(project)).toBe(true);
     expect(readFileSync(at('.bin/shared-cli'), 'utf8')).toContain(owner === 'cli-a' ? 'cli-b' : 'cli-a');
+    expect(inode('native-tool/binding.node')).not.toBe(binding);
+  });
+
+  it('set up from nothing tools that would gain a command of the same name as one they keep', async () => {
+    const cli = (name: string) => pack(name, '1.0.0', { 'cli.js': `#!/usr/bin/env node\n// ${name}\n` }, { bin: { 'shared-cli': 'cli.js' } });
+    const before = await setUp({ ...tools(), 'cli-a': cli('cli-a') });
+    const binding = hold('native-tool/binding.node');
+    // npm in place would refuse to link the new package's command over the kept one's (EEXIST).
+    writePackageFiles({ ...before, 'cli-b': cli('cli-b') });
+
+    await repair();
+    expect(await dependenciesReady(project)).toBe(true);
+    expect(existsSync(at('.bin/shared-cli'))).toBe(true);
     expect(inode('native-tool/binding.node')).not.toBe(binding);
   });
 

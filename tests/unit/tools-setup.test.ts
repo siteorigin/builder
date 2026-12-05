@@ -548,6 +548,19 @@ describe('a development build, with no tools shipped', () => {
       expect(commands()).toEqual([['ci', '--dry-run=true']]);
     });
 
+    it('are never found set up by npm’s record when a repair in place stops once npm has finished', async () => {
+      rmSync(marker());
+      let asked = 0;
+      // Asked before each of three removals, before npm installs, then before the tools are marked: taken over there.
+      const done = prepareDependencies(project, () => undefined, undefined, async () => ++asked <= 4);
+      await expect(done).rejects.toThrow('Canceled');
+      expect(commands()).toEqual(inPlace);
+      // npm wrote its record as it ended, but the app never noted it: what an install in place leaves is not trusted.
+      expect(existsSync(record())).toBe(true);
+      expect(existsSync(marker())).toBe(false);
+      expect(await dependenciesReady(project)).toBe(false);
+    });
+
     it('remove nothing more of what marks the tools once the project stops being this app’s', async () => {
       const note = join(project, 'node_modules', '.siteorigin-tools.json');
       let asked = 0;
@@ -1076,8 +1089,10 @@ describe('a new project’s tools, installed beside it while it is made', () => 
 
     it('between moving the tools in and marking them: the whole install moved in is found set up, with nothing installed (#3434)', async () => {
       const writes = fsp.writeFile.bind(fsp);
+      // Stopped as the tools moved in: nothing of the project's marks them, but npm's record and the app's note of it,
+      // written as the install ended, moved in with them.
       vi.spyOn(fsp, 'writeFile').mockImplementation(async (path, ...rest) => {
-        if (String(path).endsWith('deps.json')) throw new Error('The app stopped.');
+        if (String(path).startsWith(project) && /(deps|\.siteorigin-tools)\.json$/.test(String(path))) throw new Error('The app stopped.');
         return writes(path, ...rest);
       });
       await expect(stage().adopt(() => undefined, owner())).rejects.toThrow('The app stopped.');
