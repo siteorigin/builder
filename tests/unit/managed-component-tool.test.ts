@@ -693,10 +693,11 @@ describe('upsert_managed_component: building in one call (#359)', () => {
     // The author opened it in a new tab and marked it paid, in the Inspector.
     // The session holds its project frozen: a hand edit is a changed copy put in its place.
     const changed = structuredClone(s.state);
-    changed.components[id].tree!.nodes.cta = { ...changed.components[id].tree!.nodes.cta, link: { type: 'url', target: 'https://shop.example/', newTab: true, rel: ['sponsored'] } } as never;
+    // Its clicks are counted too (#3614).
+    changed.components[id].tree!.nodes.cta = { ...changed.components[id].tree!.nodes.cta, link: { type: 'url', target: 'https://shop.example/', newTab: true, rel: ['sponsored'], count: { event: 'Shop' } } } as never;
     s.state = changed;
     expect((await call(pricing({ definitionId: id, nodes: args.nodes }))).ok).toBe(true);
-    expect(s.state.components[id].tree!.nodes.cta).toMatchObject({ link: { type: 'url', target: 'https://shop.example/', newTab: true, rel: ['sponsored'] } });
+    expect(s.state.components[id].tree!.nodes.cta).toMatchObject({ link: { type: 'url', target: 'https://shop.example/', newTab: true, rel: ['sponsored'], count: { event: 'Shop' } } });
     // Somewhere else, it is a new link.
     const moved = args.nodes.map((n) => ((n as { id: string }).id === 'cta' ? { ...n, link: 'https://other.example/' } : n));
     expect((await call(pricing({ definitionId: id, nodes: moved }))).ok).toBe(true);

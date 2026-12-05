@@ -277,6 +277,16 @@ describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
     ]);
   });
 
+  it('sends back which links have their clicks counted, and under what name, when the words beside them change (#3614)', async () => {
+    await frame.evaluate(`document.querySelector('[data-so-node="r"]').innerHTML = ${JSON.stringify('<p>Read <a href="https://shop.example/" class="so-link" data-so-event="Shop visit">the shop</a>, <a href="https://cite.example/" class="so-link" data-so-event=""><strong>the</strong> <em>source</em></a> and <a href="https://cite.example/" class="so-link">this</a> today.</p>')}`);
+    await editAt('r', 'today');
+    await page.keyboard.type('tonight');
+    const cited = { type: 'url', target: 'https://cite.example/', count: {} };
+    expect(await commit()).toEqual([
+      p('Read ', { text: 'the shop', link: { type: 'url', target: 'https://shop.example/', count: { event: 'Shop visit' } } }, ', ', { text: 'the', strong: true, link: cited }, { text: ' ', link: cited }, { text: 'source', em: true, link: cited }, ' and ', { text: 'this', link: { type: 'url', target: 'https://cite.example/' } }, ' tonight.')
+    ]);
+  });
+
   describe('pasting', () => {
     const COPIED = '<meta charset="utf-8"><p>See <b>our studio</b> or <a href="https://example.com/shop" target="_blank">the shop</a>.</p><ul><li>One</li><li>Two</li></ul>';
 

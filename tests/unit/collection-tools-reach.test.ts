@@ -157,7 +157,10 @@ describe('link fields with every option a link has', () => {
       [{ link: 'entry:en_spring?mode=briefing', newTab: true }, { type: 'entry', target: 'en_spring', query: '?mode=briefing', newTab: true }, { link: 'entry:en_spring?mode=briefing', newTab: true }],
       [{ link: 'collection:posts', newTab: true }, { type: 'collection', target: 'posts', newTab: true }, { link: 'collection:posts', newTab: true }],
       [{ link: 'https://example.org/plain' }, { type: 'url', target: 'https://example.org/plain' }, 'https://example.org/plain'],
-      [{ link: 'https://example.org/paid', rel: ['sponsored'] }, { type: 'url', target: 'https://example.org/paid', rel: ['sponsored'] }, { link: 'https://example.org/paid', rel: ['sponsored'] }]
+      [{ link: 'https://example.org/paid', rel: ['sponsored'] }, { type: 'url', target: 'https://example.org/paid', rel: ['sponsored'] }, { link: 'https://example.org/paid', rel: ['sponsored'] }],
+      // Each click counted in the site's analytics (#3614), under a name or the link's own words.
+      [{ link: 'https://example.org/book', newTab: true, count: { event: '  Book   a call ' } }, { type: 'url', target: 'https://example.org/book', newTab: true, count: { event: 'Book a call' } }, { link: 'https://example.org/book', newTab: true, count: { event: 'Book a call' } }],
+      [{ link: 'document:a_menu', count: {} }, { type: 'document', target: 'a_menu', count: {} }, { link: 'document:a_menu', count: {} }]
     ];
     for (const [sent, stored, shown] of cases) {
       const { h, now } = host(site());
@@ -196,6 +199,9 @@ describe('link fields with every option a link has', () => {
     await bad({ link: 'document:a_nothing' }, /not in the library/);
     await bad({ link: 'document:a_menu', rel: ['nofollow'] }, /only a web address/);
     await bad({ link: '   ', newTab: true }, /send an address/);
+    await bad({ link: 'mailto:ana@example.org', count: {} }, /clicks counted/);
+    await bad({ link: 'https://example.org/', count: { event: 'x'.repeat(51) } }, /count|event|50/);
+    await bad({ link: 'https://example.org/', count: { name: 'Book' } }, /count|name/);
     const asRole = await tool(h, 'upsert_collection_entry', { collectionId: 'team', entryId: 'en_member01', values: [{ field: 'role', value: { link: 'https://example.org/' } }] });
     expect(asRole.content.error?.message).toMatch(/“role” is a string field/);
     expect(now()).toBe(before);
