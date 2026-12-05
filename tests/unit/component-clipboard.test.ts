@@ -6,7 +6,7 @@ import type { ElementRef, InstanceNode, OwnerRef } from '@shared/types';
 import type { ComponentCopy } from '@shared/api';
 import type { ProjectSnapshot, SavedInsertPlace } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
-import { listThemes } from '@catalogue/index';
+import { getTheme, listThemes } from '@catalogue/index';
 import { ProjectSession } from '../../src/main/project/session';
 import { AppClipboard, componentCopy } from '../../src/main/app-clipboard';
 
@@ -540,6 +540,96 @@ describe('a component pasted into another project (#3475)', () => {
     expect(clipboard.pasteCopy()).toBe(true);
     await vi.waitFor(() => expect(bridge.project.pasteComponent).toHaveBeenCalledTimes(1));
     expect(vi.mocked(bridge.project.pasteComponent).mock.calls[0][0]).toBe(first.id);
+  });
+});
+
+describe('copying from the Components tab (#3473)', () => {
+  const projectOwned = () => Object.values(session.state.components).filter((d) => d.owner === 'project').length;
+
+  it('pastes a theme block the site hasn’t installed by installing the theme’s original with its placement, as one step', async () => {
+    const listed = getTheme(session.state.site.themeId).components.find((c) => c.category !== 'shell' && c.insertAs === 'element' && !Object.hasOwn(session.state.components, c.id))!;
+    expect(listed).toBeTruthy();
+    const own = projectOwned();
+    await copyComponent(listed.id, listed.name);
+    expect(app.get()).toMatchObject({ kind: 'component', definitionId: listed.id, role: 'element', theme: { componentId: listed.componentId } });
+    actions.selectPage(contactId());
+    const n = entries();
+    expect(clipboard.pasteCopy()).toBe(true);
+    await vi.waitFor(() => expect(placementsOf(listed.id, contactId())).toHaveLength(1));
+    await pending;
+    // Installed as the theme's own, with its record of the theme's version, and no component of the project's own.
+    expect(session.state.components[listed.id].owner).toBe('theme');
+    expect(session.state.themeLock.components[listed.id]?.componentId).toBe(listed.componentId);
+    expect(projectOwned()).toBe(own);
+    expect(entries()).toBe(n + 1);
+    await vi.waitFor(() => expect(getState().selection?.owner).toEqual(contact()));
+    // One Undo takes back the placement and the install together.
+    await bridge.project.undo();
+    expect(placementsOf(listed.id, contactId())).toHaveLength(0);
+    expect(Object.hasOwn(session.state.components, listed.id)).toBe(false);
+  });
+
+  it('pastes the theme’s original beside a selected placement of the author’s own version of it, never another copy', async () => {
+    const gallery = session.state.components[nodeOf(homeId(), sectionOf('media.gallery')).definitionId];
+    const made = await bridge.project.apply({ operations: [{ type: 'component.duplicate', definitionId: gallery.id, name: 'My gallery' }] }, { label: 'Duplicate' });
+    expect(made.ok).toBe(true);
+    const mine = made.results![0].definitionId as string;
+    const placed = await bridge.project.apply({ operations: [{ type: 'node.insert', owner: contact(), parentId: null, index: 0, definitionId: mine }] }, { label: 'Place it' });
+    const version = placed.results![0].nodeId as string;
+    const definitionsBefore = definitions();
+    await copyComponent(gallery.id, gallery.name);
+    actions.selectPage(contactId());
+    setState({ selection: ref(contact(), version) });
+    const n = entries();
+    expect(clipboard.pasteCopy()).toBe(true);
+    await vi.waitFor(() => expect(placementsOf(gallery.id, contactId())).toHaveLength(1));
+    await pending;
+    // Right after the author's version, as the original it is: the same theme definition, and nothing new defined.
+    expect(roots(contactId())[0]).toBe(version);
+    expect(nodeOf(contactId(), roots(contactId())[1]).definitionId).toBe(gallery.id);
+    expect(definitions()).toEqual(definitionsBefore);
+    expect(entries()).toBe(n + 1);
+    await bridge.project.undo();
+    expect(placementsOf(gallery.id, contactId())).toHaveLength(0);
+    expect(roots(contactId())[0]).toBe(version);
+  });
+
+  it('pastes a theme block beside a selected version of it that takes content, never into that version’s slot', async () => {
+    const callout = getTheme(session.state.site.themeId).components.find((c) => c.componentId === 'block.callout')!;
+    const made = await bridge.project.apply({ operations: [{ type: 'component.duplicate', definitionId: callout.id, name: 'My callout' }] }, { label: 'Duplicate' });
+    expect(made.ok).toBe(true);
+    const mine = made.results![0].definitionId as string;
+    // The author's version (an editable copy of the theme's code) takes content of its own, in a slot.
+    const slotted = await bridge.project.apply({ operations: [{ type: 'component.setSlot', definitionId: mine, slot: 'extra', label: 'Extra' }] }, { label: 'Add a slot' });
+    expect(slotted.ok, JSON.stringify(slotted)).toBe(true);
+    const section = await bridge.project.apply({ operations: [{ type: 'node.insert', owner: contact(), parentId: null, index: 0, componentId: 'layout.section' }] }, { label: 'Add section' });
+    const sectionId = section.results![0].nodeId as string;
+    const placed = await bridge.project.apply({ operations: [{ type: 'node.insert', owner: contact(), parentId: sectionId, slot: 'content', definitionId: mine }] }, { label: 'Place it' });
+    const version = placed.results![0].nodeId as string;
+    const own = projectOwned();
+    await copyComponent(callout.id, callout.name);
+    actions.selectPage(contactId());
+    setState({ selection: ref(contact(), version) });
+    expect(clipboard.pasteCopy()).toBe(true);
+    await vi.waitFor(() => expect(placementsOf(callout.id, contactId())).toHaveLength(1));
+    // In the section's content, right after the author's version, and nothing in that version's own slot.
+    const content = nodeOf(contactId(), sectionId).slots!.content;
+    expect(content.slice(content.indexOf(version), content.indexOf(version) + 2)).toEqual([version, placementsOf(callout.id, contactId())[0].id]);
+    expect(nodeOf(contactId(), version).slots?.extra ?? []).toEqual([]);
+    expect(projectOwned()).toBe(own);
+  });
+
+  it('pastes the original once the project no longer has it installed, from the theme it ships with', async () => {
+    const gallery = session.state.components[nodeOf(homeId(), sectionOf('media.gallery')).definitionId];
+    await copyComponent(gallery.id, gallery.name);
+    // Every placement of the original goes, and with it the original (the author switched them all to a version).
+    const r = await bridge.project.apply({ operations: [{ type: 'node.remove', owner: home(), nodeId: sectionOf('media.gallery') }, { type: 'component.remove', definitionId: gallery.id }] }, { label: 'Remove it' });
+    expect(r.ok).toBe(true);
+    expect(Object.hasOwn(session.state.components, gallery.id)).toBe(false);
+    actions.selectPage(contactId());
+    expect(clipboard.pasteCopy()).toBe(true);
+    await vi.waitFor(() => expect(placementsOf(gallery.id, contactId())).toHaveLength(1));
+    expect(session.state.components[gallery.id].owner).toBe('theme');
   });
 });
 

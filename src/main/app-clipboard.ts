@@ -91,7 +91,7 @@ export function componentCopy(state: ProjectState, dir: string, definitionId: st
 }
 
 /** Where a component of the site's theme the project hasn't installed comes from (#3473): the theme's own, as it ships now. */
-function catalogueOrigin(state: ProjectState, def: ComponentDefinition, componentId: string): { origin: ThemeOrigin } {
+function catalogueOrigin(state: ProjectState, def: ComponentDefinition, componentId: string): { origin: ThemeOrigin; stays?: string } {
   const packId = state.site.themeId;
   const pack = findTheme(packId);
   return { origin: { packId, packName: pack?.name ?? packId, componentId, version: pack?.version ?? '', hash: definitionHash(def) } };

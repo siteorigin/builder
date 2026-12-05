@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HeldCopy } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
+import { getTheme } from '@catalogue/index';
 import { AppClipboard, componentCopy } from '../../src/main/app-clipboard';
 import { definitionHash } from '@shared/definition-hash';
 
@@ -103,6 +104,15 @@ describe('a component as the app’s clipboard holds it', () => {
     delete changed.themeLock.components[gallery.id];
     gallery.description = placed('media.gallery').description;
     expect(componentCopy(changed, '/sites/studio', gallery.id)).toMatchObject({ ok: true, copy: { stays: expect.stringMatching(/changed outside/) } });
+  });
+
+  it('copies one of the site’s theme the project hasn’t installed, as the theme ships it (#3473)', () => {
+    const listed = getTheme(state.site.themeId).components.find((c) => c.category !== 'shell' && c.insertAs === 'element' && !Object.hasOwn(state.components, c.id))!;
+    expect(listed).toBeTruthy();
+    const r = componentCopy(state, '/sites/studio', listed.id);
+    expect(r).toMatchObject({ ok: true, copy: { definitionId: listed.id, label: listed.name, role: 'element', theme: { packId: state.site.themeId, componentId: listed.componentId, version: getTheme(state.site.themeId).version, hash: definitionHash(listed) } } });
+    // The theme's original, which travels: nothing says it stays.
+    expect(r.ok && r.copy.stays).toBeUndefined();
   });
 
   it('refuses one the project does not have, and the shared header and footer', () => {
