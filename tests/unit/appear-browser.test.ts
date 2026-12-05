@@ -465,10 +465,14 @@ describe.each(ENGINES)('entrances in %s', { timeout: 20_000 }, (name, engine) =>
     expect(inheritedBody.match(/<section\b[^>]*data-appear="fade"/g)?.length).toBeGreaterThanOrEqual(3);
     expect(inheritedBody).not.toMatch(/data-appear="(?!fade")/);
     expect(inheritedCss).toContain(':root { --so-appear-duration: 400ms; --so-appear-step: 60ms; }');
-    // The duration each entrance starts with, read as it starts, before it ends and lets go.
-    const before = `window.__durations = [];
-      document.addEventListener('animationstart', (e) => { if (e.animationName === 'so-appear-fade') window.__durations.push(getComputedStyle(e.target).animationDuration); }, true);
-      { const all = document.querySelectorAll('[data-appear]'); all[0].id = 'first'; all[all.length - 1].id = 'inherited'; }`;
+    // The last section's own fade, read as it starts and as it ends: other sections may come in on the way down.
+    // Listened for before the observer starts, so each is heard before the observer lets go of the section.
+    const before = `{ const all = document.querySelectorAll('[data-appear]'); all[0].id = 'first'; all[all.length - 1].id = 'inherited'; }
+      window.__fade = { start: null, end: null, cancelled: false };
+      const mine = (e) => e.target.id === 'inherited' && e.animationName === 'so-appear-fade';
+      document.addEventListener('animationstart', (e) => { if (mine(e)) window.__fade.start = getComputedStyle(e.target).animationDuration; }, true);
+      document.addEventListener('animationend', (e) => { if (mine(e)) window.__fade.end = e.elapsedTime; }, true);
+      document.addEventListener('animationcancel', (e) => { if (mine(e)) window.__fade.cancelled = true; }, true);`;
     const { page, close } = await open({ html: inheritedBody, styles: inheritedCss, before });
     try {
       // The first section is on screen from the start, and stays as it is; the last waits below the screen.
@@ -476,10 +480,13 @@ describe.each(ENGINES)('entrances in %s', { timeout: 20_000 }, (name, engine) =>
       const waiting = await read(page, '#inherited');
       expect(waiting.top).toBeGreaterThan(720);
       expect(waiting).toMatchObject({ state: 'waiting', opacity: '0' });
-      await page.evaluate(`${q('#inherited')}.scrollIntoView({ block: 'center' })`);
-      await page.waitForFunction(`${stateOf('#inherited')} === 'running' || window.__durations.length > 0`);
-      await page.waitForFunction(`${stateOf('#inherited')} === null`, undefined, { timeout: 5_000 });
-      expect(await page.evaluate<string[]>('window.__durations')).toContain('0.4s');
+      await page.evaluate(`${q('#inherited')}.scrollIntoView({ block: 'center', behavior: 'instant' })`);
+      await page.waitForFunction('window.__fade.end !== null || window.__fade.cancelled', undefined, { timeout: 5_000 });
+      const fade = await page.evaluate<{ start: string | null; end: number | null; cancelled: boolean }>('window.__fade');
+      // It played whole, at the brisk speed.
+      expect(fade).toMatchObject({ start: '0.4s', cancelled: false });
+      expect(fade.end).toBeCloseTo(0.4, 2);
+      await page.waitForFunction(`${stateOf('#inherited')} === null`);
       expect(await read(page, '#inherited')).toMatchObject({ state: null, opacity: '1', animation: 'none' });
     } finally {
       await close();

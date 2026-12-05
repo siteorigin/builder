@@ -286,14 +286,21 @@ describe('the site’s motion style in the generated site (#3497)', () => {
     expect(css).toContain('animation: so-appear-fade var(--so-appear-duration) cubic-bezier(0.22, 1, 0.36, 1) backwards;');
     for (let i = 1; i <= 4; i++) expect(css).toContain(`[data-appear-step="${i}"] { animation-delay: calc(var(--so-appear-step) * ${i}); }`);
     expect(css).not.toMatch(/\b0\.6s\b|animation-delay: \d/);
+    const TIMING = { brisk: [400, 60], standard: [600, 90], leisurely: [800, 120] } as const;
     for (const speed of ['brisk', 'standard', 'leisurely'] as const) {
-      expect(vars(apply(start, motion({ entrance: 'lift', speed }))), speed).toEqual([APPEAR_TIMING[speed].duration, APPEAR_TIMING[speed].step]);
+      expect(APPEAR_TIMING[speed], speed).toEqual({ duration: TIMING[speed][0], step: TIMING[speed][1] });
+      expect(vars(apply(start, motion({ entrance: 'lift', speed }))), speed).toEqual(TIMING[speed]);
       // A style that turns the site's entrance off still sets the speed of the ones sections choose.
-      expect(vars(apply(own, motion({ entrance: 'none', speed }))), speed).toEqual([APPEAR_TIMING[speed].duration, APPEAR_TIMING[speed].step]);
+      expect(vars(apply(own, motion({ entrance: 'none', speed }))), speed).toEqual(TIMING[speed]);
     }
-    expect(APPEAR_TIMING.standard).toEqual({ duration: 600, step: 90 });
-    expect(APPEAR_TIMING.brisk.duration).toBeLessThan(500);
-    expect(APPEAR_TIMING.leisurely.duration).toBe(800);
+    // There, the speed changes the site stylesheet and nothing else; at the standard speed, not even that.
+    const before = generateProject(own);
+    for (const speed of ['brisk', 'standard', 'leisurely'] as const) {
+      const after = generateProject(apply(own, motion({ entrance: 'none', speed })));
+      expect([...after.keys()].sort(), speed).toEqual([...before.keys()].sort());
+      const changed = [...before].filter(([path, text]) => after.get(path) !== text).map(([path]) => path);
+      expect(changed, speed).toEqual(speed === 'standard' ? [] : [`${STYLES_DIR}/site.css`]);
+    }
     // Nothing to play, no rules.
     expect(vars(apply(start, motion({ entrance: 'none', speed: 'brisk' })))).toBeUndefined();
   });
