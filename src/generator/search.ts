@@ -14,7 +14,7 @@
  * or hidden, by its own settings. Old addresses kept for renamed pages and posts
  * only send visitors on, so they are never results; a page found always links to where it is now.
  */
-import type { Collection, ComponentDefinition, EntryDoc, InstanceNode, LinkValue, NodeTree, PageDoc, ProjectState, ResponsiveStyles, TableValue } from '@shared/types';
+import type { Collection, ComponentDefinition, EntryDoc, GraphNode, InstanceNode, LinkValue, NodeTree, PageDoc, ProjectState, ResponsiveStyles, TableValue } from '@shared/types';
 import { isBinding, isEntryBinding, slotChildren } from '@shared/types';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { cellWords } from '@shared/table-cells';
@@ -25,6 +25,7 @@ import { siteEntries } from '@shared/collections';
 import { archiveWords, collectionIndexRoutes } from '@shared/archives';
 import { isDraftPage, publishedState, resolveLink } from './index';
 import { shippedOutline } from './shipped-outlines';
+import { publishesTable } from './table-content';
 import { rendersAsShipped } from '@engine/shipped-copy';
 import { siteMount } from '@shared/crawler-policy';
 import { publicUrl } from '@shared/public-url';
@@ -78,6 +79,15 @@ export function hiddenEverywhere(styles: ResponsiveStyles | undefined): boolean 
   if (SIZES.every((size) => styles[size]?.hidden === true)) return true;
   const baseCss = styles.base?.customCss;
   return styles.base?.hidden === true && !(typeof baseCss === 'string' && /display/i.test(baseCss)) && SIZES.every((size) => !touchesDisplay(styles[size]));
+}
+
+/**
+ * A placement of the theme's own code, as it ships, hidden whole at every size by its placement: its markup has one
+ * root with its slots inside, so what its slots show hides with it. Other code may render a slot outside its root.
+ */
+export function shippedCodeHidden(state: ProjectState, n: GraphNode): boolean {
+  const def = n.kind === 'instance' && Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
+  return n.kind === 'instance' && def?.kind === 'code' && def.owner === 'theme' && rendersAsShipped(def) && codePartsHidden(def, n, ['root']);
 }
 
 /**
@@ -172,7 +182,8 @@ function textOf(value: unknown, rich: boolean | undefined): string {
 /**
  * The words of Foundation's sections as the Markdown copies read them (generator/markdown.ts): through the designs
  * that stand for their markup (shipped-outlines.ts), which know the words the canvas cannot type over (a featured
- * card, both prices of a billing switch, a tab's name), and the cells of the theme's table and plan comparison. Like
+ * card, both prices of a billing switch, a tab's name), the cells of the theme's plan comparison, and every table a
+ * component shows in full (#3443, TableProp.published), whatever draws it. Like
  * the Markdown, it reads the panels a page ships while its state hides them (a tab not chosen yet), which visitors
  * reach, and leaves out what is hidden at every size: the page's own layers (`hidden`), and a section's parts its
  * placement hides.
@@ -204,7 +215,7 @@ function shownWords(state: ProjectState, tree: NodeTree, hidden: Set<string>, le
       if (o) outlines.add(o);
       return o;
     },
-    prune: (n, scope, reportId, def) => hidden.has(reportId) || (!!def?.tree && def.tree.nodes[n.id] === n && hiddenInDesignEverywhere(def, n.id, scope)),
+    prune: (n, scope, reportId, def) => hidden.has(reportId) || (!!def?.tree && def.tree.nodes[n.id] === n && hiddenInDesignEverywhere(def, n.id, scope)) || shippedCodeHidden(state, n),
     text: (n, scope, reportId, _inDef, def) => {
       if (def && outlines.has(def) && !left(n.text, scope, reportId, placementField(n.text, scope)?.prop)) add(outlined, reportId, [textOf(evaluate(n.text, scope), n.rich)]);
     },
@@ -216,8 +227,18 @@ function shownWords(state: ProjectState, tree: NodeTree, hidden: Set<string>, le
     },
     code: (def, values, reportId, _placement, n, scope, inDef) => {
       if (codePartsHidden(def, n, ['root'])) return;
+      const shipped = rendersAsShipped(def);
+      const dataTable = shipped && shippedCode(state, def) === 'data.table';
+      // Every table a component shows in full (#3443), whatever draws it; the theme's Data table is read below.
+      if (!dataTable) {
+        for (const key of Object.keys(def.properties)) {
+          if (!publishesTable(def, key)) continue;
+          const binding = Object.hasOwn(n.props, key) ? n.props[key] : undefined;
+          if (!left(binding, scope, reportId, inDef ? placementField(binding, scope)?.prop : key)) add(extras, reportId, tableWords(values[key]));
+        }
+      }
       // The theme's own table and comparison, as the app ships them: any other code's markup decides what it shows.
-      if (!rendersAsShipped(def)) return;
+      if (!shipped) return;
       const props = Object.fromEntries(
         Object.entries(values).filter(([key]) => {
           const binding = Object.hasOwn(n.props, key) ? n.props[key] : undefined;
@@ -231,7 +252,7 @@ function shownWords(state: ProjectState, tree: NodeTree, hidden: Set<string>, le
         const { heading, groups } = menuSection(def, props, n);
         // Before the words its canvas marks, which come in the items' own order: the page shows them by category.
         add(outlined, reportId, [props.eyebrow, heading, props.lead, ...groups.flatMap((g) => [g.label, ...g.items.flatMap((it) => [it.name, it.price, it.description, ...it.badges])]), props.note]);
-      } else if (shippedCode(state, def) === 'data.table') add(extras, reportId, tableWords(props.table));
+      } else if (dataTable) add(extras, reportId, tableWords(props.table));
     }
   });
   return { order, outline: (layer) => outlined.get(layer) ?? [], extra: (layer) => extras.get(layer) ?? [] };

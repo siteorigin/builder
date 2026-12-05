@@ -73,10 +73,12 @@ export function previewDocument(key: string, lang: string, dir: 'ltr' | 'rtl' = 
 /**
  * The module that starts a component preview: the site's tokens and base styles, the preview's component styles and
  * the site's Custom CSS, then the preview mounted on its own, then the bridge, which reports ready only once the component is on the page
- * (or failed to get there, with the reason). Form sends are held from the start, as on a page (issue #193).
+ * (or failed to get there, with the reason). Form sends are held from the start, as on a page (issue #193). A site
+ * stylesheet the preview has its own copy of (`own`: one made from an earlier revision, #3466) comes from that copy.
  */
-export function previewEntry(key: string, url: (rel: string) => string): string {
-  const styles = [...PREVIEW_PROJECT_STYLES.map((rel) => `/${rel}`), url(PREVIEW_COMPONENT_STYLES), `/${PREVIEW_SITE_STYLES}`];
+export function previewEntry(key: string, url: (rel: string) => string, own: (rel: string) => boolean = () => false): string {
+  const site = (rel: string) => (own(rel) ? url(rel) : `/${rel}`);
+  const styles = [...PREVIEW_PROJECT_STYLES.map(site), url(PREVIEW_COMPONENT_STYLES), site(PREVIEW_SITE_STYLES)];
   return `// SiteOrigin Builder's isolated component preview. Editor-only: never part of the website.
 ${styles.map((s) => `import ${JSON.stringify(s)};`).join('\n')}
 import { flushSync, mount } from 'svelte';
@@ -352,7 +354,7 @@ export function devPlugin(dir: string, count?: DevCount, marks?: PreviewMarks) {
       if (id === '\0' + VIRTUAL + '.js') return bridgeSource;
       if (id.startsWith('\0' + PREVIEW_ENTRY)) {
         const key = id.slice(PREVIEW_ENTRY.length + 1).replace(/\.js$/, '');
-        return PREVIEW_KEY.test(key) ? previewEntry(key, previewUrl(key)) : null;
+        return PREVIEW_KEY.test(key) ? previewEntry(key, previewUrl(key), (rel) => previewFile(key, rel) !== null) : null;
       }
       // A file of a prepared preview, which the preview server would otherwise never read from the editor's cache.
       // Its files never change under the same name, so a reload stamp still names the same file; anything derived

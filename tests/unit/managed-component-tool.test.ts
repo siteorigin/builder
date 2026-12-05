@@ -198,6 +198,27 @@ describe('upsert_managed_component: its schema (#359)', () => {
     expect(accepts(strict, { name: 'X', properties: { [OPEN_VALUE_KEY]: '[]' }, nodes: [{ kind: 'element', id: 'root' }] })).toBe(false);
   });
 
+  it("keeps a heading's word reveal and an image's settle entrance out of a focused model's schema, and says the scopes in fewer words", () => {
+    const design = (node: Record<string, unknown>) => ({ name: 'Intro', nodes: [{ kind: 'element', id: 'root', children: ['x'] }, { id: 'x', ...node }] });
+    const heading = design({ kind: 'text', tag: 'h2', text: 'Hello', appear: 'words' });
+    const photo = design({ kind: 'image', image: { assetId: 'a1', alt: 'A kitchen' }, appear: 'settle' });
+    const scoped = design({ kind: 'text', text: 'Hi', styles: [{ property: 'color', value: tok('color.text'), scope: 'cq-narrow' }] });
+    const full = toStrictSchema(managedComponentSchema());
+    const focused = toStrictSchema(managedComponentSchema(true));
+    for (const call of [heading, photo, scoped]) expect(accepts(full, call), JSON.stringify(call)).toBe(true);
+    expect(accepts(focused, heading)).toBe(false);
+    expect(accepts(focused, photo)).toBe(false);
+    // A container's entrance and the container scopes stay.
+    expect(accepts(focused, scoped)).toBe(true);
+    expect(accepts(focused, { name: 'Quiet', nodes: [{ kind: 'element', id: 'root', appear: 'fade' }] })).toBe(true);
+    // A large model keeps the whole account of the container scopes; a focused one the words its prompt uses.
+    expect(JSON.stringify(managedComponentSchema())).toContain('nearest query container');
+    const words = JSON.stringify(managedComponentSchema(true));
+    expect(words).not.toContain('nearest query container');
+    expect(words).toContain('the width of the column it sits in');
+    expect(estimateTokens(words)).toBeLessThan(estimateTokens(JSON.stringify(managedComponentSchema())));
+  });
+
   it('has the same, finite depth for a design of any depth: the nodes are a flat list that name their children', () => {
     const depthOf = (v: unknown): number => (v && typeof v === 'object' ? 1 + Math.max(0, ...Object.values(v as object).map(depthOf)) : 0);
     const strict = toStrictSchema(managedComponentSchema());

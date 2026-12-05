@@ -6,7 +6,7 @@ import type { Binding, Collection, CollectionDoc, ComponentDefinition, EntryDoc,
 import { propBindingSchema, propBindingValue } from '@shared/bindings';
 import { repeatProp, CONTAINER_SCOPES, TEXT_TAGS, conditionHolds, conditionRef, isBinding, isBindingRef, isComparison, isEntryBinding, isStateRef, slotChildren, slotFallback, stateInitial, type Condition } from '@shared/types';
 import { isRichBlock, isTextBlock, richTextToPlain, sameRichText, spanRuns, toRichText, type RichSpan, type RichText } from '@shared/richtext';
-import { cellSpans } from '@shared/table-cells';
+import { cellSpans, publishesTable } from '@shared/table-cells';
 import type { EditOperation } from '@shared/ops';
 import { slugify } from '@shared/routes';
 import { displayWinner, rangeDisplay } from '@shared/styles';
@@ -2140,8 +2140,9 @@ export function renderedContentKnown(state: ProjectState, tree: NodeTree): { con
         add('link', v, source, schema, at, custom, computed);
       };
       /**
-       * The theme's Table shows its table: each column's name, then each row's cells, each a line of rich text whose
-       * links are links. Each is the placement's own when its table is (directly, or handed on whole by a design).
+       * A table the component shows in full (publishesTable): each column's name, then each row's cells, each a line of
+       * rich text whose links are links. Each is the placement's own when its table is (directly, or handed on whole by
+       * a design).
        */
       const table = (key: string, field: PlacementField | undefined) => {
         const v = props[key];
@@ -2163,7 +2164,7 @@ export function renderedContentKnown(state: ProjectState, tree: NodeTree): { con
       };
       for (const [key, schema] of Object.entries(def.properties)) {
         const field = fieldOf(key);
-        if (schema.type === 'table' && which === 'data.table' && key === 'table') {
+        if (publishesTable(def, key)) {
           table(key, field);
           continue;
         }
@@ -2223,36 +2224,6 @@ export function renderedContentKnown(state: ProjectState, tree: NodeTree): { con
     if ((s?.kind === 'tableColumn' || s?.kind === 'tableCell') && guarded.has(JSON.stringify([c.nodeId, s.prop, null, null]))) c.custom = true;
   }
   return { content: out, known };
-}
-
-/** The theme's Table, or a copy of it made unique (which keeps its code). */
-function drawsTable(state: ProjectState, def: ComponentDefinition): boolean {
-  let d: ComponentDefinition | undefined = def;
-  for (let guard = 0; d && d.owner !== 'theme' && d.kind === 'code' && d.provenance?.forkedFrom && guard < 20; guard++) d = Object.hasOwn(state.components, d.provenance.forkedFrom) ? state.components[d.provenance.forkedFrom] : undefined;
-  return !!d && shippedCode(state, d) === 'data.table';
-}
-
-/**
- * The tables a page or shell tree renders, each once, by the placement's own table property that holds it: the theme's
- * Table (or a copy of it), whose markup shows its table, placed in the tree or handed a placement's table by the design
- * it is placed in. Any other code's markup decides what it shows of a table it is given.
- */
-export function renderedTables(state: ProjectState, tree: NodeTree): Array<{ nodeId: string; prop: string }> {
-  const out: Array<{ nodeId: string; prop: string }> = [];
-  const seen = new Set<string>();
-  walkRendered(state, tree, {
-    code: (def, _props, reportId, _placement, n, scope, inDef) => {
-      if (!drawsTable(state, def)) return;
-      for (const [key, schema] of Object.entries(def.properties)) {
-        if (schema.type !== 'table') continue;
-        const field = inDef ? placementField(n.props[key], scope) : { prop: key };
-        if (!field || field.itemId !== undefined || field.field !== undefined) continue;
-        const k = JSON.stringify([reportId, field.prop]);
-        if (!seen.has(k)) (seen.add(k), out.push({ nodeId: reportId, prop: field.prop }));
-      }
-    }
-  });
-  return out;
 }
 
 /**
@@ -3260,6 +3231,8 @@ interface RenderedLink {
   hidden?: boolean;
   /** The label is not the words visitors see on the link: an element's name, or a field's name, stands in for them. */
   unnamed?: boolean;
+  /** In a cell of a table its component shows in full, named by the cell's own words. */
+  inTable?: boolean;
 }
 
 const isLinkValue = (v: unknown): v is LinkValue => !!v && typeof v === 'object' && typeof (v as LinkValue).type === 'string' && 'target' in (v as object);
@@ -3295,14 +3268,14 @@ function tableLinks(v: unknown): Array<{ span: RichSpan; rowId: string; columnId
   return out;
 }
 
-function codeLinks(def: ComponentDefinition, props: Record<string, unknown>, reportId: string, placement: string, out: RenderedLink[], which?: string) {
+function codeLinks(def: ComponentDefinition, props: Record<string, unknown>, reportId: string, placement: string, out: RenderedLink[], which?: string, tableAt: (key: string) => string = (key) => `${placement}:${key}`) {
   const take = (schemas: Record<string, PropSchema>, values: Record<string, unknown>, key: string, fallback: { text: string; shown: boolean }, at: string, inObject = false) => {
     const schema = schemas[key];
     // A list item without the field shows the field's default, as the site does.
     const v = Object.hasOwn(values, key) ? values[key] : (schema as { default?: unknown } | undefined)?.default;
     if (codeTakesBlocks(schema)) richLinks(v).forEach((sp, i) => out.push({ link: sp.link!, label: sp.text.trim(), reportId, key: `${at}:${i}`, inText: true }));
-    // The theme's Table shows its cells' links, each named by its words and changed in the cell's text.
-    if (schema?.type === 'table' && which === 'data.table' && key === 'table') tableLinks(v).forEach(({ span, rowId, columnId }, i) => out.push({ link: span.link!, label: span.text.trim(), reportId, key: `${at}:${rowId}:${columnId}:${i}`, inText: true }));
+    // A table shown in full shows its cells' links, each named by its words and changed in the cell's text.
+    if (schemas === def.properties && publishesTable(def, key)) tableLinks(v).forEach(({ span, rowId, columnId }, i) => out.push({ link: span.link!, label: span.text.trim(), reportId, key: `${tableAt(key)}:${rowId}:${columnId}:${i}`, inText: true, inTable: true }));
     if (schema?.type !== 'link' || !isLinkValue(v)) return;
     const labelKey = labelKeyFor(key);
     const paired = schemas[labelKey]?.type === 'string';
@@ -3356,12 +3329,18 @@ function renderedLinks(state: ProjectState, tree: NodeTree, everyState = false, 
       const link = evaluate(n.link, scope);
       if (isLinkValue(link)) out.push({ link, label: n.name ?? '', reportId, key: at(n, scope), inText: false, unnamed: true, ...hidden(scope) });
     },
-    code: (def, props, reportId, placement, _n, scope) => {
+    code: (def, props, reportId, placement, n, scope, inDef) => {
       const from = out.length;
-      codeLinks(def, props, reportId, placement, out, shippedCode(state, def));
+      // A table a design hands on whole is the placement's own: one link however many of the design's parts draw it.
+      const tableAt = (key: string) => {
+        const f = inDef ? placementField(n.props[key], scope) : undefined;
+        return f && f.itemId === undefined && f.field === undefined ? `table:${f.prop}` : `${placement}:${key}`;
+      };
+      codeLinks(def, props, reportId, placement, out, shippedCode(state, def), tableAt);
       if (scope.keptHidden) for (const l of out.slice(from)) l.hidden = true;
       // What the project's own code shows on a link is up to its markup: its settings are no proof of the words.
-      if (def.owner !== 'theme') for (const l of out.slice(from)) l.unnamed = true;
+      // A table it shows in full is the exception: its cells' words are what visitors read.
+      if (def.owner !== 'theme') for (const l of out.slice(from)) if (!l.inTable) l.unnamed = true;
     }
   });
   return out;
