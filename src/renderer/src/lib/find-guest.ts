@@ -1,6 +1,7 @@
 import type { CopyOnlyGrant } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
-import type { ProjectState } from '@shared/types';
+import type { ProjectState, RichText } from '@shared/types';
+import { isTextBlock } from '@shared/richtext';
 import type { GuestRole } from '@shared/live/limits';
 import { checkEditBatch } from '@shared/live/capabilities';
 import { copyBatchProblem } from './copy-only';
@@ -43,8 +44,12 @@ function fieldOperation(f: ContentField): EditOperation | null {
   const owner = f.owner;
   if (!s || owner.kind === 'site' || owner.kind === 'entry') return null;
   if (s.kind === 'node') return { type: 'node.setContent', owner, nodeId: f.nodeId, field: s.field, value: f.value } as EditOperation;
-  if (s.kind === 'tableColumn') return { type: 'instance.editTable', owner, nodeId: f.nodeId, prop: s.prop, action: 'renameColumn', columnId: s.columnId, value: '' } as EditOperation;
-  if (s.kind === 'tableCell') return { type: 'instance.editTable', owner, nodeId: f.nodeId, prop: s.prop, action: 'setCell', rowId: s.rowId, columnId: s.columnId, value: [] } as EditOperation;
+  if (s.kind === 'tableColumn') return { type: 'instance.editTable', owner, nodeId: f.nodeId, prop: s.prop, action: 'renameColumn', columnId: s.columnId, value: f.value } as EditOperation;
+  // A cell is one paragraph of spans, as planReplace sends it.
+  if (s.kind === 'tableCell') {
+    const [block] = Array.isArray(f.value) ? (f.value as RichText) : [];
+    return { type: 'instance.editTable', owner, nodeId: f.nodeId, prop: s.prop, action: 'setCell', rowId: s.rowId, columnId: s.columnId, value: block && isTextBlock(block) ? block.spans : [] } as EditOperation;
+  }
   if (!s.itemId || !s.field) return { type: 'instance.setProp', owner, nodeId: f.nodeId, prop: s.prop, ...(!s.itemId && s.field !== undefined ? { field: s.field } : {}), value: f.value } as EditOperation;
   return { type: 'instance.setProp', owner, nodeId: f.nodeId, prop: s.prop, itemId: s.itemId, value: { [s.field]: f.value } } as EditOperation;
 }

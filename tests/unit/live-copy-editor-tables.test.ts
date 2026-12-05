@@ -12,7 +12,7 @@ import { checkEditBatch } from '@shared/live/capabilities';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { copyEditableLookup, copyEditableProps, copyEditorBatchProblem } from '@engine/copy-editor';
-import { copyBatchProblem, copyEditablePropsOf } from '../../src/renderer/src/lib/copy-only';
+import { copyBatchProblem, copyEditablePropsOf, copyEditableTablesOf } from '../../src/renderer/src/lib/copy-only';
 
 const BLOCK = 'foundation.block.table';
 const BOOK = { type: 'url', target: 'https://example.com/book' } as const;
@@ -329,15 +329,45 @@ describe('a table a design passes to Foundation’s Table block (#3457)', () => 
   });
 });
 
-describe('a Copy Editor’s editor and a granted table (#3457)', () => {
-  it('sends the host table steps only once its editor offers them (#3458)', () => {
-    const { state, owner, design, placed } = rates();
+describe('a Copy Editor’s editor and a granted table (#3458)', () => {
+  it('sends the host a granted table’s cell and column steps, and holds the rest as the host would', () => {
+    const { state, owner, design, placed, bare } = rates();
     const grant = { props: copyEditableProps(state), paused: false };
     expect(grant.props[design]).toEqual(['rates', 'title']);
-    // The table is not offered as a whole value to replace; the heading beside it is.
-    expect(copyEditablePropsOf(state, grant, { owner, instancePath: [], nodeId: placed })).toEqual(['title']);
-    expect(copyBatchProblem(state, grant, [setCell(owner, placed, 'row_mon', 'col_open', '10am')])).toEqual({ operationIndex: 0, message: 'Only the host can change that.' });
-    // The role lets a copy editor send a cell step; the host's check against the project decides.
+    const at = (nodeId: string) => ({ owner, instancePath: [], nodeId });
+    // The table is not offered as a whole value to replace; its cells and names are, one at a time.
+    expect(copyEditablePropsOf(state, grant, at(placed))).toEqual(['title']);
+    expect(copyEditableTablesOf(state, grant, at(placed))).toEqual(['rates']);
+    expect(copyEditableTablesOf(state, grant, at(bare))).toEqual(['rates']);
+    const allowed = [
+      setCell(owner, placed, 'row_mon', 'col_open', '10am'),
+      renameColumn(owner, placed, 'col_open', 'Doors open'),
+      setCell(owner, bare, 'row_a', 'col_fee', '$375'),
+      // A linked cell's words, its link kept, in either form.
+      setCell(owner, placed, 'row_sat', 'col_open', [{ text: 'Please ' }, { text: 'book online', link: BOOK }]),
+      setCell(owner, placed, 'row_sat', 'col_open', `Phone or [book here](${BOOK.target})`),
+      // Its words cleared: the row stays.
+      setCell(owner, placed, 'row_mon', 'col_open', '')
+    ];
+    for (const op of allowed) {
+      expect(copyBatchProblem(state, grant, [op]), JSON.stringify(op)).toBeNull();
+      // And the host agrees.
+      expect(copyEdit(state, [op]).problem, JSON.stringify(op)).toBeNull();
+    }
+    // What the host refuses against the project, held before it is sent, with the host's own words.
+    const links = 'A copy editor rewords a table’s cells but does not add, remove or change its links.';
+    expect(copyBatchProblem(state, grant, [setCell(owner, placed, 'row_sat', 'col_open', 'Call to book')])).toEqual({ operationIndex: 0, message: links });
+    expect(copyBatchProblem(state, grant, [setCell(owner, placed, 'row_mon', 'col_open', '[9am](https://example.com/hours)')])).toEqual({ operationIndex: 0, message: links });
+    expect(copyBatchProblem(state, grant, [setCell(owner, placed, 'row_sat', 'col_open', 'Call to [book](https://evil.example/book)')])).toEqual({ operationIndex: 0, message: links });
+    expect(copyBatchProblem(state, grant, [renameColumn(owner, placed, 'col_open', '   ')])).toEqual({ operationIndex: 0, message: 'A copy editor renames a table’s columns but does not leave one without a name.' });
+    expect(copyBatchProblem(state, grant, [setCell(owner, placed, 'row_mon', 'col_open', '10am'), { type: 'instance.editTable', owner, nodeId: placed, prop: 'rates', action: 'removeRow', rowId: 'row_mon' }])).toMatchObject({ operationIndex: 1 });
+    expect(copyBatchProblem(state, grant, [{ type: 'instance.setProp', owner, nodeId: placed, prop: 'rates', value: PLACED }])).toEqual({ operationIndex: 0, message: 'Only the host can change that.' });
+    // A table the design does not mark is not offered, and its steps are held.
+    const unmarked = rates({ copyEditable: false });
+    const none = { props: copyEditableProps(unmarked.state), paused: false };
+    expect(copyEditableTablesOf(unmarked.state, none, { owner: unmarked.owner, instancePath: [], nodeId: unmarked.placed })).toEqual([]);
+    expect(copyBatchProblem(unmarked.state, none, [setCell(unmarked.owner, unmarked.placed, 'row_mon', 'col_open', '10am')])).toEqual({ operationIndex: 0, message: 'Only the host can change that.' });
+    // The role lets a copy editor send a cell step, never a structural one.
     expect(checkEditBatch('copy-editor', { operations: [setCell(owner, placed, 'row_mon', 'col_open', '10am')] }).ok).toBe(true);
     expect(checkEditBatch('copy-editor', { operations: [{ type: 'instance.editTable', owner, nodeId: placed, prop: 'rates', action: 'removeRow', rowId: 'row_mon' }] }).ok).toBe(false);
   });

@@ -99,7 +99,7 @@ import { CutTip } from '../components/CutTip';
 import { quietFocus, Tooltip } from '../components/Tooltip';
 import { DraftInput, Field, FieldHome, InfoTip, LockedFields, openSection, Section as PanelSection, Segmented, SwitchRow, useMenu, type MenuItem } from '../components/ui';
 import { contentMode } from '../lib/content-mode';
-import { copyEditableListsOf, copyEditablePropsOf, copyEditableText, copyGrant } from '../lib/copy-only';
+import { copyEditableListsOf, copyEditablePropsOf, copyEditableTablesOf, copyEditableText, copyGrant } from '../lib/copy-only';
 import { StructuredDataFields, structuredSummary } from '../components/StructuredDataFields';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { itemStylesOf, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
@@ -773,6 +773,7 @@ function CopyInspector({ state, grant, selection, pageId, reason }: { state: Pro
   const ref = selection && selection.owner.kind === 'page' && selection.instancePath.length ? { owner: selection.owner, instancePath: [], nodeId: selection.instancePath[0] } : selection;
   const node = ref && !ref.slot ? resolveRef(state, ref).node : undefined;
   const props = ref && node?.kind === 'instance' ? copyEditablePropsOf(state, grant, ref) : [];
+  const tables = ref && node?.kind === 'instance' ? copyEditableTablesOf(state, grant, ref) : [];
   const lists = ref && node?.kind === 'instance' ? copyEditableListsOf(state, grant, ref) : [];
   const text = !!ref && node?.kind === 'text' && copyEditableText(state, ref);
   const note = grant.paused ? <p className="insp-note">{reason}</p> : null;
@@ -809,9 +810,9 @@ function CopyInspector({ state, grant, selection, pageId, reason }: { state: Pro
       <LockedFields value={grant.paused}>
         <Section title="Content" id="copy-content" level={LEVEL}>
           {text && node.kind === 'text' ? <CopyTextField state={state} owner={ref.owner} node={node} /> : null}
-          {node.kind === 'instance' && def && props.length ? <CopyPropFields state={state} owner={ref.owner} node={node} def={def} props={props} /> : null}
+          {node.kind === 'instance' && def && (props.length || tables.length) ? <CopyPropFields state={state} owner={ref.owner} node={node} def={def} props={props} tables={tables} /> : null}
           {node.kind === 'instance' && def && lists.length ? <CopyListFields state={state} owner={ref.owner} node={node} def={def} lists={lists} /> : null}
-          {!text && !props.length && !lists.length && <p className="faint insp-note">Only the host can change this. As a copy editor, you change the words of the text on the site’s pages, and the copy and pictures of the sections the host lets you.</p>}
+          {!text && !props.length && !tables.length && !lists.length && <p className="faint insp-note">Only the host can change this. As a copy editor, you change the words of the text on the site’s pages, and the copy and pictures of the sections the host lets you.</p>}
         </Section>
       </LockedFields>
       {/* The collections the section shows, and the entry a card shows, are written in Content, which a copy editor has (#3018). */}
@@ -841,14 +842,18 @@ function CopyTextField({ state, owner, node }: { state: ProjectState; owner: Own
   );
 }
 
-/** The copy and pictures of a placement that the host lets a copy editor change, each a whole property. */
-function CopyPropFields({ state, owner, node, def, props }: { state: ProjectState; owner: OwnerRef; node: InstanceNode; def: ComponentDefinition; props: string[] }) {
+/**
+ * The copy and pictures of a placement that the host lets a copy editor change, each a whole property, and the tables
+ * whose cells' words and columns' names it may change one at a time (#3458), in the design's order.
+ */
+function CopyPropFields({ state, owner, node, def, props, tables }: { state: ProjectState; owner: OwnerRef; node: InstanceNode; def: ComponentDefinition; props: string[]; tables: string[] }) {
   const here = refTo(owner, node.id);
   const { claim, refused } = useFieldRefusals(`${owner.kind}:${owner.id}:${node.id}`);
   const set = (prop: string, value: unknown, edit?: PendingEdit) => applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: node.id, prop, value }], fieldLabel(state, def.properties[prop]?.label ?? prop, here), `${node.id}:${prop}`);
+  const shown = Object.keys(def.properties).filter((key) => props.includes(key) || tables.includes(key));
   return (
     <FieldHome root={`${owner.kind}:${owner.id}:${node.id}`} alive={nodeAlive(owner, node.id)}>
-      {props.map((key) => {
+      {shown.map((key) => {
         const schema = def.properties[key];
         // Named by its property, as a placement's own Content names it, so Find and replace's Open lands on it.
         return (
@@ -859,7 +864,7 @@ function CopyPropFields({ state, owner, node, def, props }: { state: ProjectStat
               value={node.props[key] ?? schema.default}
               onChange={(v, edit) => claim(key, {}, () => set(key, v, edit))}
               onList={() => undefined}
-              onTable={async () => false}
+              onTable={tables.includes(key) ? (edit) => claim(key, {}, () => applyTableEdit(owner, node.id, key, edit, fieldLabel(state, schema.label, here))) : async () => false}
               read={() => readProp(owner, node.id, key)}
               alive={propAlive(owner, node.id, key)}
               refused={refused(key)}

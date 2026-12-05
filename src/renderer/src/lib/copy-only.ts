@@ -1,9 +1,12 @@
 import type { CopyOnlyGrant, ProjectSnapshot } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
-import { isBinding, type ElementRef, type ProjectState } from '@shared/types';
+import { isBinding, type ElementRef, type InstanceNode, type ProjectState, type TableValue } from '@shared/types';
 import { copyEditableField, copyEditorOperationProblem } from '@shared/live/copy-editor';
 import { isSyncedCollection } from '@shared/collections';
 import { shownOnceIn } from '@engine/slots';
+import { tableCell } from '@engine/values';
+import { cellSpans } from '@shared/table-cells';
+import { sameValue } from '@shared/same';
 import type { CodeTextTarget } from './model';
 
 /**
@@ -44,7 +47,7 @@ export function copyEditableText(state: ProjectState, ref: ElementRef): boolean 
  * The properties of this placement a copy editor may change, in the design's order: those the grant names for its
  * design, on a component placed on a page, each with a value of its own or its design's default, never one that
  * comes from elsewhere. A granted table is not one: its cells and column names are changed one at a time, never the
- * whole table, and its editor is not offered yet (#3458).
+ * whole table (copyEditableTablesOf).
  */
 export function copyEditablePropsOf(state: ProjectState, grant: CopyOnlyGrant, ref: ElementRef): string[] {
   const node = pageNode(state, ref);
@@ -54,6 +57,23 @@ export function copyEditablePropsOf(state: ProjectState, grant: CopyOnlyGrant, r
   if (!def || !Array.isArray(granted)) return [];
   return Object.entries(def.properties)
     .filter(([prop, schema]) => schema.type !== 'table' && granted.includes(prop) && !isBinding(own(node.props, prop)))
+    .map(([prop]) => prop);
+}
+
+/**
+ * The tables of this placement whose cell text and column names a copy editor may change (#3458), in the design's
+ * order: those the grant names for its design (the host names only a table it holds to, engine/copy-editor.ts
+ * copyEditableLookup), each the placement's own or its design's default, never one that comes from elsewhere. Its
+ * rows, columns, alignment and links stay the host's.
+ */
+export function copyEditableTablesOf(state: ProjectState, grant: CopyOnlyGrant, ref: ElementRef): string[] {
+  const node = pageNode(state, ref);
+  if (node?.kind !== 'instance') return [];
+  const def = own(state.components, node.definitionId);
+  const granted = own(grant.props, node.definitionId);
+  if (!def || !Array.isArray(granted)) return [];
+  return Object.entries(def.properties)
+    .filter(([prop, schema]) => schema.type === 'table' && granted.includes(prop) && !isBinding(own(node.props, prop)))
     .map(([prop]) => prop);
 }
 
@@ -115,8 +135,14 @@ export function copyBatchProblem(state: ProjectState, grant: CopyOnlyGrant, oper
       if (field !== undefined) return { message: `Only the host can change “${(own(collection.settings.fields, field)?.label ?? field).slice(0, 60)}”.`, operationIndex };
       continue;
     }
-    // The host takes a granted table's cell text and column names (#3457); this editor offers neither yet (#3458).
-    if (op.type === 'instance.editTable') return { message: 'Only the host can change that.', operationIndex };
+    // One cell's words or one column's name (the step's shape is checked above), of a table the grant names (#3458).
+    if (op.type === 'instance.editTable') {
+      const ref: ElementRef = { owner: op.owner, instancePath: [], nodeId: op.nodeId };
+      if (!copyEditableTablesOf(state, grant, ref).includes(op.prop)) return { message: 'Only the host can change that.', operationIndex };
+      const problem = tableStepProblem(state, pageNode(state, ref) as InstanceNode, op);
+      if (problem) return { message: problem, operationIndex };
+      continue;
+    }
     if (op.type !== 'node.setContent' && op.type !== 'instance.setProp') return { message: 'A copy editor changes only text and pictures.', operationIndex };
     const ref: ElementRef = { owner: op.owner, instancePath: [], nodeId: op.nodeId };
     if (op.type === 'node.setContent' && !copyEditableText(state, ref)) return { message: 'A copy editor changes only the written words of a text element on a page.', operationIndex };
@@ -125,4 +151,27 @@ export function copyBatchProblem(state: ProjectState, grant: CopyOnlyGrant, oper
     } else if (op.type === 'instance.setProp' && !copyEditablePropsOf(state, grant, ref).includes(op.prop)) return { message: 'Only the host can change that.', operationIndex };
   }
   return null;
+}
+
+/** A cell's links in order, as the site shows them (engine/copy-editor.ts holds a Copy Editor's cell to the same). */
+const cellLinks = (cell: unknown): unknown[] => cellSpans(cell).flatMap((span) => (span.link ? [span.link] : []));
+
+/**
+ * Why the host would refuse this step on a granted table, as the table is now (#3458): a column left without a name, or
+ * a cell whose words add, remove or change a link. The host checks again against its own project, the one that
+ * decides; a cell the engine can't read is the engine's to refuse.
+ */
+function tableStepProblem(state: ProjectState, node: InstanceNode, op: Extract<EditOperation, { type: 'instance.editTable' }>): string | null {
+  if (op.action === 'renameColumn') return typeof op.value === 'string' && op.value.trim() ? null : 'A copy editor renames a table’s columns but does not leave one without a name.';
+  if (op.action !== 'setCell') return null;
+  const schema = own(state.components, node.definitionId)?.properties[op.prop];
+  const table = (Object.hasOwn(node.props, op.prop) ? node.props[op.prop] : schema?.default) as Partial<TableValue> | undefined;
+  const row = Array.isArray(table?.rows) ? table.rows.find((r) => r?.id === op.rowId) : undefined;
+  let next: unknown;
+  try {
+    next = tableCell(state)(op.value, op.prop);
+  } catch {
+    return null;
+  }
+  return sameValue(cellLinks(row?.cells?.[op.columnId ?? '']), cellLinks(next)) ? null : 'A copy editor rewords a table’s cells but does not add, remove or change its links.';
 }
