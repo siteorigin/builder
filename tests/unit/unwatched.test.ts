@@ -34,6 +34,16 @@ describe('what the preview server does not watch', () => {
     expect(ignored('/work/site\\.siteorigin\\x')).toBe(false);
   });
 
+  it('leaves alone the numbered conflict copies a cloud drive makes of the folders it ignores', () => {
+    const ignored = unwatched('/work/site', 'darwin');
+    for (const p of ['/work/site/node_modules 2', '/work/site/node_modules 3/vite/package.json', '/work/site/node_modules 12/x.js', '/work/site/.siteorigin 2/lock.json', '/work/site/siteorigin 2/site.json', '/work/site/build 2/index.html', '/work/site/.svelte-kit/output 2/x.js', '/work/site/.wrangler 2', '/work/site/node_modules 7', '/work/site/.svelte-kit 2/generated/x.js', '/work/site/.git 2/HEAD', '/work/site/test-results 3/a.png'])
+      expect(ignored(p), p).toBe(true);
+    // A cloud drive numbers its copies from 2: anything else is a folder of the author's own.
+    for (const p of ['/work/site/node_modules 1', '/work/site/node_modules 02', '/work/site/node_modules 2b/x.js', '/work/site/node_modules-2', '/work/site/node_modules archive 2/x.js', '/work/site/.svelte-kit/generated/x.js', '/work/site/build notes/a.md', '/work/site/src/build 2/a.js', '/work/site/src 2/a.js'])
+      expect(ignored(p), p).toBe(false);
+    expect(unwatched('C:\\site', 'win32')('C:/site/Node_Modules 2/x.js')).toBe(true);
+  });
+
   describe('in a real preview server on this computer', () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'so-unwatched-')));
     afterAll(() => rmSync(root, { recursive: true, force: true }));

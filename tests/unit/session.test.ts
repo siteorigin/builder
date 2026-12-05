@@ -1,5 +1,5 @@
 import { SCHEMA_VERSION } from '@shared/types';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +10,7 @@ import { P } from '@catalogue/dsl';
 import { makeInstance } from '@engine/install';
 import { projectDesign } from './fixtures/packs';
 import { ProjectSession } from '../../src/main/project/session';
+import { setCloudFiles } from '../../src/main/runtime/cloud-files';
 import { sha } from '../../src/main/project/fsutil';
 
 const dirs: string[] = [];
@@ -93,6 +94,22 @@ describe('project session', () => {
     // The design's own items are untouched.
     expect((again.state.components[def.id].properties[list] as { default: unknown }).default).toEqual(items);
     await again.close();
+  });
+
+  it('keeps its cache out of a cloud drive’s reach as it is made and again as it is opened (#3414)', async () => {
+    const kept: string[] = [];
+    setCloudFiles({ cloudOnly: async () => false, keepLocal: async (...found) => (kept.push(...found), true) });
+    try {
+      const { dir, s } = await make();
+      await vi.waitFor(() => expect(kept).toContain(join(dir, '.siteorigin', 'cache')));
+      await s.close();
+      kept.splice(0);
+      await (await ProjectSession.open(dir, 'test')).close();
+      await vi.waitFor(() => expect(kept).toContain(join(dir, '.siteorigin', 'cache')));
+      for (const source of ['siteorigin', 'src', 'static']) expect(kept).not.toContain(join(dir, source));
+    } finally {
+      setCloudFiles(null);
+    }
   });
 
   it('persists edits and history across reopen (P02)', async () => {
