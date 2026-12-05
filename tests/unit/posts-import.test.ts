@@ -3636,6 +3636,92 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
     });
 
+    it('shares a post with its SEO plugin’s picture, and says which it could not find (#3645)', async () => {
+      const s = site();
+      const post = (id: number, title: string) => item(id, { title, 'wp:post_name': title.toLowerCase(), link: `https://old.example/2020/${title.toLowerCase()}/`, 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, '<p>A.</p>');
+      const file = withUploads(
+        wxr([
+          attachment(500, upload('og.jpg')),
+          attachment(501, upload('featured.jpg')),
+          // Rank Math's picture and no featured picture.
+          post(1, 'Rank') + meta('rank_math_facebook_image_id', '500') + meta('rank_math_facebook_image', upload('og.jpg')),
+          // One not in the chosen folder: shared with the featured picture, as a post with none of its own is.
+          post(2, 'Away') + meta('_yoast_wpseo_opengraph-image', upload('away.jpg')) + meta('_thumbnail_id', '501'),
+          post(3, 'Unlisted') + meta('_seopress_social_fb_img_attachment_id', '999'),
+          // A featured picture alone is never copied into the post's own sharing picture.
+          post(4, 'Plain') + meta('_thumbnail_id', '501')
+        ]),
+        ['og.jpg', 'featured.jpg']
+      );
+      const { plan, after } = commit(s, await read(file, s));
+      const og = Object.values(after.assets.assets).find((a) => a.name === plan.posts[0].socialImage)?.id;
+      expect(og).toBeDefined();
+      const entries = Object.values(after.collections).flatMap((c) => Object.values(c.entries));
+      const shared = (title: string) => entries.find((e) => e.title === title)!.seo?.socialImage ?? null;
+      expect(['Rank', 'Away', 'Unlisted', 'Plain'].map(shared)).toEqual([og, null, null, null]);
+      expect(plan.posts.map((p) => p.notes)).toEqual([
+        [],
+        [`Its sharing picture (${upload('away.jpg')}) was left out: ${NOT_IN_FOLDER}.`],
+        ['Its sharing picture was left out: the export does not include it. Export All content to bring pictures’ details along.'],
+        []
+      ]);
+      expect(plan.missing.map((m) => [m.post, m.ref])).toEqual([['Away', upload('away.jpg')]]);
+      expect(postImportPreview('r', plan).pictures).toBe(2);
+      expect(postImportPreview('r', plan).posts.map((p) => p.pictures)).toEqual([1, 1, 0, 1]);
+      expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+    });
+
+    it('replaces a post’s sharing picture on an update only with one it brings (#3645)', async () => {
+      const s = site();
+      const post = item(1, { title: 'News', 'wp:post_name': 'news', link: 'https://old.example/2020/news/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, '<p>Hello.</p>');
+      const shares = (f: string) => post + meta('rank_math_facebook_image', upload(f)) + meta('_thumbnail_id', '501');
+      const exported = async (state: ProjectState, f: string, files: string[]) => read(withUploads(wxr([attachment(501, upload('featured.jpg')), shares(f)]), ['featured.jpg', ...files]), state);
+      const entry = (state: ProjectState) => Object.values(state.collections).flatMap((c) => Object.values(c.entries)).find((e) => e.title === 'News')!;
+      const named = (state: ProjectState, id: string | undefined) => (id ? state.assets.assets[id].name : null);
+      const first = commit(s, await exported(s, 'og.jpg', ['og.jpg']));
+      const original = entry(first.after).seo!.socialImage!;
+      expect(original).not.toBe(entry(first.after).featuredImage);
+
+      const changed = await exported(first.after, 'new.jpg', ['new.jpg']);
+      const skipped = commit(first.after, structuredClone(changed), 'skip');
+      expect(skipped.plan.media).toEqual([]);
+      const updated = commit(first.after, structuredClone(changed), 'update');
+      expect(named(updated.after, entry(updated.after).seo!.socialImage)).toBe(updated.plan.posts[0].socialImage);
+
+      // One the library refuses has no asset ID, and the post keeps its own.
+      const refused = planOperations(updated.plan, new Map(), []).find((op) => op.type === 'entry.update')!;
+      expect('socialImage' in refused).toBe(false);
+
+      const lost = commit(first.after, await exported(first.after, 'gone.jpg', []), 'update');
+      expect(entry(lost.after).seo!.socialImage).toBe(original);
+      expect(lost.plan.missing.map((m) => m.ref)).toEqual([upload('gone.jpg')]);
+    });
+
+    it('names a picture a post both features and is shared with once among the missing, and keeps an unread post’s (#3645)', async () => {
+      const s = site();
+      const post = (id: number, title: string, body: string) => item(id, { title, 'wp:post_name': title.toLowerCase(), link: `https://old.example/2020/${title.toLowerCase()}/`, 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, body);
+      const file = withUploads(
+        wxr([
+          attachment(500, upload('og.jpg')),
+          attachment(502, upload('lost.jpg')),
+          post(1, 'Same', '<p>A.</p>') + meta('_thumbnail_id', '502') + meta('_yoast_wpseo_opengraph-image-id', '502'),
+          post(2, 'Broken', '') + meta('panels_data', 'a:1:{s:7:"widgets";') + meta('_yoast_wpseo_opengraph-image-id', '500')
+        ]),
+        ['og.jpg']
+      );
+      const source = await read(file, s);
+      expect([source.posts[1].unread, source.posts[1].socialImages?.length]).toEqual([true, 1]);
+      const { plan } = commit(s, source);
+      expect(plan.posts[1].socialImage).toBeDefined();
+      expect(plan.missing.map((m) => [m.post, m.ref])).toEqual([['Same', upload('lost.jpg')]]);
+
+      // A post already here that can't be read this time is left as it is, so its picture is neither wanted nor missed.
+      const readable = commit(s, await read(withUploads(wxr([post(3, 'Later', '<p>C.</p>')]), []), s)).after;
+      const broken = post(3, 'Later', '') + meta('panels_data', 'a:1:{s:7:"widgets";') + meta('_yoast_wpseo_opengraph-image', upload('gone.jpg'));
+      const again = planPostImport(readable, await read(withUploads(wxr([broken]), []), readable), '2026-11-24');
+      expect([again.posts[0].existing?.unread, again.posts[0].socialImage, again.missing]).toEqual([true, undefined, []]);
+    });
+
     it('brings the pages’ pictures however the posts already here go', async () => {
       const s = site();
       const post = item(1, { title: 'News', 'wp:post_name': 'news', link: 'https://old.example/2020/news/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, `<p>Hello.</p><img src="${upload('b.jpg')}" alt="B">`);

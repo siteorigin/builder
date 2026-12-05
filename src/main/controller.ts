@@ -6567,7 +6567,7 @@ export class Controller {
         const notes: NonNullable<PostImportResult['notes']> = [];
         // The posts and pages each picture is shown in, so a picture that can't be added says where it is missing.
         const shownIn = (key: string) => [
-          ...plan.posts.filter((p) => p.featured === key || p.body.some((b) => isImageBlock(b) && b.assetId === key)).map((p) => p.title),
+          ...plan.posts.filter((p) => p.featured === key || p.socialImage === key || p.body.some((b) => isImageBlock(b) && b.assetId === key)).map((p) => p.title),
           ...plan.pages.filter((p) => !p.existing && (p.socialImage === key || p.sections.some((x) => x.some((b) => isImageBlock(b) && b.assetId === key)) || widgetPictures(p).includes(key))).map((p) => p.title)
         ];
         for (const m of plan.media) {

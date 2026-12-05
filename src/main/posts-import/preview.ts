@@ -85,7 +85,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
       ...(p.redirectFrom ? { redirectFrom: p.redirectFrom } : {}),
       ...(p.addressRedirects ? { addressRedirects: p.addressRedirects } : {}),
       ...(p.existing ? { existing: true, ...(p.existing.unread ? { unread: true } : {}) } : {}),
-      pictures: p.body.filter(isImageBlock).length + (p.featured ? 1 : 0),
+      pictures: p.body.filter(isImageBlock).length + (p.featured ? 1 : 0) + (p.socialImage && p.socialImage !== p.featured && !p.body.some((b) => isImageBlock(b) && b.assetId === p.socialImage) ? 1 : 0),
       categories: labels('categories', p.terms.categories),
       tags: labels('tags', p.terms.tags),
       notes: p.notes
