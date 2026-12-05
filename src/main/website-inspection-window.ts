@@ -62,7 +62,7 @@ export function requestRefusal(details: { url: string; resourceType: string; met
  * analytics (a Plausible, Umami or Rybbit at the author's own address) are left out too, even before any build of it
  * has remembered them.
  */
-export function createWebsiteInspector(opts: { proxy?: PublicProxyOptions; site?: () => Pick<SiteDoc, 'integrations'> | undefined } = {}): WebsiteInspector {
+export function createWebsiteInspector(opts: { proxy?: PublicProxyOptions; site?: () => Pick<SiteDoc, 'integrations' | 'baseUrl'> | undefined } = {}): WebsiteInspector {
   const open = new Set<BrowserWindow>();
   /**
    * The sessions free for an inspection, by number: each inspection takes one of its own and empties it first. One
