@@ -319,7 +319,7 @@ await overview.getByRole('button', { name: homeTitle, exact: true }).click();
 await band.waitFor({ state: 'detached' });
 await eventually(async () => assert.equal((await selectedRef())?.nodeId, nested, 'the placement is selected on its page'), 15000);
 await eventually(async () => assert.equal(await framePath(), '/', 'the canvas shows the home page'), 30000);
-await frame.locator(`[data-so-node="${nested}"]`).first().waitFor({ timeout: 30000 });
+await eventually(async () => assert.ok((await win.locator('.ov-selected').count()) >= 1, 'and outlined on the page'), 30000);
 assert.equal((await snapshot()).revision, overviewed.revision, 'going there saves nothing');
 
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');
