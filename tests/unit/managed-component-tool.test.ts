@@ -12,7 +12,7 @@ import type { ElementNode, InstanceNode, ListItem, ListProp, ObjectProp, Project
 import { createStarterState } from '@catalogue/starters';
 import { validateState } from '@engine/validate';
 import { drafts } from '@engine/draft';
-import { defFile, generateManagedComponent } from '@generator/index';
+import { defFile, generateComponentsCss, generateManagedComponent, nestedOverrideClass } from '@generator/index';
 import { renderedContent } from '@generator/checks';
 import { executeTool, FOCUSED_WINDOW_TOKENS, toolsForRun, type ToolHost } from '@agent/tools';
 import { newMacroMemory } from '@agent/macros';
@@ -1150,5 +1150,107 @@ describe('upsert_managed_component: reusing components the site already has (#11
     const strict = toStrictSchema(managedComponentSchema());
     expect(accepts(strict, JSON.parse(JSON.stringify(card('proj.badge-abcde'))))).toBe(true);
     expect(accepts(strict, { name: 'X', nodes: [{ kind: 'instance', id: 'b', definitionId: 'proj.badge-abcde', children: ['x'] }] })).toBe(false);
+  });
+});
+
+describe('upsert_managed_component: placing and styling a theme block the project has not installed (#3446)', () => {
+  const BLOCK = 'foundation.block.stat';
+  /** A results band around Foundation's stat block, named by its componentId, with its value and label styled. */
+  const band = (stat: Record<string, unknown> = {}, extra: Record<string, unknown> = {}): Record<string, any> => ({
+    name: 'Results band',
+    insertAs: 'section',
+    properties: [{ type: 'string', name: 'heading', label: 'Heading', default: 'Results' }],
+    nodes: [
+      { kind: 'element', id: 'root', tag: 'section', children: ['title', 'stat'] },
+      { kind: 'text', id: 'title', tag: 'h2', text: { $prop: 'heading' } },
+      {
+        kind: 'instance',
+        id: 'stat',
+        componentId: 'block.stat',
+        props: [{ name: 'value', value: '12' }],
+        overrides: [
+          { part: 'value', property: 'color', value: tok('color.brand') },
+          { part: 'label', property: 'color', value: tok('color.brand'), scope: 'desktop' }
+        ],
+        ...stat
+      }
+    ],
+    ...extra
+  });
+
+  it('installs the block in the same change, styles its parts, saves, renders, and undoes the design and the install in one step', async () => {
+    const { s, call, home } = await session();
+    expect(s.state.components[BLOCK]).toBeUndefined();
+    expect(s.state.themeLock.components[BLOCK]).toBeUndefined();
+    const entries = s.historyInfo().entries.length;
+    const pageBefore = structuredClone(s.state.pages[home]);
+    const out = await call(band({}, { placeOnPage: { pageId: home } }));
+    expect(out.ok, JSON.stringify(out.content)).toBe(true);
+    const { definitionId } = out.content;
+    // The block came in with the design, from the site's theme, recorded in the theme lock.
+    expect(s.state.components[BLOCK]).toMatchObject({ componentId: 'block.stat', owner: 'theme' });
+    expect(s.state.themeLock.components[BLOCK]).toMatchObject({ componentId: 'block.stat' });
+    const inst = s.state.components[definitionId].tree!.nodes.stat as InstanceNode;
+    expect(inst).toMatchObject({ kind: 'instance', definitionId: BLOCK, props: { value: '12' } });
+    expect(inst.overrides).toEqual({ value: { base: { color: tok('color.brand') } }, label: { desktop: { color: tok('color.brand') } } });
+    expect(errors(s.state)).toEqual([]);
+    compiles(s.state, definitionId);
+    // The part styles reach the block's elements: a rule for the class the design hands its value part.
+    const css = generateComponentsCss(s.state);
+    expect(css).toContain(nestedOverrideClass(s.state.components[definitionId], 'stat', 'value'));
+    expect(generateManagedComponent(s.state, s.state.components[definitionId], { instrument: false })).toContain(nestedOverrideClass(s.state.components[definitionId], 'stat', 'value'));
+
+    expect(s.historyInfo().entries.length).toBe(entries + 1);
+    const built = structuredClone(s.state);
+    await s.undo();
+    expect(s.state.components[definitionId]).toBeUndefined();
+    expect(s.state.components[BLOCK]).toBeUndefined();
+    expect(s.state.themeLock.components[BLOCK]).toBeUndefined();
+    expect(s.state.pages[home]).toEqual(pageBefore);
+    await s.redo();
+    expect(s.state.components[BLOCK]).toEqual(built.components[BLOCK]);
+    expect(s.state.components[definitionId]).toEqual(built.components[definitionId]);
+  });
+
+  it('names a part, a component or a style the block cannot take by its row, installing nothing', async () => {
+    const { s, call, applies } = await session();
+    const before = applies();
+    const part = await call(band({ overrides: [{ part: 'heading', property: 'color', value: tok('color.brand') }] }));
+    expect(part.ok).toBe(false);
+    expect(fields(part.content)).toEqual(['nodes[2].overrides[0].part']);
+    expect(JSON.stringify(part.content)).toMatch(/has no part \\"heading\\"/);
+    const unknown = await call(band({ componentId: 'block.nothing' }));
+    expect(fields(unknown.content)).toEqual(['nodes[2].componentId']);
+    const both = await call(band({ definitionId: BLOCK }));
+    expect(fields(both.content)).toEqual(['nodes[2]']);
+    const twice = await call(band({ overrides: [{ part: 'value', property: 'color', value: tok('color.brand') }, { part: 'value', property: 'color', value: tok('color.text') }] }));
+    expect(fields(twice.content)).toEqual(['nodes[2].overrides[1]']);
+    // A token the site does not have is the engine's to find, once the block is installed on the trial copy.
+    const token = await call(band({ overrides: [{ part: 'value', property: 'color', value: tok('color.nothing') }] }));
+    expect(token.ok).toBe(false);
+    expect(fields(token.content)).toEqual(['nodes[2]']);
+    expect(applies()).toBe(before);
+    expect(s.state.components[BLOCK]).toBeUndefined();
+    expect(s.state.themeLock.components[BLOCK]).toBeUndefined();
+  });
+
+  it('keeps the styles a rebuild leaves out, by componentId or definitionId, and fits the strict schema', async () => {
+    const { s, call } = await session();
+    const made = await call(band());
+    expect(made.ok, JSON.stringify(made.content)).toBe(true);
+    const definitionId = made.content.definitionId as string;
+    // Sent again by its definitionId now that the site has it, with one rule changed and the other left out.
+    const again = await call(band({ componentId: undefined, definitionId: BLOCK, props: undefined, overrides: [{ part: 'value', property: 'color', value: tok('color.text') }] }, { definitionId }));
+    expect(again.ok, JSON.stringify(again.content)).toBe(true);
+    const inst = s.state.components[definitionId].tree!.nodes.stat as InstanceNode;
+    expect(inst.props.value).toBe('12');
+    expect(inst.overrides).toEqual({ value: { base: { color: tok('color.text') } }, label: { desktop: { color: tok('color.brand') } } });
+    // By its componentId again: the same placement, so it keeps what it holds.
+    const byTheme = await call(band({ props: undefined, overrides: undefined }, { definitionId }));
+    expect(byTheme.ok, JSON.stringify(byTheme.content)).toBe(true);
+    expect((s.state.components[definitionId].tree!.nodes.stat as InstanceNode).overrides).toEqual(inst.overrides);
+    expect(errors(s.state)).toEqual([]);
+    const strict = toStrictSchema(managedComponentSchema());
+    expect(accepts(strict, JSON.parse(JSON.stringify(band())))).toBe(true);
   });
 });
