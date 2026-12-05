@@ -201,7 +201,9 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await expect.poll(() => allow.getAttribute('aria-checked')).toBe('true');
     expect(await calls('project.shopifyAllowDemo')).toEqual([[true, 'w1']]);
     await button('Switch to my store').click();
-    expect(await page.getByRole('radio', { name: 'My store' }).getAttribute('aria-checked')).toBe('true');
+    // Straight to the store's address: switching to your own store is the only way on from a demo one.
+    await expect.poll(() => page.getByRole('textbox', { name: 'Store address' }).count()).toBe(1);
+    expect(await page.getByRole('radio', { name: 'My store' }).count()).toBe(0);
     expect(await button('Switch to this store').count()).toBe(1);
     await button('Cancel').click();
     expect(await button('Switch to my store').count()).toBe(1);
