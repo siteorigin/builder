@@ -293,6 +293,10 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
     (fixed.components[definitionId].tree!.nodes[details.id] as InstanceNode).props.product = { kind: 'product', connectionId: 'demo', id: 'gid://shopify/Product/9', handle: 'old-lamp' };
     await studio(fixed);
     await page.getByText('Shows old-lamp on every product’s page, in place of the page’s own product.').waitFor();
+    // One of another store shows on none.
+    (fixed.components[definitionId].tree!.nodes[details.id] as InstanceNode).props.product = { kind: 'product', connectionId: 'old', id: 'gid://shopify/Product/9', handle: 'old-lamp' };
+    await studio(fixed);
+    await page.getByText('This product is from another store, so no product’s page shows it.').waitFor();
     // The same design, no longer the site's template, is placed like any other.
     const plain = structuredClone(own.state);
     delete plain.site.storefront;

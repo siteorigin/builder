@@ -115,8 +115,9 @@ export function storeRead(ask, { hold = false } = {}) {
 		const value = recall(keyFor(q)) ?? q.seed;
 		return { ...NOTHING, status: value === undefined ? 'loading' : 'ready', value };
 	});
-	/** The question a seed answers: the first, in the market it was asked in, and no other. */
+	/** The question a seed answers: the first, in the market it was asked in, and no other; and the seed as it was then. */
 	const seeded = untrack(() => key);
+	const seed = untrack(() => ask()?.seed);
 	let now = $state.raw({ ...start, key: untrack(() => key), market: untrack(marketOf) });
 	let tries = $state(0);
 
@@ -128,7 +129,7 @@ export function storeRead(ask, { hold = false } = {}) {
 			const q = asked === null ? null : ask();
 			if (!q) return void (now = { ...NOTHING, key: asked, market: at });
 			if (!asksStore(q)) return void (now = { ...sampleFor(q), key: asked, market: at });
-			const before = recall(asked) ?? (asked === seeded ? q.seed : undefined);
+			const before = recall(asked) ?? (asked === seeded ? seed : undefined);
 			if (before !== undefined) {
 				now = { ...NOTHING, status: 'ready', value: before, key: asked, market: at };
 				if (!q.fresh) return;
@@ -553,7 +554,7 @@ export function productDetails(props) {
 	const details = storeRead(() => {
 		const asked = productAsked(props);
 		const own = props().product == null ? page?.product : undefined;
-		return asked && !asked.sampled && own && own.handle === routeHandle('products') ? { ...asked, seed: own } : asked;
+		return asked && !asked.sampled && own ? { ...asked, seed: own } : asked;
 	});
 	/** The visitor's choices, for the product they were made on only. */
 	let chosen = $state.raw({ id: '', values: {} });

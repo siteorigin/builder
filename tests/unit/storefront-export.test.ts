@@ -176,6 +176,7 @@ describe('the default Product template (#3533)', () => {
     // The default the website shows is not the copy the author edits.
     expect(def).not.toBe(storefrontTemplate(s, 'product'));
     expect(def.tree).not.toBe(storefrontTemplate(s, 'product').tree);
+    expect(def.tree!.nodes).not.toBe(storefrontTemplate(s, 'product').tree!.nodes);
     expect(def.tree).toEqual(storefrontTemplate(s, 'product').tree);
   });
 
