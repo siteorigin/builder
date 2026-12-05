@@ -5843,34 +5843,48 @@ describe('building a new component from Create component (#172)', () => {
   });
 
   // A table, asked for from Create component, at the window sizes that get the full and the focused tool (#3456).
-  for (const [label, capabilities] of [
-    ['a model with a large window', { contextWindowTokens: 200_000, maxOutputTokens: 4096 }],
-    ['a native model with a small window', { contextWindowTokens: 32_000, maxOutputTokens: 4096 }],
-    ['a small constrained model', { toolCalling: 'constrained-json' as const, contextWindowTokens: 32_768, maxOutputTokens: 4096 }]
+  /** The latest <editor_context> a request carries, as the model reads it. */
+  const editorContext = (req: CanonicalModelRequest): Record<string, any> => {
+    const text = [...req.items].reverse().map((i) => (i as { text?: unknown }).text).find((c): c is string => typeof c === 'string' && c.includes('<editor_context>'))!;
+    return JSON.parse(/<editor_context>\s*([\s\S]*?)\s*<\/editor_context>/.exec(text)![1]);
+  };
+  for (const [label, capabilities, focused] of [
+    ['a model with a large window', { contextWindowTokens: 200_000, maxOutputTokens: 4096 }, false],
+    ['a native model with a small window', { contextWindowTokens: 32_000, contextWindowKnown: true, maxOutputTokens: 4096 }, true],
+    ['a small constrained model', { toolCalling: 'constrained-json' as const, contextWindowTokens: 32_768, contextWindowKnown: true, maxOutputTokens: 4096 }, true]
   ] as const) {
     it(`builds a comparison table on the theme's Table block from its blueprint, installed and bound, then edits one cell by ID, for ${label} (#3456)`, async () => {
-      const blueprint = COMPONENT_BLUEPRINTS.find((b) => b.id === 'table')!;
       const TABLE = 'foundation.block.table';
-      let context = '';
-      let shown = '';
+      let blueprints: Array<{ upsert_managed_component: Record<string, any> }> = [];
+      let offered = '';
       let made: { definitionId?: string; placed?: { nodeId: string }; repairHint?: string } = {};
+      let edit: { rowId?: string; columnId?: string } = {};
+      let edited: Record<string, unknown> = {};
       const env = await setup(
         [
           (req) => {
-            context = JSON.stringify(req.items[0]);
-            return [call('m1', 'upsert_managed_component', { ...blueprint.args, placeOnPage: { pageId: '/' } })];
+            blueprints = editorContext(req).componentBlueprints;
+            const tool = req.tools.find((t) => t.name === 'upsert_managed_component')!;
+            offered = JSON.stringify(tool);
+            // The worked call shown first, sent as it is.
+            return [call('m1', 'upsert_managed_component', { ...blueprints[0].upsert_managed_component, placeOnPage: { pageId: '/' } })];
           },
           (req) => {
             made = lastTool(req);
             return finish('Made Comparison table and put it on the home page.');
           },
           (req) => {
-            shown = JSON.stringify(req.items);
             expect(req.tools.map((t) => t.name)).toContain('edit_selected_table');
-            const [occ] = tableOccurrences(env.session.state).filter((o) => o.nodeId === made.placed!.nodeId);
-            return [call('t1', 'edit_selected_table', { prop: 'comparison', action: 'setCell', rowId: occ.value.rows[1].id, columnId: occ.value.columns[2].id, value: '1 TB' })];
+            // The IDs of the cell asked for, found by the names the model was shown.
+            const shown = editorContext(req).selection.node.props.comparison as { columns: Array<{ id: string; label: string }>; rows: Array<{ id: string; cells: Record<string, Array<{ text: string }>> }> };
+            const feature = shown.columns.find((c) => c.label === 'Feature')!.id;
+            edit = { rowId: shown.rows.find((r) => r.cells[feature]?.[0]?.text === 'Storage')!.id, columnId: shown.columns.find((c) => c.label === 'Plus')!.id };
+            return [call('t1', 'edit_selected_table', { prop: 'comparison', action: 'setCell', ...edit, value: '1 TB' })];
           },
-          () => finish('Changed the Plus storage to 1 TB.')
+          (req) => {
+            edited = lastTool(req);
+            return finish('Changed the Plus storage to 1 TB.');
+          }
         ],
         { codeEnabled: false, capabilities }
       );
@@ -5878,10 +5892,12 @@ describe('building a new component from Create component (#172)', () => {
       const home = env.session.state.site.homePageId;
       const { result } = await env.run('Create a comparison table like the Features section and put it on the home page.', task);
       expect(result?.status).toBe('completed');
-      // The table blueprint is the one shown first, ahead of the card grid "Features" also matches.
-      expect(context).toContain('componentBlueprints');
-      expect(context).toContain('block.table');
-      if (context.includes('Feature cards')) expect(context.indexOf('Comparison table')).toBeLessThan(context.indexOf('Feature cards'));
+      // The table blueprint is shown first, ahead of the card grid "Features" also matches.
+      expect(blueprints.map((b) => b.upsert_managed_component.name)).toEqual(['Comparison table', 'Feature cards']);
+      // The tool this window is offered takes a theme block by componentId; only the full one names its parts.
+      expect(offered).toContain('componentId');
+      expect(offered).toContain('block.table');
+      expect(offered.includes('a style row may name one of its parts')).toBe(!focused);
       // Built as it is: the block installed with it and bound to the design's table property, with nothing to repair.
       expect(made.repairHint).toBeUndefined();
       const def = env.session.state.components[made.definitionId!];
@@ -5891,17 +5907,14 @@ describe('building a new component from Create component (#172)', () => {
       const [before] = tableOccurrences(env.session.state).filter((o) => o.nodeId === nodeId);
       expect(before.rendersAt.map((r) => [r.definitionId, r.prop])).toEqual([[TABLE, 'table']]);
 
-      // A follow-up with the placement selected changes one cell, by its row and column IDs, which the run was shown.
-      const row = before.value.rows[1].id;
-      const col = before.value.columns[2].id;
+      // A follow-up with the placement selected changes that one cell, by the row and column IDs it was shown.
       await env.run('Make Plus storage 1 TB', { pageId: home, selection: { owner: { kind: 'page', id: home }, instancePath: [], nodeId }, selectionLabel: 'Comparison table' });
-      expect(shown).toContain(row);
-      expect(shown).toContain(col);
+      expect(edited).not.toHaveProperty('error');
       const [after] = tableOccurrences(env.session.state).filter((o) => o.nodeId === nodeId);
-      expect(after.value.rows[1].cells[col]).toEqual([{ text: '1 TB' }]);
-      expect(after.value.columns).toEqual(before.value.columns);
-      expect(after.value.rows.map((r) => r.id)).toEqual(before.value.rows.map((r) => r.id));
-      expect(after.value.rows.filter((r) => r.id !== row)).toEqual(before.value.rows.filter((r) => r.id !== row));
+      const expected = structuredClone(before.value);
+      expected.rows.find((r) => r.id === edit.rowId)!.cells[edit.columnId!] = [{ text: '1 TB' }];
+      expect(after.value).toEqual(expected);
+      expect(after.value).not.toEqual(before.value);
       expect(env.session.state.components[def.id].properties.comparison).toEqual(def.properties.comparison);
     });
   }

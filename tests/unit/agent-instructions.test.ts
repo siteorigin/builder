@@ -175,7 +175,11 @@ describe('agent instructions match the tool definitions (#815)', () => {
     const offered = runs.map((req) => req.tools.find((t) => t.name === 'upsert_managed_component'));
     expect(offered.map(Boolean)).toEqual([true, true, true, false]);
     // In the tool's own description (native) or the short signature a constrained model reads, whichever it gets.
-    for (const tool of offered.filter(Boolean)) expect(JSON.stringify(tool)).toContain('componentId \\"block.table\\"');
+    for (const tool of offered.filter(Boolean)) {
+      expect(tool!.description).toContain('componentId "block.table"');
+      expect(tool!.description).toContain('{"name": "table", "value": {"$prop": its name}}');
+      expect(tool!.description).toContain('never build a table from divs');
+    }
     for (const d of [MANAGED_COMPONENT_DESCRIPTION, MANAGED_COMPONENT_FOCUSED_DESCRIPTION, MANAGED_COMPONENT_BRIEF]) {
       expect(d).toContain(TABLE_BLOCK_NOTE);
       expect(d).toMatch(/never build a table from divs/);

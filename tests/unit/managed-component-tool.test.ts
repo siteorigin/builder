@@ -834,9 +834,12 @@ describe('component blueprints (#359)', () => {
     expect(ids('Compare our plans')[0]).toBe('table');
     for (const request of ['A table of our fees', 'Our weekly class schedule', 'Opening hours', 'Product specs', 'A price list for the salon', 'Price-list'])
       expect(ids(request)[0], request).toBe('table');
+    expect(ids('A component for opening hours')).toEqual(['table']);
     expect(ids('A pricing section with our plans')).toEqual(['card-grid']);
-    // "list" alone is a card word, not half of "price list".
-    expect(ids('A list of prices and plans')).toEqual(['card-grid']);
+    // "list" alone is a card word, not half of "price list", nor is a "price" and a "list" apart or in two clauses.
+    for (const request of ['A list of prices and plans', 'A price and feature list', 'A list of price options', 'Price. List the plans as cards', 'Three columns of cards'])
+      expect(ids(request), request).toEqual(['card-grid']);
+    expect(retrieveBlueprints(state, 'A comparison table like the Features section', 1).map((b) => b.id)).toEqual(['table']);
   });
 
   it('offer the table blueprint only where the theme has a Table block that takes its table (#3456)', () => {
@@ -849,7 +852,10 @@ describe('component blueprints (#359)', () => {
     const { table: _t, ...rest } = themed.properties;
     const old = { ...state, components: { ...state.components, [themed.id]: { ...themed, properties: rest } } };
     expect(retrieveBlueprints(old, 'A comparison table').map((b) => b.id)).not.toContain('table');
-    expect(block).toMatchObject({ kind: 'instance', componentId: 'block.table', props: [{ name: 'table', value: { $prop: 'comparison' } }] });
+    // So is one whose "table" is not a table: the binding would be refused.
+    const text = { ...state, components: { ...state.components, [themed.id]: { ...themed, properties: { ...themed.properties, table: { type: 'string', label: 'Table', default: '' } } } } } as ProjectState;
+    expect(retrieveBlueprints(text, 'A comparison table').map((b) => b.id)).not.toContain('table');
+    expect(block).toMatchObject({ kind: 'instance', componentId: 'block.table', props: [{ name: 'table', value: { $prop: 'comparison' } }, { name: 'rowHeaders', value: true }] });
   });
 
   it('each builds a component that renders, from its arguments as they are', async () => {
@@ -904,7 +910,17 @@ describe('a table shown by the theme\'s Table block (#3456)', () => {
   const TABLE = 'foundation.block.table';
 
   it('fits the schema a full and a small model are held to, the block placed by componentId', () => {
-    for (const focused of [false, true]) expect(accepts(toStrictSchema(managedComponentSchema(focused)), JSON.parse(JSON.stringify({ ...blueprint(), placeOnPage: { pageId: '/' } }))), String(focused)).toBe(true);
+    for (const focused of [false, true]) {
+      const strict = toStrictSchema(managedComponentSchema(focused));
+      expect(accepts(strict, JSON.parse(JSON.stringify({ ...blueprint(), placeOnPage: { pageId: '/' } }))), String(focused)).toBe(true);
+      const marked = (mark: unknown) => {
+        const args = blueprint();
+        args.properties[2].sampleDefault = mark;
+        return args;
+      };
+      expect(accepts(strict, marked(false)), String(focused)).toBe(true);
+      expect(accepts(strict, marked('true')), String(focused)).toBe(false);
+    }
   });
 
   it('installs and binds the block in a fresh project in one step, its rows shown as page content by row and column ID', async () => {
@@ -926,16 +942,22 @@ describe('a table shown by the theme\'s Table block (#3456)', () => {
     const [shown] = tableOccurrences(s.state).filter((o) => o.nodeId === nodeId);
     expect(shown).toMatchObject({ owner: { kind: 'page', id: home }, prop: 'comparison' });
     expect(shown.value.columns.map((c) => c.label)).toEqual(['Feature', 'Basic', 'Plus']);
+    expect(shown.value.rows.map((r) => shown.value.columns.map((c) => r.cells[c.id]?.[0]?.text))).toEqual([
+      ['Projects', '3', 'Unlimited'],
+      ['Storage', '10 GB', '100 GB'],
+      ['Support', 'Email', 'Priority email and phone']
+    ]);
+    expect(def.tree!.nodes.table).toMatchObject({ props: { rowHeaders: true } });
     expect(shown.rendersAt.map((r) => [r.at.instancePath, r.definitionId, r.prop])).toEqual([[[nodeId], TABLE, 'table']]);
     // One cell of the placement, edited by its row and column ID, and nothing else.
     const [row] = shown.value.rows;
     const col = shown.value.columns[2].id;
-    const edited = await host.apply([{ type: 'instance.editTable', owner: { kind: 'page', id: home }, nodeId, prop: 'comparison', action: 'setCell', rowId: row.id, columnId: col, value: '5' }], s.revision, 'Edit a cell');
+    const edited = await host.apply([{ type: 'instance.editTable', owner: { kind: 'page', id: home }, nodeId, prop: 'comparison', action: 'setCell', rowId: row.id, columnId: col, value: '5' }], s.revision, 'Edit a cell', 'edit');
     expect(edited.ok, JSON.stringify(edited.error)).toBe(true);
     const [after] = tableOccurrences(s.state).filter((o) => o.nodeId === nodeId);
-    expect(after.value.rows[0].cells[col]).toEqual([{ text: '5' }]);
-    expect(after.value.rows.map((r) => r.id)).toEqual(shown.value.rows.map((r) => r.id));
-    expect({ ...after.value, rows: after.value.rows.slice(1) }).toEqual({ ...shown.value, rows: shown.value.rows.slice(1) });
+    const expected = structuredClone(shown.value);
+    expected.rows[0].cells[col] = [{ text: '5' }];
+    expect(after.value).toEqual(expected);
     expect(s.state.components[def.id].properties.comparison).toEqual(def.properties.comparison);
     // The build was one step: undone, the design, the block and its lock entry go together.
     await s.undo();
@@ -958,6 +980,13 @@ describe('a table shown by the theme\'s Table block (#3456)', () => {
     const bound = await call({ ...args, definitionId: made.content.definitionId });
     expect(bound.ok, JSON.stringify(bound.content)).toBe(true);
     expect(bound.content.repairHint).toBeUndefined();
+    // With a second table beside it, only the one nothing shows is named.
+    const second = { type: 'table', name: 'extras', label: 'Extras', default: { columns: ['Extra', 'Price'], rows: [['Setup', '$50']] } };
+    const two = await call({ ...args, definitionId: made.content.definitionId, properties: [...args.properties, second] });
+    expect(two.ok, JSON.stringify(two.content)).toBe(true);
+    expect(two.content.repairHint).toMatch(/"extras"/);
+    expect(two.content.repairHint).not.toMatch(/"comparison"/);
+    expect(two.content.repairHint).toContain('{"name": "table", "value": {"$prop": name}}');
   });
 });
 
