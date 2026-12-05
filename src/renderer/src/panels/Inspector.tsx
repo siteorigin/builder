@@ -87,7 +87,7 @@ import type { HoverPresetsAt } from './HoverPresets';
 import { lockCommand, selectionLock, type SelectionLock } from '../lib/locks';
 import type { TableEdit } from '@engine/table';
 import { templateKindOf } from '@engine/storefront-templates';
-import { stateActionRuns } from '@engine/schema';
+import { stateActionRuns, wordsCapable } from '@engine/schema';
 import { inferredRole, placementRole, type InsertRole } from '@engine/insert-role';
 import { previewedState, studioChoices, studioVariants } from '../lib/studio';
 import { codeParents, componentLineage, overviewPlaces, showOverviewPlace } from '../lib/component-overview';
@@ -2870,6 +2870,8 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
   const title = refLabel(state, selection);
   const kind = elementKind(node);
   const iconId = useId();
+  // A plain-text heading can reveal its words; one left with it after it stopped being a heading can still clear it.
+  const headingEntrance = node.kind === 'text' && (wordsCapable(owner.kind === 'component' ? state.components[owner.id] : undefined, node) || node.appear !== undefined);
   // A button with no link is left out of the site: say so under its link, and offer to remove it.
   const unlinked = node.kind === 'link' && unlinkedAt(state, owner, node.id).some((b) => !b.defNodeId);
   // A button with an anchor may be where another link goes: removing it would take that target away.
@@ -3021,11 +3023,11 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
         />
       </Section>
       )}
-      <Section title="Advanced" id="prim-advanced" defaultOpen={false} level={LEVEL} scope={[node.anchor && `#${node.anchor}`, (node.kind === 'element' || node.kind === 'image') && appearSummary(node)].filter(Boolean).join(' · ') || undefined}>
+      <Section title="Advanced" id="prim-advanced" defaultOpen={false} level={LEVEL} scope={[node.anchor && `#${node.anchor}`, (node.kind === 'element' || node.kind === 'image' || headingEntrance) && appearSummary(node)].filter(Boolean).join(' · ') || undefined}>
         <Field label="Anchor ID" hint="Lets links jump straight to this element, as #services.">
           <DraftInput value={node.anchor ?? ''} placeholder="e.g. services" onCommit={(v) => content('anchor', v)} />
         </Field>
-        {node.kind === 'element' && <EntranceField owner={owner} node={node} />}
+        {(node.kind === 'element' || headingEntrance) && <EntranceField owner={owner} node={node} />}
         {node.kind === 'image' && <ImageEntranceField owner={owner} node={node} />}
       </Section>
     </>
@@ -3830,7 +3832,7 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
           <FormToolFields state={state} owner={owner} node={node} def={placedDef} />
         </Section>
       )}
-      {(node.kind === 'element' || node.kind === 'repeat' || node.kind === 'image' || (node.kind === 'instance' && (entranceCapable(state, placedDef) || node.appear !== undefined))) && (
+      {(node.kind === 'element' || node.kind === 'repeat' || node.kind === 'image' || (node.kind === 'text' && (wordsCapable(def, node) || node.appear !== undefined)) || (node.kind === 'instance' && (entranceCapable(state, placedDef) || node.appear !== undefined))) && (
         <Section
           title="Entrance"
           id="def-entrance"
