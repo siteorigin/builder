@@ -1004,7 +1004,8 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   // can't take this site), never “Not connected”, which every destination is at first.
   const hostState = (p: HostingProviderId): string | undefined => {
     const c = connection(p);
-    if (binding?.provider === p) return 'Publishing here';
+    // Its saved token refused (#3073): it isn't publishing anywhere until that is fixed, below.
+    if (binding?.provider === p) return hosting.refused.includes(p) ? 'Refused' : 'Publishing here';
     if (hostOff(p)) return 'Static sites only';
     if (p === 'web-server') return undefined;
     return !connections ? 'Checking…' : c?.connected ? 'Connected' : undefined;

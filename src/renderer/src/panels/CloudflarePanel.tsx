@@ -18,12 +18,11 @@ import { CLOUDFLARE_TOKEN_TEMPLATE_URL, HOSTING_PUBLISH_MODES, PAGES_NAME_RE, pa
 import { handoverPublication, publishedSiteIn } from '@shared/handover-note';
 import { api, getState, useStore } from '../store';
 import { goneFromList } from '../lib/hosting-run';
-import { Spinner } from '../components/ui';
 import { HostSignUp } from '../components/HostPlan';
 import { cancelAdding, confirmDisconnect, HostAccounts, useHostAccount } from '../components/HostAccounts';
-import { connectionMethodText, disconnectLabel, HostAllowMore, HostSignIn, useSignOutWarning } from '../components/HostSignIn';
+import { disconnectLabel, HostAllowMore, HostSignIn, useSignOutWarning } from '../components/HostSignIn';
 import { Disclosure } from '../components/Disclosure';
-import { HeadMark, HostHead, HostLink, HostProblem, HostTokenForm, HostVerified } from './HostPanelParts';
+import { connectedHow, focusTokenSteps, HeadMark, HostBlocked, HostHead, HostLink, HostProblem, HostStatus, HostTokenForm, refusedCause, refusedStatus, replaceIntro } from './HostPanelParts';
 import { HostSiteList, leadsWithHandedOver } from './HostPanelParts';
 import type { HostPanelProps } from './PublishPanel';
 
@@ -120,10 +119,17 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
   const [accountId, setAccountId] = useState<string>('');
   const [busy, setBusy] = useState<Busy | null>(null);
   const [problem, setProblem] = useState('');
+  // Cloudflare's API Tokens opened from a missing permission: Check again is what is left to do.
+  const [editOpened, setEditOpened] = useState(false);
+  // The problem making a site came to, said under its name rather than at the foot, while it is the problem shown.
+  const [createSaid, setCreateSaid] = useState<string | null>(null);
   // What testing a token found, said once it worked, until another action.
   const [verified, setVerified] = useState('');
   // Cloudflare refused what the token may do (a permission it lacks): the token's page is offered with the problem.
   const [refusedHere, setRefusedHere] = useState(false);
+  // The saved token a read of the sites found refused: held until a read takes it, or another token is shown, so a
+  // replacement being tested or called off still shows it refused.
+  const [listRefused, setListRefused] = useState(false);
   // What a browser sign-in lacks for what was just asked (#2637): allowed from beside the problem, on the same connection.
   const [needed, setNeeded] = useState<{ need: HostingPermissionNeed; said: string } | null>(null);
   // What the sign-in listed lacks for each kind it may not use (#2637): none for a kind its account's role refuses.
@@ -198,7 +204,8 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     const field = tokenRef.current;
     if (!focusToken.current || !field || field.matches(':disabled')) return;
     focusToken.current = false;
-    field.focus();
+    // Into the steps just opened: the one to do next, making the token.
+    focusTokenSteps(root.current, field);
   });
   const refusedRef = useRef(setRefused);
   refusedRef.current = setRefused;
@@ -286,8 +293,11 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
       if (!r.ok) {
         setProblem(said(r, 'Cloudflare’s sites could not be read.'));
         setRefusedHere(r.code === 'auth-rejected');
+        // Only a refusal says so: a read that failed otherwise leaves what the last one found.
+        if (r.code === 'auth-rejected') setListRefused(true);
         return;
       }
+      setListRefused(false);
       rowsWith.current = new Map(r.sites.map((s) => [rowKey(s), r.connectionId]));
       setListedNeeds(r.permissions ?? []);
       setAccounts(r.accounts);
@@ -401,7 +411,9 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
   const siteRows = shownSites.map((s) => ({ id: s.id, name: s.name, url: s.url, ...(s === wasPublished ? { note: <span data-testid="cloudflare-was-published">Published here before</span> } : {}) }));
   const boundId = shownSites.find(bound)?.id ?? '';
   // The token may not use this kind in the account shown: what to add to it is said in place of its list.
-  const denied = !!accounts?.find((a) => a.id === account)?.denied?.includes(k.kind);
+  // A token that reaches no account at all may publish nothing: held like one that lacks the permission in its account.
+  const noAccount = !!accounts && accounts.length === 0 && listedWith === connectionId;
+  const denied = noAccount || !!accounts?.find((a) => a.id === account)?.denied?.includes(k.kind);
   // What the sign-in listed lacks for the kind shown, when that is why it is denied: allowed by signing in again.
   const kindNeed = listedWith === connectionId ? listedNeeds.find((n) => n.feature === k.feature && n.connectionId === connectionId) : undefined;
   // The site the handover names, shown and not yet chosen: its Use this site leads, not Create site (#3070).
@@ -436,6 +448,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     const say = (message: string) => (adding && (addSaid.current = message), message);
     if (!token) {
       setProblem(say('Paste the API token you made in Cloudflare, then test it.'));
+      field.focus();
       return;
     }
     const n = ++acts.current;
@@ -473,6 +486,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
    */
   const kept = (r: Extract<HostingConnectResult, { ok: true }>) => {
     setReplacing(false);
+    setListRefused(false);
     // A token connected again in its own place (a refused one replaced): what was read of it before is not this one's.
     if (r.connectionId) {
       readReach(r.connectionId);
@@ -514,6 +528,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     setNeeded(null);
     kept(r);
     if (accept(r)) void list();
+    setVerified('Signed in.');
     wantFocus.current = true;
   };
 
@@ -526,7 +541,9 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     // Asked first (#3080): projects that publish with the account then ask for another. The token asked about is the
     // one forgotten, whatever is shown by the answer.
     const gone = connectionNow.current;
-    const goneName = who.account ? accountLabels(who.accounts).get(who.account.id) : undefined;
+    // Every account the token reaches goes with it: all of them are named.
+    const goneReach = gone ? reachOf(gone) : undefined;
+    const goneName = Array.isArray(goneReach) && goneReach.length > 1 ? namesInWords(goneReach.map((a) => a.name)) : who.account ? accountLabels(who.accounts).get(who.account.id) : undefined;
     // Anything done meanwhile (a sign-in landing, the panel going) is newer than the question: it is not acted on.
     const asked = acts.current;
     if (!(await confirmDisconnect('cloudflare', gone, goneName, method)) || acts.current !== asked) return;
@@ -601,8 +618,11 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     e.preventDefault();
     if (anyBusy || !account || readOnly) return;
     if (!slug || !k.nameOk.test(slug)) {
-      setProblem(`Give the ${k.one} a name with letters or numbers in it.`);
+      const message = `Give the ${k.one} a name with letters or numbers in it.`;
+      setProblem(message);
+      setCreateSaid(message);
       setRefusedHere(false);
+      document.getElementById(`${id}-name`)?.focus();
       return;
     }
     const n = ++acts.current;
@@ -624,6 +644,9 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
       if (n !== acts.current) return;
       if (!r.ok) {
         fail(r, `The ${asked.one} could not be made.`);
+        setCreateSaid(said(r, `The ${asked.one} could not be made.`));
+        // Back to the name it refused, unless the author has moved on.
+        if (!document.activeElement || document.activeElement === document.body || (document.activeElement as HTMLElement).matches('.host-panel-create button')) document.getElementById(`${id}-name`)?.focus();
         return;
       }
       setName('');
@@ -631,10 +654,13 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
       // Made to publish to: chosen at once, for the way it was made for.
       setBusy('choose');
       const chosen = await setTarget({ provider: 'cloudflare', accountId: r.site.accountId, kind: asked.kind, siteId: r.site.id, siteName: r.site.name, mode, ...(accounts?.find((a) => a.id === r.site.accountId)?.name ? { accountName: accounts.find((a) => a.id === r.site.accountId)!.name } : {}), ...withConnection(r.connectionId) });
-      if (n === acts.current && !chosen.ok && chosen.code !== 'live-elsewhere') fail(chosen, `Cloudflare made ${r.site.name}, but it could not be chosen. Select Use beside it to try again.`);
+      if (n === acts.current && !chosen.ok && chosen.code !== 'live-elsewhere') fail(chosen, `Cloudflare made ${r.site.name}, but it could not be chosen. Choose it under Use a site already on Cloudflare to try again.`);
       else if (n === acts.current) setMade(null);
     } catch {
-      if (n === acts.current) setProblem(`The ${asked.one} could not be made.`);
+      if (n === acts.current) {
+        setProblem(`The ${asked.one} could not be made.`);
+        setCreateSaid(`The ${asked.one} could not be made.`);
+      }
     } finally {
       release();
       if (n === acts.current) setBusy(null);
@@ -700,12 +726,15 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
   // the new project's name, else Try again, once the projects are read; after a refusal or a disconnect, the token.
   const root = useRef<HTMLDivElement>(null);
   const wantFocus = useRef(false);
-  const lost = () => !document.activeElement || document.activeElement === document.body || !root.current?.contains(document.activeElement) || !(document.activeElement as HTMLElement).offsetParent;
+  // Gone, or still on the Test and connect that just ran (held, it stays): either way, focus is moved on.
+  const lost = () => !document.activeElement || document.activeElement === document.body || !root.current?.contains(document.activeElement) || !(document.activeElement as HTMLElement).offsetParent || (document.activeElement as HTMLElement).matches('.host-panel-test');
   useEffect(() => {
     if (!wantFocus.current || busy || (connected && sites === null && !problem)) return;
     wantFocus.current = false;
     if (!lost()) return;
-    const to = connected ? root.current?.querySelector<HTMLElement>('.host-panel-sites button:not([aria-disabled="true"]), .host-panel-create input, .host-panel-actions button') : tokenRef.current;
+    const q = (sel: string) => root.current?.querySelector<HTMLElement>(sel) ?? null;
+    // Connected: what holds a publish, else the site the handover names, else the new site's name, else the first site.
+    const to = tokenRef.current && (!connected || who.adding || replacing) ? tokenRef.current : connected ? (q('.host-panel-blocked .btn-primary, .host-panel-blocked button') ?? q('.host-panel-sites button.btn-primary:not([aria-disabled="true"])') ?? q('.host-panel-create input') ?? q('.host-panel-sites button:not([aria-disabled="true"]), .host-panel-actions button')) : (tokenRef.current ?? q('.host-sign-in button'));
     to?.focus();
   });
 
@@ -719,19 +748,59 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     cancelAdding(who, root.current);
   };
 
+  // Check again, and what it found when it found nothing changed: said, so a check that changed nothing is not silent.
+  const [rechecked, setRechecked] = useState('');
+  const checking = useRef(false);
+  const checkAgain = () => {
+    setRechecked('');
+    checking.current = true;
+    wantFocus.current = true;
+    void list();
+  };
+  useEffect(() => {
+    if (!checking.current || busy) return;
+    checking.current = false;
+    // Said only from what this check found: a check that failed for another reason says its own problem instead.
+    if (refusedShown && refusedHere) setRechecked(`Checked again: Cloudflare still refuses the saved ${method === 'oauth' ? 'sign-in' : 'token'}.`);
+    else if (denied && !problem) {
+      setRechecked(noAccount ? 'Checked again: the token still reaches no Cloudflare account.' : `Checked again: the ${method === 'oauth' ? 'sign-in' : 'token'} still can’t publish ${k.many} in ${accountName ?? 'this account'}.`);
+      setEditOpened(false);
+    }
+  });
+  useEffect(() => (setRechecked(''), setListRefused(false)), [connectionId]);
+  useEffect(() => setRechecked(''), [account, mode]);
+  // Adding another account starts clean: nothing said of the one shown is said of the token about to be pasted.
+  useEffect(() => {
+    if (who.adding) (setProblem(''), setCreateSaid(null));
+  }, [who.adding]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Refused, whether a publish or a read of the sites found it: said in the head with what fixes it, the same either way.
+  const refusedShown = refusedRow || (connected && listRefused && !who.adding);
+  // A problem making the site is said under its name, as long as it is the problem shown.
+  const nameProblem = !!problem && problem === createSaid;
+  /** Replacing a refused token called off: its form closes, and focus goes back to Replace token. */
+  const stopReplacing = () => {
+    setReplacing(false);
+    setProblem('');
+    requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('.host-panel-refused .btn-primary')?.focus());
+  };
+
   return (
     <div className="host-panel" data-testid="host-panel-cloudflare" ref={root}>
       <HostHead
         mark={<HeadMark provider="cloudflare" />}
         title={k.product}
         statusTestId="cloudflare-connection"
-        connected={connected && !replacing}
-        refused={refusedRow}
-        status={!connected ? 'Not connected' : refusedRow ? `Cloudflare refused the saved ${method === 'oauth' ? 'sign-in' : 'token'}` : everyAccount.length > 1 ? `Connected · ${everyAccount.length} accounts` : accountName ? `Connected to ${accountName}` : 'Connected'}
+        connected={connected}
+        refused={refusedShown}
+        status={!connected ? 'Not connected' : refusedShown ? refusedStatus('Cloudflare', method, accountName) : everyAccount.length > 1 ? `Connected to ${everyAccount.length} accounts` : accountName ? `Connected to ${accountName}` : 'Connected'}
         detail={
-          method && signIn && (
+          // How it was connected, only where the host offers two ways to (#2866); not once it is refused.
+          method &&
+          signIn &&
+          !refusedShown &&
+          who.accounts.every((a) => a.method === method) && (
             <span className="faint" data-testid="cloudflare-method">
-              {connectionMethodText(method)}
+              {connectedHow(method)}
             </span>
           )
         }
@@ -745,7 +814,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
 
       {/* One account: adding another is setup that waits until after the site (#2866), at the foot. */}
       {connected && who.adding && <HostAccounts provider="cloudflare" host={who} boundId={binding?.connectionId} disabled={anyBusy} signIn={signIn} picker={false} headingId={`${id}-connect`} />}
-      {(!connected || who.adding) && signIn && <HostSignIn provider="cloudflare" disabled={anyBusy} secondary={tokenFirst} request={{ features: [k.feature] }} onSignedIn={signedIn} onWaiting={setSigningIn} onUseToken={() => (setTokenFirst(true), (focusToken.current = true))} onCancel={who.adding ? stopAdding : undefined} />}
+      {(!connected || who.adding) && signIn && <HostSignIn provider="cloudflare" disabled={anyBusy} secondary={tokenFirst} request={{ features: [k.feature] }} onSignedIn={signedIn} onWaiting={(w) => (setSigningIn(w), w && setTokenFirst(false))} onUseToken={() => (setTokenFirst(true), (focusToken.current = true))} onCancel={who.adding ? stopAdding : undefined} />}
       {!connected || who.adding || replacing ? (
         signIn && !tokenFirst && !replacing ? null : (
         <HostTokenForm
@@ -753,20 +822,21 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
           hintId={`${id}-token-hint`}
           labelledBy={`${id}-connect`}
           label="API token"
-          intro={replacing ? 'Paste a new API token from Cloudflare to test it and use it in place of the saved one.' : who.adding ? undefined : signIn ? 'Or connect with an API token instead, in three steps.' : 'Connect your Cloudflare account in three steps. A token lets SiteOrigin Builder publish there for you.'}
+          intro={replacing ? replaceIntro('Cloudflare', 'API token', accountName) : who.adding ? undefined : signIn ? 'Or connect with an API token instead, in three steps.' : 'Connect your Cloudflare account in three steps. A token lets SiteOrigin Builder publish there for you.'}
           more={
             <Disclosure className="host-panel-more" summary="Which permissions it needs">
               <p className="host-panel-text">
-                <strong>{k.permission}</strong> for the account to publish to{mode === 'static' && (
+                <strong>{k.permission}</strong>, for the account to publish to.
+                {mode === 'static' && (
                   <>
-                    , and for custom domains whose DNS is on Cloudflare, <strong>{CLOUDFLARE_DOMAIN_PERMISSIONS[0]}</strong> and <strong>{CLOUDFLARE_DOMAIN_PERMISSIONS[1]}</strong> for their zones
+                    {' '}
+                    To use your own domain with its DNS on Cloudflare, it also needs <strong>{CLOUDFLARE_DOMAIN_PERMISSIONS[0]}</strong> and <strong>{CLOUDFLARE_DOMAIN_PERMISSIONS[1]}</strong>. Otherwise leave these out.
                   </>
                 )}
-                .
               </p>
             </Disclosure>
           }
-          input={<input ref={tokenRef} id={`${id}-token`} className="input" type="password" autoComplete="off" spellCheck={false} placeholder="Paste the token here" readOnly={!!busy || signingIn} aria-invalid={(!!problem && !connected) || undefined} aria-describedby={[...(problem ? [`${id}-problem`] : []), `${id}-token-hint`].join(' ')} />}
+          input={<input ref={tokenRef} id={`${id}-token`} className="input" type="password" autoComplete="off" spellCheck={false} placeholder="Paste the token here" readOnly={!!busy || signingIn} aria-invalid={(!!problem && (!connected || who.adding || replacing)) || undefined} aria-describedby={[...(problem ? [`${id}-problem`] : []), `${id}-token-hint`].join(' ')} onChange={(e) => problem && e.target.value.trim() && setProblem('')} />}
           testing={busy === 'connect'}
           submitDisabled={anyBusy || signingIn}
           secondary={signIn && !tokenFirst && !replacing}
@@ -775,14 +845,13 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
           tokenNote="It opens with the permissions it needs filled in. Create it, then copy the token Cloudflare shows."
           // Another account added, or a refused token replaced: two steps, as there is an account already (#3082).
           account={who.adding || replacing ? undefined : <HostSignUp provider="cloudflare" />}
-          onCancel={who.adding && !replacing ? stopAdding : undefined}
+          onCancel={replacing ? stopReplacing : who.adding ? stopAdding : undefined}
           cancelDisabled={anyBusy || signingIn}
           onSubmit={(e) => void connect(e)}
         />
         )
       ) : (
         <>
-          {verified && !problem && !denied && sites !== null && <HostVerified>{verified} {shownSites.length ? `Name your website’s address below, or use a ${k.one} already on Cloudflare.` : `Name your website’s address below to create its ${k.one}.`}</HostVerified>}
           {pickerShown && (
             <div className="field host-panel-account">
               <label htmlFor={`${id}-account`}>Cloudflare account</label>
@@ -801,7 +870,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
               </select>
               {who.accounts.length > 1 && connectionId && (
                 <span className="field-hint" id={`${id}-token-used`} data-testid="cloudflare-token-used">
-                  Uses the token for {tokenLabels.get(connectionId) ?? who.account?.name}
+                  Uses the {method === 'oauth' ? 'sign-in' : 'token'} for {tokenLabels.get(connectionId) ?? who.account?.name}
                   {connectionId === binding?.connectionId ? ', which this website publishes with' : ''}.
                   {alsoReach.map((t) => (
                     <span key={t}>
@@ -820,25 +889,30 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
               This website was published to {publishedHere.siteName} on Cloudflare{publishedHere.accountName ? `, in the account ${publishedHere.accountName}` : ''}, but it isn’t among the {k.many} this token reaches. You may need to be invited to the account that holds it.
             </p>
           )}
-          {account && !denied && (
+          {account && !denied && !refusedShown && (
             <form className="host-panel-create" onSubmit={(e) => void create(e)} noValidate>
               <div className="field">
                 <label htmlFor={`${id}-name`}>Your website’s address</label>
                 <div className="host-panel-row">
                   {mode === 'static' ? (
                     <span className="host-panel-affix">
-                      <input id={`${id}-name`} className="input" autoComplete="off" spellCheck={false} maxLength={100} value={typed} readOnly={!!busy} aria-describedby={`${id}-suffix ${id}-name-hint`} onChange={(e) => setName(e.target.value)} />
+                      <input id={`${id}-name`} className="input" autoComplete="off" spellCheck={false} maxLength={100} value={typed} readOnly={!!busy} aria-invalid={nameProblem || undefined} aria-describedby={`${nameProblem ? `${id}-name-problem ` : ''}${id}-suffix ${id}-name-hint`} onChange={(e) => (setName(e.target.value), nameProblem && e.target.value.trim() && (setProblem(''), setCreateSaid(null)))} />
                       <span className="host-panel-suffix" id={`${id}-suffix`}>
                         .pages.dev
                       </span>
                     </span>
                   ) : (
-                    <input id={`${id}-name`} className="input" autoComplete="off" spellCheck={false} maxLength={100} value={typed} readOnly={!!busy} aria-describedby={`${id}-name-hint`} onChange={(e) => setName(e.target.value)} />
+                    <input id={`${id}-name`} className="input" autoComplete="off" spellCheck={false} maxLength={100} value={typed} readOnly={!!busy} aria-invalid={nameProblem || undefined} aria-describedby={`${nameProblem ? `${id}-name-problem ` : ''}${id}-name-hint`} onChange={(e) => (setName(e.target.value), nameProblem && e.target.value.trim() && (setProblem(''), setCreateSaid(null)))} />
                   )}
                   <button type="submit" className={`btn${!binding && !readOnly && !asking && !handedOver ? ' btn-primary' : ''}`} aria-disabled={anyBusy || readOnly || !slug || undefined}>
                     Create site
                   </button>
                 </div>
+                {nameProblem && (
+                  <HostProblem id={`${id}-name-problem`} testId="cloudflare-problem">
+                    {problem}
+                  </HostProblem>
+                )}
                 <span className="field-hint" id={`${id}-name-hint`} data-testid="cloudflare-slug">
                   {readOnly ? (
                     'This website is open read-only, so no site can be made or chosen for it.'
@@ -863,42 +937,56 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
               </div>
             </form>
           )}
-          {denied && method === 'oauth' && connectionId ? (
-            <div className="host-panel-text" role="note" data-testid="cloudflare-permission">
+          {refusedShown ? null : denied && method === 'oauth' && connectionId ? (
+            // Connected, but held: what fixes it is the primary, with Check again once it is fixed.
+            <HostBlocked
+              testId="cloudflare-permission"
+              actions={
+                <>
+                  {kindNeed && <HostAllowMore provider="cloudflare" need={kindNeed} disabled={anyBusy} onAllowed={signedIn} primary />}
+                  <button type="button" className="btn" aria-disabled={anyBusy || undefined} onClick={() => !anyBusy && checkAgain()}>
+                    <RefreshCw size={13} aria-hidden /> Check again
+                  </button>
+                </>
+              }
+            >
               {kindNeed ? (
-                <p>
-                  This sign-in doesn’t allow publishing {k.many}. Allow <strong>{namesInWords(kindNeed.permissions)}</strong> to publish them{accountName ? ` in ${accountName}` : ''}.
-                </p>
+                <>
+                  This sign-in can’t publish {k.many}{accountName ? ` in ${accountName}` : ''} yet. Allow <strong>{namesInWords(kindNeed.permissions)}</strong> to publish them.
+                </>
               ) : (
-                <p>
+                <>
                   Cloudflare doesn’t let this sign-in publish {k.many}{accountName ? ` in ${accountName}` : ''}: your role in the account may not allow it. Sign in with an account that can, or ask the account’s owner.
-                </p>
+                </>
               )}
-              {kindNeed && <HostAllowMore provider="cloudflare" need={kindNeed} disabled={anyBusy} onAllowed={signedIn} />}
-              <div className="host-connect-links">
-                <button type="button" className="btn btn-ghost" aria-disabled={anyBusy || undefined} onClick={() => !anyBusy && void list()}>
-                  <RefreshCw size={13} aria-hidden /> Refresh
-                </button>
-              </div>
-            </div>
+            </HostBlocked>
           ) : denied ? (
-            <div className="host-panel-text" role="note" data-testid="cloudflare-permission">
-              <p>
-                This API token can’t publish {k.many}{accountName ? ` in ${accountName}` : ''}. Edit the token in Cloudflare to add the <strong>{k.permission}</strong> permission for this account, then select Refresh.
-              </p>
-              <div className="host-connect-links">
-                <HostLink url={CLOUDFLARE_TOKEN_URL}>Open API tokens in Cloudflare</HostLink>
-                <button type="button" className="btn btn-ghost" aria-disabled={anyBusy || undefined} onClick={() => !anyBusy && void list()}>
-                  <RefreshCw size={13} aria-hidden /> Refresh
-                </button>
-              </div>
-            </div>
+            <HostBlocked
+              testId="cloudflare-permission"
+              actions={
+                <>
+                  {/* Once Cloudflare is open, checking again is what is left to do: the accent, and the focus, move to it. */}
+                  <HostLink url={CLOUDFLARE_TOKEN_URL} emphasis={!editOpened} disabled={anyBusy} onOpened={() => (setEditOpened(true), requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('.host-panel-blocked .host-panel-check')?.focus()))}>
+                    Open API Tokens in Cloudflare
+                  </HostLink>
+                  <button type="button" className={editOpened ? 'btn btn-primary host-panel-check' : 'btn host-panel-check'} aria-disabled={anyBusy || undefined} onClick={() => !anyBusy && checkAgain()}>
+                    <RefreshCw size={13} aria-hidden /> Check again
+                  </button>
+                </>
+              }
+            >
+              {noAccount ? (
+                <>This API token reaches no Cloudflare account. In Cloudflare, edit it so its Account Resources include the account to publish to, with the <strong>{k.permission}</strong> permission, then select Check again.</>
+              ) : (
+                <>This API token can’t publish {k.many}{accountName ? ` in ${accountName}` : ''}. In Cloudflare, edit it to add the <strong>{k.permission}</strong> permission for this account, then select Check again.</>
+              )}
+            </HostBlocked>
           ) : sites === null ? (
             // Read once on connecting: one that failed keeps the way to read them again beside what it said.
-            problem && !busy && !refusedRow ? (
+            problem && !busy && !refusedShown ? (
               <div className="host-panel-actions">
-                <button type="button" className="btn" aria-disabled={anyBusy || undefined} onClick={() => !anyBusy && void list()}>
-                  <RefreshCw size={13} aria-hidden /> Try again
+                <button type="button" className="btn" aria-disabled={anyBusy || undefined} onClick={() => !anyBusy && checkAgain()}>
+                  <RefreshCw size={13} aria-hidden /> Check again
                 </button>
               </div>
             ) : null
@@ -906,6 +994,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
             <HostSiteList
               headId={`${id}-projects`}
               host={`Cloudflare${accountName && everyAccount.length > 1 ? ` in ${accountName}` : ''}`}
+              hostName="Cloudflare"
               rows={siteRows}
               boundId={boundId}
               onUse={(sid) => {
@@ -913,8 +1002,8 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
                 if (s) void chooseSite(s);
               }}
               disabled={anyBusy || readOnly || !!asking}
-              empty={verified ? null : <span data-testid="cloudflare-no-projects">This account has no {k.many} yet. Create one below.</span>}
-              onRefresh={() => void list()}
+              empty={<span data-testid="cloudflare-no-projects">This account has no {k.many} yet.</span>}
+              onRefresh={checkAgain}
               refreshDisabled={anyBusy}
               testId="cloudflare-projects"
               open={!!goneTarget?.deleted}
@@ -925,49 +1014,56 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
               Made <strong>{made}</strong>. Choose it under Use a site already on Cloudflare to publish there.
             </p>
           )}
-          {problem && <HostProblem testId="cloudflare-problem">{problem}</HostProblem>}
+          {problem && !nameProblem && !(refusedShown && refusedHere) && <HostProblem testId="cloudflare-problem">{problem}</HostProblem>}
           {problem && needed && needed.said === problem && needed.need.connectionId === connectionId && <HostAllowMore provider="cloudflare" need={needed.need} disabled={anyBusy} onAllowed={signedIn} />}
-          {problem && refusedHere && !refusedRow && (
+          {problem && refusedHere && !refusedShown && (
             <div className="host-connect-links">
-              <HostLink url={CLOUDFLARE_TOKEN_URL}>Open API tokens in Cloudflare</HostLink>
+              <HostLink url={CLOUDFLARE_TOKEN_URL}>Open API Tokens in Cloudflare</HostLink>
             </div>
           )}
-          {/* A publish's refusal is said once, in the account row above (#3073), with what fixes it here. */}
-          {refusedRow && (
-            <div className="host-panel-actions host-panel-refused">
-              {/* A browser sign-in is never replaced by a token: signed out, and signed in again, instead. */}
-              {method !== 'oauth' && (
-                <button
-                  type="button"
-                  className="btn"
-                  aria-disabled={anyBusy || undefined}
-                  onClick={() => {
-                    if (anyBusy) return;
-                    setReplacing(true);
-                    focusToken.current = true;
-                  }}
-                >
-                  Replace token
-                </button>
-              )}
-              <button type="button" className="btn" aria-disabled={anyBusy || undefined} onClick={() => !anyBusy && void list()}>
-                <RefreshCw size={13} aria-hidden /> Try again
-              </button>
-              <HostLink url={CLOUDFLARE_TOKEN_URL}>Open API tokens in Cloudflare</HostLink>
-            </div>
+          {/* A publish's refusal is said in the head (#3073), its cause once under it, with what fixes it first. */}
+          {refusedShown && (
+            <HostBlocked
+              tone="refused"
+              testId="cloudflare-refused"
+              actions={
+                <span className="host-panel-actions host-panel-refused">
+                  {/* A browser sign-in is never replaced by a token: signed in again instead, which keeps this connection. */}
+                  {method === 'oauth' && signIn && <HostSignIn provider="cloudflare" label="Sign in again" disabled={anyBusy} request={{ features: [k.feature], connectionId }} onSignedIn={signedIn} onWaiting={setSigningIn} />}
+                  {method !== 'oauth' && (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      aria-disabled={anyBusy || undefined}
+                      onClick={() => {
+                        if (anyBusy) return;
+                        setProblem('');
+                        setCreateSaid(null);
+                        setRechecked('');
+                        setReplacing(true);
+                        focusToken.current = true;
+                      }}
+                    >
+                      Replace token
+                    </button>
+                  )}
+                  <button type="button" className="btn" aria-disabled={anyBusy || undefined} onClick={() => !anyBusy && checkAgain()}>
+                    <RefreshCw size={13} aria-hidden /> Check again
+                  </button>
+                </span>
+              }
+            >
+              {refusedCause('Cloudflare', method, signIn)}
+            </HostBlocked>
           )}
         </>
       )}
+      {/* Testing a token is shown on its button: only announced here. That it worked is shown by the head. Above the
+          foot, with what it is about. */}
+      <HostStatus busy={busy && busy !== 'connect' ? busyText(busy, k, method) : undefined} said={rechecked || undefined} quiet={busy === 'connect' ? busyText(busy, k, method) : verified && connected && !busy && !denied && !refusedShown && !problem ? `${verified} Connected${accountName ? ` to ${accountName}` : ''}.` : undefined} />
       {/* A refused token being replaced is that account's: no other is added meanwhile. */}
-      {connected && !replacing && !asking && !who.adding && <HostAccounts provider="cloudflare" host={who} boundId={binding?.connectionId} disabled={anyBusy} signIn={signIn} picker={false} />}
+      {connected && !replacing && !refusedShown && !asking && !who.adding && <HostAccounts provider="cloudflare" host={who} boundId={binding?.connectionId} disabled={anyBusy} signIn={signIn} picker={false} />}
       {warning && <HostProblem testId="cloudflare-sign-out-warning">{warning.message}</HostProblem>}
-      <span className="host-panel-status" role="status">
-        {busy && (
-          <>
-            <Spinner decorative /> {busyText(busy, k, method)}
-          </>
-        )}
-      </span>
     </div>
   );
 }

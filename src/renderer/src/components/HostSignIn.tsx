@@ -16,7 +16,6 @@ import { api } from '../store';
 import { Spinner } from './ui';
 
 /** How a card says its connection was made: through the browser, or with a pasted token. */
-export const connectionMethodText = (method: HostingConnectionMethod | null | undefined): string => (method === 'oauth' ? 'Signed in through your browser' : method === 'token' ? 'Connected with an API token' : '');
 
 /** What a sign-out the host was not told of left to say: `revokeUrl` is the host's page where the access is ended. */
 export interface SignOutWarning {
@@ -77,10 +76,23 @@ export interface HostSignInProps {
   label?: string;
   /** What signing in gives away beyond publishing (`HostingConnection.browserSignInNotice`): said before the browser is opened. */
   notice?: string;
+  /** Drawn as the primary even though it is not the first sign-in (allowing what a blocked publish needs, say). */
+  primary?: boolean;
 }
 
-export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaiting, onUseToken, onCancel, request, label: buttonLabel, notice }: HostSignInProps) {
+export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaiting, onUseToken, onCancel, request, label: buttonLabel, notice, primary }: HostSignInProps) {
   const noticeId = useId();
+  // Focus follows the control that had it: to Cancel while the browser is open, back to the sign-in button after.
+  const startRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const focusNext = useRef<'cancel' | 'start' | null>(null);
+  useEffect(() => {
+    const to = focusNext.current === 'cancel' ? cancelRef.current : focusNext.current === 'start' ? startRef.current : null;
+    if (!to) return;
+    focusNext.current = null;
+    const at = document.activeElement;
+    if (!at || at === document.body || !(at as HTMLElement).offsetParent) to.focus();
+  });
   const label = HOSTING_PROVIDER_LABELS[provider];
   const [waiting, setWaiting] = useState(false);
   const [problem, setProblem] = useState('');
@@ -116,10 +128,12 @@ export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaitin
     const n = ++runs.current;
     setProblem('');
     setOther(false);
+    if (startRef.current && document.activeElement === startRef.current) focusNext.current = 'cancel';
     setWaitingBoth(true);
     try {
       const r = await api.project.hostingSignIn(provider, request);
       if (n !== runs.current) return;
+      if (cancelRef.current && document.activeElement === cancelRef.current) focusNext.current = 'start';
       setWaitingBoth(false);
       if (r.ok) return callbacks.current.onSignedIn(r);
       // Called off here, or by a token connected or a sign-out meanwhile: nothing more to say, nor of a Cancel retried.
@@ -131,7 +145,7 @@ export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaitin
     } catch {
       if (n !== runs.current) return;
       setWaitingBoth(false);
-      setProblem(`The sign-in to ${label} could not be started. ${request?.connectionId ? 'Try again.' : 'Connect with an API token instead.'}`);
+      setProblem(`The sign-in to ${label} could not be started. ${request?.connectionId ? 'Try again.' : 'Paste a token instead.'}`);
       callbacks.current.onUseToken?.();
     }
   };
@@ -145,6 +159,12 @@ export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaitin
     });
   };
 
+  /** Stop waiting for the browser and paste a token instead: the sign-in is called off, then the token's steps shown. */
+  const tokenInstead = () => {
+    cancel();
+    callbacks.current.onUseToken?.();
+  };
+
   /** Call off the other sign-in holding the browser, so this card's can be started. */
   const cancelOther = () => {
     setOther(false);
@@ -152,37 +172,58 @@ export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaitin
     void api.project.hostingSignInCancel().catch(() => undefined);
   };
 
+  // Signing in leads; the token steps are shown only once asked for (#2866), and stay a way out while the browser is open.
+  const tokenLink = !secondary && onUseToken && !request?.connectionId;
+  // Adding another account: the note above the row has said it goes through the browser.
+  const adding = !!onCancel && !secondary;
+  const hint = (
+    <span className="host-sign-in-hint" id={`${noticeId}-hint`}>
+      Opens {label} in your browser.
+    </span>
+  );
   return (
     <div className="host-sign-in" data-testid={`${provider}-sign-in`}>
+      {/* Mounted from the start, so the wait is announced as it begins. */}
+      <span className="sr-only" role="status">
+        {waiting ? `Waiting for you to sign in to ${label} in your browser.` : ''}
+      </span>
       {waiting ? (
-        <div className="host-sign-in-waiting" role="status">
+        <div className="host-sign-in-waiting">
           <Spinner decorative />
           <span>Waiting for you to sign in to {label} in your browser…</span>
-          <button type="button" className="btn btn-ghost" onClick={cancel}>
-            Cancel
-          </button>
+          <span className="host-sign-in-waiting-actions">
+            <button type="button" className="btn" ref={cancelRef} onClick={cancel}>
+              Cancel
+            </button>
+            {tokenLink && (
+              <button type="button" className="link-btn host-sign-in-token" onClick={tokenInstead}>
+                Paste a token instead
+              </button>
+            )}
+          </span>
         </div>
       ) : (
         <div className="host-panel-actions">
-          <button type="button" className={secondary ? 'btn' : 'btn btn-primary'} aria-disabled={disabled || undefined} aria-describedby={notice ? noticeId : undefined} onClick={() => void start()}>
+          <button type="button" ref={startRef} className={secondary && !primary ? 'btn' : 'btn btn-primary'} aria-disabled={disabled || undefined} aria-describedby={[adding ? '' : `${noticeId}-hint`, notice ? noticeId : ''].filter(Boolean).join(' ') || undefined} onClick={() => void start()}>
             {buttonLabel ?? `Sign in with ${label}`}
           </button>
-          <span className="host-sign-in-hint">Opens {label} in your browser.</span>
-          {/* Signing in leads; the token steps are shown only once asked for (#2866). */}
-          {!secondary && onUseToken && (
-            <button type="button" className="link-btn host-sign-in-token" aria-disabled={disabled || undefined} onClick={() => !disabled && onUseToken()}>
-              Paste a token instead
+          {/* Calling off another account being added: beside the action it calls off. */}
+          {adding && (
+            <button type="button" className="btn" aria-disabled={disabled || undefined} onClick={() => !disabled && onCancel()}>
+              Cancel
             </button>
           )}
-          {/* Beside the action it calls off; once the token form is shown, its Cancel is beside Test and connect. */}
-          {!secondary && onCancel && (
-            <button type="button" className="btn btn-ghost" aria-disabled={disabled || undefined} onClick={() => !disabled && onCancel()}>
-              Cancel
+          {/* Allowing more, or signing in again, from a block whose other action sits beside it: the button says it. */}
+          {!adding && !request?.connectionId && hint}
+          {tokenLink && (
+            <button type="button" className="link-btn host-sign-in-token" aria-disabled={disabled || undefined} onClick={() => !disabled && onUseToken?.()}>
+              Paste a token instead
             </button>
           )}
         </div>
       )}
       {notice && (
+        // What signing in gives away, said before the browser opens whichever way leads: it is what signing in agrees to.
         <p className="host-sign-in-hint" id={noticeId} data-testid={`${provider}-sign-in-notice`}>
           {notice}
         </p>
@@ -219,7 +260,7 @@ export interface HostAllowMoreProps {
  * feature's permissions, with the sign-in's own waiting and Cancel. The connection keeps its ID, and stays as it was
  * when the author does not allow them.
  */
-export function HostAllowMore({ provider, need, disabled, onAllowed, done }: HostAllowMoreProps) {
+export function HostAllowMore({ provider, need, disabled, onAllowed, done, primary }: HostAllowMoreProps & { /** The fix for what holds a publish now: the primary action. */ primary?: boolean }) {
   const [allowed, setAllowed] = useState(false);
   if (allowed && done)
     return (
@@ -232,6 +273,7 @@ export function HostAllowMore({ provider, need, disabled, onAllowed, done }: Hos
       provider={provider}
       disabled={disabled}
       secondary
+      primary={primary}
       request={{ features: [need.feature], connectionId: need.connectionId }}
       label={`Allow ${namesInWords(need.permissions)}`}
       onSignedIn={(r) => {

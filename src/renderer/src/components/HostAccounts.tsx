@@ -70,7 +70,7 @@ export function cancelAdding(host: HostAccount, from: Element | null | undefined
   requestAnimationFrame(() => panel?.querySelector<HTMLElement>('[data-testid="host-account-add"]')?.focus());
 }
 
-export function HostAccounts({ provider, host, boundId, disabled, onChoose, signIn = false, picker = true, headingId, replacing = false }: Props) {
+export function HostAccounts({ provider, host, boundId, disabled, onChoose, signIn = false, picker = true, add = true, headingId, replacing = false }: Props & { /** Add another account offered here: left out beside a picker at the top, as it waits at the foot (#3082). */ add?: boolean }) {
   const id = useId();
   const { accounts, account, adding } = host;
   if (!account) return null;
@@ -103,7 +103,7 @@ export function HostAccounts({ provider, host, boundId, disabled, onChoose, sign
           </select>
         </div>
       )}
-      {replacing ? null : !adding ? (
+      {replacing || (!adding && !add) ? null : !adding ? (
         <button
           type="button"
           className="link-btn host-accounts-add"
@@ -114,11 +114,10 @@ export function HostAccounts({ provider, host, boundId, disabled, onChoose, sign
             const panel = e.currentTarget.closest('.host-panel');
             host.setAdding(true);
             // Into what opened: the browser sign-in where there is one, else the token field.
-            requestAnimationFrame(() => panel?.querySelector<HTMLElement>('.host-sign-in button, .host-panel-form input')?.focus());
+            requestAnimationFrame(() => (panel?.querySelector<HTMLElement>('.host-sign-in button') ?? panel?.querySelector<HTMLElement>('.host-panel-form .host-step-go.btn-primary') ?? panel?.querySelector<HTMLElement>('.host-panel-form input'))?.focus());
           }}
         >
-          {/* What the author does: another account is added by pasting its token (or, where offered, signing in). */}
-          {signIn ? 'Add another account' : 'Paste a token for another account'}
+          Add another account
         </button>
       ) : (
         // One heading for adding another account: the steps under it say how, with Cancel beside their action (#3082).
@@ -128,7 +127,7 @@ export function HostAccounts({ provider, host, boundId, disabled, onChoose, sign
           </p>
           {signedIn && (
             <p className="field-hint host-accounts-signin" data-testid="host-account-signin">
-              <Info size={12} aria-hidden /> {anotherAccountSignInNote(provider)}
+              <Info size={12} aria-hidden /> <span>{anotherAccountSignInNote(provider)}</span>
             </p>
           )}
         </div>

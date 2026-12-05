@@ -480,7 +480,7 @@ export const hostWithAccount = (provider: HostingProviderId, accountName?: strin
  * sign-in uses whichever account the browser is signed in to there.
  */
 export const anotherAccountSignInNote = (provider: HostingProviderId): string =>
-  `Signing in through the browser uses the account the browser is already signed in to at ${HOSTING_PROVIDER_LABELS[provider]}. To connect another account, sign out of ${HOSTING_PROVIDER_LABELS[provider]} in the browser first, or paste an API token for it.`;
+  `Signing in through the browser uses the account the browser is already signed in to at ${HOSTING_PROVIDER_LABELS[provider]}. To connect another account, sign out of ${HOSTING_PROVIDER_LABELS[provider]} in the browser first, or paste a token for it.`;
 
 /** What a provider said of the last publish that went live from this project. */
 export interface HostingReceipt {
