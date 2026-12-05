@@ -14,6 +14,7 @@ import { PREVIEW_START_LABELS, PREVIEW_START_STEPS, PREVIEW_STEP_LIMIT_MS, forma
 import { safeJoin, sha } from '../project/fsutil';
 import { trace } from '../trace';
 import { maskSecrets, statesFailure, type BuildErrorInfo } from '../../runtime/build-diagnostics';
+import { CREATE_PARTS, formatMs, formatParts, type CreatePartTime } from '../../runtime/create-timing';
 import { LineTail } from './line-tail';
 import { NETWORK_CODES, ToolsDownloadError, cacheCoverage, lockedPackages, nativeNotInstalled, npmErrorCode, npmLibc, type LockedPackage, type ToolsAvailability } from './availability';
 import { perf } from '../perf';
@@ -856,6 +857,60 @@ function causeLine(stack: string): string {
   return line.length > 300 ? `${line.slice(0, 300)}…` : line;
 }
 
+/**
+ * A preview start that takes at least this long, from the fork to the home page answering, is written to the main
+ * process's log (#3416): the file a person attaches to a report, which keeps no trace of a start that worked.
+ */
+export const SLOW_START_MS = 10_000;
+
+/** Where a slow start's line goes (main.log, index.ts); nowhere until set. */
+let slowStartLog: ((line: string) => void) | null = null;
+
+/** Send each slow preview start's line to `log` (main.log), or nowhere with null. */
+export function setSlowStartLog(log: ((line: string) => void) | null): void {
+  slowStartLog = log;
+}
+
+/** A start's one line: how long it took, each step, and the parts of creating the server where the worker sent them. */
+export function slowStartLine(steps: PreviewStartMark[], now: number, parts: CreatePartTime[] | null): string {
+  const each = steps.map((s, i) => {
+    const took = `${PREVIEW_START_LABELS[s.step]} ${formatMs((steps[i + 1]?.at ?? now) - s.at)}`;
+    return s.step === 'creating' && parts?.length ? `${took} (${formatParts(parts)})` : took;
+  });
+  return `A preview start took ${formatMs(now - steps[0].at)}: ${each.join(', ')}.`;
+}
+
+/** The parts of creating the server a worker sent, if they read as parts; null otherwise. */
+function createParts(value: unknown): CreatePartTime[] | null {
+  if (!Array.isArray(value) || value.length > 20) return null;
+  const parts: CreatePartTime[] = [];
+  for (const p of value as Array<{ part?: unknown; ms?: unknown } | null>) {
+    if (!p || typeof p.part !== 'string' || !Object.hasOwn(CREATE_PARTS, p.part) || typeof p.ms !== 'number' || !Number.isFinite(p.ms) || p.ms < 0) return null;
+    parts.push({ part: p.part as CreatePartTime['part'], ms: p.ms });
+  }
+  return parts;
+}
+
+/**
+ * Vite's own debug output for the preview (#3416), opted into with SITEORIGIN_VITE_DEBUG: `1` (or `true`) for every
+ * `vite:` namespace but those that print the project's values, or the namespaces to show (`vite:config,vite:deps`),
+ * handed to the preview's process as DEBUG. Its records are written while the trace is (a build from the source, or
+ * Developer mode on, which can be turned on while the preview runs) and dropped while it is not.
+ * The preview's process sends each record to the trace, not the server's log (src/runtime/debug-output.ts), and only the
+ * trace: a record can hold any value of the project's config. Null when off.
+ */
+export function viteDebugNamespaces(value = process.env.SITEORIGIN_VITE_DEBUG): string | null {
+  const v = value?.trim();
+  if (!v || v === '0' || v.toLowerCase() === 'false') return null;
+  return v === '1' || v.toLowerCase() === 'true' ? VITE_DEBUG_ALL : v;
+}
+
+/**
+ * Every `vite:` namespace but the two that print the project's values: its environment variables, private ones
+ * included (`vite:env`), and its whole resolved config (`vite:config`). Named, they are shown.
+ */
+const VITE_DEBUG_ALL = 'vite:*,-vite:env,-vite:config';
+
 /** How long each step of a start took, the last one up to `now`, marked as where the start stopped. */
 function stepTimes(steps: PreviewStartMark[], now: number): string[] {
   return ['Steps:', ...steps.map((s, i) => `  ${PREVIEW_START_LABELS[s.step]}: ${formatStepTime((steps[i + 1]?.at ?? now) - s.at)}${i === steps.length - 1 ? ' (stopped here)' : ''}`)];
@@ -1013,9 +1068,10 @@ export class DevServer {
       // There already, or a folder that cannot be written: the start says what is wrong with it.
     }
     void keepGeneratedLocal(this.dir);
+    const debug = viteDebugNamespaces();
     const proc = utilityProcess.fork(workerPath(), [], {
       cwd: this.dir,
-      env: projectEnv(),
+      env: projectEnv(debug ? { DEBUG: debug, DEBUG_COLORS: '0' } : {}),
       execArgv: [`--js-flags=${DEV_SERVER_V8_FLAGS.join(' ')}`],
       serviceName: 'SiteOrigin project runtime',
       stdio: 'pipe'
@@ -1029,6 +1085,8 @@ export class DevServer {
     let ready = false;
     /** The first error it reported while starting without the start failing (a plugin's stray rejection), and its line. */
     let reported: { stack: string; seq: number } | null = null;
+    /** How long each part of creating the server took, as the worker timed them. */
+    let parts: CreatePartTime[] | null = null;
     const phrase = () => previewStepPhrase(steps[steps.length - 1].step);
     /** A start's details: how it ended, what it reported first, how long each step took, and what it printed last. */
     const details = (head: string, at: number, skip = reported?.seq) =>
@@ -1055,7 +1113,7 @@ export class DevServer {
       };
       watch();
       this.settleStart = settle;
-      proc.on('message', (m: { type: string; url?: string; message?: unknown; level?: string; id?: string; revision?: number; ticket?: unknown; name?: unknown; at?: unknown; by?: unknown; step?: unknown }) => {
+      proc.on('message', (m: { type: string; url?: string; message?: unknown; level?: string; id?: string; revision?: number; ticket?: unknown; name?: unknown; at?: unknown; by?: unknown; step?: unknown; parts?: unknown }) => {
         // What it says in words is text, whatever arrives.
         const said = typeof m.message === 'string' ? m.message : '';
         // The worker's own timing marks, taken at the time it gives (src/runtime/worker.ts; sent only while marks are on).
@@ -1077,18 +1135,30 @@ export class DevServer {
           steps.push({ step: m.step as PreviewStartStep, at: Date.now() });
           watch();
           starting();
+        } else if (m.type === 'create-parts') {
+          if (!ready) parts = createParts(m.parts);
         } else if (m.type === 'held') this.holdAcks.get(String(m.id))?.();
         else if (m.type === 'published') {
           perf.mark('runtime.published', { revision: Number(m.revision) });
           for (const fn of this.publishedListeners) fn(Number(m.revision), Number.isSafeInteger(m.ticket) ? (m.ticket as number) : 0);
         } else if (m.type === 'ready') {
           perf.mark('runtime.ready', { worker });
+          // Its first word that it is ready is the start's end: one said again is no second start.
+          const first = !ready;
           ready = true;
           settle();
           this.restarts = 0;
+          const at = Date.now();
+          // A slow start that worked leaves its timings where a person reporting it later will find them (#3416).
+          if (first && at - steps[0].at >= SLOW_START_MS) {
+            const line = slowStartLine(steps, at, parts);
+            trace('preview', line);
+            slowStartLog?.(line);
+          }
           this.set({ state: 'ready', url: m.url! });
         } else if (m.type === 'log') this.log(m.level ?? 'info', said);
         else if (m.type === 'trace' && said) trace('preview worker', said.slice(0, 600));
+        else if (m.type === 'vite-debug' && said) trace('vite debug', maskSecrets(said).slice(0, 1800));
         else if (m.type === 'start-failed') {
           this.log('error', said);
           if (ready) return;
