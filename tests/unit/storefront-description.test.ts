@@ -81,6 +81,8 @@ describe('a description as a template shows it', () => {
       { type: 'ol', items: [[{ text: 'B' }]], depth: 1 },
       { type: 'ul', items: [[{ text: 'C' }]] }
     ]);
+    // Two elements in a row straight inside a list are words apart, as readDescription keeps no space alone there.
+    expect(shownDescription('<ul><b>Wash</b> <em>Cold</em></ul>', '')).toEqual([{ type: 'ul', items: [[{ text: 'Wash', strong: true }, { text: ' ' }, { text: 'Cold', em: true }]] }]);
     // A list inside that shows nothing makes no item.
     expect(shownDescription('<ol><ul></ul><li>A</li></ol>', '')).toEqual([{ type: 'ol', items: [[{ text: 'A' }]] }]);
     // Loose words with marks in them are one item; a rule in an item ends a line; a list in an item’s code is its code.
@@ -107,14 +109,20 @@ describe('a description as a template shows it', () => {
     const href = `https://example.test/${'a'.repeat(1900)}`;
     const [shown] = shownDescription(`<p><a href="${href}">${'<b>x</b>y'.repeat(2000)}</a></p>`, '') as Array<{ spans: Array<{ link?: { href: string } }> }>;
     const linked = shown.spans.filter((s) => s.link);
-    expect(linked.length).toBeGreaterThan(40);
-    expect(linked.reduce((n, s) => n + s.link!.href.length, 0)).toBeLessThanOrEqual(100_000);
+    // 52 addresses of 1,921 characters fit in 100,000; the 53rd would not.
+    expect(linked).toHaveLength(52);
+    expect(shown.spans.slice(0, 52).every((s) => s.link)).toBe(true);
     expect(shown.spans).toHaveLength(4000);
     // Code in a list item, and a run of line breaks, near the largest description readDescription reads.
     expect(shownDescription(`<ul><li><pre>${' '.repeat(150_000)}x</pre></li></ul>`, '')).toEqual([{ type: 'ul', items: [[{ text: 'x' }]] }]);
     expect(shownDescription(`<ul><li><pre>${'\n'.repeat(150_000)} x</pre></li></ul>`, '')).toEqual([{ type: 'ul', items: [[{ text: `${'\n'.repeat(150_000)}x` }]] }]);
     expect(shownDescription(`<p>a${' <br>'.repeat(9000)}b</p>`, '')).toEqual([{ type: 'p', spans: [{ text: `a${'\n'.repeat(9000)}b` }] }]);
     expect(shownDescription('<pre>\r\nx</pre>', '')).toEqual([{ type: 'pre', spans: [{ text: 'x' }] }]);
+    // Thousands of rules or empty paragraphs after spaces in an item, and a long run of words grown piece by piece.
+    expect(shownDescription(`<ul><li>${'<u> </u>'.repeat(2499)}${'<hr>'.repeat(4998)}x</li></ul>`, '')).toEqual([{ type: 'ul', items: [[{ text: 'x' }]] }]);
+    expect(shownDescription(`<ul>${'<u> </u>'.repeat(2499)}${'<p></p>'.repeat(2499)}x</ul>`, '')).toEqual([{ type: 'ul', items: [[{ text: 'x' }]] }]);
+    const [grown] = shownDescription(`<ul><u>${'界'.repeat(150_000)}</u>${'<u>x</u>'.repeat(4998)}</ul>`, '') as Array<{ items: Array<Array<{ text: string }>> }>;
+    expect(grown.items[0][0].text).toBe(`${'界'.repeat(150_000)} ${'x '.repeat(4997)}x`);
   });
 
   it('keeps headings, quotes, code, rules, tables and definition lists as rich text can show them', () => {

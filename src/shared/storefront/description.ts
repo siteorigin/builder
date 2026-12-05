@@ -64,44 +64,62 @@ function marksIn(el: Element, marks: Marks): Marks {
 
 const sameMarks = (a: Marks, b: Marks) => a.strong === b.strong && a.em === b.em && a.code === b.code && a.link?.href === b.link?.href;
 
-/**
- * A line's spans as a page lays them out: no space at its start or end, or beside a line break, and one between words
- * however many the HTML had; spans with the same marks joined. Empty when it shows nothing.
- */
-function tidyLine(spans: DescriptionSpan[]): DescriptionSpan[] {
-  const out: DescriptionSpan[] = [];
-  for (const span of spans) {
-    let text = span.text;
-    const before = out.at(-1);
-    const end = before ? before.text.at(-1) : '\n';
-    if (end === ' ' || end === '\n') text = text.replace(/^ +/, '');
-    if (before && text.startsWith('\n') && end === ' ') before.text = trimEnd(before.text, ' ');
-    text = text.replace(/ *\n */g, '\n');
-    if (!text) continue;
-    if (before && sameMarks(before, span)) before.text += text;
-    else out.push({ ...span, text });
-  }
-  const last = out.at(-1);
-  if (last) last.text = trimEnd(last.text, ' \n');
-  // A span whose only space went with the line's tidying says nothing, and a link of nothing would still be a stop for the keyboard.
-  const kept: DescriptionSpan[] = [];
-  for (const span of out) {
-    const before = kept.at(-1);
-    if (!span.text) continue;
-    if (before && sameMarks(before, span)) before.text += span.text;
-    else kept.push(span);
-  }
-  return kept.some((s) => s.text.trim()) ? kept : [];
+/** Where a line goes on on a line of its own, unless it is empty so far or already ends with a break (tidyLine reads it). */
+const SOFT_BREAK: DescriptionSpan = Object.freeze({ text: '' }) as DescriptionSpan;
+
+/** A line break before what comes next, as the line is tidied: one, however many blocks end or begin there. */
+function breakLine(out: DescriptionSpan[]): void {
+  if (out.at(-1) !== SOFT_BREAK) out.push(SOFT_BREAK);
 }
 
-/** A line break before what comes next, unless the line is empty so far or already ends with one. */
-function breakLine(out: DescriptionSpan[], marks: Marks): void {
-  for (let i = out.length - 1; i >= 0; i--) {
-    const text = trimEnd(out[i].text, ' ');
+/**
+ * A line's spans as a page lays them out: no space at its start or end, or beside a line break, and one between words
+ * however many the HTML had; spans with the same marks joined. Empty when it shows nothing. One pass: each run of the
+ * same marks is kept as its pieces and joined once, since a string read after each piece added would be copied each time.
+ */
+function tidyLine(spans: DescriptionSpan[]): DescriptionSpan[] {
+  const runs: Array<{ span: DescriptionSpan; parts: string[] }> = [];
+  /** The line's last character so far, a line break at its start. */
+  let end = '\n';
+  const settle = () => {
+    for (let run = runs.at(-1); run; run = runs.at(-1)) {
+      while (run.parts.length && !run.parts.at(-1)) run.parts.pop();
+      if (run.parts.length) return void (end = run.parts.at(-1)!.at(-1)!);
+      runs.pop();
+    }
+    end = '\n';
+  };
+  /** The line without any of `chars` at its end: a span left with no words goes, a link of nothing being a stop for the keyboard. */
+  const trimLine = (chars: string) => {
+    for (settle(); runs.length; settle()) {
+      const parts = runs.at(-1)!.parts;
+      const trimmed = trimEnd(parts.at(-1)!, chars);
+      if (trimmed === parts.at(-1)) return;
+      parts[parts.length - 1] = trimmed;
+    }
+  };
+  for (const span of spans) {
+    if (span === SOFT_BREAK) {
+      trimLine(' ');
+      if (end !== '\n') {
+        runs.at(-1)!.parts.push('\n');
+        end = '\n';
+      }
+      continue;
+    }
+    let text = span.text;
+    if (end === ' ' || end === '\n') text = text.replace(/^ +/, '');
+    if (text.startsWith('\n') && end === ' ') trimLine(' ');
+    text = text.replace(/ *\n */g, '\n');
     if (!text) continue;
-    if (!text.endsWith('\n')) out.push({ ...marks, text: '\n' });
-    return;
+    const run = runs.at(-1);
+    if (run && sameMarks(run.span, span)) run.parts.push(text);
+    else runs.push({ span, parts: [text] });
+    end = text.at(-1)!;
   }
+  trimLine(' \n');
+  const out = runs.map((r) => ({ ...r.span, text: r.parts.join('') }));
+  return out.some((s) => s.text.trim()) ? out : [];
 }
 
 /** Every word under `nodes` as one line, a line break between the blocks it holds: a heading, a cell, a list item's prose. */
@@ -113,7 +131,7 @@ function line(nodes: DescriptionNode[], marks: Marks = {}, out: DescriptionSpan[
     }
     if (skip(node)) {
       // Shown after the line, which goes on on a line of its own.
-      breakLine(out, marks);
+      breakLine(out);
       continue;
     }
     if (node.tag === 'br') {
@@ -121,11 +139,11 @@ function line(nodes: DescriptionNode[], marks: Marks = {}, out: DescriptionSpan[
       continue;
     }
     const block = BLOCKS.has(node.tag);
-    if (block) breakLine(out, marks);
+    if (block) breakLine(out);
     // Code inside a line is laid out as the line is: its line ends kept, its spacing one space.
     if (node.tag === 'pre') out.push({ ...marks, text: preText(node.children).replace(/[ \t\r\f]+/g, ' ') });
     else if (node.tag !== 'hr') line(node.children, marksIn(node, marks), out, skip);
-    if (block) breakLine(out, marks);
+    if (block) breakLine(out);
   }
   return out;
 }
@@ -181,6 +199,8 @@ function list(el: Element, depth: number, out: DescriptionBlock[], marks: Marks)
       continue;
     }
     if (typeof child === 'string' || child.tag !== 'li') {
+      // readDescription keeps no space alone in a list, so two elements in a row had words apart.
+      if (typeof child !== 'string' && typeof loose.at(-1) === 'object') loose.push(' ');
       loose.push(child);
       continue;
     }
