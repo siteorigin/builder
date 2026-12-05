@@ -66,11 +66,14 @@
   .web-server-app-setup > p { margin: 0; color: var(--text-2); text-wrap: pretty; }
   .web-server-app-setup > p strong { color: var(--text); }
   .web-server-app-steps { display: flex; flex-direction: column; gap: 6px; }
-  .web-server-app-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 12px; margin: 0; }
+  /* Each value sits right on its hint, and rows stand well apart, so a hint reads as its own row's (#3515). */
+  .web-server-app-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 14px 12px; margin: 0; }
   .web-server-app-field { display: contents; }
-  .web-server-app-field dt { padding-top: 3px; color: var(--text-2); }
-  .web-server-app-field dd { display: flex; flex-direction: column; gap: 1px; min-width: 0; margin: 0; }
-  .web-server-app-value { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 24px; }
+  .web-server-app-field dt { color: var(--text-2); }
+  .web-server-app-field dd { display: flex; flex-direction: column; gap: 2px; min-width: 0; margin: 0; }
+  .web-server-app-value { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  /* The Copy button keeps its target but reaches into the space around the line, so it never sets the line's height. */
+  .web-server-app-value > .copy-text.compact { width: 22px; height: 22px; margin-block: -4px; }
   .web-server-app-value code { font-family: var(--mono); font-size: 11.5px; overflow-wrap: anywhere; }
   .web-server-app-hint { color: var(--text-2); font-size: 11.5px; text-wrap: pretty; }
   .web-server-trust { display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
