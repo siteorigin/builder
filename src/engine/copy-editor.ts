@@ -288,6 +288,9 @@ const isTableRow = (v: unknown): v is TableRow => isEntry(v) && typeof v.id === 
 /** A cell's links in order, as the site shows them (each linked span a link of its own). */
 const cellLinks = (cell: unknown): unknown[] => cellSpans(cell).flatMap((span) => (span.link ? [span.link] : []));
 
+/** Every link a cell stores, shown or not (one on a span of only spaces shows nothing, but the host's checks count it). */
+const storedLinks = (cell: unknown): unknown[] => (Array.isArray(cell) ? cell.flatMap((span) => (isEntry(span) && span.link !== undefined ? [span.link] : [])) : []);
+
 const TABLE_LINKS = 'A copy editor rewords a table’s cells but does not add, remove or change its links.';
 
 /**
@@ -321,9 +324,10 @@ function tableProblem(was: unknown, now: unknown, leaves: readonly Extract<Leaf,
       if (sameValue(x, y)) continue;
       const allowed = leaves.some((l) => l.rowId === a.id && l.columnId === k);
       if (!allowed) {
-        // Written again as the engine stores it, a cell nobody named still shows exactly what it showed.
-        if (sameValue(cellSpans(x), cellSpans(y))) continue;
-        return cellLinks(x).length || cellLinks(y).length ? TABLE_LINKS : COPY_ONLY;
+        // Written again as the engine stores it, a cell nobody named still shows exactly what it showed, and keeps
+        // every link it stored.
+        if (sameValue(cellSpans(x), cellSpans(y)) && sameValue(storedLinks(x), storedLinks(y))) continue;
+        return !sameValue(storedLinks(x), storedLinks(y)) || !sameValue(cellLinks(x), cellLinks(y)) ? TABLE_LINKS : COPY_ONLY;
       }
       if (y !== undefined && !Array.isArray(y)) return COPY_ONLY;
       if (!sameValue(cellLinks(x), cellLinks(y))) return TABLE_LINKS;

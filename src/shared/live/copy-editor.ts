@@ -25,6 +25,14 @@ const TABLE_STEP_FIELDS: Record<(typeof COPY_EDITOR_TABLE_ACTIONS)[number], read
 
 const TABLE_HOST = 'Only the host can change a table’s rows, columns, alignment or imports.';
 
+/**
+ * The longest cell a copy editor sends, as its text form (engine/table.ts TABLE_LIMITS.cellSource, which refuses any
+ * longer), or as spans written out, with room for each span's marks and link. Held here, before the engine reads it,
+ * so a step the host never granted costs it no more than one cell's reading.
+ */
+export const COPY_EDITOR_CELL_SOURCE = 2000;
+const COPY_EDITOR_CELL_SPANS = COPY_EDITOR_CELL_SOURCE * 4;
+
 /** The page settings a copy editor may change: what search results and link previews show of it (#2187). */
 export const COPY_EDITOR_PAGE_FIELDS = ['seoTitle', 'description'] as const;
 
@@ -102,6 +110,7 @@ function tableStepProblem(op: Extract<EditOperation, { type: 'instance.editTable
   const named = (id: unknown) => typeof id === 'string' && id.length > 0;
   if (action === 'setCell' && (!named(op.rowId) || !named(op.columnId) || (typeof op.value !== 'string' && !Array.isArray(op.value)))) return 'A copy editor rewords one cell of a table, named by its row and column.';
   if (action === 'renameColumn' && (!named(op.columnId) || typeof op.value !== 'string')) return 'A copy editor renames one column of a table, named by its ID.';
+  if (typeof op.value === 'string' ? op.value.length > COPY_EDITOR_CELL_SOURCE : JSON.stringify(op.value).length > COPY_EDITOR_CELL_SPANS) return 'A copy editor’s cell or column name is too long.';
   if (carriesBinding(op.value)) return 'A copy editor writes text and pictures, never a connection to other content.';
   return null;
 }
