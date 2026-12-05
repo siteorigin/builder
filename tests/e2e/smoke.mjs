@@ -1,6 +1,6 @@
 // End-to-end smoke test: drives the real Electron app through key storage, project creation and selection.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createProject, eventually, launch, scratch, step, clickPreview } from './harness.mjs';
 
@@ -174,9 +174,12 @@ assert.ok((await win.evaluate(() => window.builder.projects.close())).ok, 'the p
 await win.waitForSelector('.welcome');
 await createProject(win, { name: 'Kloof Street Bakery', parentDir: join(WORK, 'sites'), starter: 'blank', sampleImages: false });
 assert.notEqual((await win.evaluate(() => window.builder.project.snapshot()))?.dir, projectDir, 'the new project is the one open');
-step('a build run from the source keeps a trace of this launch alone, with each step of opening a project');
+step('a build run from the source keeps a trace of this launch in its own file, with each step of opening a project');
 {
-  const traceFile = join(WORK, 'userdata', 'logs', 'trace.log');
+  const logs = join(WORK, 'userdata', 'logs');
+  const traces = readdirSync(logs).filter((f) => /^trace-.*Z\.log$/.test(f));
+  assert.equal(traces.length, 1, 'this one launch has one trace file');
+  const traceFile = join(logs, traces[0]);
   const traced = readFileSync(traceFile, 'utf8');
   assert.equal(traced.match(/\[trace\] \+0ms trace: started$/gm)?.length, 1, 'the trace is this launch’s alone');
   assert.ok(traced.includes(`open: asked to open ${projectDir}`), 'the open is traced');

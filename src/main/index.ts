@@ -31,7 +31,7 @@ import { createMenuPopups } from './app-menu-popup';
 import { opensMenuKey, popupPoint, titleBarOverlay, windowChrome, windowChromeOptions } from '@shared/window-chrome';
 import { buildDetailsText, buildLabel, buildVersion, type BuildStamp } from './build-info';
 import { captureMainErrors, createMainLog } from './main-log';
-import { clearTrace, startTrace, stopTrace, trace, traced, tracing } from './trace';
+import { startTrace, stopTrace, trace, traced, tracing } from './trace';
 import { writingMenuTemplate } from './writing-menu';
 import { credentialProtection, credentialWritesBusy, credentialWritesSettled, CredentialsLockedError, MOCK_KEYCHAIN, osCredentialKeys, resumeCredentialProtection, setCredentialProtection, useCredentialKeys } from './credential-protection';
 import { currentShortcuts, loadSettings, localCheckEpoch, localCheckRecorder, localEndpoint, pinRecent, providerStatuses, recents, recordKeyCheck, removeRecent, setKey, settingsPatch, updateSettings, getKey } from './settings';
@@ -2370,21 +2370,24 @@ function openNotices() {
 
 // One app instance at a time: a second one would race this one's settings, recents and project locks.
 // Launching the app again focuses the existing window instead.
-if (!app.requestSingleInstanceLock()) app.exit(0);
+const onlyInstance = app.requestSingleInstanceLock();
+if (!onlyInstance) app.exit(0);
 // The errors and warnings the main process meets are kept in a log on this computer, for a person to attach to a
 // report (main-log.ts). An automated run logs only into the profile it was given, never a person's own.
 const launchLine = () => `${app.name} ${buildVersion(app.getVersion(), BUILD)} on ${process.platform} ${process.arch}`;
 const mainLog = createMainLog({ file: join(app.getPath('userData'), 'logs', 'main.log'), header: launchLine });
 const logging = !automated || !!process.env.SITEORIGIN_USER_DATA;
-/** The developer's trace of this launch (trace.ts), beside the log. */
-const TRACE_FILE = join(app.getPath('userData'), 'logs', 'trace.log');
+/** Where the developer's traces of the last few launches are (trace.ts), beside the log. */
+const TRACE_DIR = join(app.getPath('userData'), 'logs');
 /**
  * Trace this launch from now: in a build run from the source, or with Developer mode on (offersDeveloperItems). Turned
  * on again later in the launch, it carries on after what it wrote before.
  */
 let traceBegun = false;
 function beginTrace() {
-  startTrace(TRACE_FILE, { resumed: traceBegun });
+  // A second instance, on its way out, starts none: it would push an earlier launch's trace out (trace.ts).
+  if (!onlyInstance) return;
+  startTrace(TRACE_DIR, { resumed: traceBegun });
   if (!traceBegun) trace('app', launchLine(), headless ? '(headless)' : '(window shown)', DEV_URL ? `editor from ${DEV_URL}` : 'editor from the build');
   traceBegun = true;
 }
@@ -2394,10 +2397,8 @@ if (logging) {
   controller.webServerLog = (entry) => mainLog.write('web-server', entry);
   // A preview start that worked but took its time, with how long each step took (#3416).
   setSlowStartLog((line) => mainLog.write('preview', line));
-  // A developer's trace holds this launch alone (trace.ts): the last launch's goes now, whether or not this one traces.
   // A build run from the source traces from here; a packaged one once its settings say Developer mode is on.
-  if (app.isPackaged) clearTrace(TRACE_FILE);
-  else beginTrace();
+  if (!app.isPackaged) beginTrace();
 }
 // Learning mode (#1566, learning.ts): on only when SITEORIGIN_LEARNING turns it on at launch, and never in an automated
 // run, so a test never writes a person's recordings.

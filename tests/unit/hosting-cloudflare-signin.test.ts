@@ -904,8 +904,7 @@ describe('a Cloudflare sign-in’s secrets never leave the main process (#2637)'
     const win = { isDestroyed: () => false, webContents: { send: (channel: string, payload: unknown) => events.push([channel, payload]) } };
     (c as unknown as { getWindow: () => unknown }).getWindow = () => win;
     for (const m of ['log', 'info', 'warn', 'error', 'debug'] as const) vi.spyOn(console, m).mockImplementation((...args: unknown[]) => void logged.push(args.map(String).join(' ')));
-    const traceFile = join(env.userData, 'trace.log');
-    startTrace(traceFile);
+    const traceFile = startTrace(env.userData);
     const results: unknown[] = [];
     const said = async <T>(p: Promise<T>): Promise<T> => {
       const r = await p;
