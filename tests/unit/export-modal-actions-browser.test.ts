@@ -2474,8 +2474,12 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await card.innerText()).toMatch(new RegExp(`Your site’s published pages and entries as an editable project, [^.]+\\. ${line.replace(/\./g, '\\.')} Drafts, unused library files and the originals of cropped images are left out\\.`));
   });
 
-  // A host already chosen is the shortest Publish to web gets, and Export files the tallest (#3430).
-  it('fits the tab it opens on, keeps the title and tabs where they are, and never shrinks while open (#3430)', async () => {
+  // A host already chosen is the shortest Publish to web gets, and Export files the tallest (#3430). An assistive
+  // technology activates a tab with a click alone, no press before it.
+  it.each([
+    ['the pointer', (name: string) => tab(name).click()],
+    ['an assistive technology', (name: string) => tab(name).dispatchEvent('click')]
+  ])('fits the tab it opens on, keeps the title and tabs where they are, and never shrinks once a tab is chosen with %s (#3430)', async (_, choose) => {
     await open();
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to test-studio on Netlify');
     const at = () =>
@@ -2493,7 +2497,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     const first = await at();
     // No band of empty body under what the tab holds.
     expect(Math.abs(first.slack)).toBeLessThan(1);
-    await tab('Export files').click();
+    await choose('Export files');
     const files = await at();
     expect(Math.abs(files.slack)).toBeLessThan(1);
     // Taller, from the same top edge: only Close moves, down.
@@ -2503,7 +2507,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     // Held once it has been drawn at that height.
     await expect.poll(() => page.evaluate<string>(`document.querySelector('.modal').style.getPropertyValue('--dialog-held')`)).toBe(`${files.height}px`);
     // Back on the shorter tab, nothing moves: not the title, the tabs or Close.
-    await tab('Publish to web').click();
+    await choose('Publish to web');
     const back = await at();
     expect([back.top, back.tabs, back.height, back.close]).toEqual([files.top, files.tabs, files.height, files.close]);
     expect(back.slack).toBeGreaterThan(100);
