@@ -1373,6 +1373,10 @@ describe('updating a component from a newer package (#2204)', () => {
     const fresh = await blank('Fresh');
     const landed = ok(await importInto(fresh, v2.path)).results!.at(-1)!.definitionId as string;
     expect(fresh.state.components[landed].provenance?.createdBy).toBe('ai');
+    // And the other way: a package made by hand updating one the AI made leaves it the AI's.
+    const byHand = await exportTo(studio, sourceId);
+    ok(await importInto(fresh, byHand.path, { replace: landed }));
+    expect(fresh.state.components[landed].provenance?.createdBy).toBe('ai');
   });
 
   it('refuses an update whose new version drops a slot a placement fills, changing nothing', async () => {
