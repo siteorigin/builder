@@ -121,6 +121,7 @@ const HOST_ONLY_METHODS = [
   'project.shopifyAllowDemo',
   'project.shopifyCatalogue',
   'project.stopShopifyCatalogue',
+  'project.shopifyCatalogueCount',
   'project.shopifyRemap',
   'project.renameSavedComponent',
   'project.exportSavedComponent',

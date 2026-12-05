@@ -1335,6 +1335,7 @@ function registerIpc() {
   handle('project:stopEndpointRequest', (id: unknown) => controller.stopEndpointRequest(id));
   handle('project:shopifyCatalogue', (req: unknown, opening: unknown, id: unknown) => controller.shopifyCatalogue(req, opening, id));
   handle('project:stopShopifyCatalogue', (id: unknown) => controller.stopShopifyCatalogue(id));
+  handle('project:shopifyCatalogueCount', (opening: unknown, id: unknown) => controller.shopifyCatalogueCount(opening, id));
   handle('project:endpointEnvironment', (opening: unknown) => controller.endpointEnvironment(opening));
   handle('project:changeEndpointVariable', (change: unknown, opening: unknown) => controller.changeEndpointVariable(change, opening));
   handle('project:reloadEndpointEnvironment', (opening: unknown) => controller.reloadEndpointEnvironment(opening));
