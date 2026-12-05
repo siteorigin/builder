@@ -749,6 +749,8 @@ const MINE_SHOWN = 4;
 const peekable = (kind?: string) => kind === 'section' || kind === 'block' || kind === 'component';
 /** A theme component's tile: a section, or a block, which is pictured the same way. */
 const fromTheme = (it: Item) => it.kind === 'section' || it.kind === 'block';
+/** One of the site's theme's own catalogue entries (not a pattern), which has a menu of its own. */
+const themeEntry = (it: Item) => fromTheme(it) && !it.pattern && !!it.spec.componentId;
 
 /** The group of a theme's patterns. */
 const PATTERNS = 'Patterns';
@@ -1086,6 +1088,9 @@ export function InsertPanel() {
   // The component whose manage menu is open. Once it has gone (the AI, an Undo) its menu closes; anything else the
   // menu offers is checked again when it is chosen.
   const menuFor = useRef<string | null>(null);
+  // The theme a theme section's open menu was opened for: another theme can use the same section names, so once the
+  // site's theme changes, that menu closes rather than copy the new theme's section.
+  const menuTheme = useRef<string | null>(null);
   /** The latest `manageRows`, which an open manage menu reads on each render so it says what is true now. */
   const latestManage = useRef<(it: Item) => MenuItem[]>(() => []);
   // The component deleted from its menu, until it has gone. Its row goes with it, and focus stays in the library
@@ -1104,6 +1109,7 @@ export function InsertPanel() {
   }, []);
   useEffect(() => {
     if (menuFor.current && snap && !Object.hasOwn(snap.state.components, menuFor.current)) menu.close();
+    if (menuTheme.current && snap && snap.state.site.themeId !== menuTheme.current) menu.close();
     if (!refocus.current || !snap || Object.hasOwn(snap.state.components, refocus.current.id)) return;
     const { index } = refocus.current;
     refocus.current = null;
@@ -1506,7 +1512,7 @@ export function InsertPanel() {
   };
   const onSearchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     // The highlighted saved component's own menu, from the keyboard, as right-click opens it.
-    if ((e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) && (current?.kind === 'component' || current?.kind === 'saved')) {
+    if ((e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) && current && (current.kind === 'component' || current.kind === 'saved' || themeEntry(current))) {
       e.preventDefault();
       const row = document.getElementById(`${id}-r${results.indexOf(current)}`);
       const box = row?.getBoundingClientRect();
@@ -1848,19 +1854,34 @@ export function InsertPanel() {
     savedRefocus.current = { id: c.id, index: Math.max(0, rows.findIndex((r) => r.dataset.key === `saved:${c.id}`)) };
     if (!(await removeFromLibrary(c))) savedRefocus.current = null;
   };
+  // A theme section's own menu: an editable copy of it, placed nowhere, which a catalogue entry the project hasn't
+  // placed yet gets too (installed with its copy, as one step). A code one needs Developer mode, which its dialog says.
+  const themeMenu = (it: Item, themeId: string | null): MenuItem[] => {
+    if (st.site.themeId !== themeId) return [];
+    const def = catalogueComponent(st.site.themeId, it.spec.componentId!);
+    if (!def || !canDuplicate(def, true)) return [];
+    const code = def.kind === 'code';
+    const open = () => setState({ modal: { kind: 'duplicate-component', definitionId: def.id, workspaceKey: getState().snapshot?.workspaceKey } });
+    return [
+      { heading: it.name },
+      { label: code ? 'Make an editable copy…' : 'Duplicate…', icon: <Copy />, hint: code && !dev ? 'Needs Developer mode' : 'Nothing placed moves to it', onSelect: open }
+    ];
+  };
   const manageRows = (it: Item): MenuItem[] => {
     // A saved component is looked up again: one removed from the library meanwhile leaves the menu nothing to offer.
     if (it.saved) {
       const now = byKey.get(it.key)?.saved;
       return now ? savedItemsMenu(now) : [];
     }
+    if (themeEntry(it)) return themeMenu(it, menuTheme.current);
     const def = st.components[it.spec.definitionId!];
     return def ? manageItems(def) : [];
   };
   latestManage.current = manageRows;
   // An open manage menu follows the project: a placement made or removed elsewhere while it is up shows at once.
   const manage = (it: Item) => {
-    menuFor.current = it.saved ? null : (it.spec.definitionId ?? null);
+    menuFor.current = it.saved || themeEntry(it) ? null : (it.spec.definitionId ?? null);
+    menuTheme.current = themeEntry(it) ? st.site.themeId : null;
     return () => latestManage.current(it);
   };
 
@@ -2064,7 +2085,11 @@ export function InsertPanel() {
         </h4>
         {components > 0 && (
           <Tooltip side="right" label="New component" state="Create one, write one in code, or import one">
-            <button className="btn btn-sm btn-ghost insert-lib-new" {...menu.triggerProps('library-new')} aria-label="New component" onClick={(e) => menu.openAt(e.currentTarget, libraryActions, 'New component')}>
+            <button className="btn btn-sm btn-ghost insert-lib-new" {...menu.triggerProps('library-new')} aria-label="New component" onClick={(e) => {
+              // Not a theme section's menu: a theme change leaves it open.
+              menuTheme.current = null;
+              menu.openAt(e.currentTarget, libraryActions, 'New component');
+            }}>
               <Plus aria-hidden="true" />
               <span className="lbl">New</span>
             </button>
@@ -2347,7 +2372,7 @@ export function InsertPanel() {
                   className={`insert-result${it === current ? ' active' : ''}`}
                   onMouseDown={(e) => e.preventDefault()}
                   onContextMenu={
-                    it.kind === 'component' || it.kind === 'saved'
+                    it.kind === 'component' || it.kind === 'saved' || themeEntry(it)
                       ? (e) => {
                           e.preventDefault();
                           menu.open(e.clientX, e.clientY, manage(it), `Manage ${it.name}`, searchRef.current);
@@ -2431,7 +2456,10 @@ export function InsertPanel() {
                   labelledBy={`${id}-g${gi}`}
                   className={showVariants ? 'banded' : ''}
                   render={(it) => (
-                    tileTip(it, <button className={`insert-tile section${justAdded(it) ? ' just-added' : ''}`} aria-label={showVariants ? [it.name, optionLabel(it), it.defaults].filter(Boolean).join(', ') : undefined} {...tileProps(it)}>
+                    tileTip(it, <button className={`insert-tile section${justAdded(it) ? ' just-added' : ''}`} aria-label={showVariants ? [it.name, optionLabel(it), it.defaults].filter(Boolean).join(', ') : undefined} {...tileProps(it)} onContextMenu={themeEntry(it) ? (e) => {
+                        e.preventDefault();
+                        menu.open(e.clientX, e.clientY, manage(it), `Manage ${it.name}`, e.currentTarget);
+                      } : undefined}>
                       <SectionThumb it={it} />
                       {/* Every pictured tile keeps two lines for its name, so a group's rows step evenly; a longer
                           name is cut at two lines and read in full in the tooltip. In Variants the theme's own look

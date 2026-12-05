@@ -5,7 +5,7 @@
  */
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import type { EditOperation, OperationType } from '@shared/ops';
-import { getTheme } from '@catalogue/index';
+import { themeDefinition } from './install';
 import { walkOperations, type ApplyContext } from './apply';
 import { getTree } from './tree';
 import { importedCode } from './component-package';
@@ -16,10 +16,7 @@ export const CODE_OPERATIONS = new Set<OperationType>(['component.createCode', '
 const COPIES = new Set<OperationType>(['component.duplicate', 'component.makeUnique', 'component.fork']);
 
 /** A definition in the project, or one of the active theme's that an operation would install. */
-function definition(state: ProjectState, id: string): ComponentDefinition | undefined {
-  if (Object.hasOwn(state.components, id)) return state.components[id];
-  return getTheme(state.site.themeId).components.find((d) => d.id === id);
-}
+const definition = themeDefinition;
 
 /** Whether an operation changes the site's own head markup or stylesheet (shared/site-code.ts). */
 const editsSiteCode = (op: EditOperation): boolean => op.type === 'site.update' && (op.headCode !== undefined || op.globalCss !== undefined);

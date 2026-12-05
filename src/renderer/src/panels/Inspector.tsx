@@ -128,6 +128,7 @@ import { editWithAiOffered, isRemoteShell } from '../lib/remote-session';
 import { assetUrl, createComponentTarget, definitionView, isCodePart, ownerLabel, placedFeedRows, placedSlot, placementsOn, refLabel, resolveRef, shellPageNames, shellReach, shownOrDefault, throughPlacement, treeFor, withoutSlot } from '../lib/model';
 import { enclosingGroup, partInInteractionGroup, withoutGroupStates } from '@shared/interaction-groups';
 import { canDuplicate } from '../lib/duplicate-component';
+import { isThemeCode } from '../lib/editable-copy';
 import { carriesAcross, exportComponentFile, saveToLibrary } from '../lib/saved-components';
 import { partDeletable } from '../lib/part-delete';
 import { askAiAbout, askAiAboutComponent, asPlanned, deleteLayers, deletePart, deleteSelection, detachable, detachPlacement, duplicateLayers, followChange, groupCount, heldByLock, leaveStudioToEdit, liveGroup, openComponentStudio, openPost, openSiteStyles, planFor, planLayers, selectPage, setMode, showStudioVariant, structuralTarget, ungroupLayers, wrapLayers } from '../lib/actions';
@@ -1503,12 +1504,22 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   // A design whose root is a placed code component: its whole-section styles land on that code's root.
   const rootCode = def.kind === 'managed' ? renderedCode(state, node) : undefined;
   const styledPart = partStyled;
-  // Making a code component unique copies its source into the project, which is only editable in developer mode.
-  const canMakeUnique = def.kind === 'managed' || dev;
-  // Whether the Component section has anything to offer beyond its name and use count.
+  // Making a code component unique copies its source into the project, which is only editable in developer mode. A
+  // theme's code component offers its copies either way: without Developer mode, they say that is what they need (#3463).
+  // A copy made from a placement switches that placement (Make unique), or every one (Switch all); a copy that moves
+  // nothing is made from the theme's section in Insert.
+  const themeCode = isThemeCode(def);
+  // The site's theme's own section: Insert makes its copy that moves nothing. Another installed theme's (placed with
+  // one of its patterns) has no tile there, so its Duplicate stays here.
+  const insertCopies = themeCode && catalogueComponent(state.site.themeId, def.componentId)?.id === def.id;
+  const canMakeUnique = def.kind === 'managed' || dev || themeCode;
+  // A theme code component's copy for every placement, a choice of its own that names how many switch (editReach).
+  const switchAll = themeCode && !shell ? editReach(state, def).count : 0;
+  const needsDev = themeCode && !dev ? 'Needs Developer mode' : undefined;
   // The component itself, for a Paste to add another placement of it (#3467). Not the shared header or footer, which
   // no page places, nor for a live session's guest.
   const copyable = def.category !== 'shell' && !guest;
+  // Whether the Component section has anything to offer beyond its name and use count.
   const componentActions = copyable || def.kind === 'managed' || canMakeUnique || canDuplicate(def, dev) || dev;
   // An entrance lands on the design's root element, or where code places data-appear={so_appear}.
   const entrance = entranceCapable(state, def);
@@ -1588,9 +1599,10 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
     title,
     [
       ...(def.kind === 'managed' ? [{ label: 'Edit everywhere…', icon: <Pencil />, onSelect: editEverywhere }] : []),
+      ...(switchAll > 1 ? [{ label: `Switch all ${switchAll} to a copy…`, icon: <Pencil />, hint: needsDev, onSelect: editEverywhere }] : []),
       ...(swappable ? [{ label: top && noun === 'section' ? 'Change section design…' : 'Change design…', icon: <ArrowRightLeft />, hint: 'Keeps what fits', onSelect: swapDesign }] : []),
-      ...(canMakeUnique ? [{ label: 'Make unique…', icon: <Split />, onSelect: makeUnique }] : []),
-      ...(canDuplicate(def, dev) ? [{ label: 'Duplicate component…', icon: <Copy />, hint: 'This one keeps the original', onSelect: duplicateComponent }] : []),
+      ...(canMakeUnique ? [{ label: 'Make unique…', icon: <Split />, hint: needsDev, onSelect: makeUnique }] : []),
+      ...(canDuplicate(def, dev) && !insertCopies ? [{ label: 'Duplicate component…', icon: <Copy />, hint: 'This one keeps the original', onSelect: duplicateComponent }] : []),
       ...(create ? [{ label: 'Create component…', icon: <Component />, hint: 'With its content', onSelect: () => setState({ modal: { kind: 'create-component', ref: create } }) }] : []),
       ...(detachable(state, selection) ? [{ label: 'Detach component', icon: <Unlink />, hint: 'Into elements', onSelect: () => void detachPlacement(selection) }] : []),
       ...(dev && def.kind === 'managed' ? [{ label: 'Convert to code', icon: <Code />, onSelect: () => void convertToCode() }] : []),
@@ -2002,6 +2014,13 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
               <Pencil /> Edit everywhere…
             </button>
           )}
+          {switchAll > 1 && (
+            <Tooltip state={`Every placement switches to one copy of its code${needsDev ? '. Needs Developer mode' : ''}`}>
+              <button className="btn btn-sm" onClick={editEverywhere}>
+                <Pencil /> Switch all {switchAll} to a copy…
+              </button>
+            </Tooltip>
+          )}
           {copyable && (
             <Tooltip state="Then paste it to add another placement">
               <button className="btn btn-sm" onClick={() => void copyComponent(def.id)}>
@@ -2010,13 +2029,13 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
             </Tooltip>
           )}
           {canMakeUnique && (
-            <Tooltip state="A separate copy for this placement, so its design can change on its own">
+            <Tooltip state={`A separate copy for this placement, so its ${def.kind === 'code' ? 'code' : 'design'} can change on its own${needsDev ? '. Needs Developer mode' : ''}`}>
               <button className="btn btn-sm" onClick={makeUnique}>
                 <Split /> Make unique…
               </button>
             </Tooltip>
           )}
-          {canDuplicate(def, dev) && (
+          {canDuplicate(def, dev) && !insertCopies && (
             <Tooltip state="A new component; this placement keeps the original">
               <button className="btn btn-sm" onClick={duplicateComponent}>
                 <Copy /> Duplicate component…

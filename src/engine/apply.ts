@@ -116,7 +116,7 @@ import { TAGLINE_PROP, carrySiteDescription, carrySiteName, releaseKept, siteNam
 import { carryBusinessDetails, detailTexts, dropDetailKeeps, fillBusinessDetails, namedDetails, remapDetailKeeps, watchDetailKeeps } from './business-details';
 import { briefFilled, briefText } from '@shared/brief';
 import { MAX_TASKS, projectTasks } from '@shared/tasks';
-import { clone, definitionHash, freshListIds, installComponent, makeInstance, placedItemId, placedItemIndex } from './install';
+import { clone, definitionHash, freshListIds, installComponent, installedDefinition, makeInstance, placedItemId, placedItemIndex } from './install';
 import { assetIconValue, isSvgIconAsset } from '@shared/asset-icons';
 import { iconProblem, normalizeImage, normalizeItem, normalizeLink, normalizeProp, normalizeRichText, normalizeScalar, itemPath, refuseTopLevelGrowth, requireValue, storedAlt, tableCell } from './values';
 import { editTable } from './table';
@@ -515,7 +515,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
     case 'component.detachInstance':
       return detachInstance(state, op, (tree, id) => copySubtree(tree, tree, id, state));
     case 'component.duplicate': {
-      const def = own(state.components, op.definitionId) ?? fail(`Component "${op.definitionId}" does not exist.`);
+      // A theme component the project hasn't placed yet is installed with its copy, so both are one step to undo.
+      const def = installedDefinition(state, op.definitionId) ?? fail(`Component "${op.definitionId}" does not exist.`);
       const copy = copyDefinition(state, def, op.name);
       return { definitionId: copy.id };
     }
