@@ -118,7 +118,8 @@ describe('shipping the helpers', () => {
   });
 
   it('counts every way of naming the module, whoever’s code names it, and stops once none does', () => {
-    for (const from of ['../runtime/motion.js', '#lib/siteorigin/runtime/motion.js', '../runtime/motion', '../../lib/siteorigin/runtime/motion.js']) expect(usesMotion(withCode(usingAll(from)).s), from).toBe(true);
+    for (const from of ['../runtime/motion.js', '#lib/siteorigin/runtime/motion.js', '../runtime/motion', '../../lib/siteorigin/runtime/motion.js', '../runtime/./motion.js', '../runtime//motion.js', '../custom/../runtime/motion.js']) expect(usesMotion(withCode(usingAll(from)).s), from).toBe(true);
+    for (const from of ['../runtime/motion.js/x.js', '../runtime/emotion.js', '../runtime/motion/index.js', '../runtime/../motion.js']) expect(usesMotion(withCode(usingAll(from)).s), from).toBe(false);
     // Another module of the same name elsewhere is not the helpers.
     expect(usesMotion(withCode(`<script>\n\timport { reveal } from './my-motion.js';\n</script>\n<p use:reveal>x</p>\n`).s)).toBe(false);
     // A theme's own code may use the helpers too, placed on a page or not.

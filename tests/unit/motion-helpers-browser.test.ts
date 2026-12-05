@@ -15,7 +15,7 @@ import { motionCss, motionJs } from '@generator/motion';
 const ENGINES = ([['chromium', chromium], ['webkit', webkit]] as Array<[string, BrowserType]>).filter(([, engine]) => existsSync(engine.executablePath()));
 
 const HEADING = 'Homes built around the way you live';
-const LOGOS = Array.from({ length: 8 }, (_, i) => `<li><a href="#logo-${i}" id="logo-${i}">Logo ${i + 1}</a></li>`).join('');
+const LOGOS = Array.from({ length: 8 }, (_, i) => `<li>${i ? '' : '<canvas width="40" height="20"></canvas>'}<a href="#logo-${i}" id="logo-${i}">Logo ${i + 1}</a></li>`).join('');
 
 /** A page taller than the screen, with something on screen at once and each helper's element below it. */
 const BODY = `
@@ -38,8 +38,11 @@ h2 { font-size: 32px; margin: 0; }
 .row { display: flex; flex-wrap: wrap; gap: 16px; list-style: none; margin: 0; padding: 0; }
 .row li { flex: none; width: 100px; }`;
 
-/** Calls each action as Svelte's `use:` does, keeping what each gives back. */
+/** Calls each action as Svelte's `use:` does, keeping what each gives back, after a logo is drawn as a component's own action would. */
 const START = `
+const pen = document.querySelector('#row canvas').getContext('2d');
+pen.fillStyle = '#cc0000';
+pen.fillRect(0, 0, 40, 20);
 const made = {
 	seen: reveal(document.getElementById('seen')),
 	card: reveal(document.getElementById('card'), { effect: 'lift' }),
@@ -231,11 +234,12 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
           shift: t.style.getPropertyValue('--so-marquee-shift'),
           duration: t.style.getPropertyValue('--so-marquee-duration'),
           animation: getComputedStyle(row).animationName,
-          gap: Math.round((copy.getBoundingClientRect().left - row.getBoundingClientRect().right) * 100) / 100
+          gap: Math.round((copy.getBoundingClientRect().left - row.getBoundingClientRect().right) * 100) / 100,
+          drawn: [...copy.querySelector('canvas').getContext('2d').getImageData(10, 10, 1, 1).data]
         };
       })()`);
       // Eight logos of 100px and their 16px gaps, then one more gap before the copy: 928px, at the brisk pace of 60px/s.
-      expect(ticker).toEqual({ rows: 2, hidden: 'true', inert: true, ids: 0, names: Array.from({ length: 8 }, (_, i) => `Logo ${i + 1}`), shift: '-928px', duration: '15.47s', animation: 'so-motion-marquee', gap: 16 });
+      expect(ticker).toEqual({ rows: 2, hidden: 'true', inert: true, ids: 0, names: Array.from({ length: 8 }, (_, i) => `Logo ${i + 1}`), shift: '-928px', duration: '15.47s', animation: 'so-motion-marquee', gap: 16, drawn: [204, 0, 0, 255] });
       // Only the row is there for assistive technology.
       expect(await page.getByRole('link', { name: 'Logo 1', exact: true }).count()).toBe(1);
       const at = () => page.evaluate<number>(`document.getElementById('row').getAnimations()[0].currentTime`);

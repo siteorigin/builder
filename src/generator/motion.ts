@@ -15,12 +15,29 @@ import { perRun } from './structured-data';
 
 export const MOTION_FILE = 'motion.js';
 
-/** A module path that names the helpers, however the path leads to them (`../runtime/motion.js`, `#lib/siteorigin/runtime/motion.js`). */
-const NAMES_MOTION = /['"`][^'"`\n]*\bruntime\/motion(?:\.js)?['"`]/;
+/** Every quoted path in a source that ends in the module's name. */
+const QUOTED_MOTION = /['"`]([^'"`\n]*\bmotion(?:\.js)?)['"`]/g;
+
+/**
+ * Whether a module path names the helpers, however it leads to them (`../runtime/motion.js`,
+ * `#lib/siteorigin/runtime/motion.js`, `../runtime/./motion`): its last two segments, once `.` and `..` are taken out,
+ * are the runtime folder and the module.
+ */
+function namesMotion(spec: string): boolean {
+  const parts: string[] = [];
+  for (const seg of spec.split('/')) {
+    if (seg === '.' || seg === '') continue;
+    if (seg === '..' && parts.length && parts[parts.length - 1] !== '..') parts.pop();
+    else parts.push(seg);
+  }
+  return parts.length >= 2 && parts[parts.length - 2] === 'runtime' && /^motion(?:\.js)?$/.test(parts[parts.length - 1]);
+}
 
 /** Whether a code component's code names the motion helpers. */
 export function importsMotion(def: ComponentDefinition): boolean {
-  return def.kind === 'code' && typeof def.source === 'string' && NAMES_MOTION.test(def.source);
+  if (def.kind !== 'code' || typeof def.source !== 'string' || !def.source.includes('motion')) return false;
+  for (const m of def.source.matchAll(QUOTED_MOTION)) if (namesMotion(m[1])) return true;
+  return false;
 }
 
 /** Whether some component of the site imports the motion helpers (see importsMotion), placed or not. */
@@ -506,6 +523,15 @@ export function marquee(node, options) {
 			for (const el of [copy, ...copy.querySelectorAll('*')]) for (const { name } of [...el.attributes]) if (name === 'id' || name.startsWith('data-so-')) el.removeAttribute(name);
 			copy.setAttribute('aria-hidden', 'true');
 			copy.inert = true;
+			// A drawing the component made on a canvas is markup's to copy only as a blank canvas: the copy takes the picture.
+			const drawn = row.querySelectorAll('canvas');
+			copy.querySelectorAll('canvas').forEach((canvas, i) => {
+				try {
+					canvas.getContext('2d')?.drawImage(drawn[i], 0, 0);
+				} catch {
+					// A canvas with nothing to copy (no size yet) stays blank.
+				}
+			});
 			node.append(copy);
 			fresh = true;
 		}
