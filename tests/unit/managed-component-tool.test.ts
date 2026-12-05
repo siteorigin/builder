@@ -1155,7 +1155,7 @@ describe('upsert_managed_component: reusing components the site already has (#11
 
 describe('upsert_managed_component: placing and styling a theme block the project has not installed (#3446)', () => {
   const BLOCK = 'foundation.block.stat';
-  /** A results band around Foundation's stat block, named by its componentId, with its value and label styled. */
+  /** A results band around Foundation's stat block, named by its componentId: the block spaced, its value and label styled. */
   const band = (stat: Record<string, unknown> = {}, extra: Record<string, unknown> = {}): Record<string, any> => ({
     name: 'Results band',
     insertAs: 'section',
@@ -1168,7 +1168,8 @@ describe('upsert_managed_component: placing and styling a theme block the projec
         id: 'stat',
         componentId: 'block.stat',
         props: [{ name: 'value', value: '12' }],
-        overrides: [
+        styles: [
+          { property: 'marginBlockStart', value: tok('space.md') },
           { part: 'value', property: 'color', value: tok('color.brand') },
           { part: 'label', property: 'color', value: tok('color.brand'), scope: 'desktop' }
         ],
@@ -1177,6 +1178,7 @@ describe('upsert_managed_component: placing and styling a theme block the projec
     ],
     ...extra
   });
+  const owned = (st: ProjectState, defId: string, part: string) => nestedOverrideClass(st.components[defId], 'stat', part);
 
   it('installs the block in the same change, styles its parts, saves, renders, and undoes the design and the install in one step', async () => {
     const { s, call, home } = await session();
@@ -1186,19 +1188,24 @@ describe('upsert_managed_component: placing and styling a theme block the projec
     const pageBefore = structuredClone(s.state.pages[home]);
     const out = await call(band({}, { placeOnPage: { pageId: home } }));
     expect(out.ok, JSON.stringify(out.content)).toBe(true);
-    const { definitionId } = out.content;
+    const { definitionId, placed } = out.content;
     // The block came in with the design, from the site's theme, recorded in the theme lock.
     expect(s.state.components[BLOCK]).toMatchObject({ componentId: 'block.stat', owner: 'theme' });
     expect(s.state.themeLock.components[BLOCK]).toMatchObject({ componentId: 'block.stat' });
     const inst = s.state.components[definitionId].tree!.nodes.stat as InstanceNode;
     expect(inst).toMatchObject({ kind: 'instance', definitionId: BLOCK, props: { value: '12' } });
-    expect(inst.overrides).toEqual({ value: { base: { color: tok('color.brand') } }, label: { desktop: { color: tok('color.brand') } } });
+    // A row with no part styles the placement as a whole; the others style the parts they name.
+    expect(inst.overrides).toEqual({ root: { base: { marginBlockStart: tok('space.md') } }, value: { base: { color: tok('color.brand') } }, label: { desktop: { color: tok('color.brand') } } });
+    expect(s.state.pages[home].nodes[placed.nodeId]).toMatchObject({ kind: 'instance', definitionId });
     expect(errors(s.state)).toEqual([]);
     compiles(s.state, definitionId);
-    // The part styles reach the block's elements: a rule for the class the design hands its value part.
+    // The part styles reach the block's elements: a rule for each class the design hands its value and label parts.
     const css = generateComponentsCss(s.state);
-    expect(css).toContain(nestedOverrideClass(s.state.components[definitionId], 'stat', 'value'));
-    expect(generateManagedComponent(s.state, s.state.components[definitionId], { instrument: false })).toContain(nestedOverrideClass(s.state.components[definitionId], 'stat', 'value'));
+    const code = generateManagedComponent(s.state, s.state.components[definitionId], { instrument: false });
+    for (const part of ['value', 'label']) {
+      expect(css).toContain(owned(s.state, definitionId, part));
+      expect(code).toContain(owned(s.state, definitionId, part));
+    }
 
     expect(s.historyInfo().entries.length).toBe(entries + 1);
     const built = structuredClone(s.state);
@@ -1209,29 +1216,42 @@ describe('upsert_managed_component: placing and styling a theme block the projec
     expect(s.state.pages[home]).toEqual(pageBefore);
     await s.redo();
     expect(s.state.components[BLOCK]).toEqual(built.components[BLOCK]);
+    expect(s.state.themeLock.components[BLOCK]).toEqual(built.themeLock.components[BLOCK]);
     expect(s.state.components[definitionId]).toEqual(built.components[definitionId]);
+    expect(s.state.pages[home]).toEqual(built.pages[home]);
   });
 
   it('names a part, a component or a style the block cannot take by its row, installing nothing', async () => {
     const { s, call, applies } = await session();
     const before = applies();
-    const part = await call(band({ overrides: [{ part: 'heading', property: 'color', value: tok('color.brand') }] }));
+    const part = await call(band({ styles: [{ property: 'color', value: tok('color.brand') }, { part: 'heading', property: 'color', value: tok('color.brand') }] }));
     expect(part.ok).toBe(false);
-    expect(fields(part.content)).toEqual(['nodes[2].overrides[0].part']);
+    expect(fields(part.content)).toEqual(['nodes[2].styles[1].part']);
     expect(JSON.stringify(part.content)).toMatch(/has no part \\"heading\\"/);
+    const bound = await call(band({ styles: [{ part: 'value', property: 'color', value: { $prop: 'heading' } }] }));
+    expect(fields(bound.content)).toEqual(['nodes[2].styles[0].value']);
     const unknown = await call(band({ componentId: 'block.nothing' }));
     expect(fields(unknown.content)).toEqual(['nodes[2].componentId']);
-    const both = await call(band({ definitionId: BLOCK }));
-    expect(fields(both.content)).toEqual(['nodes[2]']);
-    const twice = await call(band({ overrides: [{ part: 'value', property: 'color', value: tok('color.brand') }, { part: 'value', property: 'color', value: tok('color.text') }] }));
-    expect(fields(twice.content)).toEqual(['nodes[2].overrides[1]']);
+    for (const ref of [{ definitionId: BLOCK }, { componentId: undefined }]) {
+      const r = await call(band(ref));
+      expect(fields(r.content)).toEqual(['nodes[2]']);
+      expect(JSON.stringify(r.content)).toMatch(/by its definitionId .* or by its componentId/);
+    }
+    // Two rules for the same size of one part, named by the second's own row.
+    const twice = await call(band({ styles: [{ part: 'value', property: 'color', value: tok('color.brand') }, { part: 'label', property: 'color', value: tok('color.text') }, { part: 'value', property: 'color', value: tok('color.text') }] }));
+    expect(fields(twice.content)).toEqual(['nodes[2].styles[2]']);
     // A token the site does not have is the engine's to find, once the block is installed on the trial copy.
-    const token = await call(band({ overrides: [{ part: 'value', property: 'color', value: tok('color.nothing') }] }));
+    const token = await call(band({ styles: [{ part: 'value', property: 'color', value: tok('color.nothing') }] }));
     expect(token.ok).toBe(false);
     expect(fields(token.content)).toEqual(['nodes[2]']);
+    expect(JSON.stringify(token.content)).toMatch(/color\.nothing/);
     expect(applies()).toBe(before);
     expect(s.state.components[BLOCK]).toBeUndefined();
     expect(s.state.themeLock.components[BLOCK]).toBeUndefined();
+    // Repaired by the node alone, it applies.
+    const fixed = await call({ name: 'Results band', repair: true, nodes: [band().nodes[2]] });
+    expect(fixed.ok, JSON.stringify(fixed.content)).toBe(true);
+    expect(s.state.components[BLOCK]).toBeDefined();
   });
 
   it('keeps the styles a rebuild leaves out, by componentId or definitionId, and fits the strict schema', async () => {
@@ -1239,18 +1259,19 @@ describe('upsert_managed_component: placing and styling a theme block the projec
     const made = await call(band());
     expect(made.ok, JSON.stringify(made.content)).toBe(true);
     const definitionId = made.content.definitionId as string;
-    // Sent again by its definitionId now that the site has it, with one rule changed and the other left out.
-    const again = await call(band({ componentId: undefined, definitionId: BLOCK, props: undefined, overrides: [{ part: 'value', property: 'color', value: tok('color.text') }] }, { definitionId }));
+    // Sent again by its definitionId now that the site has it, with one rule changed and the others left out.
+    const again = await call(band({ componentId: undefined, definitionId: BLOCK, props: undefined, styles: [{ part: 'value', property: 'color', value: tok('color.text') }] }, { definitionId }));
     expect(again.ok, JSON.stringify(again.content)).toBe(true);
     const inst = s.state.components[definitionId].tree!.nodes.stat as InstanceNode;
     expect(inst.props.value).toBe('12');
-    expect(inst.overrides).toEqual({ value: { base: { color: tok('color.text') } }, label: { desktop: { color: tok('color.brand') } } });
+    expect(inst.overrides).toEqual({ root: { base: { marginBlockStart: tok('space.md') } }, value: { base: { color: tok('color.text') } }, label: { desktop: { color: tok('color.brand') } } });
     // By its componentId again: the same placement, so it keeps what it holds.
-    const byTheme = await call(band({ props: undefined, overrides: undefined }, { definitionId }));
+    const byTheme = await call(band({ props: undefined, styles: undefined }, { definitionId }));
     expect(byTheme.ok, JSON.stringify(byTheme.content)).toBe(true);
     expect((s.state.components[definitionId].tree!.nodes.stat as InstanceNode).overrides).toEqual(inst.overrides);
     expect(errors(s.state)).toEqual([]);
     const strict = toStrictSchema(managedComponentSchema());
     expect(accepts(strict, JSON.parse(JSON.stringify(band())))).toBe(true);
+    expect(accepts(strict, JSON.parse(JSON.stringify(band({ componentId: undefined, definitionId: BLOCK }))))).toBe(true);
   });
 });

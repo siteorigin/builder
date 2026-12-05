@@ -131,6 +131,8 @@ export function componentUpsert(state: ProjectState, given: UpsertOp, helpers: U
       for (const [partId, styles] of Object.entries(n.overrides ?? {})) {
         if (isProtoKey(partId)) fail(`${quoted(n.id)}: "${partId}" cannot be a part ID.`);
         if (!styles || typeof styles !== 'object' || Array.isArray(styles)) fail(`${quoted(n.id)}: the overrides of "${partId}" are not style rules.`);
+        const placed = own(state.components, n.definitionId ?? '');
+        if (placed && partId !== 'root' && !own(placed.parts, partId)) fail(`${quoted(n.id)}: "${placed.name}" has no part "${partId}". Parts: ${Object.keys(placed.parts).join(', ')}.`);
         applyStyles(state, id, n.id, styles as Record<string, unknown>, helpers, undefined, partId);
       }
   for (const [axis, a] of Object.entries(op.variantAxes ?? {}))
@@ -155,7 +157,7 @@ function installPlaced(state: ProjectState, nodes: DesignNode[]) {
       s.definitionId = installComponent(state, s.componentId);
     } catch (e) {
       if (e instanceof EngineError) throw e;
-      fail(`${label}: the theme has no component "${s.componentId}". search_components finds them.`);
+      fail(`${label}: ${(e as Error).message} search_components finds the theme's components.`);
     }
     delete s.componentId;
   }
@@ -392,7 +394,7 @@ function designTree(state: ProjectState, specs: DesignNode[], ctx: DesignContext
   const root = roots[0] ?? fail('Every node of the design is inside another, so it has no root. Leave the root out of every node\'s children.');
   if (root.kind === 'repeat' || root.kind === 'slot') fail(`The root "${root.id}" is a ${root.kind}, which shows no element of its own to carry the component. Put it inside a container.`);
   // Code that plainly never places the classes it is handed would drop the design's root styles and anchor.
-  const rootDef = root.kind === 'instance' ? own(state.components, root.definitionId) : undefined;
+  const rootDef = root.kind === 'instance' && root.definitionId !== undefined ? own(state.components, root.definitionId) : undefined;
   if (rootDef?.kind === 'code' && !ctx.placesClass(rootDef)) fail(`The root "${root.id}" is a code component that never places the classes it is given, so it cannot carry the component. Put it inside a container.`);
   // Each node has one parent and the root none, so a node the root never reaches sits inside itself.
   const reached = new Set<string>();

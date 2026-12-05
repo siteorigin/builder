@@ -199,13 +199,13 @@ const NODE = z.discriminatedUnion('kind', [
       kind: z.literal('instance'),
       id: NODE_HEAD.id,
       name: NODE_HEAD.name,
-      definitionId: z.string().min(1).max(120).optional().describe('A component the site already has, placed here: its definitionId from read_project or read_component. Give this or componentId.'),
+      definitionId: z.string().min(1).max(120).optional().describe('A component the site already has, placed here: its definitionId from read_project or read_component.'),
       componentId: z
         .string()
         .min(1)
         .max(120)
         .optional()
-        .describe("A component of the site's theme, placed here: its componentId from search_components. One the project does not have yet is installed in the same change. Give this or definitionId."),
+        .describe('Instead of definitionId: a theme component from search_components, installed with this change if need be.'),
       props: z
         .array(z.object({ name: z.string().describe('One of its properties.'), value: bindable(PROP_VALUE) }).strict())
         .max(60)
@@ -216,12 +216,10 @@ const NODE = z.discriminatedUnion('kind', [
         .max(8)
         .optional()
         .describe('The option it shows on its variant axes. An axis left out uses its default; a rebuild keeps the option the placement shows.'),
-      styles: STYLES.describe('Styles of the placement as a whole.'),
-      overrides: z
-        .array(z.object({ part: NAME.describe('One of its public parts, as read_component or inspect_element lists them.'), ...STYLE_FIELDS }).strict())
+      styles: z
+        .array(z.object({ part: z.string().min(1).max(60).optional().describe('One of its public parts; left out, the placement as a whole.'), ...STYLE_FIELDS }).strict())
         .max(80)
-        .optional()
-        .describe('Styles of its parts (a heading, a cell, a card), one row per rule. A rebuild sets them over the styles the placement holds.'),
+        .optional(),
       ...CONDITIONS
     })
     .strict()
@@ -376,10 +374,10 @@ export function managedComponentSchema(): JsonSchema {
 }
 
 export const MANAGED_COMPONENT_DESCRIPTION =
-  'Create a reusable managed component, or rebuild one (definitionId), in one call: its properties (what authors fill in on each placement), its design as a flat list of nodes that name their children by ID, the parts authors can style, slots, variant options and UI state. Bind a node to a property with {"$prop": name} ({"$prop": name, "field": f} for one field of an object property); inside a repeat of a list property, bind to each item\'s field with {"$item": field}. Style with site tokens such as {"token": "space.lg"} and add phone/tablet/desktop rules with scope. Interactive parts work in the published site with no code: declare UI state (a choice such as "plan" with options, or a yes/no "open"), give buttons a stateAction and link "", and show content only for one value with when. Tabs: a div holding nothing but one button per option (stateAction {"op": "set", "state": "plan", "value": option}), and one div panel per option with when {"ref": {"$state": "plan"}, "eq": option}. A toggle: a button with stateAction {"op": "toggle", "state": "open"} and content with when {"$state": "open"}; add overlay "dialog" or "drawer-end" to that div to show it over the page. Steps whose button shows their own text and picture from one list: an item state {"type": "item", "name": "active", "list": "steps"}; in a repeat of steps, a button with stateAction {"op": "select", "state": "active"} and a div with when {"$state": "active"}; a second repeat of steps (the picture side) whose div also has when {"$state": "active"}. Reuse a component the site already has with an instance node: {"kind": "instance", "id": "badge", "definitionId": its ID, "props": [{"name": "label", "value": {"$prop": "badgeText"}}]}; changes to that component then show wherever it is placed. Place a block of the site theme the same way by its componentId from search_components ({"kind": "instance", "id": "stat", "componentId": "block.stat"}), installed in the same change if the site does not have it yet, and style its parts with overrides: [{"part": "value", "property": "color", "value": {"token": "color.brand"}}]. A rebuild replaces the whole design and its UI state; placements keep the values the new properties still take, and an instance sent again by id and definitionId keeps the values it leaves out. placeOnPage places it on a page in the same step. If anything is invalid nothing is applied and the error names each field by its path: call again with repair: true and only the corrected nodes (by id) and properties (by name).';
+  'Create a reusable managed component, or rebuild one (definitionId), in one call: its properties (what authors fill in on each placement), its design as a flat list of nodes that name their children by ID, the parts authors can style, slots, variant options and UI state. Bind a node to a property with {"$prop": name} ({"$prop": name, "field": f} for one field of an object property); inside a repeat of a list property, bind to each item\'s field with {"$item": field}. Style with site tokens such as {"token": "space.lg"} and add phone/tablet/desktop rules with scope. Interactive parts work in the published site with no code: declare UI state (a choice such as "plan" with options, or a yes/no "open"), give buttons a stateAction and link "", and show content only for one value with when. Tabs: a div holding nothing but one button per option (stateAction {"op": "set", "state": "plan", "value": option}), and one div panel per option with when {"ref": {"$state": "plan"}, "eq": option}. A toggle: a button with stateAction {"op": "toggle", "state": "open"} and content with when {"$state": "open"}; add overlay "dialog" or "drawer-end" to that div to show it over the page. Steps whose button shows their own text and picture from one list: an item state {"type": "item", "name": "active", "list": "steps"}; in a repeat of steps, a button with stateAction {"op": "select", "state": "active"} and a div with when {"$state": "active"}; a second repeat of steps (the picture side) whose div also has when {"$state": "active"}. Reuse a component the site already has with an instance node: {"kind": "instance", "id": "badge", "definitionId": its ID, "props": [{"name": "label", "value": {"$prop": "badgeText"}}]}; changes to that component then show wherever it is placed. A theme block goes in by componentId, installed with it; a style row with a part styles that part. A rebuild replaces the whole design and its UI state; placements keep the values the new properties still take, and an instance sent again by id and definitionId keeps the values it leaves out. placeOnPage places it on a page in the same step. If anything is invalid nothing is applied and the error names each field by its path: call again with repair: true and only the corrected nodes (by id) and properties (by name).';
 
 export const MANAGED_COMPONENT_BRIEF =
-  'A whole reusable component in one call: properties authors fill in, nodes (a flat list; children name node IDs; one root element), parts, slots, variant options and UI state; definitionId rebuilds one whole. Bind with {"$prop": name}, or {"$item": field} inside a repeat of a list. Tabs: declare an enum state; a div holding only one button per option (stateAction set to the option, link ""); one div panel per option with when {"ref":{"$state":name},"eq":option}; style the chosen tab with state "selected". A toggle: a toggle button and when {"$state":name}; overlay makes that div a dialog or drawer. Steps from one list: an item state (type "item", list); in each repeat of that list, a select button and divs with when {"$state":name}. Reuse a component the site has: {"kind":"instance","id":"badge","definitionId":id,"props":[{"name":"label","value":{"$prop":"badgeText"}}]}; a theme block by componentId, installed with it; style its parts with overrides [{"part":p,"property":...,"value":...}]. Style with tokens such as {"token":"space.lg"}; scope adds phone/tablet/desktop rules. placeOnPage also places it. On an error nothing is applied: call again with repair: true and only the corrected nodes (by id) and properties (by name).';
+  'A whole reusable component in one call: properties authors fill in, nodes (a flat list; children name node IDs; one root element), parts, slots, variant options and UI state; definitionId rebuilds one whole. Bind with {"$prop": name}, or {"$item": field} inside a repeat of a list. Tabs: declare an enum state; a div holding only one button per option (stateAction set to the option, link ""); one div panel per option with when {"ref":{"$state":name},"eq":option}; style the chosen tab with state "selected". A toggle: a toggle button and when {"$state":name}; overlay makes that div a dialog or drawer. Steps from one list: an item state (type "item", list); in each repeat of that list, a select button and divs with when {"$state":name}. Reuse a component the site has: {"kind":"instance","id":"badge","definitionId":id,"props":[{"name":"label","value":{"$prop":"badgeText"}}]}; a theme block by componentId; a style row with a part styles that part. Style with tokens such as {"token":"space.lg"}; scope adds phone/tablet/desktop rules. placeOnPage also places it. On an error nothing is applied: call again with repair: true and only the corrected nodes (by id) and properties (by name).';
 
 // ---------------------------------------------------------------------------
 // Running the tool
@@ -836,7 +834,8 @@ function compile(state: ProjectState, args: ManagedComponentArgs): Compiled {
       else if (slotsShown.has(n.slot)) issues.push({ field: `${at}.slot`, message: `the slot "${n.slot}" is already shown by "${slotsShown.get(n.slot)}". Each slot is shown once` });
       else slotsShown.set(n.slot, n.id);
     }
-    if ('styles' in n && n.styles) {
+    // A placement's style rows may name its parts: placedComponent settles them.
+    if ('styles' in n && n.styles && n.kind !== 'instance') {
       const styles = styleRules(n.styles, `${at}.styles`, issues);
       if (styles) out.styles = styles;
       else delete out.styles;
@@ -985,19 +984,26 @@ function placedComponent(
     if (found && 'error' in found) issues.push({ field: rat, message: found.error.replace(/\.$/, '') });
     variants[r.axis] = r.option;
   });
-  // Part styles: one row per rule here, rules by part in the operation, as node.setStyle sets them with partId.
+  // Part styles: rows that name a part, as node.setStyle sets them with partId; the rest style the placement as a whole
+  // (its root part). A part's styles cannot follow a property of this design.
   const byPart = new Map<string, number[]>();
-  (n.overrides ?? []).forEach((r, j) => {
-    const rat = `${at}.overrides[${j}]`;
+  (n.styles ?? []).forEach((r, j) => {
+    if (r.part === undefined || r.part === 'root') return;
+    const rat = `${at}.styles[${j}]`;
     if (reservedKey(r.part, `${rat}.part`, issues)) return;
     if (def && !Object.hasOwn(def.parts, r.part)) return issues.push({ field: `${rat}.part`, message: `"${def.name}" has no part "${r.part}". Parts: ${Object.keys(def.parts).join(', ') || 'none'}` });
+    if (isRecord(r.value) && '$prop' in r.value) return issues.push({ field: `${rat}.value`, message: "a part of a placed component cannot follow a property of this design: give a value or a token" });
     byPart.set(r.part, [...(byPart.get(r.part) ?? []), j]);
   });
   const overrides: Record<string, unknown> = {};
   for (const [part, rows] of byPart) {
-    const rules = styleRules(rows.map((j) => n.overrides![j]), `${at}.overrides`, issues, rows);
+    const rules = styleRules(rows.map((j) => n.styles![j]), `${at}.styles`, issues, rows);
     if (rules) overrides[part] = rules;
   }
+  const whole = (n.styles ?? []).map((r, j) => [r, j] as const).filter(([r]) => r.part === undefined || r.part === 'root');
+  const rootRules = whole.length ? styleRules(whole.map(([r]) => r), `${at}.styles`, issues, whole.map(([, j]) => j)) : null;
+  if (rootRules) out.styles = rootRules;
+  else delete out.styles;
   delete out.props;
   delete out.variants;
   delete out.overrides;
