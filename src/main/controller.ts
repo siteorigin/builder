@@ -3719,6 +3719,11 @@ export class Controller {
     });
   }
 
+  /** The running preview's address, or null while none is up and running. */
+  previewServerUrl(): string | null {
+    return this.dev?.status.state === 'ready' ? (this.dev.status as { url: string }).url : null;
+  }
+
   /** A newly generated route can briefly return 404 while Vite takes the latest files. */
   async previewRouteReady(route: string, revision: number): Promise<boolean | null> {
     if (!route.startsWith('/') || route.startsWith('//') || !Number.isSafeInteger(revision)) return false;

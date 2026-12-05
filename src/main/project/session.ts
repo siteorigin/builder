@@ -4510,6 +4510,8 @@ export class ProjectSession extends EventEmitter {
       // Helper files are a developer's own code, which the assistant's policy never reads: only the editor brings them.
       if (strictCode && helpers.size)
         return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'This component package brings code files of the project’s own, which only the author can bring in from the editor with Developer mode on.', recoverable: true } };
+      // What the assistant's code was warned of about its motion (#3512): told with its result, never refused.
+      const codeWarnings: NonNullable<ApplyResult['codeWarnings']> = [];
       let built: Map<string, string> | null = null;
       if (brought) {
         try {
@@ -4572,8 +4574,7 @@ export class ProjectSession extends EventEmitter {
         // Code the AI writes is held to a stricter policy than code a developer writes, and so is an installed pack's
         // own code, which nobody here wrote or reviewed, and a package's brought in any other way than the editor's (above).
         const installed = def.owner === 'theme' && listThemes().some((t) => t.source === 'user' && t.components.some((c) => c.id === def.id));
-        const errors = (
-          await checkSvelteSource(def.source, {
+        const problems = await checkSvelteSource(def.source, {
             strict: strictCode || installed,
             // The assistant's own code may call the site's endpoints under /api/ (#2830); a pack's or a package's never.
             siteApi: opts.source === 'ai' && !installed && !(files && built),
@@ -4589,8 +4590,9 @@ export class ProjectSession extends EventEmitter {
             ...(files && built
               ? { author: 'Code in a component package', generated: (p: string) => files.has(p), modules: (p: string) => files.has(p) || helpers.has(p) || (p.startsWith('src/lib/siteorigin/runtime/') && built!.has(p)) }
               : { modules: (modules ??= this.projectModules(next)) })
-          })
-        ).filter((p) => p.severity === 'error');
+          });
+        const errors = problems.filter((p) => p.severity === 'error');
+        if (opts.source === 'ai' && !installed) for (const p of problems) if (p.code) codeWarnings.push({ definitionId: def.id, code: p.code, message: p.message, ...(p.line ? { line: p.line } : {}) });
         // A theme's or a package's code is held to its axes' props alone (its slots and parts are the theme's to check).
         if (!errors.length && def.owner !== 'project') errors.push(...((await codeAxisPropProblems(def.source, def.variantAxes)) ?? []).filter((p) => p.severity === 'error'));
         if (errors.length)
@@ -4705,7 +4707,7 @@ export class ProjectSession extends EventEmitter {
       this.routingGrants.forget(this.revision);
       // A sync the main process made for the run: its step may rewrite that collection's entries (HistoryEntry.synced).
       if (opts.sourceSync && opts.runId && this.activeRun?.id === opts.runId) (this.activeRun.synced ??= new Set()).add(opts.sourceSync.collectionId);
-      const result: ApplyResult = { ok: true, revision: this.revision, results, changed: ev.changedDocs, entryId: ev.entryId };
+      const result: ApplyResult = { ok: true, revision: this.revision, results, changed: ev.changedDocs, entryId: ev.entryId, ...(codeWarnings.length ? { codeWarnings } : {}) };
       if (opts.idempotencyKey) this.idempotency.set(opts.idempotencyKey, { fingerprint, result });
       return result;
     }, (r) => ({ ok: r?.ok ?? false, revision: this.revision })));
