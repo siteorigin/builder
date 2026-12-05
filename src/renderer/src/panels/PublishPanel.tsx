@@ -8,8 +8,8 @@
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type Ref } from 'react';
 import { formTestLine, listedPages } from '../lib/form-tests';
-import { CircleAlert, CircleCheck, Copy, ExternalLink, GitBranch, Info, LoaderCircle, TriangleAlert } from 'lucide-react';
-import { appRestartPending, connectedAccount, targetAccountName, hostingKindNoun, HOSTING_SUMMARIES, RECOMMENDED_STATIC_HOST, HOSTING_KIND_MODES, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, HOSTING_PUBLISH_MODES, hostingCan, hostWithAccount, type HostingBinding, type HostingBindingResult, type HostingBindings, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingReceipt, type HostingSetBindingOptions, type HostingTarget, type WebServerBackup } from '@shared/hosting';
+import { CircleAlert, CircleCheck, Copy, ExternalLink, GitBranch, Info, LoaderCircle, QrCode as QrCodeIcon, TriangleAlert } from 'lucide-react';
+import { appRestartPending, connectedAccount, targetAccountName, hostingKindNoun, HOSTING_SUMMARIES, RECOMMENDED_STATIC_HOST, HOSTING_KIND_MODES, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, HOSTING_PUBLISH_MODES, hostingCan, hostWithAccount, type HostingBinding, type HostingBindingResult, type HostingBindings, type HostingConnection, type HostingFormPage, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingReceipt, type HostingSetBindingOptions, type HostingTarget, type WebServerBackup } from '@shared/hosting';
 import { DEPLOY_TARGET_DETAILS, DEPLOY_TARGET_LABELS, pickedDeployTarget, type ServerCode } from '@shared/deploy-target';
 import type { ExportNote } from '@shared/api';
 import { handoverPublication } from '@shared/handover-note';
@@ -21,6 +21,7 @@ import { openEditorDestination } from '../lib/open-destination';
 import { openSiteSettings, siteSectionShown, siteSettingsGroups, SITE_TYPE_CONTROL } from '../lib/site-settings';
 import { Segmented } from '../components/ui';
 import { Disclosure } from '../components/Disclosure';
+import { QrCode } from '../components/QrCode';
 import { HostAllowMore } from '../components/HostSignIn';
 import { BuildDetails } from './BuildDetails';
 import { CloudflarePanel } from './CloudflarePanel';
@@ -504,7 +505,7 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
     // show once it has.
     // Through a server identity trusted on the way, too.
     const first =
-      outcome?.kind === 'live' && outcome.bindingId === binding.id && outcome.firstPublish ? { form: outcome.form, formTests: outcome.formTests } : outcome?.kind === 'trust' && outcome.bindingId === binding.id ? outcome.restart?.firstPublish : undefined;
+      outcome?.kind === 'live' && outcome.bindingId === binding.id && outcome.firstPublish ? { form: outcome.form, formTests: outcome.formTests, formPage: outcome.formPage } : outcome?.kind === 'trust' && outcome.bindingId === binding.id ? outcome.restart?.firstPublish : undefined;
     await startHostingRun({ source: 'dialog', opening: at, mode, host: hostWithAccount(binding.provider, accountName), target: async () => ({ ...binding, ...(accountName ? { accountName } : {}) }), ready: async () => true, published: () => undefined, restart: true, ...(first ? { firstPublish: first } : {}), alive: () => mounted.current && live.current === at });
   }, [binding, bound, mode, publishable, busy, outcome]);
 
@@ -702,60 +703,52 @@ function ReceiptNotes({ notes, disabled, onLeave }: { notes: ExportNote[]; disab
   );
 }
 
-/** What to do after a website's first publish, under its receipt, whose buttons open the site and copy its address. */
-function FirstPublishSteps({ url, host, form, formTests, disabled, onLeave, shareable, ownDomain }: { /** The address the website went live at, which the last step shares. */ url: string; host: string; form: 'contact' | 'signup' | null; /** The pages of the forms that can send there (#2657). */ formTests: readonly string[]; disabled: boolean; onLeave: () => void; /** Its check at the host passed, so its address is worth sharing. */ shareable: boolean; /** The host starts the site on an address of its own, with a domain screen to add the author's (#3287): not a web server, whose address the author already gave. */ ownDomain: boolean }) {
+/**
+ * What to do after a website's first publish, under its receipt, whose buttons open the site and copy its address
+ * (#3526): each step a short label with the one button that does it, and at most a line of why.
+ */
+function FirstPublishSteps({ url, host, formPage, unverified, disabled, revealDomain }: { /** The address the website went live at, which the QR code opens. */ url: string; host: string; /** The page of a form that can send there, to test it from (#2657). */ formPage: HostingFormPage | null; /** Its check at the host failed: a test waits for the site to answer. */ unverified: boolean; disabled: boolean; /** Opens Use your own domain, below, at its field: null when it offers none to add (a web server's, #3287). */ revealDomain: (() => void) | null }) {
   const titleId = useId();
-  const domainId = useId();
-  const shareId = useId();
-  const [copied, copy] = useCopyAddress(url);
+  const qrId = useId();
+  const [qr, setQr] = useState(false);
+  const test = formPage?.form === 'signup' ? 'Sign up and check that it reaches you.' : 'Send one and check that it reaches you.';
   return (
     <div className="publish-next" data-testid="publish-next">
       <strong id={titleId}>Next steps</strong>
       <ul aria-labelledby={titleId}>
-        <li>
-          <strong>Look through the live site</strong>, on a phone too.
+        <li data-testid="publish-next-phone">
+          <span className="publish-next-row">
+            <strong>Check it on your phone</strong>
+            <button type="button" className="btn btn-sm" aria-expanded={qr} aria-controls={qrId} onClick={() => setQr((on) => !on)}>
+              <QrCodeIcon size={13} aria-hidden /> {qr ? 'Hide QR code' : 'Show QR code'}
+            </button>
+          </span>
+          <span className="publish-next-hint">Scan it to open the live site.</span>
+          <span id={qrId} className="publish-next-qr" hidden={!qr}>
+            {qr && <QrCode text={url} label={`QR code for ${url}`} testId="publish-next-qr" />}
+          </span>
         </li>
-        {/* Only from a form that can send there: one with no service yet, or Netlify's elsewhere, reaches no one. */}
-        {form && formTests.length > 0 && (
-          <li>
-            <strong>{form === 'contact' ? 'Send a test inquiry' : 'Send a test signup'}</strong> from {listedPages(formTests)} on the live site, and check that it reaches you.
-          </li>
-        )}
-        {ownDomain && (
-          <li>
-          <span id={domainId}>
-            <strong>Use your own domain</strong>: add it under Use your own domain below, or in {host}’s dashboard. Once it is live, SiteOrigin Builder offers to make it your website’s address.
-          </span>
-          {(
-            <>
-              {' '}
-              <button
-                type="button"
-                className="link-btn export-note-go"
-                disabled={disabled}
-                aria-describedby={domainId}
-                onClick={() => {
-                  onLeave();
-                  openEditorDestination({ kind: 'site', field: 'baseUrl' });
-                }}
-              >
-                Set the website’s address in Site settings
+        {/* Only a form that can send there: one with no service yet, or Netlify's elsewhere, reaches no one (#2657). */}
+        {formPage && (
+          <li data-testid="publish-next-form">
+            <span className="publish-next-row">
+              <strong>{formPage.form === 'signup' ? 'Test your signup form' : 'Test your contact form'}</strong>
+              <button type="button" className="btn btn-sm" onClick={() => void api.app.openExternal(formPage.url)}>
+                <ExternalLink size={13} aria-hidden /> Open the {formPage.title} page
               </button>
-            </>
-          )}
+            </span>
+            <span className="publish-next-hint">{unverified ? `Once the live site answers, ${test[0].toLowerCase()}${test.slice(1)}` : test}</span>
           </li>
         )}
-        {shareable && (
-          <li>
-          <span id={shareId}>
-            <strong>Share your website’s address</strong> with the people it is for.
-          </span>{' '}
-          <button type="button" className="link-btn export-note-go" aria-describedby={shareId} onClick={() => void copy()}>
-            Copy address
-          </button>{' '}
-          <span className="faint" role="status">
-            {copied === 'copied' ? 'Copied to the clipboard.' : copied === 'failed' ? 'Could not copy. Select the address and copy it.' : ''}
-          </span>
+        {revealDomain && (
+          <li data-testid="publish-next-domain">
+            <span className="publish-next-row">
+              <strong>Connect your own domain</strong>
+              <button type="button" className="btn btn-sm" disabled={disabled} onClick={revealDomain}>
+                Add a domain
+              </button>
+            </span>
+            <span className="publish-next-hint">So people find you at yourname.com, not {host}’s address.</span>
           </li>
         )}
       </ul>
@@ -842,6 +835,9 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   const live = outcome?.kind === 'live' ? outcome : null;
   // The publish's app didn't answer as the release it put there (#3340): not live yet, so nothing says it is.
   const restartPending = !!live && appRestartPending(live.receipt);
+  // Use your own domain, below, opened at its field from a first publish's next steps while it offers one to add (#3526).
+  const [revealDomain, setRevealDomain] = useState<(() => void) | null>(null);
+  const onRevealDomain = useCallback((reveal: (() => void) | null) => setRevealDomain(() => reveal), []);
   const hostTarget = useStore((s) => s.snapshot?.publishStatus?.hostTarget);
   // Publish steps aside while it publishes (the card shows how far it is): focus it held goes to Cancel publish.
   useLayoutEffect(() => {
@@ -1243,7 +1239,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               ))}
             {(outcome.kind === 'live' || outcome.kind === 'failed' || outcome.kind === 'trust' || outcome.kind === 'existing-site') && outcome.backup && <BackupLine backup={outcome.backup} />}
             {/* A first publish's steps show open, under the receipt: they show once, and the notes fold. */}
-            {live?.firstPublish && !restartPending && <FirstPublishSteps url={live.receipt.url} host={live.host} form={live.form} formTests={live.formTests} disabled={locked} onLeave={hosting.keep} shareable={!live.unverified} ownDomain={binding?.provider !== 'web-server'} />}
+            {live?.firstPublish && !restartPending && <FirstPublishSteps url={live.receipt.url} host={live.host} formPage={live.formPage} unverified={!!live.unverified} disabled={locked} revealDomain={revealDomain} />}
             {live && live.notes.length > 0 && (
               <Disclosure className="publish-more" summary={live.notes.length === 1 ? '1 note about this publish' : `${live.notes.length} notes about this publish`} testId="publish-more">
                 <ReceiptNotes notes={live.notes} disabled={locked} onLeave={hosting.keep} />
@@ -1344,7 +1340,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
           {!(changing && boundReady) && (
             <>
               <PublishEnvSection env={env} disabled={locked || envDisabled || hosting.held} />
-              <PublishDomainsSection hosting={hosting} {...domains} disabled={locked || hosting.held} />
+              <PublishDomainsSection hosting={hosting} {...domains} disabled={locked || hosting.held} onRevealable={onRevealDomain} />
             </>
           )}
           {/* Where it publishes is settled: choosing another is the card's last, quiet line (#2866). */}

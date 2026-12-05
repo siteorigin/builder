@@ -93,6 +93,11 @@ export interface PublishDomainsProps {
    * that is that address isn't offered again here, so the question is asked in one place.
    */
   askedAddress?: string;
+  /**
+   * Handed the way to open the section and take the author to where a domain is added, while it shows one to add or a
+   * host's settings to add it in; null otherwise (#3526). A first publish's next steps lead there.
+   */
+  onRevealable?(reveal: (() => void) | null): void;
 }
 
 /** What a check the author asked for came to, for the section's line and the live region. */
@@ -1156,7 +1161,7 @@ interface FocusPlace {
 }
 
 /** The Your own domain section of the bound host's card. */
-export function PublishDomainsSection({ hosting, opening, readOnly, editable, publishBlocked, disabled, onUseAsPublicUrl, onDomainRemoved, onRemovingChange, askedAddress }: PublishDomainsProps & { hosting: Pick<HostingState, 'binding' | 'connections' | 'refused' | 'busy'>; disabled: boolean }) {
+export function PublishDomainsSection({ hosting, opening, readOnly, editable, publishBlocked, disabled, onUseAsPublicUrl, onDomainRemoved, onRemovingChange, askedAddress, onRevealable }: PublishDomainsProps & { hosting: Pick<HostingState, 'binding' | 'connections' | 'refused' | 'busy'>; disabled: boolean }) {
   const ids = useId();
   const sectionRef = useRef<HTMLElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -1419,6 +1424,23 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
     setRowOpen({});
     setSendWww(wwwFirst);
   }, [scopeKey]);
+  // Opened from a first publish's next steps (#3526): unfolded, scrolled to, and the domain field focused, else its summary.
+  const [revealAsked, setRevealAsked] = useState(0);
+  const reveal = useCallback(() => (setFoldOpen(true), setRevealAsked((n) => n + 1)), []);
+  useEffect(() => {
+    if (!revealAsked) return;
+    const at = inputRef.current ?? sectionRef.current?.querySelector<HTMLElement>('.publish-domains-fold > summary');
+    sectionRef.current?.scrollIntoView({ block: 'nearest' });
+    at?.focus();
+  }, [revealAsked]);
+  const shown = !!binding && reachable && isCloudHostingProvider(binding.provider) && (!!binding.receipt || !!state.domains?.length || Object.keys(state.left).length > 0);
+  // Somewhere to add one: the field, or the host's own settings where it can't be added from here. Never read-only.
+  const revealable = shown && (!supported || writable);
+  useEffect(() => {
+    if (!onRevealable) return;
+    onRevealable(revealable ? reveal : null);
+    return () => onRevealable(null);
+  }, [onRevealable, revealable, reveal]);
   // A folder on the author's own web server (#2659) has no host to attach a domain at: its DNS points at the server.
   if (!binding || !reachable || !isCloudHostingProvider(binding.provider)) return null;
   const host = HOSTING_PROVIDER_LABELS[binding.provider];
@@ -1430,8 +1452,8 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
   if (!supported)
     return (
       // Nothing to do here, only where to do it: folded, so it never sits beside Publish as a limitation to read.
-      <section className="publish-domains is-folded" data-testid="publish-domains" data-supported="false">
-        <Disclosure className="publish-domains-fold" summary="Use your own domain">
+      <section ref={sectionRef} className="publish-domains is-folded" data-testid="publish-domains" data-supported="false">
+        <Disclosure className="publish-domains-fold" summary="Use your own domain" open={foldOpen ?? false} onToggle={(e) => setFoldOpen((e.currentTarget as HTMLDetailsElement).open)}>
           <p className="publish-env-intro">
             Add your domain in {host}’s domain settings. Once it is live there, it is picked up as the website’s address when you publish.
           </p>

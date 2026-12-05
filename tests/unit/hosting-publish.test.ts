@@ -693,6 +693,8 @@ describe('publishing straight to a host', () => {
     const first = await publish(c, 'p1');
     if (!first.ok) throw new Error(first.message);
     expect(first.formTests).toEqual([form.page]);
+    // The first publish's next steps open that page on the live site (#3526).
+    expect(first.formPage).toEqual({ form: 'contact', title: 'Contact', url: new URL('/contact/', first.receipt.url).href });
     // The receipt keeps what each form went live with, each by a fingerprint of its place, read back for the next publish.
     expect(Object.entries(first.receipt.forms)).toEqual([[expect.stringMatching(/^[0-9a-f]{16}$/), expect.stringMatching(/^[0-9a-f]{16}$/)]]);
     const kept = await c.hostingBinding();
