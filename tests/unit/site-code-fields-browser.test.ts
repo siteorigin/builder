@@ -262,6 +262,8 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await page.getByRole('textbox', { name: 'Measurement ID' }).inputValue()).toBe('G-HALF');
     expect(await page.getByRole('textbox', { name: 'Site ID' }).inputValue()).toBe('no!');
     await page.getByRole('button', { name: 'Cancel adding Google Analytics' }).click();
+    // Fathom's refused text still holds its row once the search changes; the cancelled service goes.
+    await searchBox().fill('umam');
     expect(await listed()).toEqual(['Fathom Analytics', 'Umami']);
   });
 
@@ -281,23 +283,23 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await listed()).toEqual(['Google Analytics']);
   });
 
-  it('keeps the row in view while focus is in it, and moves focus to the search when Cancel hides it', async () => {
+  it('never hides a row as focus leaves it, until the search or filter changes, and keeps focus on Cancel', async () => {
     await mount('integrations', site({ integrations: { fathom: { siteId: 'ABCDEFGH' } } }));
     const id = page.getByRole('textbox', { name: 'Site ID' });
     await id.fill('no!');
     await page.locator('#elsewhere').click();
     await searchBox().fill('umami');
     await id.fill('ABCDEFGH');
-    await expect.poll(listed).toEqual(['Fathom Analytics', 'Umami']);
-    await searchBox().focus();
-    await expect.poll(listed).toEqual(['Umami']);
+    // One click: the row above does not go as the press leaves its field.
     await page.getByRole('button', { name: 'Add Umami' }).click();
+    expect(await listed()).toEqual(['Fathom Analytics', 'Umami']);
     await page.getByRole('button', { name: 'Cancel adding Umami' }).click();
     await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Add Umami');
     await page.getByRole('button', { name: 'Add Umami' }).click();
-    await searchBox().fill('google');
-    await page.getByRole('button', { name: 'Cancel adding Umami' }).click();
-    await expect.poll(() => page.evaluate('document.activeElement?.id')).toBe('site-integration-search');
+    await page.keyboard.press('Escape');
+    await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Add Umami');
+    await searchBox().fill('umam');
+    expect(await listed()).toEqual(['Umami']);
   });
 
   it('takes focus with a service as adding or removing it moves its row', async () => {
