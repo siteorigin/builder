@@ -1093,6 +1093,16 @@ export interface AdoptPublishingRequest {
 }
 export type AdoptPublishingResult = { ok: true; host: boolean; git: boolean } | HostingFailure;
 
+/**
+ * The page of a form a first publish's next steps open, for a test from it (#3526): the form, the page's title, and
+ * its address on the live site.
+ */
+export interface HostingFormPage {
+  form: 'contact' | 'signup';
+  title: string;
+  url: string;
+}
+
 export type HostingPublishResult =
   | {
       ok: true;
@@ -1116,6 +1126,8 @@ export type HostingPublishResult =
       laterEdits?: true;
       /** The pages of the forms new or changed since the last publish there, to send a test inquiry from (#2657). */
       formTests: string[];
+      /** The page of one of them a first publish's next steps open, for a test (#3526). */
+      formPage?: HostingFormPage | null;
       /** The files a first publish to a web server replaced, backed up first at the author's word (#2659). */
       backup?: WebServerBackup;
     }
@@ -1137,6 +1149,7 @@ export type HostingPublishResult =
       notes: ExportNote[];
       laterEdits?: true;
       formTests: string[];
+      formPage?: HostingFormPage | null;
     }
   | (HostingFailure & { warnings: string[]; details?: string; backup?: WebServerBackup })
   /** The target serves a deployment this project did not put there: nothing was built or sent (#2656). */

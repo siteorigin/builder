@@ -1,0 +1,16 @@
+import { useMemo } from 'react';
+import { qrPath } from '../lib/qr';
+
+/**
+ * A QR code of an address, for a phone to scan: dark on white in either theme, since a camera reads it that way.
+ * `label` names it for a screen reader.
+ */
+export function QrCode({ text, label, className, testId }: { text: string; label: string; className?: string; testId?: string }) {
+  const { size, d } = useMemo(() => qrPath(text), [text]);
+  return (
+    <svg className={className} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={label} data-testid={testId} shapeRendering="crispEdges">
+      <rect width={size} height={size} fill="#fff" />
+      <path d={d} fill="#000" />
+    </svg>
+  );
+}

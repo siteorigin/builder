@@ -28,7 +28,7 @@ import { isFileAddress, routeUrl, slugify } from '@shared/routes';
 import { isExternalRedirect } from '@shared/redirects';
 import { applyOperations, sourceHash } from '@engine/apply';
 import { formNameNotes, searchSocketNote, websiteForm, websiteFormNotes, type Diagnostic } from '@engine/validate';
-import { formPrint, formTestPages, hostFormNotes, websiteForms, withHostFormNotes } from '@engine/website-forms';
+import { formPrint, formTestPage, formTestPages, hostFormNotes, websiteForms, withHostFormNotes } from '@engine/website-forms';
 import { exportedCounts } from '../renderer/src/lib/export-summary';
 import { heldSummary } from '../renderer/src/lib/held';
 import { notePlaceLabel } from '../renderer/src/lib/noteHandoff';
@@ -11935,7 +11935,7 @@ export class Controller {
         // website (#2616) answers at none of them but Home: they are kept for the whole site's return.
         if (!isHoldingWebsite(live)) await this.notePublished(s, live, warn, (n) => void notes.push(n));
         const shown = clean(notes);
-        const next = { firstPublish: !bound.receipt, form: websiteForm(live), formTests };
+        const next = { firstPublish: !bound.receipt, form: websiteForm(live), formTests, formPage: formTestPage(forms, bound.receipt?.forms ?? null, bound.provider, live.site, receipt.url) };
         outcome.result =
           smoke && smoke.status !== 'passed'
             ? { ok: false, code: 'smoke-failed', message: Controller.smokeSaid(bound, smoke, unavailable, locked, behindHost), receipt, receiptSaved, ...next, warnings: shown.map((n) => n.message), notes: shown, ...this.laterEdits(s, state) }

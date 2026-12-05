@@ -8,7 +8,9 @@ import { siteEntries } from '@shared/collections';
 import { archivePages } from '@shared/archives';
 import { formNoun, formUnsendable, netlifyFormName, readsFormServices } from '@shared/form-contract';
 import { pagesShowing } from '@shared/page-shell';
-import { HOSTING_PROVIDER_LABELS, isHostingProvider } from '@shared/hosting';
+import { HOSTING_PROVIDER_LABELS, isHostingProvider, type HostingFormPage } from '@shared/hosting';
+import { siteMount } from '@shared/public-url';
+import { routeUrl } from '@shared/routes';
 import type { ComponentDefinition, OwnerRef, ProjectState } from '@shared/types';
 import { walkRendered } from '@generator/checks';
 import { publishedState } from '@generator/index';
@@ -27,6 +29,8 @@ export interface WebsiteForm {
   label: string;
   /** A page of the website it is on, to send a test from: its title and address, or the layout's name. */
   page: string;
+  /** That page as a visitor opens it, when the website has one: its title and route (#3526). */
+  at: { title: string; route: string } | null;
   def: ComponentDefinition;
   /** Its settings as the website has them, defaults included. */
   props: Record<string, unknown>;
@@ -60,18 +64,22 @@ export function websiteForms(live: ProjectState): WebsiteForm[] {
         const before = found.get(at) ?? 0;
         found.set(at, before + 1);
         const key = before ? `${at}#${before}` : at;
-        out.push({ owner, nodeId: reportId, direct: reportId === n.id, key, label, page: testPage(live, owner, label, entries, reportId), def, props: { ...props } });
+        const test = testPage(live, owner, label, entries, reportId);
+        out.push({ owner, nodeId: reportId, direct: reportId === n.id, key, label, page: test.text, at: test.at, def, props: { ...props } });
       }
     });
   }
   return out;
 }
 
-/** A page a form in `owner` is on: the page itself, the first that shows the header or footer, an entry of the layout's collection. */
-function testPage(live: ProjectState, owner: OwnerRef, label: string, entries: ReturnType<typeof siteEntries>, nodeId: string): string {
+/**
+ * A page a form in `owner` is on: the page itself, the first that shows the header or footer, an entry of the layout's
+ * collection. Said as a sentence names it, and as a visitor opens it.
+ */
+function testPage(live: ProjectState, owner: OwnerRef, label: string, entries: ReturnType<typeof siteEntries>, nodeId: string): { text: string; at: WebsiteForm['at'] } {
   if (owner.kind === 'page') {
     const p = Object.hasOwn(live.pages, owner.id) ? live.pages[owner.id] : undefined;
-    return p ? `${p.title} (${p.route})` : label;
+    return p ? { text: `${p.title} (${p.route})`, at: { title: p.title, route: p.route } } : { text: label, at: null };
   }
   if (owner.kind === 'shell') {
     // A page in the language whose version of the header or footer holds it.
@@ -80,20 +88,20 @@ function testPage(live: ProjectState, owner: OwnerRef, label: string, entries: R
     // Else an entry's page, which always shows them.
     const shown = p ?? entries[0]?.entry;
     const route = p ? p.route : entries[0]?.route;
-    return shown && route ? `the ${part} on ${shown.title} (${route})` : `the ${part}`;
+    return shown && route ? { text: `the ${part} on ${shown.title} (${route})`, at: { title: shown.title, route } } : { text: `the ${part}`, at: null };
   }
   if (owner.kind === 'template') {
     const e = entries.find((x) => x.collection.settings.id === owner.id);
-    if (e) return `${e.entry.title} (${e.route})`;
+    if (e) return { text: `${e.entry.title} (${e.route})`, at: { title: e.entry.title, route: e.route } };
   }
   if (owner.kind === 'archive') {
     // The collection's index, else the first of its archive pages.
     const pages = archivePages(live).filter((a) => a.collectionId === owner.id);
     const a = pages.find((x) => !x.term && x.page === 1) ?? pages[0];
     const name = live.collections[owner.id]?.settings?.name;
-    if (a) return `${name ? `the ${name} archive` : 'the archive'} (${a.route})`;
+    if (a) return { text: `${name ? `the ${name} archive` : 'the archive'} (${a.route})`, at: { title: name ?? 'archive', route: a.route } };
   }
-  return label;
+  return { text: label, at: null };
 }
 
 /** The name a host goes by in a sentence: Cloudflare, or the author's own web server. */
@@ -169,17 +177,57 @@ function canonical(v: unknown): string {
   return JSON.stringify(v) ?? 'null';
 }
 
+/** The forms to send a test from once the website is live on `provider`: those `formTestPages` reads. */
+const formsToTest = (now: Array<{ form: WebsiteForm; print: string }>, before: Record<string, string> | null, provider: string, site: ProjectState['site']): WebsiteForm[] =>
+  now
+    .filter(({ form, print }) => !before || before[form.key] !== print)
+    .filter(({ form }) => !sendsNowhereOn(form, provider) && !unsendable(form, site))
+    .map(({ form }) => form);
+
 /**
  * The pages to send a test inquiry from once the website is live on `provider`: those of the forms that can send
  * there and are new or changed since the last publish (`before`, its forms' fingerprints; null for a first publish).
  * `now` is each form with its fingerprint now. Each page once, in the website's order.
  */
 export function formTestPages(now: Array<{ form: WebsiteForm; print: string }>, before: Record<string, string> | null, provider: string, site: ProjectState['site']): string[] {
-  const pages = now
-    .filter(({ form, print }) => !before || before[form.key] !== print)
-    .filter(({ form }) => !sendsNowhereOn(form, provider) && !unsendable(form, site))
-    .map(({ form }) => form.page);
-  return [...new Set(pages)];
+  return [...new Set(formsToTest(now, before, provider, site).map((form) => form.page))];
+}
+
+/** The form a first publish's next steps lead to a test of, and the page it is on (#3526). */
+export interface FormTestPage {
+  form: 'contact' | 'signup';
+  title: string;
+  route: string;
+}
+
+/**
+ * The one form a first publish's next steps open the page of, for a test (#3526), on the live site at `receiptUrl`: of
+ * those `formTestPages` reads, the first contact form on a page a visitor opens other than the live site's own address
+ * (which the receipt's Open live site opens already), else the first signup form on one. Null with neither.
+ */
+export function formTestPage(now: Array<{ form: WebsiteForm; print: string }>, before: Record<string, string> | null, provider: string, site: ProjectState['site'], receiptUrl: string): HostingFormPage | null {
+  const placed = formsToTest(now, before, provider, site).flatMap((f) => {
+    const at = f.at && formPageAt({ form: formNoun(f.def) === 'signup form' ? 'signup' : 'contact', ...f.at }, receiptUrl, site);
+    return at ? [at] : [];
+  });
+  return placed.find((p) => p.form === 'contact') ?? placed[0] ?? null;
+}
+
+/**
+ * The address of a form's page on the live site at `receiptUrl` (#3526), as the check at the host asks for it: the
+ * host's origin, the site's mount, then the route. Null when that is the live site's own address, which the receipt's
+ * Open live site already opens, or when the receipt's address can't be read.
+ */
+export function formPageAt(page: FormTestPage, receiptUrl: string, site: ProjectState['site']): HostingFormPage | null {
+  let origin: string;
+  try {
+    origin = new URL(receiptUrl).origin;
+  } catch {
+    return null;
+  }
+  const url = origin + siteMount(site) + routeUrl(page.route);
+  const bare = (u: string) => u.replace(/\/+$/, '');
+  return bare(url) === bare(receiptUrl) ? null : { form: page.form, title: page.title, url };
 }
 
 /**

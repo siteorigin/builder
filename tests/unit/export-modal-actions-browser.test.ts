@@ -2780,9 +2780,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await outcome.getByTestId('publish-backup').innerText()).toContain('The 2 files it replaced were backed up first, to /data/web-server-backups/ftp.example.com-20261201-090000Z-abcdef.');
     // No own-domain step: a web server has no domain screen, and its address is the one typed into its form (#3287).
     const next = page.getByTestId('publish-next');
-    expect(await next.getByRole('listitem').allInnerTexts()).toEqual([expect.stringContaining('Look through the live site'), expect.stringContaining('Share your website’s address')]);
+    expect(await next.getByRole('listitem').allInnerTexts()).toEqual([expect.stringContaining('Check it on your phone')]);
     expect(await next.innerText()).not.toContain('own domain');
-    expect(await next.getByRole('button', { name: 'Set the website’s address in Site settings' }).count()).toBe(0);
+    expect(await next.getByRole('button', { name: 'Add a domain' }).count()).toBe(0);
   });
 
   it('offers to restart a Node.js app that still runs the release before, holding back the first publish’s steps until it answers as the new one (#3340)', async () => {
@@ -2826,7 +2826,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await outcome.getByRole('button', { name: 'Restart app and check again' }).count()).toBe(0);
     expect(await outcome.getByTestId('publish-unverified').count()).toBe(0);
     // The first publish's steps, held back until now, show once the app runs it.
-    expect(await page.getByTestId('publish-next').innerText()).toContain('Share your website’s address');
+    expect(await page.getByTestId('publish-next').innerText()).toContain('Check it on your phone');
   });
 
   it('restarts a Node.js app from its target, trusting a changed identity on the way, while a link to a draft stops publishing (#3340)', async () => {
@@ -3392,9 +3392,21 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await page.getByTestId('publish-outcome').count()).toBe(0);
   });
 
-  it('lists what to do after a first publish, with a test inquiry only for a site with a contact form (#2664)', async () => {
-    await open();
-    await settle(live({ firstPublish: true, form: 'contact', formTests: ['Contact (/contact/)'] }));
+  /** Settled as a first publish, its target holding the receipt the panel reads back, as the app keeps it. */
+  const settleFirst = async (extra: object) => {
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBeGreaterThan(0);
+    await page.evaluate(`window.__binding = { ...window.__binding, receipt: ${JSON.stringify(RECEIPT)} }`);
+    await page.evaluate(`window.__settlePublish(${live({ firstPublish: true, ...extra })})`);
+    await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
+  };
+  const CONTACT = { form: 'contact', title: 'Contact', url: 'https://test-studio.netlify.app/contact/' };
+  /** The summary focused, by its text, inside Use your own domain: null for focus anywhere else. */
+  const focusedSummary = () => page.evaluate('document.activeElement?.matches("[data-testid=publish-domains] .publish-domains-fold > summary") ? document.activeElement.textContent : null');
+
+  it('lists what to do after a first publish as short steps, each with one button the receipt doesn’t have (#2664, #3526)', async () => {
+    await open({ setup: 'window.__domainsOn = true;' });
+    await settleFirst({ form: 'contact', formTests: ['Contact (/contact/)'], formPage: CONTACT });
     // Open under the receipt, whose own buttons open the live site and copy its address: no fold to open, and one heading (#3110).
     const receipt = page.getByTestId('publish-outcome').getByTestId('publish-receipt');
     expect(await receipt.getByRole('button', { name: 'Open live site' }).count()).toBe(1);
@@ -3403,21 +3415,74 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     const next = page.getByTestId('publish-next');
     expect(await next.isVisible()).toBe(true);
     expect(await page.getByTestId('publish-outcome').getByText('Next steps', { exact: true }).count()).toBe(1);
-    expect(await next.getByRole('listitem').allInnerTexts()).toEqual([
-      expect.stringContaining('Look through the live site'),
-      expect.stringContaining('Send a test inquiry'),
-      expect.stringContaining('Use your own domain'),
-      expect.stringContaining('Share your website’s address')
+    // The domain step waits for Use your own domain, below, to have somewhere to add one.
+    await expect.poll(() => next.getByRole('listitem').count()).toBe(3);
+    const steps = next.getByRole('listitem');
+    expect(await steps.allInnerTexts()).toEqual([
+      'Check it on your phone\nShow QR code\nScan it to open the live site.',
+      'Test your contact form\nOpen the Contact page\nSend one and check that it reaches you.',
+      'Connect your own domain\nAdd a domain\nSo people find you at yourname.com, not Netlify’s address.'
     ]);
-    expect(await next.getByRole('button', { name: 'Copy address' }).count()).toBe(1);
-    await next.getByRole('button', { name: 'Set the website’s address in Site settings' }).click();
-    await expect.poll(() => page.evaluate('window.__modal')).toBeNull();
+    // One button each, none of them the receipt's.
+    for (let i = 0; i < 3; i++) expect(await steps.nth(i).getByRole('button').count()).toBe(1);
+    expect(await next.getByRole('button', { name: /Copy address|Open live site/ }).count()).toBe(0);
 
+    // The QR code of the live address, shown under its step and hidden again.
+    const qr = next.getByRole('button', { name: 'Show QR code' });
+    expect(await qr.getAttribute('aria-expanded')).toBe('false');
+    expect(await next.getByTestId('publish-next-qr').count()).toBe(0);
+    await qr.click();
+    const hide = next.getByRole('button', { name: 'Hide QR code' });
+    expect(await hide.getAttribute('aria-expanded')).toBe('true');
+    const code = next.getByRole('img', { name: 'QR code for https://test-studio.netlify.app' });
+    expect(await code.isVisible()).toBe(true);
+    expect((await code.boundingBox())!.width).toBeGreaterThanOrEqual(140);
+    // Dark on white, whatever the theme.
+    expect(await code.locator('rect').getAttribute('fill')).toBe('#fff');
+    expect(await code.locator('path').getAttribute('fill')).toBe('#000');
+    expect((await code.locator('path').getAttribute('d'))!.length).toBeGreaterThan(100);
+    expect(await page.evaluate(`document.getElementById(${JSON.stringify(await hide.getAttribute('aria-controls'))}) === document.querySelector('[data-testid="publish-next-qr"]').parentElement`)).toBe(true);
+    await hide.click();
+    expect(await next.getByTestId('publish-next-qr').count()).toBe(0);
+
+    // The form's page, opened on the live site.
+    await next.getByRole('button', { name: 'Open the Contact page' }).click();
+    await expect.poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "open").map((c) => c[1])')).toEqual(['https://test-studio.netlify.app/contact/']);
+
+    // Add a domain opens Use your own domain, below, at its field: the dialog stays.
+    const domains = page.getByTestId('publish-domains');
+    expect(await domains.locator('details').first().getAttribute('open')).toBeNull();
+    await next.getByRole('button', { name: 'Add a domain' }).click();
+    await expect.poll(() => domains.locator('details').first().getAttribute('open')).toBe('');
+    // At its own summary, with the field to type the domain into open under it.
+    await expect.poll(focusedSummary).toBe('Use your own domain');
+    expect(await domains.getByPlaceholder('www.yourbusiness.com').isVisible()).toBe(true);
+    expect(await page.evaluate('window.__modal')).not.toBeNull();
+  });
+
+  it('leads a first publish’s domain step to the host’s domain settings where they can’t be added here, and leaves out what isn’t there (#3526)', async () => {
+    // A host whose domains aren't added from here: the fold says where, and the step opens it at its summary.
+    await open();
+    await settleFirst({ form: null });
+    const next = page.getByTestId('publish-next');
+    await expect.poll(() => next.getByRole('listitem').count()).toBe(2);
+    expect(await next.innerText()).not.toContain('Test your');
+    await next.getByRole('button', { name: 'Add a domain' }).click();
+    const domains = page.getByTestId('publish-domains');
+    await expect.poll(() => domains.getByRole('button', { name: /Open Netlify domain settings/ }).isVisible()).toBe(true);
+    await expect.poll(focusedSummary).toBe('Use your own domain');
+    expect(await domains.locator('details').first().getAttribute('open')).toBe('');
+
+    // A signup form says so in its own words, and a failed check at the host waits for the site to answer.
     await page.context().close();
     await open();
-    await settle(live({ firstPublish: true, form: null }));
-    expect(await page.getByTestId('publish-next').getByRole('listitem').count()).toBe(3);
-    expect(await page.getByTestId('publish-next').innerText()).not.toContain('Send a test');
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBeGreaterThan(0);
+    await page.evaluate(`window.__settlePublish(${JSON.stringify({ ok: false, code: 'smoke-failed', message: 'The live site answered HTTP 500 at /.', receipt: RECEIPT, receiptSaved: true, warnings: [], notes: [], firstPublish: true, form: 'contact', formTests: ['News (/news/)'], formPage: { form: 'signup', title: 'News', url: 'https://test-studio.netlify.app/news/' } })})`);
+    await expect.poll(() => page.getByTestId('publish-next').count()).toBe(1);
+    expect(await page.getByTestId('publish-next-form').innerText()).toBe('Test your signup form\nOpen the News page\nOnce the live site answers, sign up and check that it reaches you.');
+    await page.getByTestId('publish-next-form').getByRole('button', { name: 'Open the News page' }).click();
+    await expect.poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "open").map((c) => c[1])')).toEqual(['https://test-studio.netlify.app/news/']);
 
     // The notes stay folded under their own count, the steps open beside them (#3110).
     await page.context().close();
@@ -3426,27 +3491,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await page.getByTestId('publish-next').isVisible()).toBe(true);
     expect(await unfold('1 note about this publish')).toBe(true);
 
-    // A Public URL note folds away with the notes: the step still leads to the setting.
-    await page.context().close();
-    await open();
-    await settle(live({ firstPublish: true, form: null, notes: [{ message: 'No public site URL is set.', destination: { kind: 'site', field: 'baseUrl' } }] }));
-    expect(await page.getByTestId('publish-next').getByRole('button', { name: 'Set the website’s address in Site settings' }).count()).toBe(1);
-
-    // A publish whose check at the host failed asks for no sharing.
-    await page.context().close();
-    await open();
-    await publishButton().click();
-    await expect.poll(() => page.evaluate('window.__publishes.length')).toBeGreaterThan(0);
-    await page.evaluate(`window.__settlePublish(${JSON.stringify({ ok: false, code: 'smoke-failed', message: 'The live site answered HTTP 500 at /.', receipt: RECEIPT, receiptSaved: true, warnings: [], notes: [], firstPublish: true, form: null })})`);
-    await expect.poll(() => page.getByTestId('publish-next').count()).toBe(1);
-    expect(await page.getByTestId('publish-next').innerText()).not.toContain('Share your website');
-
     // A contact form that can't send there (no service yet, or Netlify Forms on another host) is no test to send (#2657).
     await page.context().close();
     await open();
-    await settle(live({ firstPublish: true, form: 'contact', formTests: [] }));
-    expect(await page.getByTestId('publish-next').getByRole('listitem').count()).toBe(3);
-    expect(await page.getByTestId('publish-next').innerText()).not.toContain('Send a test');
+    await settle(live({ firstPublish: true, form: 'contact', formTests: [], formPage: null }));
+    expect(await page.getByTestId('publish-next').innerText()).not.toContain('Test your');
   });
 
   // The Public URL against the target's address (#2641).
@@ -3888,10 +3937,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await open();
     await publishButton().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
-    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [], firstPublish: true, form: 'contact', formTests: ['Contact (/contact/)'] })`);
+    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [], firstPublish: true, form: 'contact', formTests: ['Contact (/contact/)'], formPage: { form: 'contact', title: 'Contact', url: 'https://test-studio.netlify.app/contact/' } })`);
     await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
     const next = page.getByTestId('publish-next');
-    await expect.poll(() => next.innerText()).toContain('Send a test inquiry from Contact (/contact/) on the live site, and check that it reaches you.');
+    await expect.poll(() => next.innerText()).toContain('Test your contact form');
+    expect(await next.getByRole('button', { name: 'Open the Contact page' }).count()).toBe(1);
+    await next.getByRole('button', { name: 'Open the Contact page' }).click();
+    await expect.poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "open").map((c) => c[1])')).toEqual(['https://test-studio.netlify.app/contact/']);
     expect(await page.getByTestId('publish-form-test').count()).toBe(0);
   });
 

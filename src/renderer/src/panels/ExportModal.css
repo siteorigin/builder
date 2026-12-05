@@ -756,5 +756,14 @@
   .publish-next { display: flex; flex-direction: column; gap: 2px; color: var(--text-2); }
   .publish-receipt ~ .publish-next, .publish-next + .publish-more { margin-top: 8px; }
   .publish-next > strong, .publish-next li strong { color: var(--text); }
-  .publish-next ul { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 2px; }
+  .publish-next ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+  .publish-next li { display: flex; flex-direction: column; gap: 2px; }
+  /* Each step: its label, the one button that does it beside it, wrapping under it in a narrow dialog (#3526). */
+  .publish-next-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
+  .publish-next-hint { font-size: 12px; color: var(--text-2); }
+  /* A long page title shortens rather than widening the dialog. */
+  .publish-next-row .btn { max-width: 100%; min-width: 0; }
+  /* Dark on white in either theme, as a camera reads it: the code carries its own quiet zone. */
+  .publish-next-qr:not([hidden]) { display: block; margin-top: 6px; }
+  .publish-next-qr svg { display: block; width: 148px; height: 148px; border-radius: 4px; }
 }
