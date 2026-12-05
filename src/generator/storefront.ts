@@ -291,8 +291,9 @@ const builtAt = (url) => url.pathname.replace(/\\/?$/, '/') + ${js(BUILT_FILE)};
 
 /** What the build was answered for this page, or null: no page of it was built, or the host answered with something else. */
 async function builtFor(kind, handle, url, fetch) {
-	// While a site is developed, nothing is built ahead; a collection's later products are not in its first answer.
-	if (dev || (kind !== 'product' && kind !== 'collection') || (kind === 'collection' && url.searchParams.has('after'))) return null;
+	// While a site is developed, nothing is built ahead; a collection's later products are not in its first answer. A page
+	// being built has no query (and may not read one).
+	if (dev || (kind !== 'product' && kind !== 'collection') || (kind === 'collection' && !building && url.searchParams.has('after'))) return null;
 	try {
 		const response = await fetch(builtAt(url));
 		const answer = response.ok ? await response.json() : null;

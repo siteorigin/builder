@@ -590,6 +590,41 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
     }
   }, 40_000);
 
+  it('says the store could not be reached when Product details cannot read its product or a choice, and tries again (#3625)', async () => {
+    let down = true;
+    const product = await open('details', { product: BINDING }, () => (down ? null : { data: { product: PRODUCT } }));
+    try {
+      await product.page.getByText('The store could not be reached. Try again in a moment.').waitFor({ timeout: 20_000 });
+      expect(await product.page.getByText('The list could not load.').count()).toBe(0);
+      down = false;
+      await product.page.getByRole('button', { name: 'Try again' }).click();
+      await product.page.getByRole('heading', { name: 'Deep Orange Soy Candle' }).waitFor({ timeout: 20_000 });
+    } finally {
+      await product.page.close();
+    }
+    // A combination past the variants read, asked for while the store cannot be reached.
+    const all = PRODUCT.variants.nodes as Array<Record<string, any>>;
+    const many = { ...PRODUCT, variants: { nodes: all.slice(0, 1), pageInfo: { hasNextPage: true, endCursor: 'x' } } };
+    down = true;
+    const { page } = await open('details', { product: BINDING }, (op, v) => {
+      if (op === 'GetProduct') return { data: { product: many } };
+      if (down) return null;
+      return { data: { product: { id: PRODUCT.id, variantBySelectedOptions: all.find((x) => x.selectedOptions.every((o: { name: string; value: string }) => v.selectedOptions!.some((s) => s.name === o.name && s.value === o.value))) } } };
+    });
+    try {
+      await page.getByRole('heading', { name: 'Deep Orange Soy Candle' }).waitFor();
+      await pick(page, 'Charcoal');
+      await expect.poll(() => text(page, '.shop-buy__stock')).toContain('The store could not be reached. Try again in a moment.');
+      expect(await page.locator('.shop-buy__button').isDisabled()).toBe(true);
+      down = false;
+      await page.locator('.shop-buy').getByRole('button', { name: 'Try again' }).click();
+      await expect.poll(() => text(page, '.shop-price')).toBe('$26.25');
+      expect(await page.locator('.shop-buy__button').isEnabled()).toBe(true);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   it('searches once a visitor pauses, for what they typed last', async () => {
     const { page, asked } = await open('search', { variant_layout: 'suggestions' }, (op) => (op === 'PredictiveSearch' ? { data: { predictiveSearch: { products: NAMES.slice(0, 2), collections: [], queries: [] } } } : null));
     try {
