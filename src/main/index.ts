@@ -867,7 +867,7 @@ function registerIpc() {
     'preview:setReducedMotion',
     (on: unknown) => {
       if (typeof on !== 'boolean') throw new Error('Reduced motion is on or off');
-      if (!win) return;
+      if (!win) return false;
       return motionPreviewOf(win.webContents).set(on);
     },
     { anytime: true }
@@ -1912,11 +1912,10 @@ async function createWindow() {
     win?.maximize();
     win?.show();
   });
-  // An editor page loaded afresh starts with the computer's own setting, as its toolbar does (#3491).
+  // An editor page loaded afresh (a navigation of the window's own page that went ahead) starts with the computer's own
+  // setting, as its toolbar does (#3491).
   const motionContents = win.webContents;
-  motionContents.on('did-start-navigation', (details) => {
-    if (details.isMainFrame && !details.isSameDocument) void motionPreviews.get(motionContents)?.set(false);
-  });
+  motionContents.on('did-navigate', () => void motionPreviews.get(motionContents)?.set(false));
   // DevTools, closing, drops every page's media override: the canvas is told again.
   motionContents.on('devtools-closed', () => void motionPreviews.get(motionContents)?.refresh());
   // Restrict navigation and new windows from the editor.

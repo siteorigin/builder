@@ -538,7 +538,13 @@ export function Editor() {
   const reducedMotion = useStore((s) => s.previewReducedMotion);
   useEffect(() => {
     if (!reducedMotion) return;
-    void api.setPreviewReducedMotion(true).catch(() => undefined);
+    // Never shown as on when it could not be.
+    const refused = () => {
+      if (!getState().previewReducedMotion) return;
+      setState({ previewReducedMotion: false });
+      toast('Reduced motion couldn’t be shown in the preview.', 'error');
+    };
+    void api.setPreviewReducedMotion(true).then((shown) => shown || refused(), refused);
     return () => void api.setPreviewReducedMotion(false).catch(() => undefined);
   }, [reducedMotion]);
   const leftTab = useStore((s) => s.leftTab);

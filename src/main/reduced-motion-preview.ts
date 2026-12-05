@@ -24,6 +24,25 @@ export interface MotionDebugger {
 }
 
 const REDUCE = { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] };
+/**
+ * How long a frame is held for its answers before it goes on regardless, and a start waits for its own: a frame whose
+ * page has hung never holds the others, the next start or itself.
+ */
+export const ANSWER_MS = 2000;
+
+/** Whether `p` settled well within `ms`. */
+const within = (p: Promise<unknown>, ms: number): Promise<boolean> =>
+  new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), ms);
+    const end = (ok: boolean) => {
+      clearTimeout(timer);
+      resolve(ok);
+    };
+    p.then(
+      () => end(true),
+      () => end(false)
+    );
+  });
 const FOLLOW = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
 
 interface Attached {
@@ -38,13 +57,16 @@ const isAttached = (p: unknown): p is Attached => {
 };
 
 export interface ReducedMotionPreview {
-  /** Show the window's frames as for a visitor who asks for reduced motion, or as this computer's setting says again. */
-  set(on: boolean): Promise<void>;
+  /**
+   * Show the window's frames as for a visitor who asks for reduced motion, or as this computer's setting says again.
+   * Answers whether they show reduced motion now: false after an on that could not start.
+   */
+  set(on: boolean): Promise<boolean>;
   /**
    * Tell every frame again, while it is on: DevTools, closing, drops every page's media override, ours included, and
    * its own Rendering tab owns them while it is open.
    */
-  refresh(): Promise<void>;
+  refresh(): Promise<boolean>;
   isOn(): boolean;
 }
 
@@ -66,8 +88,9 @@ export function reducedMotionPreview(dbg: MotionDebugger): ReducedMotionPreview 
     const { sessionId, targetInfo, waitingForDebugger } = params;
     // A frame: told before it runs anything, and followed into the frames it holds. Anything else (a worker) only goes
     // on. Every frame the session follows is told: while it lasts, the author wants it on (an off ends it at once).
-    const told = targetInfo.type === 'iframe' ? Promise.all([quiet(dbg.sendCommand('Emulation.setEmulatedMedia', REDUCE, sessionId)), quiet(dbg.sendCommand('Target.setAutoAttach', FOLLOW, sessionId))]) : Promise.resolve();
-    // Always let it go on, told or not: a frame left waiting would never load. A session that has ended let it go itself.
+    const told = targetInfo.type === 'iframe' ? within(Promise.all([quiet(dbg.sendCommand('Emulation.setEmulatedMedia', REDUCE, sessionId)), quiet(dbg.sendCommand('Target.setAutoAttach', FOLLOW, sessionId))]), ANSWER_MS) : Promise.resolve();
+    // Always let it go on, told or not, answered or not: a frame left waiting would never load. A session that has
+    // ended let it go itself.
     const done = told.then(() => (waitingForDebugger && attachment === mine ? quiet(dbg.sendCommand('Runtime.runIfWaitingForDebugger', {}, sessionId)) : undefined));
     mine.frames.add(done);
     void done.then(() => mine.frames.delete(done));
@@ -103,32 +126,37 @@ export function reducedMotionPreview(dbg: MotionDebugger): ReducedMotionPreview 
       dbg.on('message', onMessage);
       dbg.on('detach', onDetach);
       // The frames already there arrive at once (not waiting), and every frame made from now on, waiting. Done once
-      // every frame already there has been told.
-      try {
-        await dbg.sendCommand('Target.setAutoAttach', FOLLOW);
-        await Promise.all([...mine.frames]);
-      } catch {
+      // every frame already there has been told, and those inside them, each within its own time.
+      if (!(await within(dbg.sendCommand('Target.setAutoAttach', FOLLOW), ANSWER_MS))) {
         if (attachment === mine) release(true);
+        return;
       }
+      while (attachment === mine && mine.frames.size) await Promise.all([...mine.frames]);
     }
   };
 
-  const set = (next: boolean): Promise<void> => {
+  const set = (next: boolean): Promise<boolean> => {
     wanted = next;
     if (!next) {
       // Ending the session drops every override it made and lets any frame still waiting on it go on. A start still
       // under way finds its session gone and leaves it so.
       if (attachment) release(true);
-      return Promise.resolve();
+      return Promise.resolve(false);
     }
     queue = queue.then(apply).catch(() => undefined);
-    return queue;
+    return settled();
+  };
+  // What the frames show once every start asked for has been tried: an earlier one that failed never answers for a
+  // later one that may not.
+  const settled = (): Promise<boolean> => {
+    const at = queue;
+    return at.then(() => (queue === at ? attachment !== null : settled()));
   };
 
   return {
     set,
     refresh() {
-      if (!wanted) return Promise.resolve();
+      if (!wanted) return Promise.resolve(false);
       if (attachment) release(true);
       return set(true);
     },

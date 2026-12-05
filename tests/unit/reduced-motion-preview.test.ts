@@ -5,8 +5,8 @@
  * override, so the computer's own setting applies again. Electron's debugger is stood in for here; the real frames are
  * driven in tests/e2e/reduced-motion.mjs.
  */
-import { describe, expect, it } from 'vitest';
-import { reducedMotionPreview, type MotionDebugger } from '../../src/main/reduced-motion-preview';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ANSWER_MS, reducedMotionPreview, type MotionDebugger } from '../../src/main/reduced-motion-preview';
 
 type Sent = { method: string; params?: object; sessionId?: string };
 
@@ -80,7 +80,7 @@ describe('reduced-motion preview', () => {
   it('follows every frame and tells each one before it runs, never the editor page', async () => {
     const dbg = fakeDebugger();
     const preview = reducedMotionPreview(dbg);
-    await preview.set(true);
+    await expect(preview.set(true)).resolves.toBe(true);
     expect(dbg.isAttached()).toBe(true);
     expect(preview.isOn()).toBe(true);
     // The window's own session only follows its frames: nothing is emulated on the editor page itself.
@@ -92,6 +92,8 @@ describe('reduced-motion preview', () => {
     const forCanvas = dbg.sent.filter((s) => s.sessionId === 'canvas');
     expect(forCanvas.map((s) => s.method)).toEqual(['Emulation.setEmulatedMedia', 'Target.setAutoAttach', 'Runtime.runIfWaitingForDebugger']);
     expect(forCanvas[0].params).toEqual(REDUCE);
+    // Its own frames are held for the same telling before they run.
+    expect(forCanvas[1].params).toEqual({ autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
 
     // A frame already there when it was turned on is told too, and is not waiting.
     dbg.emit('Target.attachedToTarget', frame('existing', false));
@@ -252,6 +254,69 @@ describe('reduced-motion preview', () => {
     expect(dbg.sent.filter((s) => s.sessionId === 'old' && s.method === 'Runtime.runIfWaitingForDebugger')).toHaveLength(0);
   });
 
+  it('waits for the frames inside the frames already there before it answers', async () => {
+    const dbg = fakeDebugger();
+    const outer = deferred();
+    const inner = deferred();
+    // The canvas holds a frame of another site, found as the canvas is followed into its own frames: announced just
+    // before that answer, after the start has already seen the canvas.
+    dbg.gates.push({ method: 'Target.setAutoAttach', sessionId: 'canvas', wait: outer.wait.then(() => dbg.emit('Target.attachedToTarget', frame('embed', false))) });
+    dbg.gates.push({ method: 'Emulation.setEmulatedMedia', sessionId: 'embed', wait: inner.wait });
+    dbg.onSend((s) => {
+      if (s.method === 'Target.setAutoAttach' && !s.sessionId) dbg.emit('Target.attachedToTarget', frame('canvas', false));
+    });
+    const preview = reducedMotionPreview(dbg);
+    let answered = false;
+    const on = preview.set(true).then(() => (answered = true));
+    // The start is waiting on the canvas when the canvas's own frame turns up.
+    await settle();
+    outer.resolve();
+    await settle();
+    await settle();
+    expect(answered).toBe(false);
+    inner.resolve();
+    await on;
+    expect(answered).toBe(true);
+  });
+
+  describe('with a page that never answers', () => {
+    afterEach(() => void vi.useRealTimers());
+
+    it('lets its frame go on regardless, and still answers', async () => {
+      vi.useFakeTimers();
+      const dbg = fakeDebugger();
+      const never = new Promise<void>(() => undefined);
+      dbg.gates.push({ method: 'Emulation.setEmulatedMedia', sessionId: 'hung', wait: never });
+      dbg.onSend((s) => {
+        if (s.method === 'Target.setAutoAttach' && !s.sessionId) dbg.emit('Target.attachedToTarget', frame('hung', true));
+      });
+      const preview = reducedMotionPreview(dbg);
+      let answered: boolean | null = null;
+      void preview.set(true).then((v) => (answered = v));
+      await vi.advanceTimersByTimeAsync(ANSWER_MS - 100);
+      expect(dbg.sent.some((s) => s.sessionId === 'hung' && s.method === 'Runtime.runIfWaitingForDebugger')).toBe(false);
+      expect(answered).toBe(null);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(dbg.sent.some((s) => s.sessionId === 'hung' && s.method === 'Runtime.runIfWaitingForDebugger')).toBe(true);
+      expect(answered).toBe(true);
+    });
+
+    it('gives up a start whose session never answers, and the next on starts afresh', async () => {
+      vi.useFakeTimers();
+      const dbg = fakeDebugger();
+      dbg.gates.push({ method: 'Target.setAutoAttach', wait: new Promise<void>(() => undefined) });
+      const preview = reducedMotionPreview(dbg);
+      const first = preview.set(true);
+      const second = preview.set(true);
+      await vi.advanceTimersByTimeAsync(ANSWER_MS + 10);
+      await expect(first).resolves.toBe(true);
+      await expect(second).resolves.toBe(true);
+      // The first start let its session go; the one queued behind it started a new one, which answered.
+      expect(dbg.sent.filter((s) => s.method === 'Target.setAutoAttach' && !s.sessionId)).toHaveLength(2);
+      expect(preview.isOn()).toBe(true);
+    });
+  });
+
   it('starts afresh after the window’s session goes from under it', async () => {
     const dbg = fakeDebugger();
     const preview = reducedMotionPreview(dbg);
@@ -277,7 +342,7 @@ describe('reduced-motion preview', () => {
 
   it('reports itself off when the session cannot be started', async () => {
     const preview = reducedMotionPreview(fakeDebugger({ failAttach: true }));
-    await expect(preview.set(true)).resolves.toBeUndefined();
+    await expect(preview.set(true)).resolves.toBe(false);
     expect(preview.isOn()).toBe(false);
   });
 });
