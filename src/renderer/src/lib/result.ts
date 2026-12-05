@@ -250,6 +250,15 @@ export function reviewEntryId(m: Pick<ChatMessage, 'role' | 'runId' | 'result' |
 }
 
 /**
+ * The History step whose components a result card pictures before and after its turn (#3477): the turn's own AI step,
+ * when it changed components in place. Whether the card also offers Undo turn or Review in history changes nothing.
+ */
+export function picturedEntryId(m: Pick<ChatMessage, 'role' | 'runId'>, history: { entries: ReadonlyArray<{ id: string; source: string; runId?: string; components?: number }> } | null | undefined): string | undefined {
+  if (m.role !== 'assistant' || !m.runId) return undefined;
+  return history?.entries.find((e) => e.source === 'ai' && e.runId === m.runId && !!e.components)?.id;
+}
+
+/**
  * Why the latest card no longer offers Undo turn, when its turn is in the site but later changes came after it: the
  * card says so beside Review in history, so the button going is never a mystery (issue 164).
  */

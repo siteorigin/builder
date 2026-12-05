@@ -24,9 +24,12 @@ const ENTRY = [
   'const load = (entryId, key) => {',
   '  window.calls.push([entryId, key]);',
   '  const next = window.answers.length > 1 ? window.answers.shift() : window.answers[0];',
+  // An answer held back until the test lets it go (window.release), as a slow one from main.
+  '  if (next && next.hold) return new Promise((r) => (window.release = () => r(next.hold)));',
   '  return next === "reject" ? Promise.reject(new Error("IPC failed")) : Promise.resolve(next);',
   '};',
-  "window.mount = () => createRoot(document.getElementById('root')).render(h(TurnPictures, { entryId: 'h1', workspaceKey: 'opening-1', load }));"
+  "let root;",
+  "window.mount = (entryId = 'h1', workspaceKey = 'opening-1') => (root ??= createRoot(document.getElementById('root'))).render(h(TurnPictures, { entryId, workspaceKey, load }));"
 ].join('\n');
 
 /** A PNG of `w` × `h` pixels as a data URL, drawn in the page. */
@@ -149,6 +152,25 @@ describe.skipIf(!browserInstalled)('the pictures of an AI turn’s components', 
     // Once they are there, nothing more is asked.
     await page.waitForTimeout(2000);
     expect(await page.evaluate(() => (window as unknown as { calls: string[][] }).calls.length)).toBe(3);
+  });
+
+  it('never shows an answer for a project or turn no longer shown, nor asks again for it', async () => {
+    const pic = await png(page, 40, 20, '#c33');
+    const pending = found([{ definitionId: 'c_card', name: 'Card', state: 'pending' }]);
+    const other = { state: 'found', entryId: 'h1', runId: 'run_9', captures: [{ definitionId: 'c_hero', name: 'Hero', state: 'ready', before: pic, after: pic }] } as const;
+    // The first answer, for the project opened first, is held back while another project is opened.
+    await mount({ hold: pending } as never, other);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { calls: unknown[] }).calls.length)).toBe(1);
+    await page.evaluate(() => (window as unknown as { mount: (e: string, k: string) => void }).mount('h1', 'opening-2'));
+    await page.getByRole('img', { name: 'Hero after this turn' }).waitFor();
+    await page.evaluate(() => (window as unknown as { release: () => void }).release());
+    // The late answer said its pictures were still being taken: it is neither shown nor asked about again.
+    await page.waitForTimeout(2500);
+    expect(await page.evaluate(() => [...document.querySelectorAll('figcaption')].map((f) => f.textContent))).toEqual(['Hero']);
+    expect(await page.evaluate(() => (window as unknown as { calls: string[][] }).calls)).toEqual([
+      ['h1', 'opening-1'],
+      ['h1', 'opening-2']
+    ]);
   });
 
   it('shows nothing for a turn with nothing to picture, one History let go of, or an answer that failed', async () => {

@@ -34,7 +34,7 @@ import { activeWorkspace } from '../lib/workspace';
 import { seoDocument } from '../lib/seo-view';
 import { compactSidePanels } from '../lib/layout';
 import { saveOpenPost } from '../lib/post-draft';
-import { answerOnly, canOpen, changeTarget, changeText, checksOf, continueContext, locationTarget, ownChanges as turnOwnChanges, resumableId, storedLocations, retryableId, reviewEntryId, reviewNote, saysUnchanged, standingNote, undoableId as undoableTurn } from '../lib/result';
+import { answerOnly, canOpen, changeTarget, changeText, checksOf, continueContext, locationTarget, ownChanges as turnOwnChanges, resumableId, storedLocations, retryableId, picturedEntryId, reviewEntryId, reviewNote, saysUnchanged, standingNote, undoableId as undoableTurn } from '../lib/result';
 import { summaryNow, turnState } from '@shared/turns';
 import { SAYS_DEVELOPER_MODE } from '@engine/developer-mode';
 import { chatBusy, clearRefusal, composerAction, imageLabels, isClearCommand, isPaused, offeredImages, questionHint, shownQuestions, waitingQuestion, type WaitingQuestion } from '../lib/chatQuestions';
@@ -3829,7 +3829,7 @@ function ResultCard({
   // The turn as it was said, and where its change stands now: History's to say, however it was undone or redone.
   const turn = turnState(m, history)!;
   /** The turn's History step, when it changed components in place: they are pictured before and after it (#3477). */
-  const pictured = m.runId ? history?.entries.find((e) => e.source === 'ai' && e.runId === m.runId && !!e.components)?.id : undefined;
+  const pictured = picturedEntryId(m, history);
   const r = turn.result;
   const devMode = useStore((s) => !!s.settings?.developerMode);
   const [open, setOpen] = useState(false);
