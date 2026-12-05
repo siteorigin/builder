@@ -487,10 +487,48 @@ function entranceTaker(state: ProjectState, defId: string): ComponentDefinition 
  * one (a code component's) never turn the observer on.
  */
 export function usesAppear(state: ProjectState): boolean {
+  // What the site's structure shows, read without any placement's props; then only the gated placements' own choice,
+  // so an edit to a placement's text never walks the project again (src/generator/cache.ts).
+  const found = derived(state, 'appearScan', appearScan);
+  return found === true || found.some((ref) => gateOpenAt(state, ref));
+}
+
+/** Where a placement with a gated entrance sits: the tree that holds it, the node and its component. */
+type TreeAt = { kind: 'page' | 'component' | 'template' | 'archive'; id: string } | { kind: 'shell'; id: 'header' | 'footer' };
+type GateRef = { at: TreeAt; nodeId: string; defId: string };
+
+function treeAt(state: ProjectState, at: TreeAt): NodeTree | undefined {
+  switch (at.kind) {
+    case 'page':
+      return Object.hasOwn(state.pages, at.id) ? state.pages[at.id] : undefined;
+    case 'shell':
+      return state.site.shell[at.id];
+    case 'component':
+      return Object.hasOwn(state.components, at.id) ? state.components[at.id]?.tree : undefined;
+    case 'template':
+    case 'archive': {
+      const settings = Object.hasOwn(state.collections ?? {}, at.id) ? state.collections![at.id]?.settings : undefined;
+      return at.kind === 'template' ? settings?.template : settings?.archiveTemplate;
+    }
+  }
+}
+
+function gateOpenAt(state: ProjectState, ref: GateRef): boolean {
+  const n = treeAt(state, ref.at)?.nodes?.[ref.nodeId];
+  const def = Object.hasOwn(state.components, ref.defId) ? state.components[ref.defId] : undefined;
+  return n?.kind === 'instance' && def?.kind === 'code' && gateOpen(def, n.props);
+}
+
+/**
+ * usesAppear's walk of the site's structure: `true` when it shows an entrance whatever its placements choose, or else
+ * the placements whose code gates an entrance on their own property (codeEntrances), whose choice decides.
+ */
+function appearScan(state: ProjectState): true | GateRef[] {
   // Each design once for each way it is reached: with its root's own entrance turned off by its placement, or not.
-  const seen = new Map<string, boolean>();
-  const holds = (tree: NodeTree | undefined, rootOff = false, def?: ComponentDefinition): boolean => {
+  const seen = new Map<string, true | GateRef[]>();
+  const holds = (tree: NodeTree | undefined, at: TreeAt, rootOff = false, def?: ComponentDefinition): true | GateRef[] => {
     const rootId = rootOff ? tree?.rootIds[0] : undefined;
+    const gates: GateRef[] = [];
     for (const n of Object.values(tree?.nodes ?? {})) {
       if (((n.kind === 'element' && isAppearPreset(n.appear)) || showsWords(def, n)) && n.id !== rootId) return true;
       // An image settles in by its own choice, at a design's root too: no placement turns it off.
@@ -499,37 +537,48 @@ export function usesAppear(state: ProjectState): boolean {
       // A design's root takes its placement's choice first.
       const choice = n.id === rootId ? 'none' : n.appear;
       if (isAppearPreset(choice) && entranceCapable(state, entranceTaker(state, n.definitionId))) return true;
-      // A code component's gated entrance is this placement's own choice, so it is asked here, not once per design.
+      // A code component's gated entrance is this placement's own choice, so it is asked of the placement, not once per design.
       const placed = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
-      if (placed?.kind === 'code' && gateOpen(placed, n.props)) return true;
-      if (placesAppear(n.definitionId, choice === 'none')) return true;
+      if (placed?.kind === 'code' && codeEntrances(placed).gates.length) gates.push({ at, nodeId: n.id, defId: n.definitionId });
+      const inner = placesAppear(n.definitionId, choice === 'none');
+      if (inner === true) return true;
+      gates.push(...inner);
     }
-    return false;
+    return gates;
   };
   // Code placing code passes its own props, which nothing here reads: a gated entrance there may be open.
   const placedByCode = (defId: string): boolean => {
     const def = Object.hasOwn(state.components, defId) ? state.components[defId] : undefined;
     return def?.kind === 'code' && codeEntrances(def).gates.length > 0;
   };
-  const placesAppear = (defId: string, rootOff: boolean): boolean => {
+  const placesAppear = (defId: string, rootOff: boolean): true | GateRef[] => {
     const key = `${rootOff ? 'off' : 'on'}:${defId}`;
     const known = seen.get(key);
     if (known !== undefined) return known;
     // A design that leads back to itself finds nothing new there.
-    seen.set(key, false);
+    seen.set(key, []);
     const def = state.components[defId];
-    if (!def) return false;
-    const found =
+    if (!def) return [];
+    const found: true | GateRef[] =
       def.kind === 'code'
-        ? codeEntrances(def).always || (def.dependencies ?? []).some((d) => placesAppear(d, false) || placedByCode(d))
-        : holds(def.tree, rootOff, def);
+        ? codeEntrances(def).always || (def.dependencies ?? []).some((d) => placesAppear(d, false) === true || placedByCode(d)) || []
+        : holds(def.tree, { kind: 'component', id: defId }, rootOff, def);
     seen.set(key, found);
     return found;
+  };
+  const gates: GateRef[] = [];
+  /** Whether a tree shows an entrance whatever its placements choose; its gated placements are kept when `shown`. */
+  const shows = (tree: NodeTree | undefined, at: TreeAt, shown: () => boolean = () => true): boolean => {
+    const found = holds(tree, at);
+    if (found === true) return shown();
+    if (found.length && shown()) gates.push(...found);
+    return false;
   };
   const pages = state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id)).map((id) => state.pages[id]);
   const parts = ['header', 'footer'] as const;
   const onPages = parts.filter((part) => pages.some((p) => showsPart(p, part)));
-  if ([...pages, ...onPages.map((part) => state.site.shell[part])].some((tree) => holds(tree))) return true;
+  if (pages.some((p) => shows(p, { kind: 'page', id: p.id }))) return true;
+  if (onPages.some((part) => shows(state.site.shell[part], { kind: 'shell', id: part }))) return true;
   // The rest only a collection's pages can show: its entry layout while an entry has a page, its archive layout while
   // an archive page shows it, and a shared part no page shows (those pages always show both). Which pages there are is
   // read from every entry, so it is asked only for what holds an entrance.
@@ -541,8 +590,11 @@ export function usesAppear(state: ProjectState): boolean {
     const settings = collection?.settings;
     if (!settings) return false;
     // A collection keeps a layout while its pages are off; that one asks nothing of the entries.
-    if (hasDetailPages(settings) && holds(settings.template) && withEntries().has(id)) return true;
-    return hasArchivePages(settings) && hasArchiveLayout(settings) && holds(settings.archiveTemplate) && withArchives().has(id);
+    if (hasDetailPages(settings) && shows(settings.template, { kind: 'template', id }, () => withEntries().has(id))) return true;
+    return hasArchivePages(settings) && hasArchiveLayout(settings) && shows(settings.archiveTemplate, { kind: 'archive', id }, () => withArchives().has(id));
   });
-  return inLayout || parts.some((part) => !onPages.includes(part) && holds(state.site.shell[part]) && (withEntries().size > 0 || withArchives().size > 0));
+  if (inLayout || parts.some((part) => !onPages.includes(part) && shows(state.site.shell[part], { kind: 'shell', id: part }, () => withEntries().size > 0 || withArchives().size > 0))) return true;
+  // Each placement once, however many ways it was reached.
+  const unique = new Map(gates.map((g) => [`${g.at.kind}:${g.at.id}:${g.nodeId}`, g]));
+  return [...unique.values()];
 }
