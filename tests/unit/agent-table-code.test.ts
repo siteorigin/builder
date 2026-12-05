@@ -116,7 +116,7 @@ describe('a table component written as code by the AI (#3453)', () => {
     while (orch.busy || busy) await new Promise((res) => setTimeout(res, 10));
 
     // The model was told how to write it before writing it.
-    expect(adapter.requests[0].system).toContain('Set published: true on every table property by default');
+    expect(adapter.requests[0].system).toContain('Set published: true on a table property by default');
     // The source passed the session's runes-mode compile and import checks, and the component was placed.
     expect(created.ok, JSON.stringify(created.error)).toBe(true);
     expect(placed.ok, JSON.stringify(placed.error)).toBe(true);

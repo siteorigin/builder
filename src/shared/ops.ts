@@ -53,10 +53,9 @@ const TABLE_VALUE = 'For table: { "columns": ["Day", "Workshop"], "rows": [["Mon
  * well as the createCode schema, since the runtime's source is not one read_source can read.
  */
 export const TABLE_CODE_CONTRACT =
-  'A table property: draw it with <Table table={schedule} /> imported from "../runtime/Table.svelte" (optional props: caption, shown above it; label, naming it when there is no caption; rowHeaders, so the first column names each row; class, on its scrolling region). Its default is stored as { "columns": [{ "id", "label", "align"?: "center" | "end" }], "rows": [{ "id", "cells": { columnId: spans } }] } (or the short form { "columns": ["Day"], "rows": [["Monday"]] }), a cell\'s spans { text, strong?, em?, link? } holding links as { type, target }. The component receives the same shape with each link resolved to { href, newTab?, rel?, download? }, or dropped leaving its words: pass the prop to Table, never the default. Set published: true on every table property by default, so its column names and cells count as the page\'s content; leave it out only when the component shows visitors part of the table or none of it. A placed table is changed by row and column ID (instance.editTable), so key any loop over its rows or columns by id.';
+  'Tables: draw a table property with <Table table={schedule} /> from "../runtime/Table.svelte" (optional: caption, label, rowHeaders, class). Stored, as its default: { "columns": [{ "id", "label", "align"?: "center" | "end" }], "rows": [{ "id", "cells": { columnId: spans } }] }, spans { text, strong?, em?, link? } with links { type, target }. The prop arrives resolved, each link { href, newTab?, rel?, download? } or dropped: pass it, never the default. Set published: true on a table property by default (its cells are page content); omit it only if visitors see part or none of the table. Placed tables are edited by row and column ID (instance.editTable): key loops by id.';
 /** What `data-so-text` is for, so a model never relies on it for anything else (#3453). */
-export const CODE_TEXT_NOTE =
-  "data-so-text={so_text?.('heading')} on the element showing a text property (so_text taken from $props()) only lets an author type over that text on the canvas: the published site carries none, and it makes nothing searchable or count as content.";
+export const CODE_TEXT_NOTE = "data-so-text={so_text?.('heading')} (so_text from $props()) only lets an author type over that text on the canvas; it makes nothing searchable.";
 
 export const OPS_VERSION = 1;
 

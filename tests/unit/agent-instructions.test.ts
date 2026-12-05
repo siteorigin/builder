@@ -200,17 +200,14 @@ describe('agent instructions match the tool definitions (#815)', () => {
     expect(offered).toEqual([true, true, true, false]);
     const contract = [
       // The runtime Table, its import and its props.
-      '<Table table={schedule} />',
-      'imported from "../runtime/Table.svelte"',
-      'caption, shown above it',
-      'rowHeaders, so the first column names each row',
+      '<Table table={schedule} /> from "../runtime/Table.svelte" (optional: caption, label, rowHeaders, class)',
       // The stored shape, with its links as stored, and the shape the component receives.
       '{ "columns": [{ "id", "label", "align"?: "center" | "end" }], "rows": [{ "id", "cells": { columnId: spans } }] }',
-      'holding links as { type, target }',
-      'each link resolved to { href, newTab?, rel?, download? }',
+      'with links { type, target }',
+      'each link { href, newTab?, rel?, download? } or dropped',
       'never the default',
       // The published mark, set unless the component shows only part of the table.
-      'Set published: true on every table property by default',
+      'Set published: true on a table property by default',
       // Edits by ID.
       'by row and column ID (instance.editTable)'
     ];
@@ -219,7 +216,7 @@ describe('agent instructions match the tool definitions (#815)', () => {
       // data-so-text is for typing on the canvas, and promises nothing more.
       expect(req.system.includes("data-so-text={so_text?.('heading')}"), `${i} data-so-text`).toBe(offered[i]);
       expect(req.system.includes('only lets an author type over that text on the canvas'), `${i} canvas only`).toBe(offered[i]);
-      expect(req.system.includes('makes nothing searchable'), `${i} not searchable`).toBe(offered[i]);
+      expect(req.system.includes('it makes nothing searchable'), `${i} not searchable`).toBe(offered[i]);
     });
     // A native model reads the same contract in createCode's own schema.
     const apply = runs[0].tools.find((t) => t.name === 'apply_operations')!;
