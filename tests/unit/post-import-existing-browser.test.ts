@@ -143,7 +143,8 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
       post('Private', { draft: true, draftReason: 'it was private' }),
       post('Plain', { draft: true })
     ];
-    await open(preview([post('Open'), ...drafts, post('Winter', { existing: true })]));
+    // A live post published here, and one already here, are never counted among the new drafts.
+    await open(preview([post('Open', { wasLive: true }), ...drafts, post('Winter', { existing: true, draft: true, draftReason: 'it was password-protected', wasLive: true })]));
     const row = page.locator('.import-summary-replaced', { hasText: 'published on the old site' });
     expect(await row.textContent()).toBe(', 1 of them published on the old site');
   });

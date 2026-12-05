@@ -1253,17 +1253,22 @@ describe('reading a WordPress export: statuses, dates and links', () => {
       ['Locked', true, 'it was password-protected', true],
       ['No date', true, 'it has no publication date', true],
       ['Scheduled', true, 'it was scheduled, not yet published', false],
-      ['Scheduled locked', true, 'it was scheduled, not yet published', false],
+      ['Scheduled locked', true, 'it was scheduled, not yet published, and password-protected', false],
       ['Pending', true, 'it was waiting for review', false],
-      ['Pending locked', true, 'it was waiting for review', false],
-      ['Draft locked', true, undefined, false],
+      ['Pending locked', true, 'it was waiting for review and password-protected', false],
+      ['Draft locked', true, 'it was password-protected', false],
       ['Private', true, 'it was private', false],
-      ['Odd', true, 'its status (odd) is not one the import knows', false],
+      ['Odd', true, 'its status (odd) is not one the import knows, and it was password-protected', false],
       ['Unread', true, 'its text could not be read', true]
     ]);
     // The review hears which drafts were live: only those are said to have been published on the old site.
     const { plan } = commit(site(), source);
-    expect(postImportPreview('r1', plan).posts.filter((p) => p.wasLive).map((p) => p.title)).toEqual(['Open', 'Locked', 'No date', 'Unread']);
+    expect(postImportPreview('r1', plan).posts.filter((p) => p.wasLive).map((p) => [p.title, p.draft])).toEqual([
+      ['Open', false],
+      ['Locked', true],
+      ['No date', true],
+      ['Unread', true]
+    ]);
   });
 
   it('refuses an export whose root is not an RSS feed', async () => {
