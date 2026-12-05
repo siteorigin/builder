@@ -1,31 +1,74 @@
 @layer components {
   /* ---------- Crop and rotate (Assets, #1932) ----------
-   * The picture as it was added, turned as the edit says, fills the frame up to 440px tall; the crop is a clear box
-   * over a dimmed picture, with handles on its corners (and its edges while no shape is held). Tools sit over it in
-   * one wrapping row; the size the edit makes, and what happens to the original, sit under it. */
-  .crop-dialog { display: flex; flex-direction: column; gap: 10px; padding-top: 6px; }
+   * The picture as it was added, rotated as the edit says, fills the stage up to 440px tall; the crop is a clear frame
+   * over a dimmed picture, marked at its corners (and the middles of its edges while no shape is held). Rotate, the
+   * shapes and Start over sit over it in one row; under it, the crop's size and position to the pixel, and what it is
+   * made from.
+   *
+   * Everything drawn on the picture (the frame, its marks, the guides, the shade, the size while dragging and the focus
+   * ring) takes fixed colours, never the theme's: the picture is the same in light and dark. The frame and its marks
+   * are white with a dark edge, so they hold on a white picture and a black one alike. */
+  .crop-dialog { display: flex; flex-direction: column; gap: 12px; padding-top: 4px; }
   .crop-dialog-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-  .crop-dialog-sep { width: 1px; height: 18px; margin: 0 4px; background: var(--border); }
-  .crop-dialog-frame { position: relative; display: flex; align-items: center; justify-content: center; min-height: 200px; padding: 12px; border-radius: var(--r-sm); background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border); }
-  .crop-dialog-off { display: flex; margin: 0; flex-direction: column; align-items: center; gap: 8px; max-width: 360px; text-align: center; font-size: 12px; color: var(--text-3); }
-  .crop-dialog-off p { margin: 0; }
-  .crop-dialog-loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; color: var(--text-3); pointer-events: none; }
+  /* The shapes and their direction stay together when the row wraps. */
+  .crop-dialog-shapes { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; }
+  .crop-dialog-sep { width: 1px; height: 18px; margin: 0 4px; background: var(--border); flex: none; }
+
+  /* The stage: the picture, centred with room for the frame's marks and focus ring. It keeps the picture's size while
+     the picture loads or can't be shown, so the dialog doesn't change size under the pointer. */
+  .crop-dialog-frame { position: relative; display: grid; place-items: center; min-height: 200px; padding: 20px; border-radius: var(--r-md); background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border); }
+  .crop-dialog-frame > * { grid-area: 1 / 1; }
+  .crop-dialog-off { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; font-size: 13px; color: var(--text-2); }
+  .crop-dialog-off p { margin: 0; max-width: 340px; text-wrap: pretty; }
+  .crop-dialog-off > svg { width: 22px; height: 22px; color: var(--text-3); }
+  .crop-dialog-loading { display: inline-flex; align-items: center; gap: 8px; }
   .crop-dialog-stage { position: relative; touch-action: none; user-select: none; }
+  .crop-dialog-stage.is-loading { visibility: hidden; }
   /* The picture clips the shade the crop casts over the rest of it. A picture with see-through pixels shows them on the
      checker, as Assets shows it. */
   .crop-dialog-picture { position: absolute; inset: 0; overflow: hidden; pointer-events: none; background-image: var(--checker); background-size: 12px 12px; }
   .crop-dialog-picture img { position: absolute; display: block; max-width: none; transform-origin: center; }
-  .crop-dialog-shade { position: absolute; box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.55); }
-  .crop-dialog-crop { position: absolute; cursor: move; outline: 1px solid rgb(255 255 255 / 0.9); }
-  .crop-dialog-crop:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
-  /* Thirds, to place a subject by. */
-  .crop-dialog-thirds { position: absolute; inset: 0; pointer-events: none; background:
-      linear-gradient(to right, transparent calc(33.333% - 0.5px), rgb(255 255 255 / 0.45) calc(33.333% - 0.5px), rgb(255 255 255 / 0.45) calc(33.333% + 0.5px), transparent calc(33.333% + 0.5px), transparent calc(66.667% - 0.5px), rgb(255 255 255 / 0.45) calc(66.667% - 0.5px), rgb(255 255 255 / 0.45) calc(66.667% + 0.5px), transparent calc(66.667% + 0.5px)),
-      linear-gradient(to bottom, transparent calc(33.333% - 0.5px), rgb(255 255 255 / 0.45) calc(33.333% - 0.5px), rgb(255 255 255 / 0.45) calc(33.333% + 0.5px), transparent calc(33.333% + 0.5px), transparent calc(66.667% - 0.5px), rgb(255 255 255 / 0.45) calc(66.667% - 0.5px), rgb(255 255 255 / 0.45) calc(66.667% + 0.5px), transparent calc(66.667% + 0.5px)); }
-  /* Each handle is a 24px target centred on its corner or edge, drawn as a smaller white mark. */
-  .crop-dialog-handle { position: absolute; width: 24px; height: 24px; margin: -12px 0 0 -12px; padding: 0; border: 0; background: transparent; }
-  .crop-dialog-handle::after { content: ''; position: absolute; inset: 7px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.45); }
-  .crop-dialog-handle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: var(--r-xs); }
+  .crop-dialog-shade { position: absolute; box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.6); }
+
+  /* The frame: a white line inside a dark one, so it reads on any picture and against the stage when it is the whole
+     picture. */
+  .crop-dialog-crop { position: absolute; cursor: move; outline: none; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.95), 0 0 0 1px rgb(0 0 0 / 0.5); }
+  .crop-dialog-crop[data-active] { cursor: grabbing; }
+  .crop-dialog-crop.fills:not([data-active]) { cursor: default; }
+  .crop-dialog-crop[aria-disabled='true'] { cursor: default; }
+  /* Focus, from the keyboard: the app's 2px ring, 2px out, in the fixed blue, on a white halo so it holds on a blue
+     picture. The frame stays drawn under it. */
+  .crop-dialog-crop:focus-visible { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.95), 0 0 0 1px rgb(0 0 0 / 0.5), 0 0 0 2px #fff, 0 0 0 4px var(--select); }
+
+  /* Thirds, to place a subject by: only while the crop is being changed, so the picture rests clean. */
+  .crop-dialog-thirds { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 120ms; }
+  .crop-dialog-thirds::before, .crop-dialog-thirds::after { content: ''; position: absolute; border: 0 solid rgb(255 255 255 / 0.6); filter: drop-shadow(0 0 0.5px rgb(0 0 0 / 0.6)); }
+  .crop-dialog-thirds::before { inset: 0 33.333%; border-left-width: 1px; border-right-width: 1px; }
+  .crop-dialog-thirds::after { inset: 33.333% 0; border-top-width: 1px; border-bottom-width: 1px; }
+  .crop-dialog-crop:is([data-active], :focus-visible, :has(:focus-visible)) .crop-dialog-thirds { opacity: 1; }
+  /* On a crop too small to see through them, there are none. */
+  .crop-dialog-crop.tight .crop-dialog-thirds { display: none; }
+
+  /* The marks: corner brackets and edge bars, white with a hard 1px dark edge all round, set 2px outside the frame's
+     line, so they hold on the stage, a white picture and a black one alike. They are only drawn; the handles over them
+     take the pointer. */
+  .crop-dialog-mark { position: absolute; box-sizing: border-box; pointer-events: none; border: 0 solid #fff; filter: drop-shadow(1px 0 0 rgb(0 0 0 / 0.8)) drop-shadow(-1px 0 0 rgb(0 0 0 / 0.8)) drop-shadow(0 1px 0 rgb(0 0 0 / 0.8)) drop-shadow(0 -1px 0 rgb(0 0 0 / 0.8)); }
+  .crop-dialog-mark:is(.m-nw, .m-ne, .m-sw, .m-se) { width: min(14px, 45%); height: min(14px, 45%); }
+  .crop-dialog-mark.m-nw { left: -2px; top: -2px; border-left-width: 3px; border-top-width: 3px; }
+  .crop-dialog-mark.m-ne { right: -2px; top: -2px; border-right-width: 3px; border-top-width: 3px; }
+  .crop-dialog-mark.m-sw { left: -2px; bottom: -2px; border-left-width: 3px; border-bottom-width: 3px; }
+  .crop-dialog-mark.m-se { right: -2px; bottom: -2px; border-right-width: 3px; border-bottom-width: 3px; }
+  .crop-dialog-mark:is(.m-n, .m-s) { left: calc(50% - 9px); width: 18px; height: 3px; background: #fff; }
+  .crop-dialog-mark.m-n { top: -2px; }
+  .crop-dialog-mark.m-s { bottom: -2px; }
+  .crop-dialog-mark:is(.m-e, .m-w) { top: calc(50% - 9px); width: 3px; height: 18px; background: #fff; }
+  .crop-dialog-mark.m-e { right: -2px; }
+  .crop-dialog-mark.m-w { left: -2px; }
+
+  /* Each handle is a 24px target centred on its corner or edge. On a frame too small for that, the corners' targets
+     sit outside it, so each is still whole and the frame inside can still be moved. */
+  .crop-dialog-handle { position: absolute; width: 24px; height: 24px; margin: -12px 0 0 -12px; padding: 0; border: 0; border-radius: var(--r-xs); background: transparent; }
+  .crop-dialog-handle:focus-visible { outline: 2px solid var(--select); outline-offset: 2px; box-shadow: 0 0 0 2px #fff; }
   .crop-dialog-handle.h-nw { left: 0; top: 0; cursor: nwse-resize; }
   .crop-dialog-handle.h-ne { left: 100%; top: 0; cursor: nesw-resize; }
   .crop-dialog-handle.h-sw { left: 0; top: 100%; cursor: nesw-resize; }
@@ -34,19 +77,52 @@
   .crop-dialog-handle.h-s { left: 50%; top: 100%; cursor: ns-resize; }
   .crop-dialog-handle.h-w { left: 0; top: 50%; cursor: ew-resize; }
   .crop-dialog-handle.h-e { left: 100%; top: 50%; cursor: ew-resize; }
-  .crop-dialog-size { margin: 0; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
-  .crop-dialog-hint { margin: -6px 0 0; font-size: 12px; color: var(--text-3); }
+  .crop-dialog-crop.tight .crop-dialog-handle.h-nw { margin: -24px 0 0 -24px; }
+  .crop-dialog-crop.tight .crop-dialog-handle.h-ne { margin: -24px 0 0 0; }
+  .crop-dialog-crop.tight .crop-dialog-handle.h-sw { margin: 0 0 0 -24px; }
+  .crop-dialog-crop.tight .crop-dialog-handle.h-se { margin: 0; }
+  /* …and their brackets with them, outside the corners, so the crop itself stays clear. */
+  .crop-dialog-crop.tight .crop-dialog-mark:is(.m-nw, .m-ne, .m-sw, .m-se) { width: 12px; height: 12px; }
+  .crop-dialog-crop.tight .crop-dialog-mark.m-nw { left: -12px; top: -12px; }
+  .crop-dialog-crop.tight .crop-dialog-mark.m-ne { right: -12px; top: -12px; }
+  .crop-dialog-crop.tight .crop-dialog-mark.m-sw { left: -12px; bottom: -12px; }
+  .crop-dialog-crop.tight .crop-dialog-mark.m-se { right: -12px; bottom: -12px; }
+
+  /* The size the crop makes, at the frame while it is dragged. */
+  .crop-dialog-chip { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); padding: 2px 7px; border-radius: var(--r-xs); background: rgb(0 0 0 / 0.72); color: #fff; font-size: 11px; font-weight: 600; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+  .crop-dialog-chip.below { bottom: auto; top: calc(100% + 16px); }
+  .crop-dialog-chip.above { bottom: calc(100% + 16px); }
+
+  /* Under the stage: the crop to the pixel (the size it makes, and where it sits), then what it is made from. */
+  .crop-dialog-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  .crop-dialog-fields { display: flex; align-items: center; gap: 6px; }
+  .crop-dialog-field { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--raised); font-size: 12px; transition: border-color 120ms; }
+  .crop-dialog-field:hover:not(:has(:disabled)) { border-color: var(--text-3); }
+  .crop-dialog-field:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .crop-dialog-mark-key { color: var(--text-3); font-weight: 500; }
+  .crop-dialog-input { width: calc(4ch + 2px); height: 26px; padding: 0; border: 0; background: transparent; color: var(--text); font-size: 12px; font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; outline: none; user-select: text; appearance: textfield; }
+  .crop-dialog-input:focus-visible { outline: none; }
+  .crop-dialog-input::-webkit-inner-spin-button, .crop-dialog-input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+  .crop-dialog-field:has(:disabled) { background: var(--disabled-fill); border-color: var(--border-strong); }
+  .crop-dialog-field:has(:disabled) :is(.crop-dialog-input, .crop-dialog-mark-key) { color: var(--disabled-ink); }
+  .crop-dialog-times { color: var(--text-3); font-size: 12px; }
+  .crop-dialog-status { margin: 0 0 0 auto; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .crop-dialog-hint { margin: 0; font-size: 12px; color: var(--text-3); text-wrap: pretty; }
+  .crop-dialog-hint[hidden] { display: block; visibility: hidden; }
 
   /* Assets' details: the edit's controls under the picture's name and size. */
   .asset-edit-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 8px; }
   .asset-edit-row .asset-meta { margin: 0; }
 
-  /* Forced colours strip the shade's box-shadow, the thirds' gradients and the handles' fill: the crop's drawing is
-     colour values over a picture, so it opts out (#2264). */
+  @media (prefers-reduced-motion: reduce) {
+    .crop-dialog-thirds { transition: none; }
+  }
+
+  /* Forced colours strip the shade's box-shadow, the guides' borders and the marks' fill: the crop's drawing is colour
+     values over a picture, so it opts out (#2264). */
   @media (forced-colors: active) {
     .crop-dialog-stage { forced-color-adjust: none; }
-    .crop-dialog-crop { outline-color: #fff; }
-    .crop-dialog-crop:focus-visible { outline-color: Highlight; }
+    .crop-dialog-crop:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
     .crop-dialog-handle:focus-visible { outline-color: Highlight; }
   }
 }
