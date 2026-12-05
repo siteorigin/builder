@@ -6613,6 +6613,8 @@ export class Controller {
         const createdAt = new Date().toISOString();
         const assetIds = new Map<string, string>();
         const byFile = new Map<string, string>();
+        /** The note of each file that could not be added, so one two references name is said once. */
+        const refused = new Map<string, NonNullable<PostImportResult['notes']>[number]>();
         const added: AssetRecord[] = [];
         const notes: NonNullable<PostImportResult['notes']> = [];
         // The posts and pages each picture is shown in, so a picture that can't be added says where it is missing.
@@ -6626,6 +6628,11 @@ export class Controller {
           const already = byFile.get(m.path);
           if (already) {
             assetIds.set(m.key, already);
+            continue;
+          }
+          const noted = refused.get(m.path);
+          if (noted) {
+            noted.posts = [...new Set([...noted.posts, ...shownIn(m.key)])];
             continue;
           }
           const ext = extname(m.path).toLowerCase();
@@ -6658,7 +6665,9 @@ export class Controller {
             // The library's messages begin "{its name} was not imported because …" (or ": …"), the name as it spelled it.
             const said = /^.*? was not imported(?::| because)\s*/.exec(message);
             const reason = said ? message.slice(said[0].length) : message;
-            notes.push({ file, posts: shownIn(m.key), reason });
+            const note = { file, posts: shownIn(m.key), reason };
+            refused.set(m.path, note);
+            notes.push(note);
           }
         }
         if (!open()) return closed;

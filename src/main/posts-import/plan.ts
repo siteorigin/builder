@@ -242,7 +242,8 @@ export interface PostImportPlan {
   /** The pictures the posts show that were found, to import as library images. */
   media: SourceMedia[];
   /** Pictures the posts show that were not found, with why, by post (and its key), and where each may be downloaded from (#2131). */
-  missing: Array<{ post: string; key?: string; ref: string; problem: string; download?: string; downloadFailed?: true }>;
+  /** One row for each place a picture goes; rows of one picture share `picture`. */
+  missing: Array<{ post: string; key?: string; picture: string; ref: string; problem: string; download?: string; downloadFailed?: true }>;
   skipped: string[];
   /**
    * The old site's addresses the posts still link to, as they wrote them, each with how many posts link to it, most
@@ -1055,7 +1056,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
         if (alt?.cut) notes.push(`Its featured picture’s description was shortened to ${TEXT_LIMITS.imageAlt} characters.`);
         if (alt?.text) featuredAlt = alt.text;
       } else {
-        missing.push({ post: p.title, key: p.key, ref: m?.ref ?? p.featured, problem: m?.problem ?? 'it was not found', ...(m?.download ? { download: m.download } : {}), ...(m?.downloadFailed ? { downloadFailed: true as const } : {}) });
+        missing.push(missingRow(p, p.featured, m));
         notes.push(`Its featured picture (${m?.ref ?? p.featured}) was left out: ${m?.problem ?? 'it was not found'}.`);
         keepFeatured = true;
       }
@@ -1814,28 +1815,32 @@ const MAX_REASONS_NOTED = 3;
 /** An image block of a post's or page's text. */
 type ImageBlock = Extract<RichBlock, { type: 'image' }>;
 
+/** The row for the picture `id` that post or page `item` goes without, `m` what was read of it. */
+function missingRow(item: { title: string; key: string }, id: string, m: SourceMedia | undefined): PostImportPlan['missing'][number] {
+  return { post: item.title, key: item.key, picture: m?.picture ?? id, ref: m?.ref ?? id, problem: m?.problem ?? 'it was not found', ...(m?.download ? { download: m.download } : {}), ...(m?.downloadFailed ? { downloadFailed: true as const } : {}) };
+}
+
 /**
  * The pictures of the text of post or page `item`, as its text keeps them: `keep` gives one found in the chosen folder,
  * its description and caption within their limits, or null for one that was not (named in `missing`); `noted` then
  * says in the item's notes what was left out or shortened.
  */
 function pictureKeeper(item: { title: string; key: string }, media: Map<string, SourceMedia>, missing: PostImportPlan['missing']): { keep: (b: ImageBlock) => ImageBlock | null; noted: (notes: string[]) => void } {
-  let lost = 0;
+  const lost = new Set<string>();
   /** The pictures left out for another reason than not being there, by that reason. */
-  const skipped = new Map<string, { first: string; count: number }>();
+  const skipped = new Map<string, { first: string; pictures: Set<string> }>();
   let shortened = 0;
   const keep = (b: ImageBlock): ImageBlock | null => {
     const m = media.get(b.assetId);
     if (!m?.path) {
-      const ref = m?.ref ?? b.assetId;
-      const problem = m?.problem ?? 'it was not found';
-      if (problem === NOT_IN_FOLDER) lost++;
+      const row = missingRow(item, b.assetId, m);
+      if (row.problem === NOT_IN_FOLDER) lost.add(row.picture);
       else {
-        const group = skipped.get(problem);
-        if (group) group.count++;
-        else skipped.set(problem, { first: ref, count: 1 });
+        const group = skipped.get(row.problem);
+        if (group) group.pictures.add(row.picture);
+        else skipped.set(row.problem, { first: row.ref, pictures: new Set([row.picture]) });
       }
-      missing.push({ post: item.title, key: item.key, ref, problem, ...(m?.download ? { download: m.download } : {}), ...(m?.downloadFailed ? { downloadFailed: true as const } : {}) });
+      missing.push(row);
       return null;
     }
     const caption = b.caption ? clip(b.caption, MAX_CAPTION) : undefined;
@@ -1845,15 +1850,16 @@ function pictureKeeper(item: { title: string; key: string }, media: Map<string, 
   };
   const noted = (notes: string[]) => {
     if (shortened) notes.push(`${shortened === 1 ? 'A picture’s description or caption was' : `${shortened} pictures’ descriptions or captions were`} shortened to ${MAX_CAPTION} characters.`);
-    if (lost) notes.push(`${lost === 1 ? 'A picture it shows was' : `${lost} pictures it shows were`} not found in the chosen folder, so ${lost === 1 ? 'it was' : 'they were'} left out.`);
+    if (lost.size) notes.push(`${lost.size === 1 ? 'A picture it shows was' : `${lost.size} pictures it shows were`} not found in the chosen folder, so ${lost.size === 1 ? 'it was' : 'they were'} left out.`);
     // A web picture's reason names its host, so a text can bring any number of reasons: the first few are said.
     const reasons = [...skipped];
-    for (const [problem, { first, count }] of reasons.slice(0, MAX_REASONS_NOTED)) {
+    for (const [problem, { first, pictures }] of reasons.slice(0, MAX_REASONS_NOTED)) {
+      const count = pictures.size;
       // A `data:` address can be hundreds of characters long.
       const named = first.length > 80 ? `${first.slice(0, 80)}…` : first;
       notes.push(count > 1 ? `${count} pictures it shows (${named} and ${count - 1} more) were left out, each because ${problem}.` : `A picture it shows (${named}) was left out: ${problem}.`);
     }
-    const others = reasons.slice(MAX_REASONS_NOTED).reduce((n, [, g]) => n + g.count, 0);
+    const others = reasons.slice(MAX_REASONS_NOTED).reduce((n, [, g]) => n + g.pictures.size, 0);
     if (others) notes.push(`${others} more ${others === 1 ? 'picture it shows was' : 'pictures it shows were'} left out for other reasons.`);
   };
   return { keep, noted };
@@ -2016,7 +2022,7 @@ interface WidgetPlacer {
 }
 
 function widgetPlacer(state: ProjectState, p: SourcePage, media: Map<string, SourceMedia>, missing: PostImportPlan['missing'], here?: PageDoc): WidgetPlacer {
-  let left = 0;
+  const left = new Set<string>();
   const definition = (componentId: string) => {
     const def = catalogueComponent(state.site.themeId, componentId);
     return def ? (state.components[def.id] ?? def) : undefined;
@@ -2031,7 +2037,9 @@ function widgetPlacer(state: ProjectState, p: SourcePage, media: Map<string, Sou
         image: (img) => {
           const m = media.get(img.assetId);
           if (m?.path) return { assetId: m.key, alt: clip(img.alt, TEXT_LIMITS.imageAlt).text };
-          lost.push({ post: p.title, key: p.key, ref: m?.ref ?? img.assetId, problem: m?.problem ?? 'it was not found' });
+          // A section's picture is not offered for downloading of itself.
+          const { download: _offer, ...row } = missingRow(p, img.assetId, m);
+          lost.push(row);
           return { assetId: null, alt: '' };
         }
       }) as Record<string, unknown>;
@@ -2056,12 +2064,12 @@ function widgetPlacer(state: ProjectState, p: SourcePage, media: Map<string, Sou
     }
     if (record && out.length) {
       missing.push(...lost);
-      left += lost.length;
+      for (const row of lost) left.add(row.picture);
     }
     return out.length ? out : null;
   };
   const noted = (notes: string[]) => {
-    if (left) notes.push(`${left === 1 ? `A picture of its ${p.builder ?? 'Page Builder'} sections was` : `${left} pictures of its ${p.builder ?? 'Page Builder'} sections were`} left out: ${left === 1 ? 'it was' : 'they were'} not found in the chosen folder.`);
+    if (left.size) notes.push(`${left.size === 1 ? `A picture of its ${p.builder ?? 'Page Builder'} sections was` : `${left.size} pictures of its ${p.builder ?? 'Page Builder'} sections were`} left out: ${left.size === 1 ? 'it was' : 'they were'} not found in the chosen folder.`);
   };
   // The widgets the import made sections of are those it would now, the design as it is: their sections were named in
   // turn, so each widget's are found by their names. One whose sections the page no longer has at all came as text, or
@@ -2177,7 +2185,8 @@ function sharingPicture(p: SourcePost | SourcePage, media: Map<string, SourceMed
   const ref = m?.ref ?? first;
   const problem = m?.problem ?? 'it was not found';
   // A row that offers something else (a widget's offers no download, a long address is cut) is not this one.
-  if (!missing.some((x) => x.key === p.key && x.ref === ref && x.download === m?.download && x.downloadFailed === m?.downloadFailed)) missing.push({ post: p.title, key: p.key, ref, problem, ...(m?.download ? { download: m.download } : {}), ...(m?.downloadFailed ? { downloadFailed: true as const } : {}) });
+  const row = missingRow(p, first, m);
+  if (!missing.some((x) => x.key === row.key && x.ref === row.ref && x.download === row.download && x.downloadFailed === row.downloadFailed)) missing.push(row);
   const named = (r: string) => (r.length > 80 ? `${r.slice(0, 80)}…` : r);
   notes.push(found ? `Its sharing picture (${named(ref)}) was left out: ${problem}. It is shared with ${named(media.get(found)!.ref)} instead.` : `Its sharing picture (${named(ref)}) was left out: ${problem}.`);
   return found;

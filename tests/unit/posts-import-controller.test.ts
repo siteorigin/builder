@@ -235,12 +235,14 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     const up = (f: string) => `https://old.example/wp-content/uploads/2020/01/${f}`;
     writeFileSync(
       join(dir, 'export.xml'),
-      `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><link>https://old.example</link><wp:wxr_version>1.2</wp:wxr_version><item><title>Visit</title><link>https://old.example/visit/</link><content:encoded><![CDATA[<p>Find us.</p><figure><img src="${up('shop.jpg')}" alt="Shop"><figcaption>Our shop</figcaption></figure><img src="${up('broken.jpg')}" alt="Broken">]]></content:encoded><wp:post_id>9</wp:post_id><wp:status>publish</wp:status><wp:post_type>page</wp:post_type><wp:postmeta><wp:meta_key>_yoast_wpseo_opengraph-image</wp:meta_key><wp:meta_value>${up('shop.jpg')}</wp:meta_value></wp:postmeta></item></channel></rss>`
+      `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><link>https://old.example</link><wp:wxr_version>1.2</wp:wxr_version><item><title>Visit</title><link>https://old.example/visit/</link><content:encoded><![CDATA[<p>Find us.</p><figure><img src="${up('shop.jpg')}" alt="Shop"><figcaption>Our shop</figcaption></figure><img src="${up('broken.jpg')}" alt="Broken">]]></content:encoded><wp:post_id>9</wp:post_id><wp:status>publish</wp:status><wp:post_type>page</wp:post_type><wp:postmeta><wp:meta_key>_yoast_wpseo_opengraph-image</wp:meta_key><wp:meta_value>${up('shop.jpg')}</wp:meta_value></wp:postmeta></item><item><title>About</title><link>https://old.example/about-shop/</link><content:encoded><![CDATA[<p>Us.</p><img src="${up('broken-300x200.jpg')}" alt="Broken">]]></content:encoded><wp:post_id>10</wp:post_id><wp:status>publish</wp:status><wp:post_type>page</wp:post_type></item></channel></rss>`
     );
     const p = await review(c, join(dir, 'export.xml'));
-    expect([p.problems, p.pictures, p.pages.map((x) => [x.route, x.notes])]).toEqual([[], 2, [['/visit/', []]]]);
+    expect([p.problems, p.pictures, p.pages.map((x) => [x.route, x.notes])]).toEqual([[], 2, [['/visit/', []], ['/about-shop/', []]]]);
     const r = await c.commitPostImport(p.id, key(), false);
-    expect(r).toMatchObject({ ok: true, importedPages: 1, notes: [{ file: 'broken.jpg', posts: ['Visit'] }] });
+    // One file two references name is one picture not added, with both places.
+    expect(r).toMatchObject({ ok: true, importedPages: 2 });
+    expect(r.notes).toMatchObject([{ file: 'broken.jpg', posts: ['Visit', 'About'] }]);
     const state = c.snapshot()!.state;
     const visit = Object.values(state.pages).find((x) => x.route === '/visit/')!;
     const shop = Object.values(state.assets.assets).find((a) => a.originalName === 'shop.jpg')!;

@@ -59,6 +59,8 @@ interface Pending {
   candidates: string[][];
   /** The secure web address it may be downloaded from when it is not found (a WordPress export's only). */
   download?: string;
+  /** Which picture this is while it has no file to go by (SourceMedia.picture). */
+  picture: string;
   /** The host of an old address no download may reach (this computer or the local network), when it has one. */
   local?: string;
 }
@@ -110,7 +112,11 @@ export class MediaTable {
     const local = this.offerDownloads && where.download && downloadAddressProblem(where.download) ? new URL(where.download).host : undefined;
     const download = this.offerDownloads && !local ? where.download : undefined;
     if ('problem' in where) media.problem = local && where.offSite ? localAddressProblem(local, true) : where.problem;
-    this.pending.push({ media, candidates: 'candidates' in where ? where.candidates : [], ...(download ? { download } : {}), ...(local ? { local } : {}) });
+    const candidates = 'candidates' in where ? where.candidates : [];
+    // The address a download would ask, offered or not; else where it was looked for; else the reference as written there.
+    const picture = where.download ? `url:${where.download}` : candidates.length ? `path:${candidates[0].join('/')}` : `ref:${id}`;
+    if (media.problem) media.picture = picture;
+    this.pending.push({ media, candidates, picture, ...(download ? { download } : {}), ...(local ? { local } : {}) });
     return key;
   }
 
@@ -165,10 +171,15 @@ export class MediaTable {
       }
       if (!found) {
         p.media.problem = p.local ? localAddressProblem(p.local) : NOT_IN_FOLDER;
+        p.media.picture = p.picture;
         if (p.download) p.media.download = p.download;
-      } else if (extname(found).toLowerCase() === '.svg') p.media.problem = 'it is an SVG drawing, which is added in Assets rather than with posts';
-      else if (!PICTURE_EXTENSIONS.includes(extname(found).slice(1).toLowerCase())) p.media.problem = 'it is not a picture the library takes (JPEG, PNG, WebP, GIF or AVIF)';
-      else p.media.path = found;
+      } else {
+        const refused = extname(found).toLowerCase() === '.svg' ? 'it is an SVG drawing, which is added in Assets rather than with posts' : !PICTURE_EXTENSIONS.includes(extname(found).slice(1).toLowerCase()) ? 'it is not a picture the library takes (JPEG, PNG, WebP, GIF or AVIF)' : null;
+        if (refused) {
+          p.media.problem = refused;
+          p.media.picture = `file:${found}`;
+        } else p.media.path = found;
+      }
     }
   }
 }
