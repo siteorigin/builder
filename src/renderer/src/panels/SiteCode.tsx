@@ -506,7 +506,7 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
                         return p ? { message: p } : null;
                       }}
                       onProblem={(p) => setProblems((all) => ({ ...all, [`${id}.${field.key}`]: p }))}
-                      onDirty={(dirty) => setUnsaved((all) => (!!all[`${id}.${field.key}`] === dirty ? all : { ...all, [`${id}.${field.key}`]: dirty }))}
+                      onDirty={(dirty) => (dirty && keep(id), setUnsaved((all) => (!!all[`${id}.${field.key}`] === dirty ? all : { ...all, [`${id}.${field.key}`]: dirty })))}
                       onCommit={(v) => {
                         const same = typeof stored === 'string' ? field.text(v) === value : stored === undefined && field.text(v) === '';
                         // What a pasted address names is saved with it in one change, even where it matches what was there:
