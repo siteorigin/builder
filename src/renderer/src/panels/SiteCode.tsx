@@ -1,9 +1,10 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { Braces, CodeXml } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { SiteDoc } from '@shared/types';
 import { GLOBAL_CSS_MAX, globalCssProblem, hasCode, HEAD_CODE_MAX, headCodeByConsent, headCodeProblem, siteHeadCode, type CodeProblem } from '@shared/site-code';
 import { addedIntegrations, asksConsent, INTEGRATIONS, integrationFieldProblem, integrationProblem, integrationSettings, usableIntegrations, type Integration, type IntegrationField } from '@shared/integrations';
 import { readVerification, VERIFICATION_INPUT_MAX, VERIFICATION_SERVICES, verificationCode, verificationProblem, verificationSet, type VerificationService } from '@shared/site-verification';
-import { DraftInput, Field, SwitchRow, type DraftProblem } from '../components/ui';
+import { DraftInput, Field, goToCode, SwitchRow, type DraftProblem } from '../components/ui';
 import type { SiteSettingsSection } from '@shared/api';
 import { revealSiteSection } from '../lib/site-settings';
 import { setState } from '../store';
@@ -42,48 +43,96 @@ export function siteCodeScope(site: SiteDoc): string | undefined {
   return head && css ? 'Head code and CSS' : head ? 'Head code' : css ? 'CSS' : undefined;
 }
 
-/** A problem a code check found, as a field shows it: where first, then what. */
-const asDraftProblem = (p: CodeProblem | null): DraftProblem | null => (p ? { message: `Line ${p.line}, column ${p.column}: ${p.message}` } : null);
+/** A problem a code check found, as a field shows it: where first (a jump to it), then what. */
+type CodeDraftProblem = DraftProblem & { at?: { line: number; column: number }; reason?: string };
+const asDraftProblem = (p: CodeProblem | null): CodeDraftProblem | null => (p ? { message: `Line ${p.line}, column ${p.column}: ${p.message}`, at: { line: p.line, column: p.column }, reason: p.message } : null);
 
 const revealSection = (id: SiteSettingsSection) => () => revealSiteSection(id);
 
 /**
- * A field of code, checked as it is typed. Code it refuses stays in the field as an unsaved draft with the reason,
- * the saved code still in use, until it is corrected or put back (Escape). Saved code a hand edit left unusable is
- * pointed out the same way, as what the website is built without.
+ * A field of code, checked as it is left and again as a refused draft is corrected. Code it refuses stays in the field
+ * as an unsaved draft with the reason, the saved code still in use, until it is corrected or put back (Escape). Saved
+ * code a hand edit left unusable is pointed out the same way, as what the website is built without. The reason starts
+ * with where the problem is, a jump to that line and column, and the line is marked in the field's gutter. `language`
+ * is named beside the label (and describes the field); `example`, what such code looks like, sits under the field
+ * while it can be changed.
  */
-function CodeField({ id, label, info, value: saved, check, limit, rows, placeholder, keep, section, readOnly, onCommit }: { id: string; label: string; info: ReactNode; value: unknown; check: (v: string) => CodeProblem | null; limit: number; rows: number; placeholder: string; keep: string; section: SiteSettingsSection; readOnly?: boolean; onCommit: (v: string) => unknown }) {
+function CodeField({ id, label, language, info, example, value: saved, check, limit, rows, keep, section, readOnly, describedBy, onCommit }: { id: string; label: string; language: string; info: ReactNode; example: ReactNode; value: unknown; check: (v: string) => CodeProblem | null; limit: number; rows: number; keep: string; section: SiteSettingsSection; readOnly?: boolean; describedBy?: string; onCommit: (v: string) => unknown }) {
   const value = typeof saved === 'string' ? saved : '';
-  const [problem, setProblem] = useState<DraftProblem | null>(null);
+  const [problem, setProblem] = useState<CodeDraftProblem | null>(null);
   const [dirty, setDirty] = useState(false);
+  const input = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   // What is wrong with the saved code describes the field only while it shows that code.
-  const savedProblem = !dirty && (typeof saved === 'string' ? (hasCode(saved) ? asDraftProblem(check(saved)) : null) : saved !== undefined ? { message: 'What is saved here is not text.' } : null);
+  const savedProblem: CodeDraftProblem | null = !dirty && typeof saved === 'string' ? (hasCode(saved) ? asDraftProblem(check(saved)) : null) : !dirty && saved !== undefined ? { message: 'What is saved here is not text.', reason: 'What is saved here is not text.' } : null;
   const shown = problem ?? savedProblem;
+  const at = shown?.at;
+  // Whether the website still has code of its own here while a draft is refused: saved code it can use.
+  const savedUsable = useMemo(() => hasCode(value) && !check(value), [value, check]);
+  // A refusal is said once as it comes, and again only when it moves to another line, never as each correction changes
+  // its wording: the reason under the field (its description) keeps up with the draft.
+  const [said, setSaid] = useState('');
+  useEffect(
+    () =>
+      setSaid((was) => {
+        if (!problem) return '';
+        const line = problem.at ? `Line ${problem.at.line},` : '';
+        return was && line && was.startsWith(line) ? was : `${problem.message} Not saved.`;
+      }),
+    [problem]
+  );
   const error = shown && (
-    <span role={problem ? 'alert' : undefined}>
-      {shown.message} <span className="field-saved">{problem ? (hasCode(value) ? 'Not saved: the website keeps the code saved before.' : 'Not saved.') : 'The website is built without it until it is corrected.'}</span>
+    <span>
+      {at && (
+        <>
+          <button type="button" className="code-jump" onClick={() => goToCode(input.current as HTMLTextAreaElement | null, at.line, at.column)}>
+            Line {at.line}, column {at.column}
+          </button>
+          {': '}
+        </>
+      )}
+      {shown.reason ?? shown.message}
+      <span className="field-saved site-code-saved">
+        {problem ? (savedUsable ? 'Not saved: the website keeps the code saved before.' : hasCode(value) ? 'Not saved, and the code saved before has a problem too: the website is built without it.' : 'Not saved.') : 'The website is built without it until it is corrected.'}
+        {problem && !readOnly && ' Esc in the field discards this draft.'}
+      </span>
     </span>
   );
   return (
-    <Field label={label} info={info} error={error}>
-      <DraftInput
-        id={id}
-        className="input site-code-input"
-        multiline
-        rows={rows}
-        limit={limit}
-        keep={keep}
-        spellCheck={false}
-        value={value}
-        placeholder={placeholder}
-        readOnly={readOnly}
-        check={(v) => asDraftProblem(check(v))}
-        onProblem={setProblem}
-        onDirty={setDirty}
-        reveal={revealSection(section)}
-        onCommit={onCommit}
-      />
-    </Field>
+    <>
+      <Field
+        label={label}
+        info={info}
+        extra={
+          <span className="code-lang" id={`${id}-lang`}>
+            {language === 'CSS' ? <Braces aria-hidden="true" /> : <CodeXml aria-hidden="true" />}
+            {language}
+          </span>
+        }
+        error={error}
+        hint={readOnly ? undefined : <span className="code-example">{example}</span>}
+      >
+        <DraftInput
+          id={id}
+          code={{ line: at?.line }}
+          multiline
+          rows={rows}
+          limit={limit}
+          keep={keep}
+          value={value}
+          readOnly={readOnly}
+          aria-describedby={[describedBy, `${id}-lang`].filter(Boolean).join(' ')}
+          inputRef={input}
+          check={(v) => asDraftProblem(check(v))}
+          onProblem={(p) => setProblem(p as CodeDraftProblem | null)}
+          onDirty={setDirty}
+          reveal={revealSection(section)}
+          onCommit={onCommit}
+        />
+      </Field>
+      <span className="sr-only" role="alert">
+        {said}
+      </span>
+    </>
   );
 }
 
@@ -97,7 +146,7 @@ export function SiteCodeFields({ site, developer, onChange }: { site: SiteDoc; d
   if (!developer && !has)
     return (
       <p className="site-code-note">
-        Head code and CSS of your own are added with Developer mode on.{' '}
+        Turn on Developer mode to add head code or CSS of your own.{' '}
         <button type="button" className="link-btn" onClick={openDeveloperMode}>
           Open App settings
         </button>
@@ -106,8 +155,8 @@ export function SiteCodeFields({ site, developer, onChange }: { site: SiteDoc; d
   return (
     <>
       {!developer && (
-        <p className="site-code-note">
-          This code changes with Developer mode on.{' '}
+        <p className="site-code-note" id="site-code-locked">
+          Turn on Developer mode to edit this code.{' '}
           <button type="button" className="link-btn" onClick={openDeveloperMode}>
             Open App settings
           </button>
@@ -116,29 +165,41 @@ export function SiteCodeFields({ site, developer, onChange }: { site: SiteDoc; d
       <CodeField
         id="site-head-code"
         label="Head code"
+        language="HTML"
         info="Added to the <head> of every published page, never in the editor, so your own visits are never counted. While the site asks for consent, its scripts and outside resources wait until visitors accept. Verification codes go in Search engine verification."
+        example={
+          <>
+            For example, <code>{'<link rel="preconnect" href="https://…">'}</code>
+          </>
+        }
         value={site.headCode}
         check={headCodeProblem}
         limit={HEAD_CODE_MAX}
-        rows={7}
-        placeholder={'<link rel="preconnect" href="https://…">'}
+        rows={4}
         keep="site:headCode"
         section="site-code"
         readOnly={!developer}
+        describedBy={developer ? undefined : 'site-code-locked'}
         onCommit={(v) => onChange({ headCode: v })}
       />
       <CodeField
         id="site-global-css"
         label="Custom CSS"
+        language="CSS"
         info="Loaded after every other stylesheet on every page, in the editor too, so it wins over the site’s own styles. An address in url() needs https:// or a path from the site’s root (/…). For a stylesheet from elsewhere, add a <link> to the head code."
+        example={
+          <>
+            For example, <code>{'.so-btn { border-radius: 0; }'}</code>
+          </>
+        }
         value={site.globalCss}
         check={globalCssProblem}
         limit={GLOBAL_CSS_MAX}
-        rows={9}
-        placeholder={'.so-btn {\n  border-radius: 0;\n}'}
+        rows={6}
         keep="site:globalCss"
         section="site-code"
         readOnly={!developer}
+        describedBy={developer ? undefined : 'site-code-locked'}
         onCommit={(v) => onChange({ globalCss: v })}
       />
     </>
@@ -257,10 +318,9 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
                   <Field key={field.key} label={fieldLabel(field)} info={field.info} error={shown && <span role={problem ? 'alert' : undefined}>{shown}{problem && <span className="field-saved"> Not saved.</span>}</span>}>
                     <DraftInput
                       id={`integration-${id}-${field.key}`}
-                      className="input site-code-id"
+                      code={{}}
                       limit={field.max}
                       quietCount
-                      spellCheck={false}
                       value={value}
                       placeholder={placeholderFor(field, site)}
                       check={(v) => {
@@ -279,12 +339,14 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
                   <Field key={field.key} label={fieldLabel(field)} info={field.info} error={addProblem?.key === field.key && <span role="alert">{addProblem.message}</span>}>
                     <input
                       id={`integration-${id}-new-${field.key}`}
-                      className="input site-code-id"
+                      className="input code"
                       value={typed[field.key] ?? ''}
                       readOnly={saving}
                       maxLength={field.max}
                       placeholder={placeholderFor(field, site)}
                       spellCheck={false}
+                      autoCorrect="off"
+                      autoCapitalize="off"
                       autoComplete="off"
                       autoFocus={i === 0}
                       onChange={(e) => {
@@ -351,12 +413,10 @@ function VerificationField({ service, site, onChange }: { service: VerificationS
     <Field label={name} info={`The code from the ${meta} <meta> tag ${name} gives when you choose to verify with an HTML tag. Paste the code or the whole tag.`} error={error}>
       <DraftInput
         id={`site-verification-${id}`}
-        className="input site-code-id"
+        code={{}}
         limit={VERIFICATION_INPUT_MAX}
         quietCount
-        spellCheck={false}
         value={saved}
-        placeholder={`<meta name="${meta}" content="…">`}
         check={(v) => {
           const p = verificationProblem(id, v);
           return p ? { message: p } : null;

@@ -94,11 +94,15 @@ export function clearKeptDrafts(): string[] {
  */
 export function limitNote(length: number, limit: number, refused: boolean): { text: string; over: boolean } {
   const over = length > limit;
-  if (!over) return { text: `${length} / ${limit}`, over };
+  const count = `${grouped(length)} / ${grouped(limit)}`;
+  if (!over) return { text: count, over };
   const by = length - limit;
-  const shorten = `Shorten it by ${by} ${by === 1 ? 'character' : 'characters'} to save it.`;
-  return { text: refused ? `Not saved: ${length} / ${limit} characters. ${shorten}` : `${length} / ${limit}. ${shorten}`, over };
+  const shorten = `Shorten it by ${grouped(by)} ${by === 1 ? 'character' : 'characters'} to save it.`;
+  return { text: refused ? `Not saved: ${count} characters. ${shorten}` : `${count}. ${shorten}`, over };
 }
+
+/** A count as it reads in a sentence, its thousands grouped: 65,536. */
+export const grouped = (n: number) => n.toLocaleString('en');
 
 /** What is said about kept text that is not over the limit any more but not saved yet (shortened, still being typed). */
 export function unsavedReport(name: string): string {
@@ -123,5 +127,5 @@ export function notSentReport(why: string, uncertain = false): string {
 
 /** Why a field's text was refused, as leaving the project or saving reports it. */
 export function tooLongReport(name: string, length: number, limit: number): string {
-  return `${name ? `What you typed in ${name}` : 'Something you typed'} is ${length} characters, longer than the ${limit} allowed, so it has not been saved.`;
+  return `${name ? `What you typed in ${name}` : 'Something you typed'} is ${grouped(length)} characters, longer than the ${grouped(limit)} allowed, so it has not been saved.`;
 }

@@ -56,14 +56,14 @@ describe('closed headings', () => {
 describe('Custom code', () => {
   it('asks for Developer mode before any code can be added', () => {
     const html = render(SiteCodeFields, { site: site({}), developer: false });
-    expect(html).toMatch(/Head code and CSS of your own are added with Developer mode on\. <button type="button" class="link-btn">Open App settings<\/button>/);
+    expect(html).toMatch(/Turn on Developer mode to add head code or CSS of your own\. <button type="button" class="link-btn">Open App settings<\/button>/);
     expect(html).not.toContain('<textarea');
   });
 
   it('shows the code a site has to read without Developer mode, and to edit with it', () => {
     const coded = site({ headCode: '<meta name="a" content="b">', globalCss: 'a { color: red }' });
     const locked = render(SiteCodeFields, { site: coded, developer: false });
-    expect(locked).toMatch(/This code changes with Developer mode on\. <button type="button" class="link-btn">Open App settings<\/button>/);
+    expect(locked).toMatch(/Turn on Developer mode to edit this code\. <button type="button" class="link-btn">Open App settings<\/button>/);
     expect(locked.match(/<textarea[^>]*readOnly=""/gi)).toHaveLength(2);
     const open = render(SiteCodeFields, { site: coded, developer: true });
     expect(open).not.toMatch(/readonly/i);
@@ -73,7 +73,8 @@ describe('Custom code', () => {
 
   it('points out saved code a hand edit left unusable, as what the website is built without', () => {
     const html = render(SiteCodeFields, { site: site({ headCode: '<div>', globalCss: 42 as unknown as string }), developer: true });
-    expect(html).toContain('Line 1, column 1: &lt;div&gt; cannot go in the head.');
+    // Where the problem is comes first, as a jump to that line and column.
+    expect(html).toContain('<button type="button" class="code-jump">Line 1, column 1</button>: &lt;div&gt; cannot go in the head.');
     expect(html).toContain('What is saved here is not text.');
     expect(html.match(/The website is built without it until it is corrected\./g)).toHaveLength(2);
   });
@@ -97,7 +98,8 @@ describe('Search engine verification', () => {
     const before = render(VerificationFields, { site: site({}) });
     expect(before).toContain('Google Search Console');
     expect(before).toContain('Bing Webmaster Tools');
-    expect(before).toContain('placeholder="&lt;meta name=&quot;google-site-verification&quot; content=&quot;…&quot;&gt;"');
+    // An empty field reads as empty: no tag-shaped placeholder that could pass for a saved code.
+    expect(before).not.toContain('placeholder=');
     expect(before).not.toMatch(/readonly/i);
     expect(before).not.toContain('Developer mode');
     const after = render(VerificationFields, { site: site({ verification: { google: GOOGLE } }) });

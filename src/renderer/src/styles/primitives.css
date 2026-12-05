@@ -196,6 +196,68 @@
   .field-counted:not(.box) > :is(.input, .textarea):not(:focus) + .field-count.quiet { display: none; }
   .field-frame:not(:has(> .textarea:focus)) > .field-count.quiet { visibility: hidden; }
 
+  /* ---------- Code fields ---------- */
+  /* Where an author types or pastes code (head code, CSS, a request's headers and body, a key), in the code editor's own
+     look (.code-frame, SourceModal.css): its surface, a line-number gutter in --text-3, the code face at 12px on 18px
+     lines kept as written and running on past the edge, as the editor's do. One frame carries the control's edge, its
+     focus outline and its red refusal, and the text inside resizes it by its one grip; it opens --code-rows lines tall
+     and grows with its lines to 24, and the grip takes it further. Read-only, it takes a field's read-only fill and ink
+     (--panel-2 in light, --bg in dark, as .input does; in dark that is the editable code's own fill, so the ink, the
+     badge and the missing grip carry it there). A foot under a divider shows only to say Read-only or to hold the count
+     near the limit (DraftInput `code`, CodeArea in ui.tsx).
+     The language is named beside the label (.code-lang), an example under the field (.code-example). Single-line codes
+     and IDs (.input.code) share the face and the placeholder's look. */
+  .code-counted { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .code-field {
+    --code-bg: var(--raised); --code-lh: 18px;
+    position: relative; display: flex; flex-direction: column; min-width: 0; overflow: hidden;
+    border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--code-bg);
+    transition: border-color 120ms; cursor: text;
+  }
+  .code-field.readonly { --code-bg: var(--panel-2); }
+  /* As heavy as .readonly, so read-only code in dark takes --bg too. */
+  :where(:root[data-appearance='dark']) .code-field, :where(:root[data-appearance='dark']) .code-field.readonly { --code-bg: var(--bg); }
+  .code-field:hover:not(:has(.code-input[aria-invalid='true'])) { border-color: var(--text-3); }
+  .code-field:has(.code-input[aria-invalid='true']) { border-color: var(--red); }
+  .code-field:has(.code-input:focus) { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .code-body { position: relative; display: flex; min-height: 0; overflow: hidden; }
+  /* The gutter is as wide as the longest line number and as tall as the text beside it: its numbers never set the
+     field's height, however many lines there are. */
+  .code-gutter {
+    position: relative; z-index: 1; flex: none; width: calc(max(2, var(--code-digits)) * 1ch + 20px); overflow: hidden;
+    font-family: var(--mono); font-size: 12px; line-height: var(--code-lh); font-variant-numeric: tabular-nums;
+    color: var(--text-3); cursor: default; user-select: none;
+  }
+  .code-gutter-lines { position: absolute; top: 0; left: 0; right: 0; padding: 8px 8px 8px 12px; text-align: right; white-space: pre; }
+  /* The line a check refused: its number and a tint across it, moving with the text. */
+  .code-gutter-mark { position: absolute; left: 0; right: 0; height: var(--code-lh); padding: 0 8px 0 12px; color: var(--red-ink); font-weight: 700; background: linear-gradient(var(--red-soft), var(--red-soft)) var(--code-bg); }
+  .code-band { position: absolute; left: 0; right: 0; height: var(--code-lh); background: var(--red-soft); pointer-events: none; }
+  .code-input {
+    position: relative; z-index: 1; flex: 1 1 auto; min-width: 0; width: 100%; margin: 0;
+    min-height: calc(var(--code-rows) * var(--code-lh) + 16px); max-height: calc(24 * var(--code-lh) + 16px);
+    padding: 8px 12px 8px 6px; border: 0; border-radius: 0; background: transparent; color: var(--text); caret-color: var(--text);
+    font-family: var(--mono); font-size: 12px; line-height: var(--code-lh); font-variant-ligatures: none; tab-size: 2;
+    white-space: pre; overflow-wrap: normal; overflow: auto; resize: vertical; field-sizing: content; user-select: text; scrollbar-width: thin;
+  }
+  /* Grown by its grip (the browser sets its height), it is not held to the 24 lines it grows to by itself. */
+  .code-input[style*='height'] { max-height: none; }
+  .code-input:focus { outline: none; }
+  .code-field.readonly .code-input { color: var(--text-2); resize: none; }
+  .code-foot { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 0 8px 0 12px; border-top: 1px solid var(--border); font-size: 11.5px; color: var(--text-2); cursor: default; }
+  .code-foot > .badge { height: 18px; padding: 0 6px; }
+  /* The language a field takes, at the end of its label's row: neutral, never a hue (tokens.css). */
+  .code-lang { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 500; letter-spacing: 0.02em; color: var(--text-2); }
+  .code-lang > svg { width: 13px; height: 13px; flex: none; color: var(--text-3); }
+  /* An example of what goes in a code field, in the hint under it: the example in the code face. */
+  .code-example code { font-family: var(--mono); font-size: 11.5px; font-variant-ligatures: none; color: var(--text-2); }
+  .code-foot > .field-count { margin-left: auto; font-size: 11.5px; color: var(--text-2); }
+  /* An example in a code field's placeholder is a ghost, never content: italic, in the quietest readable ink. */
+  :is(.code-input, .input.code)::placeholder { color: var(--text-3); font-style: italic; }
+  .input.code { font-family: var(--mono); font-size: 12px; font-variant-ligatures: none; }
+  /* A line reference in a refusal reads as the editor's do (.code-problem-line): mono, semibold, underlined as a jump. */
+  .code-jump { display: inline; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-family: var(--mono); font-weight: 600; font-variant-numeric: tabular-nums; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); cursor: pointer; }
+  .code-jump:hover { text-decoration-color: currentColor; }
+
   /* ---------- Segmented, Switch, Badge, Kbd, Spinner ---------- */
   /* Segmented: a --r-sm tray with --r-xs options (concentric across its edge and 2px padding). The tray takes the
      3:1 --border-control edge every form control has, over the --seg-tray fill. That border is the control's one
