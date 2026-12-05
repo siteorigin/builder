@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, OwnerRef, ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
-import { instancesOf } from '@engine/tree';
+import { instancesOf, placesOf } from '@engine/tree';
 import { withManaged } from './fixtures/component-contract-designs';
-import { editReach, emptyContentNote, emptyContentWays, sharedReach } from '../../src/renderer/src/lib/component-reach';
+import { editReach, emptyContentNote, emptyContentWays, reachOf, sharedReach } from '../../src/renderer/src/lib/component-reach';
 import type { SlotOverview } from '../../src/renderer/src/lib/slot-overview';
 
 /** A Section holding a Callout made into a component on Home, with `titles` pages added. */
@@ -189,5 +190,82 @@ describe('editReach (#3166)', () => {
     const r = editReach(placed, def);
     expect(r.places.every((p) => !(p.owner.kind === 'component' && placed.components[p.owner.id]?.owner !== 'project'))).toBe(true);
     expect(r.count + r.staying).toBe(instancesOf(placed, def.id).length);
+  });
+});
+
+describe('reachOf through a collection’s layouts (#3460)', () => {
+  const POSTS: OwnerRef = { kind: 'template', id: 'posts' };
+  const INDEX: OwnerRef = { kind: 'archive', id: 'posts' };
+  /**
+   * Promo, made on Home and taken off it again, with a Posts collection (entry pages, and an index of its own listing
+   * two entries a page, with a News category) holding `entries` published entries, the first two in News.
+   */
+  function posts(entries: number) {
+    const { s, home, defId } = made([]);
+    const onHome = Object.values(s.pages[home.id].nodes).find((n) => n.kind === 'instance' && n.definitionId === defId)!.id;
+    const ops: EditOperation[] = [
+      { type: 'node.remove', owner: home, nodeId: onHome },
+      { type: 'collection.create', collectionId: 'posts', name: 'Posts', kind: 'editorial', route: '/posts/', pages: { detail: true, archive: true }, pageSize: 2, taxonomies: { categories: { label: 'Categories', terms: { news: { label: 'News' } } } } } as EditOperation,
+      { type: 'collection.update', collectionId: 'posts', archiveTemplate: 'start' },
+      ...Array.from({ length: entries }, (_, i): EditOperation => ({ type: 'entry.create', collectionId: 'posts', entryId: `en_post${i}`, title: `Post ${i}`, publishedAt: `2026-01-0${i + 1}`, draft: false, ...(i < 2 ? { terms: { categories: ['news'] } } : {}) }) as EditOperation)
+    ];
+    return { s: applyOperations(s, ops).state, home, defId };
+  }
+  const reachAll = (s: ProjectState, defId: string) => reachOf(s, placesOf(s, defId));
+
+  it('counts each entry page a placement in the entry layout shows on', () => {
+    const { s, defId } = posts(2);
+    const r = reachAll(place(s, POSTS, defId), defId);
+    expect(r).toMatchObject({ placements: 1, appears: 2, pages: 2, everyPage: false, titles: ['the Posts entries'] });
+    expect(r.text).toBe('1 placement, shown 2 times on 2 pages');
+  });
+
+  it('follows a design nested in the entry layout out to its pages, naming the layout once however it is reached', () => {
+    const { s, home, defId } = posts(3);
+    let r = applyOperations(s, [{ type: 'node.insert', owner: home, parentId: null, componentId: 'layout.section' }]);
+    const outer = r.results[0].nodeId as string;
+    r = applyOperations(r.state, [{ type: 'node.insert', owner: home, parentId: outer, slot: 'content', definitionId: defId }]);
+    r = applyOperations(r.state, [{ type: 'component.createFromNode', owner: home, nodeId: outer, name: 'Wrapper' }]);
+    const wrapper = r.results[0].definitionId as string;
+    // Wrapper only in the entry layout: one placement, on each of the three entries' pages.
+    const onHome = Object.values(r.state.pages[home.id].nodes).find((n) => n.kind === 'instance' && n.definitionId === wrapper)!.id;
+    const nested = applyOperations(place(r.state, POSTS, wrapper), [{ type: 'node.remove', owner: home, nodeId: onHome }]).state;
+    expect(editReach(nested, nested.components[defId])).toMatchObject({ count: 1, wide: true, reach: { pages: 3, appears: 3, titles: ['the Posts entries'] } });
+    // Wrapper on Home as well, and Promo straight in the layout too: Home and the three entries, the layout named once.
+    const both = place(place(nested, home, wrapper), POSTS, defId);
+    expect(reachAll(both, defId)).toMatchObject({ placements: 2, pages: 4, appears: 7, titles: [both.pages[home.id].title, 'the Posts entries'] });
+  });
+
+  it('reaches no page through an entry layout with no entries yet, or with entries but no pages of their own', () => {
+    const empty = posts(0);
+    const r = reachAll(place(empty.s, POSTS, empty.defId), empty.defId);
+    expect(r).toMatchObject({ placements: 1, appears: 0, pages: 0, titles: [] });
+    expect(r.text).toBe('1 placement on no page yet');
+    const two = posts(2);
+    const off = structuredClone(place(two.s, POSTS, two.defId));
+    off.collections.posts.settings.pages = { detail: false, archive: false };
+    expect(reachAll(off, two.defId)).toMatchObject({ placements: 1, appears: 0, pages: 0, titles: [] });
+  });
+
+  it('counts every archive page a placement in the archive layout shows on, never the entry pages', () => {
+    // Five entries two a page make three index pages; the two in News make News's own archive page.
+    const { s, home, defId } = posts(5);
+    const r = reachAll(place(place(s, INDEX, defId), home, defId), defId);
+    expect(r).toMatchObject({ placements: 2, pages: 5, appears: 5, titles: [s.pages[home.id].title, 'the Posts archive'] });
+  });
+
+  it('never fails on a collection whose name a hand edit damaged', () => {
+    const { s, defId } = posts(1);
+    const damaged = structuredClone(place(s, POSTS, defId));
+    (damaged.collections.posts.settings as unknown as Record<string, unknown>).name = 42;
+    expect(reachAll(damaged, defId).titles).toEqual(['the posts entries']);
+  });
+
+  it('counts a design that holds itself, which only a hand edit can make, without running away', () => {
+    const { s, home, defId } = made([]);
+    const looped = structuredClone(s);
+    // Placed inside its own design: instancesOf reads every node of a tree, wherever it hangs.
+    looped.components[defId].tree!.nodes.self = { id: 'self', kind: 'instance', definitionId: defId, props: {} } as never;
+    expect(reachAll(looped, defId)).toMatchObject({ placements: 2, pages: 1, titles: [looped.pages[home.id].title] });
   });
 });

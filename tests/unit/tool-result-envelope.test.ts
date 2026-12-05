@@ -550,7 +550,7 @@ const SAVED_DIGEST = 'a'.repeat(24);
  * the project.
  */
 const libraryOf = (session: ProjectSession, design: string): AgentLibrary => ({
-  list: async () => [{ id: 'saved_hero', digest: SAVED_DIGEST, name: 'Saved hero', role: 'section', code: false, savedAt: '2026-11-01T00:00:00.000Z', from: 'Studio' }],
+  list: async () => [{ id: 'saved_hero', digest: SAVED_DIGEST, name: 'Saved hero', role: 'section', kind: 'managed', code: false, savedAt: '2026-11-01T00:00:00.000Z', from: 'Studio' }],
   save: async (definitionId) => ({ ok: true, id: 'saved_hero', name: session.state.components[definitionId].name, replaced: false }),
   insert: async (runId, _id, _digest, place, revision) => {
     const { pkg } = await buildComponentPackage(session.dir, session.state, design, 'SiteOrigin Builder test');

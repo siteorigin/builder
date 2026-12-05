@@ -15,7 +15,8 @@ import { insert, insertionPoint, insertPattern, insertPlan, openComponentStudio,
 import { patternsOffered } from '../lib/theme-content';
 import { canDuplicate } from '../lib/duplicate-component';
 import { catalogueRole, elementWhere, listPlace, nodeLabel, sectionWhere, slotRefusal, slotWhere, whereFor, type InsertAt, type InsertRole } from '../lib/insert-at';
-import { BASICS, basicHay, basicSpec, projectInsertDefinitions, searchItems } from '../lib/insert-search';
+import { BASICS, basicHay, basicSpec, searchItems } from '../lib/insert-search';
+import { forkFamilies, insertableOwn, insertableSaved, usedTimes, type ComponentUsage } from '../lib/component-library';
 import { SLOT_NO_PLACE, unplacedSlots } from '../lib/slot-contract';
 import { carriesAcross, exportComponentFile, exportSavedFile, insertSaved, removeFromLibrary, saveToLibrary, updateInLibrary } from '../lib/saved-components';
 import { beginInsertDrag } from '../lib/insert-drag';
@@ -349,29 +350,8 @@ interface Item {
   pattern?: { packId: string; id: string };
 }
 
-/** Where a saved component is used: the row's one line, the menu's heading, and the preview's list. */
-interface Usage {
-  count: number;
-  /** "Used 2 times", "Not used", "Needed by code". */
-  short: string;
-  /** Where, compactly: "Home, About", "Shared footer", "4 places". */
-  where: string;
-  status: 'used' | 'needed' | 'unused';
-  /** Each place, in site order, for the preview: "Home", "About (2)", "Shared footer". */
-  places: string[];
-}
-function usageOf(st: ProjectState, definitionId: string): Usage {
-  const places = placesOf(st, definitionId);
-  const count = places.reduce((n, p) => n + p.nodeIds.length, 0);
-  const named = places.map((p) => (p.owner.kind === 'shell' ? `Shared ${p.label.toLowerCase()}` : p.owner.kind === 'component' ? `In ${p.label}` : p.label));
-  // The row's version is short and never cut mid-list: "Footer", "Home +1".
-  const brief = places.map((p, i) => (p.owner.kind === 'shell' ? p.label : named[i]));
-  const where = brief.length > 1 ? `${brief[0]} +${brief.length - 1}` : (brief[0] ?? '');
-  const listed = named.map((n, i) => (places[i].nodeIds.length > 1 ? `${n} (${places[i].nodeIds.length})` : n));
-  if (count) return { count, short: `Used ${usedTimes(count)}`, where, status: 'used', places: listed };
-  if (dependentsOf(st, definitionId).length) return { count, short: 'Needed by code', where: '', status: 'needed', places: [] };
-  return { count, short: 'Not used', where: '', status: 'unused', places: [] };
-}
+/** Where a project component is used (see usageOf). */
+type Usage = ComponentUsage;
 
 /**
  * A saved component's design as a small wireframe, drawn from the design itself: its headings, text, pictures and
@@ -995,9 +975,6 @@ function Where({ text }: { text: string }) {
   );
 }
 
-/** How often a component is placed, in the Inspector's words: "once", "3 times". */
-const usedTimes = (n: number) => (n === 1 ? 'once' : `${n} times`);
-
 /**
  * Tiles in a two-column APG grid: one tab stop, arrow keys between tiles, Enter or Space to add. With `aside`, each
  * tile is followed in its row by a cell of its own (the library's manage button), reached with the arrow keys. With
@@ -1355,35 +1332,13 @@ export function InsertPanel() {
         })
       : [];
   // Code components show only in Developer mode, as its setting promises. The library reads by name, and a separate
-  // copy (Make unique) sits under the component it was copied from, so a family stays together.
-  const defs = projectInsertDefinitions(st, dev);
-  const listed = new Set(defs.map((d) => d.id));
-  const byName = (a: ComponentDefinition, b: ComponentDefinition) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
-  // The nearest listed component a copy was made from, through copies of copies.
-  const sourceOf = (d: ComponentDefinition) => {
-    const seen = new Set<string>();
-    for (let f = d.provenance?.forkedFrom; f && !seen.has(f); f = st.components[f]?.provenance?.forkedFrom) {
-      if (listed.has(f)) return f;
-      seen.add(f);
-    }
-    return undefined;
-  };
-  const copies = new Map<string, ComponentDefinition[]>();
-  for (const d of defs) {
-    const from = sourceOf(d);
-    if (from) copies.set(from, [...(copies.get(from) ?? []), d]);
-  }
-  const familyOrder: Array<[ComponentDefinition, 0 | 1]> = [];
-  const visit = (d: ComponentDefinition, depth: 0 | 1) => {
-    familyOrder.push([d, depth]);
-    for (const c of (copies.get(d.id) ?? []).sort(byName)) visit(c, 1);
-  };
-  for (const d of defs.filter((d) => !sourceOf(d)).sort(byName)) visit(d, 0);
-  const mine: Item[] = familyOrder.flatMap(([d, depth]): Item[] => {
-    const from = d.provenance?.forkedFrom ? st.components[d.provenance.forkedFrom] : undefined;
+  // copy (Make unique) sits under the component it was copied from, so a family stays together (component-library).
+  const mine: Item[] = forkFamilies(insertableOwn(st, dev), st).flatMap(({ entry, depth }): Item[] => {
+    const d = entry.def;
+    const from = entry.lineage.copyOf;
     const copyOf = from?.owner === 'project' ? from.name : undefined;
     const themeCopy = from?.owner === 'theme' ? from.name : undefined;
-    const usage = usageOf(st, d.id);
+    const usage = entry.usage;
     const base: Item = {
       key: `c:${d.id}`,
       kind: 'component',
@@ -1417,9 +1372,8 @@ export function InsertPanel() {
   });
 
   // Saved components that would bring code show only in Developer mode, as Your components' code does.
-  const savedItems: Item[] = (library?.opening === snap.workspaceKey && library.theme === themeKey ? library.list : [])
-    .filter((c) => dev || !c.code)
-    .map((c) => ({
+  const savedItems: Item[] = insertableSaved(st, library?.opening === snap.workspaceKey && library.theme === themeKey ? library.list : [], dev)
+    .map(({ saved: c }) => ({
       key: `saved:${c.id}`,
       kind: 'saved',
       name: c.name,

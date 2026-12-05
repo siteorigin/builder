@@ -286,6 +286,7 @@ import { packFileInfo, readPackFile, readRegularFile } from './packs/files';
 import { sampleAssetId } from '@engine/theme-content';
 import { carryOver } from '@engine/redesign';
 import { codeBrought, importedCode, missingFontNote, packagedDefinitions, planComponentPackage, updatableComponent, type ImportPlacement } from '@engine/component-package';
+import { lineageOf } from '@shared/component-lineage';
 import { definitionRole } from '@engine/insert-role';
 import { findSaved, hasSavedThumb, keepSavedThumb, listSaved, readSavedThumb, removeSaved, renameSaved, SaveCanceled, SaveStale, saveToLibrary, savedPackagePath } from './saved-components';
 import { buildComponentPackage, importRefusedUnsaved, preparePackageImport, readComponentPackage, type PreparedImport } from './project/component-package';
@@ -5889,6 +5890,9 @@ export class Controller {
           name: c.name,
           ...(c.description ? { description: c.description } : {}),
           role: c.role,
+          // The component saved is the package's root: the one with the ID it had in the project it was saved from.
+          kind: c.definitions.find((d) => d.id === c.origin.definitionId)!.kind,
+          ...(c.lineage ? { lineage: c.lineage } : {}),
           code: codeBrought(state, c.definitions).length > 0,
           savedAt: c.savedAt,
           ...(c.from ? { from: c.from } : {}),
@@ -5922,6 +5926,7 @@ export class Controller {
         definitions: packagedDefinitions(pkg.definitions),
         from: projectDisplayName(state),
         origin: { projectId: state.manifest.projectId, definitionId },
+        lineage: lineageOf(state.components, def),
         ...(replaces !== undefined ? { replaces } : {})
       }, wanted);
       // Its picture is photographed once the save has landed, and only of the component as it was saved: a project

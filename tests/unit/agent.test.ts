@@ -662,8 +662,8 @@ describe('the personal component library from Chat (#1970)', () => {
       list: async () => {
         seen.listed++;
         return [
-          { id: 'saved_est', digest: DIGEST, name: 'Solar Savings Estimator', description: 'Monthly savings from panel size', role: 'section', code: false, savedAt: '2026-11-01T00:00:00.000Z', from: 'Sunny Roofs' },
-          { id: 'saved_badge', digest: DIGEST, name: 'Solar badge', role: 'element', code: true, savedAt: '2026-11-01T00:00:00.000Z', from: 'Sunny Roofs' }
+          { id: 'saved_est', digest: DIGEST, name: 'Solar Savings Estimator', description: 'Monthly savings from panel size', role: 'section', kind: 'managed', code: false, savedAt: '2026-11-01T00:00:00.000Z', from: 'Sunny Roofs' },
+          { id: 'saved_badge', digest: DIGEST, name: 'Solar badge', role: 'element', kind: 'code', code: true, savedAt: '2026-11-01T00:00:00.000Z', from: 'Sunny Roofs' }
         ];
       },
       save: async (definitionId) => {

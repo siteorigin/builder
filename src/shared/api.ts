@@ -13,6 +13,7 @@ import type { ImageEdit } from './image-edit';
 import type { AdoptPublishingRequest, AdoptPublishingResult, DnsManager, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingAddDomainRequest, HostingDomainDnsResult, HostingDomainRequest, HostingDomainResult, HostingDomainsResult, HostingEnvResult, HostingRemoveDomainRequest, HostingRemoveDomainResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingRestartAppRequest, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, HostingRemoveEnvRequest, HostingRemoveEnvResult, WebServerBindingRequest, WebServerBindingResult, WebServerBrowseRequest, WebServerBrowseResult, HostingSignInRequest, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind, HostingVisitorAccessResult } from './hosting';
 import type { GitPublicationAuthor, GitPublicationAuthorResult, GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemoteResult, GitSetPublicationAuthorResult } from './git-publish';
 import type { ThemeUpdates } from '@engine/theme-updates';
+import type { ComponentLineage } from './component-lineage';
 import type { LocalProviderSettings } from './local';
 import type { CodeFileChange, CodeFileList, CodeFileRead, CodeFileSave, EditorOpenResult, EditorTarget, ExternalEditor, PreviewLogLine, ProjectCheckRun, ProjectCheckTask } from './code-workspace';
 import type { ShortcutSettings } from './shortcuts';
@@ -1690,6 +1691,10 @@ export interface SavedComponent {
   description?: string;
   /** How it goes into a page: as one of the page's sections, or as an element inside a layout. */
   role: 'section' | 'element';
+  /** Its own kind, as it was saved: a managed design can still bring code components with it (`code`). */
+  kind: 'managed' | 'code';
+  /** Where it came from, as the project it was saved from knew it (#3460). Absent: nothing known. */
+  lineage?: ComponentLineage;
   /**
    * It would bring code components into the project it was listed for (code that project's theme doesn't already
    * have): listed only in Developer mode, and inserted only after the author says the code may come in.

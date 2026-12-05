@@ -4,6 +4,8 @@
  */
 import type { ComponentDefinition, OwnerRef, ProjectState } from '@shared/types';
 import { instancesOf, placesOf } from '@engine/tree';
+import { siteEntries } from '@shared/collections';
+import { archivePages } from '@shared/archives';
 import type { SlotOverview } from './slot-overview';
 
 /** Names in a list: "Home", "Home and About", "Home, About and Contact", "Home, About, Contact and 2 more". */
@@ -15,19 +17,55 @@ function listed(names: string[]): string {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+/** The pages each collection's layouts show on, by collection ID: its entries' own pages, and its archive pages. Each worked out once a state, when first asked for. */
+const layoutPages = new WeakMap<ProjectState, { template?: Map<string, string[]>; archive?: Map<string, string[]> }>();
+/** The addresses of the pages a collection's entry layout (`template`) or archive layout (`archive`) shows on. */
+function layoutRoutes(st: ProjectState, owner: OwnerRef): string[] {
+  let known = layoutPages.get(st);
+  if (!known) layoutPages.set(st, (known = {}));
+  const kind = owner.kind === 'template' ? 'template' : 'archive';
+  let byCollection = known[kind];
+  if (!byCollection) {
+    byCollection = known[kind] = new Map();
+    const add = (id: string, route: string) => {
+      const list = byCollection!.get(id);
+      if (list) list.push(route);
+      else byCollection!.set(id, [route]);
+    };
+    if (kind === 'template') for (const e of siteEntries(st)) add(e.collection.settings.id, e.route);
+    else for (const a of archivePages(st)) add(a.collectionId, a.route);
+  }
+  return byCollection.get(owner.id) ?? [];
+}
+
+/** What a list of places says of a collection's layout it reaches: "the Blog entries", "the Blog archive". */
+function layoutTitle(st: ProjectState, owner: OwnerRef): string {
+  const name = Object.hasOwn(st.collections ?? {}, owner.id) ? st.collections[owner.id].settings?.name : undefined;
+  const named = (typeof name === 'string' && name.trim()) || owner.id;
+  return owner.kind === 'template' ? `the ${named} entries` : `the ${named} archive`;
+}
+
 /**
  * How far a component reaches: its placements, and the pages they show on. A placement in a shared part shows on
- * every page; one inside another component shows wherever that component is placed, followed all the way out.
+ * every page; one in a collection's entry layout on each of its entries' pages, and one in its archive layout on each
+ * of its archive pages; one inside another component wherever that component is placed, followed all the way out.
+ * `titles` names each page, and each collection layout once ("the Blog entries"), rather than each of its many pages.
  */
 export function reachOf(st: ProjectState, places: ReturnType<typeof placesOf>) {
   const pages = new Set<string>();
+  const routes = new Set<string>();
+  const layouts = new Map<string, string>();
   let everyPage = false;
   const seen = new Set<string>();
   const walk = (list: ReturnType<typeof placesOf>) => {
     for (const p of list) {
       if (p.owner.kind === 'page') pages.add(p.owner.id);
       else if (p.owner.kind === 'shell') everyPage = true;
-      else if (!seen.has(p.owner.id)) {
+      else if (p.owner.kind === 'template' || p.owner.kind === 'archive') {
+        const reached = layoutRoutes(st, p.owner);
+        for (const r of reached) routes.add(r);
+        if (reached.length) layouts.set(`${p.owner.kind}:${p.owner.id}`, layoutTitle(st, p.owner));
+      } else if (!seen.has(p.owner.id)) {
         seen.add(p.owner.id);
         walk(placesOf(st, p.owner.id));
       }
@@ -35,15 +73,30 @@ export function reachOf(st: ProjectState, places: ReturnType<typeof placesOf>) {
   };
   walk(places);
   const placements = places.reduce((n, p) => n + p.nodeIds.length, 0);
-  // How many times it actually shows: a placement inside a component shows once for each time that one does.
-  const shows = (list: ReturnType<typeof placesOf>, depth = 0): number =>
-    list.reduce((n, p) => n + p.nodeIds.length * (p.owner.kind === 'component' ? (depth > 8 ? 1 : shows(placesOf(st, p.owner.id), depth + 1)) : 1), 0);
+  // How many times it actually shows: a placement inside a component shows once for each time that one does, and one
+  // in a collection's layout once on each page that layout makes. Each component's count is worked out once; one that
+  // holds itself (only a hand edit can make one) counts once where it comes round again.
+  const counted = new Map<string, number>();
+  const inside = new Set<string>();
+  const showsOf = (id: string): number => {
+    const known = counted.get(id);
+    if (known !== undefined) return known;
+    if (inside.has(id)) return 1;
+    inside.add(id);
+    const n = shows(placesOf(st, id));
+    inside.delete(id);
+    counted.set(id, n);
+    return n;
+  };
+  const once = (owner: OwnerRef) => (owner.kind === 'component' ? showsOf(owner.id) : owner.kind === 'template' || owner.kind === 'archive' ? layoutRoutes(st, owner).length : 1);
+  const shows = (list: ReturnType<typeof placesOf>): number => list.reduce((n, p) => n + p.nodeIds.length * once(p.owner), 0);
   const appears = shows(places);
   // When nesting makes it show more often than it is placed, say how often, so a wide reach is never unexplained.
   const times = !everyPage && appears > placements ? `, shown ${appears} times` : '';
-  const where = everyPage ? 'shown on every page' : pages.size ? `on ${plural(pages.size, 'page')}` : 'on no page yet';
-  const titles = [...pages].map((id) => st.pages[id]?.title ?? 'a page');
-  return { placements, appears, pages: pages.size, titles, everyPage, text: placements ? `${plural(placements, 'placement')}${times} ${where}` : 'Not placed anywhere yet' };
+  const count = pages.size + routes.size;
+  const where = everyPage ? 'shown on every page' : count ? `on ${plural(count, 'page')}` : 'on no page yet';
+  const titles = [...[...pages].map((id) => st.pages[id]?.title ?? 'a page'), ...layouts.values()];
+  return { placements, appears, pages: count, titles, everyPage, text: placements ? `${plural(placements, 'placement')}${times} ${where}` : 'Not placed anywhere yet' };
 }
 
 /**
