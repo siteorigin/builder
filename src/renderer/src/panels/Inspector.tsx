@@ -47,7 +47,7 @@ import {
   ClipboardCopy
 } from 'lucide-react';
 import type { CopyOnlyGrant } from '@shared/api';
-import type { ComponentDefinition, DividerNode, ElementNode, ElementRef, GraphNode, ImageValue, NodeTree, InstanceNode, LinkValue, ListItem, ListProp, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles, ScalarPropSchema, StyleScope, StyleState, StyleValue, TextNode } from '@shared/types';
+import type { ComponentDefinition, DividerNode, ElementNode, ElementRef, GraphNode, ImageNode, ImageValue, NodeTree, InstanceNode, LinkValue, ListItem, ListProp, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles, ScalarPropSchema, StyleScope, StyleState, StyleValue, TextNode } from '@shared/types';
 import { DIVIDER_ICON, DIVIDER_SHAPES, isBinding, isCollectionLoop, isEntryBinding, isEntryListLoop, isRowLoop, isStateRef, parseStyleScopeKey, styleScopeKey } from '@shared/types';
 import { followNote } from '@shared/site-name';
 import { contentHiddenProps } from '@shared/hidden-fields';
