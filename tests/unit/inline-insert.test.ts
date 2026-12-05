@@ -503,7 +503,7 @@ describe('what each Add button offers', () => {
     expect(items.some((it) => it.kind === 'section')).toBe(false);
     // The blocks (#664), in a group of their own between the basic elements and the project's components.
     const blocks = items.filter((it) => it.kind === 'block');
-    expect(blocks.map((it) => it.spec.componentId)).toEqual(['block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.signup', 'block.video', 'block.audio', 'block.map', 'block.embed', 'shop.collection-filters', 'shop.product-gallery', 'shop.variant-selector', 'shop.price', 'shop.purchase']);
+    expect(blocks.map((it) => it.spec.componentId)).toEqual(['block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.table', 'block.signup', 'block.video', 'block.audio', 'block.map', 'block.embed', 'shop.collection-filters', 'shop.product-gallery', 'shop.variant-selector', 'shop.price', 'shop.purchase']);
     expect(new Set(blocks.map((it) => it.group))).toEqual(new Set(['Blocks']));
     expect(items.findIndex((it) => it.kind === 'block')).toBeGreaterThan(items.findLastIndex((it) => it.kind === 'element'));
     expect(items.findIndex((it) => it.kind === 'component')).toBeGreaterThan(items.findLastIndex((it) => it.kind === 'block'));
