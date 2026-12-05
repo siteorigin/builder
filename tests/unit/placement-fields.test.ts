@@ -292,3 +292,43 @@ describe('anchors, entrances and form tools in upsert_page_with_sections (#2052)
     }
   });
 });
+
+describe('a heading’s word reveal in the selection tool (#3495)', () => {
+  /** A blank site with a heading and a paragraph in a layout section on Home. */
+  function withTexts() {
+    let s = createStarterState('blank', 'Blank', false);
+    s = applyOperations(s, [{ type: 'node.insert', owner: home(s), componentId: 'layout.section' }]).state;
+    const sec = s.pages[s.site.homePageId].nodes[s.pages[s.site.homePageId].rootIds[0]] as InstanceNode;
+    s = applyOperations(s, [
+      { type: 'node.insert', owner: home(s), parentId: sec.id, slot: 'content', primitive: 'heading', text: 'Homes built around you' },
+      { type: 'node.insert', owner: home(s), parentId: sec.id, slot: 'content', primitive: 'paragraph', text: 'A calm studio.' }
+    ]).state;
+    const [heading, paragraph] = (s.pages[s.site.homePageId].nodes[sec.id] as InstanceNode).slots!.content.slice(-2);
+    return { s, heading, paragraph };
+  }
+
+  it('offers a selected heading words, sets and clears it, and refuses a box entrance there', async () => {
+    const { s, heading } = withTexts();
+    const target = { owner: home(s), nodeId: heading };
+    expect(params(s, target).appear).toMatchObject({ enum: ['', 'words'] });
+    const { host, state } = hostFor(s, { kind: 'selection', owner: home(s), nodeId: heading, label: 'the heading' }, target);
+    expect((await executeTool('update_selected_props', JSON.stringify({ appear: 'words' }), host, 'c1')).ok).toBe(true);
+    expect((state().pages[s.site.homePageId].nodes[heading] as TextNode).appear).toBe('words');
+    // The agent's own view of the page shows it.
+    expect(compactNode(state(), state().pages[s.site.homePageId], heading)).toMatchObject({ kind: 'text', appear: 'words' });
+    const lift = await executeTool('update_selected_props', JSON.stringify({ appear: 'lift' }), host, 'c2');
+    expect(lift.ok).toBe(false);
+    expect(fieldsOf(lift)).toEqual(['appear']);
+    expect((await executeTool('update_selected_props', JSON.stringify({ appear: '' }), host, 'c3')).ok).toBe(true);
+    expect(Object.hasOwn(state().pages[s.site.homePageId].nodes[heading], 'appear')).toBe(false);
+  });
+
+  it('offers body text no entrance', async () => {
+    const { s, paragraph } = withTexts();
+    const target = { owner: home(s), nodeId: paragraph };
+    expect(params(s, target)).not.toHaveProperty('appear');
+    const { host } = hostFor(s, { kind: 'selection', owner: home(s), nodeId: paragraph, label: 'the paragraph' }, target);
+    const out = await executeTool('update_selected_props', JSON.stringify({ appear: 'words' }), host, 'c1');
+    expect(out.ok).toBe(false);
+  });
+});

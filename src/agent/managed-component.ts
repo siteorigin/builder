@@ -12,7 +12,7 @@ import { z } from 'zod';
 import type { EditOperation, Op } from '@shared/ops';
 import type { ComponentDefinition, LinkValue, PropSchema, ProjectState, TokenGroup, UiStateSchema } from '@shared/types';
 import { linkRels, withRels } from '@shared/link-rel';
-import { APPEAR_PRESETS, IMAGE_APPEAR_PRESETS, COMPONENT_CATEGORIES, DIVIDER_SHAPES, ELEMENT_ACTIONS, OVERLAY_MODES, SLOT_PRIMITIVES, STYLE_SCOPES, STYLE_STATES } from '@shared/types';
+import { APPEAR_PRESETS, IMAGE_APPEAR_PRESETS, TEXT_APPEAR_PRESETS, COMPONENT_CATEGORIES, DIVIDER_SHAPES, ELEMENT_ACTIONS, OVERLAY_MODES, SLOT_PRIMITIVES, STYLE_SCOPES, STYLE_STATES } from '@shared/types';
 import { TABLE_LIMITS } from '@engine/table';
 import { MAX_CHOICES } from '@engine/values';
 import { CONTAINER_SCOPE_HELP, STYLE_PROP_MAP } from '@shared/styles';
@@ -106,6 +106,7 @@ const APPEAR = z
   .optional()
   .describe('How it enters when first scrolled into view. "none": turned off, whatever a design or the site\'s motion style would give it.');
 const IMAGE_APPEAR = z.enum(IMAGE_APPEAR_PRESETS as unknown as [string, ...string[]]).optional().describe('"settle": the image fades in while easing from slightly larger to its size inside its frame, the first time it scrolls into view. For photos and galleries; leave it out for logos and icons.');
+const TEXT_APPEAR = z.enum(TEXT_APPEAR_PRESETS as unknown as [string, ...string[]]).optional().describe('A plain-text heading (h1 to h6) only: its words rise in one after another as it first scrolls into view. Never body text.');
 
 const NODE = z.discriminatedUnion('kind', [
   z
@@ -140,6 +141,7 @@ const NODE = z.discriminatedUnion('kind', [
       text: bindable(z.union([z.string(), z.array(z.string())])),
       rich: z.boolean().optional().describe('Rich text (paragraphs, lists, links), bound to a richtext property.'),
       datetime: bindable(z.string()).optional().describe('A YYYY-MM-DD date the text states, rendered as a <time>.'),
+      appear: TEXT_APPEAR,
       styles: STYLES,
       ...CONDITIONS
     })

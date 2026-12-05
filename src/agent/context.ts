@@ -790,6 +790,7 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
       base.kind = 'text';
       base.tag = n.tag;
       base.text = isBinding(n.text) ? n.text : summarizeValue(n.text, state.pages);
+      if (n.appear) base.appear = n.appear;
       if (n.styles) base.styles = n.styles;
       break;
     case 'image':

@@ -282,6 +282,26 @@ export type ImageAppearPreset = 'settle';
 export const IMAGE_APPEAR_PRESETS: ImageAppearPreset[] = ['settle'];
 export const isImageAppearPreset = (v: unknown): v is ImageAppearPreset => typeof v === 'string' && (IMAGE_APPEAR_PRESETS as string[]).includes(v);
 
+/**
+ * How a plain-text heading enters the first time it scrolls into view (`TextNode.appear`): `words` brings its words in
+ * one after another, rising and fading, once. Only headings take one, never body text; the site shows the heading
+ * whole (fading in as one) whenever it cannot split it without changing how it wraps or reads.
+ */
+export type TextAppear = 'words';
+export const TEXT_APPEAR_PRESETS: TextAppear[] = ['words'];
+export const isTextAppearPreset = (v: unknown): v is TextAppear => typeof v === 'string' && (TEXT_APPEAR_PRESETS as string[]).includes(v);
+/** Any entrance, on a section or container (`AppearPreset`) or on a heading (`TextAppear`). */
+export type EntranceEffect = AppearPreset | TextAppear;
+export const HEADING_TAGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const;
+export const isHeadingTag = (v: unknown): boolean => typeof v === 'string' && (HEADING_TAGS as readonly string[]).includes(v);
+/**
+ * Whether a text node asks to reveal its words: plain text whose tag is a heading, or a choice of tags (which the
+ * engine accepts only while every option is a heading, see engine/tree `wordsCapable`).
+ */
+export function revealsWords(node: { kind?: unknown; rich?: unknown; appear?: unknown; tag?: unknown }): boolean {
+  return node.kind === 'text' && node.rich !== true && isTextAppearPreset(node.appear) && (isHeadingTag(node.tag) || isBinding(node.tag));
+}
+
 // ---------------------------------------------------------------------------
 // Property schema
 // ---------------------------------------------------------------------------
@@ -670,6 +690,8 @@ export interface TextNode extends NodeBase {
   /** For rich text nodes the value is structured blocks. */
   text: Bindable<string | RichText>;
   rich?: boolean;
+  /** A plain-text heading's entrance (see `TextAppear`). Absent: it is simply there. */
+  appear?: TextAppear;
   /**
    * Plain text only: the date (YYYY-MM-DD) the text states. The text then renders inside a `<time>` element with
    * this as its machine-readable `datetime`, while it is set.

@@ -1,5 +1,5 @@
-import type { AppearPreset, ComponentDefinition, ElementNode, GraphNode, InstanceNode, NodeTree, OwnerRef, PageDoc, ProjectState } from '@shared/types';
-import { repeatProp, STYLE_SCOPES, isAppearPreset, isBinding, slotFallback } from '@shared/types';
+import type { ComponentDefinition, EntranceEffect, ElementNode, GraphNode, InstanceNode, NodeTree, OwnerRef, PageDoc, ProjectState } from '@shared/types';
+import { repeatProp, STYLE_SCOPES, isAppearPreset, isBinding, revealsWords, slotFallback } from '@shared/types';
 import { pageParents } from '@shared/page-tree';
 import { collectionLanguage, isHomeVersion, pageLanguage, siteLanguage } from '@shared/languages';
 import { hasArchivePages, hasDetailPages, isDraftEntry } from '@shared/collections';
@@ -852,20 +852,22 @@ export function entranceCapable(state: ProjectState, def: ComponentDefinition | 
 
 /**
  * What a design chooses for its root's entrance (`appear`), which a placement shows unless it chooses its own: the root
- * container's choice, or, for a root that places another design, that placement's choice or else its design's. `none`
- * is a choice too: the design asks for no entrance, so the site's motion style passes it by (engine/entrance.ts).
- * Undefined: the design chooses nothing (a value the editor does not know is none, as the site ignores it).
+ * container's choice, a root heading's word reveal, or, for a root that places another design, that placement's
+ * choice or else its design's. `none` is a choice too: the design asks for no entrance, so the site's motion style
+ * passes it by (engine/entrance.ts). Undefined: the design chooses nothing (a value the editor does not know is none,
+ * as the site ignores it).
  */
-export function designEntrance(state: ProjectState, def: ComponentDefinition | undefined, depth = 0): AppearPreset | 'none' | undefined {
+export function designEntrance(state: ProjectState, def: ComponentDefinition | undefined, depth = 0): EntranceEffect | 'none' | undefined {
   if (!def || def.kind !== 'managed' || !def.tree || depth > 10) return undefined;
   const root = def.tree.nodes[def.tree.rootIds[0]];
+  if (root?.kind === 'text') return revealsWords(root) ? root.appear : undefined;
   if (root?.kind !== 'element' && root?.kind !== 'instance') return undefined;
   if (root.appear === 'none' || isAppearPreset(root.appear)) return root.appear;
   return root.kind === 'instance' ? designEntrance(state, state.components[root.definitionId], depth + 1) : undefined;
 }
 
 /** The entrance a design gives its root (see designEntrance), or none: what its placements show unless they choose their own. */
-export function designAppear(state: ProjectState, def: ComponentDefinition | undefined): AppearPreset | undefined {
+export function designAppear(state: ProjectState, def: ComponentDefinition | undefined): EntranceEffect | undefined {
   const chosen = designEntrance(state, def);
   return chosen === 'none' ? undefined : chosen;
 }

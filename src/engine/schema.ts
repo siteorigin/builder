@@ -1,8 +1,8 @@
 /**
  * Property schema validation for component definitions, and where a managed definition binds its properties.
  */
-import type { AssetRecord, BindingRef, ComponentDefinition, Comparison, GraphNode, ListFeed, ListProp, NodeTree, PageTeaser, ProjectState, PropSchema, RepeatFilter, ScalarPropSchema, ShopifyBindingProp, StateRef, TokenGroup, UiStateSchema } from '@shared/types';
-import { repeatProp, DIVIDER_SHAPES, ELEMENT_ACTIONS, ELEMENT_TAGS, ICON_POSITIONS, LIST_FEEDS, OVERLAY_MODES, RICH_CODE_FORMS, STATE_ACTION_OPS, TEXT_TAGS, UI_STATE_TYPES, conditionRef, isBinding, isBindingRef, isComparison, isStateRef, sameValueType } from '@shared/types';
+import type { AssetRecord, BindingRef, ComponentDefinition, Comparison, GraphNode, TextNode, ListFeed, ListProp, NodeTree, PageTeaser, ProjectState, PropSchema, RepeatFilter, ScalarPropSchema, ShopifyBindingProp, StateRef, TokenGroup, UiStateSchema } from '@shared/types';
+import { repeatProp, DIVIDER_SHAPES, ELEMENT_ACTIONS, ELEMENT_TAGS, ICON_POSITIONS, LIST_FEEDS, OVERLAY_MODES, RICH_CODE_FORMS, STATE_ACTION_OPS, TEXT_TAGS, UI_STATE_TYPES, conditionRef, isBinding, isBindingRef, isHeadingTag, isComparison, isStateRef, sameValueType } from '@shared/types';
 import { feedRowFields } from '@shared/entry-feed';
 import { PAGE_TEASER_TYPES, PAGE_TEASER_VALUES, type PageTeaserValue } from '@shared/page-teasers';
 import { axesOf } from '@shared/variants';
@@ -662,6 +662,19 @@ export function boundSchema(def: ComponentDefinition, nodeId: string, b: Binding
   if (!('$item' in b)) return undefined;
   const list = enclosingList(def, nodeId);
   return list && Object.hasOwn(list.fields, b.$item) ? list.fields[b.$item] : undefined;
+}
+
+/**
+ * Whether a text node can reveal its words (`appear: 'words'`): plain text whose tag is a heading, or, in a design
+ * (`def`), a choice of tags every one of which is a heading, so whichever tag a placement picks still is one.
+ */
+export function wordsCapable(def: ComponentDefinition | undefined, node: TextNode): boolean {
+  if (node.rich) return false;
+  if (!isBinding(node.tag)) return isHeadingTag(node.tag);
+  const schema = def && isBindingRef(node.tag) ? boundSchema(def, node.id, node.tag) : undefined;
+  if (schema?.type !== 'enum') return false;
+  const tags = schema.options.map((o) => o.value).filter((o) => TEXT_TAG_SET.has(o));
+  return tags.length > 0 && tags.every(isHeadingTag);
 }
 
 // ---------------------------------------------------------------------------

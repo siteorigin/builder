@@ -119,6 +119,8 @@ export function detachInstance(state: ProjectState, op: Op<'component.detachInst
   const appear = inst.appear === 'none' || isAppearPreset(inst.appear) ? inst.appear : undefined;
   if (appear && top.kind === 'element') top.appear = appear;
   else if (appear && top.kind === 'instance' && entranceCapable(state, own(state.components, top.definitionId))) top.appear = appear;
+  // A heading's own reveal gave way to the placement's choice (none, or a box entrance a heading cannot keep).
+  else if (appear && top.kind === 'text') delete top.appear;
   // Named as the placement was in Layers: its own name, or the component's.
   top.name = inst.name ?? def.name;
   for (const n of added) tree.nodes[n.id] = n;

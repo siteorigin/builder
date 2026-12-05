@@ -13,7 +13,7 @@
  * the website (a tab that never opens, a form that never sends), never in the editor, so it is never guessed at.
  */
 import type { ComponentDefinition, InstanceNode, NodeTree, PageDoc, ProjectState } from '@shared/types';
-import { isAppearPreset, isBinding, isImageAppearPreset, slotFallback } from '@shared/types';
+import { isAppearPreset, isBinding, isImageAppearPreset, revealsWords, slotFallback } from '@shared/types';
 import { entranceCapable } from '@engine/tree';
 import { codeAxisProps, selectedVariants } from '@shared/variants';
 import { showsPart, type ShellPart } from '@shared/page-shell';
@@ -357,10 +357,13 @@ class Checker {
           if (isAppearPreset(n.appear) && id !== rootId) return no('appear');
           return all(n.children, at);
         }
+        case 'text':
+          // A heading's words come in as it scrolls into view, which the site's script watches for, unless it is the
+          // design's root and its placement turned its entrance off.
+          return revealsWords(n) && id !== rootId ? no('appear') : null;
         case 'image':
           // Its entrance runs in the site's script.
           return isImageAppearPreset(n.appear) ? no('appear') : null;
-        case 'text':
         case 'icon':
         case 'divider':
           return null;

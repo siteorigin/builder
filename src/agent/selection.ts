@@ -314,7 +314,7 @@ export function selectionTools(state: ProjectState, target: SelectionTarget | nu
   const variants = r.def && !reach ? [...new Set(variantOptions(r.def).map((o) => o.id))] : [];
   const byAxis = r.def && !reach ? variantsJsonSchema(r.def, true) : null;
   // The anchor, entrance and form tool are the whole placement's (or element's), so a selected part never offers them.
-  const own = reach ? {} : placementFieldsSchema(placementFields(state, r.def, r.node));
+  const own = reach ? {} : placementFieldsSchema(placementFields(state, r.def, r.node), r.node);
   if (Object.keys(shown).length || variants.length || Object.keys(own).length)
     tools.push({
       name: 'update_selected_props',
@@ -495,7 +495,7 @@ export async function runSelectionTool(name: keyof typeof SELECTION_ARGS, args: 
     // A selected part shows none of them: they change the whole placement.
     const fields = placementFields(state, r.def, r.node);
     if (selectedPartReach(r, target)) for (const f of fields.keys()) fields.set(f, `belongs to the whole ${r.def?.name ?? 'section'}, not the selected part`);
-    const own = placementOps(owner, nodeId, a, fields, '', issues);
+    const own = placementOps(owner, nodeId, a, fields, '', issues, r.node);
     if (issues.length) return fieldError(issues, note);
     const ops: EditOperation[] = Object.entries(props).map(([prop, value]) =>
       r.node.kind === 'instance' ? { type: 'instance.setProp', owner, nodeId, prop, value } : { type: 'node.setContent', owner, nodeId, field: prop as ContentField, value }
