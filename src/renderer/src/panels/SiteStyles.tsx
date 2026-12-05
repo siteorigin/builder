@@ -31,6 +31,7 @@ import { useDeviceDark } from '../lib/appearance';
 import { usePanelHidden, useShownValue } from '../lib/hideable';
 import { CustomTokens } from './CustomTokens';
 import { FontSelect, familyName } from './FontSelect';
+import { SiteMotionControls } from './SiteMotion';
 import { usePreviewStack } from '../lib/editor-fonts';
 import { BrandContrast, ContrastDetail, ContrastFlags, buildContrastModel, shadeFor, useContrastStatus } from './ContrastNotes';
 import { evaluatePairs, type ContrastPair, type ForegroundSuggestion } from '@shared/contrast';
@@ -100,6 +101,7 @@ const JUMPS = [
   { id: 'tok-text', label: 'Text' },
   { id: 'tok-buttons', label: 'Buttons' },
   { id: 'tok-layout', label: 'Layout' },
+  { id: 'tok-motion', label: 'Motion' },
   { id: 'tok-custom', label: 'Yours' }
 ];
 /** The jump links for a theme: Buttons only when it declares a button style, as its section shows only then. */
@@ -2090,6 +2092,10 @@ export function SiteStyles() {
             </div>
           );
         })}
+      </Section>
+
+      <Section title="Motion" id="tok-motion">
+        <SiteMotionControls state={st} />
       </Section>
 
       <Section title="Your styles" id="tok-custom" defaultOpen={st.tokens.custom.length > 0} scope={st.tokens.custom.length ? plural(st.tokens.custom.length, 'style', 'styles') : undefined}>
