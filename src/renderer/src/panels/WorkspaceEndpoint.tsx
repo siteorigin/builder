@@ -3,7 +3,7 @@
  * endpoints panel's request tester and environment variables as tabs over the page preview, so an endpoint is tested
  * and its variables set without leaving the code. The page preview stays in the pane as the third tab.
  */
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { endpointMethods, endpointRoute } from '@shared/endpoints';
 import { api, useStore } from '../store';
 import { EndpointTester, EndpointVariables } from './EndpointTools';
@@ -27,7 +27,8 @@ const TABS: Array<{ value: EndpointTab; label: string }> = [
  * `text`: the endpoint's code as the editor last read or saved it (null until read), the tester's Method following the
  * handlers it exports.
  */
-export function WorkspaceEndpointTools({ opening, file, text, tab, onTab }: { opening: string; file: string; text: string | null; tab: EndpointTab; onTab: (tab: EndpointTab) => void }) {
+/** `aside`: said at the end of the tabs' row (which version of the file the tools run). */
+export function WorkspaceEndpointTools({ opening, file, text, tab, onTab, aside }: { opening: string; file: string; text: string | null; tab: EndpointTab; onTab: (tab: EndpointTab) => void; aside?: ReactNode }) {
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
   const previewReady = useStore((s) => s.runtime.state === 'ready');
   const methods = useMemo(() => (text === null ? NO_METHODS : endpointMethods(text)), [text]);
@@ -50,18 +51,21 @@ export function WorkspaceEndpointTools({ opening, file, text, tab, onTab }: { op
   };
   return (
     <>
-      <div ref={bar} className="tabs cw-side-tabs" role="tablist" aria-label="Endpoint tools" onKeyDown={move}>
-        {TABS.map((t) => (
-          <button key={t.value} id={`${idBase}-tab-${t.value}`} type="button" role="tab" className="tab" aria-selected={tab === t.value} aria-controls={`${idBase}-panel-${t.value}`} tabIndex={tab === t.value ? 0 : -1} onClick={() => choose(t.value)}>
-            {t.label}
-          </button>
-        ))}
+      <div className="cw-side-head">
+        <div ref={bar} className="tabs cw-side-tabs" role="tablist" aria-label="Endpoint tools" onKeyDown={move}>
+          {TABS.map((t) => (
+            <button key={t.value} id={`${idBase}-tab-${t.value}`} type="button" role="tab" className="tab" aria-selected={tab === t.value} aria-controls={`${idBase}-panel-${t.value}`} tabIndex={tab === t.value ? 0 : -1} onClick={() => choose(t.value)}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+        {aside}
       </div>
       {/* Both kept while hidden, so what is typed and the last answer are still there on coming back to them. */}
-      <div role="tabpanel" id={`${idBase}-panel-request`} aria-labelledby={`${idBase}-tab-request`} className="cw-side-panel" tabIndex={0} hidden={tab !== 'request'}>
+      <div role="tabpanel" id={`${idBase}-panel-request`} aria-labelledby={`${idBase}-tab-request`} className="cw-side-panel" hidden={tab !== 'request'}>
         <EndpointTester key={opening} opening={opening} route={endpointRoute(file)} target={file} methods={methods} previewReady={previewReady} />
       </div>
-      <div role="tabpanel" id={`${idBase}-panel-variables`} aria-labelledby={`${idBase}-tab-variables`} className="cw-side-panel" tabIndex={0} hidden={tab !== 'variables'}>
+      <div role="tabpanel" id={`${idBase}-panel-variables`} aria-labelledby={`${idBase}-tab-variables`} className="cw-side-panel" hidden={tab !== 'variables'}>
         <EndpointVariables key={opening} opening={opening} readOnly={readOnly} publishLink={false} readAgain={varsShown} />
       </div>
     </>

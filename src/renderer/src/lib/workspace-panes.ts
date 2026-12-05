@@ -4,14 +4,17 @@
 
 /** The side panes the workspace can show beside the editor. */
 export type SidePane = 'files' | 'preview';
-/** The least room the editor keeps beside the side panes, and the gap between panes (CodeWorkspace.css). */
-const EDITOR_ROOM = 360;
+/**
+ * The least room the editor keeps beside the side panes, about 64 columns of code past its gutter, and the gap between
+ * panes (CodeWorkspace.css).
+ */
+const EDITOR_ROOM = 520;
 const GAP = 12;
 /** The side panes' widths in a row `row` wide, as CodeWorkspace.css draws them (narrower in a row up to 1000px). */
 const sideWidth = (pane: SidePane, row: number) => {
   const narrow = row <= 1000;
-  if (pane === 'files') return narrow ? 190 : 228;
-  return narrow ? Math.min(420, Math.max(260, row * 0.36)) : Math.min(560, Math.max(320, row * 0.34));
+  if (pane === 'files') return narrow ? 190 : 208;
+  return narrow ? Math.min(420, Math.max(260, row * 0.36)) : Math.min(480, Math.max(300, row * 0.3));
 };
 
 /**

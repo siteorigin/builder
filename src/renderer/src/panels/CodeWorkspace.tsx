@@ -10,9 +10,9 @@
  * New files of the project's own are made from the file list, and the open one renamed or moved to the Trash (#1873).
  */
 import './CodeWorkspace.css';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type MutableRefObject, type ReactElement } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type FormEvent, type KeyboardEvent, type MutableRefObject, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
-import { CircleAlert, Code, ExternalLink, FilePlus, FolderOpen, PanelBottom, PanelLeft, PanelRight, RefreshCw } from 'lucide-react';
+import { CircleAlert, Code, ExternalLink, FileCode, FilePlus, FolderOpen, PanelBottom, PanelLeft, PanelRight, Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import type { CodeFileChange, CodeFileEntry, CodeFileList, CodeFileRead, EditorOpenResult, EditorTarget } from '@shared/code-workspace';
 import { codeLanguage, codePathProblem } from '@shared/code-workspace';
 import { isEndpointFile } from '@shared/endpoints';
@@ -22,10 +22,11 @@ import { Modal, Spinner } from '../components/ui';
 import { CodeEditor, type CodeEditorHandle } from '../components/CodeEditor';
 import { CodeBadge, CodeTitle, ComponentSourceEditor, SAVE_KEYS, SourceLoading, useFocusKeeper, useSaveKey, type EditorFrame, type LeaveGuard } from './SourceModal';
 import { WorkspacePreview, type PreviewIssue } from './WorkspacePreview';
-import { WorkspaceChecks } from './WorkspaceChecks';
+import { WorkspaceChecks, type ChecksStatus, type ChecksTab } from './WorkspaceChecks';
 import { ENDPOINT_TABS_ID, WorkspaceEndpointTools, type EndpointTab } from './WorkspaceEndpoint';
 import { fitPanes, type SidePane } from '../lib/workspace-panes';
 import { Tooltip } from '../components/Tooltip';
+import { shortcutLabel } from '../lib/shortcut-keys';
 
 /** What the workspace has open: a code component, one of the project's own files, or nothing yet. */
 export type WorkspaceFile = { kind: 'component'; definitionId: string } | { kind: 'file'; path: string };
@@ -82,10 +83,34 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
   // stays as one endpoint after another is opened.
   const endpoint = dev && opening && open?.kind === 'file' && isEndpointFile(open.path) ? open.path : null;
   const [endpointTab, setEndpointTab] = useState<EndpointTab>('request');
+  // A preview problem said aloud once, when the preview's own alert cannot be: an endpoint's tool is in front of it.
+  const [previewSaid, setPreviewSaid] = useState('');
   // The open file's text as last read from disk or saved to it, for the tester's handlers: what the editor itself holds.
   const [fileText, setFileText] = useState<{ path: string; text: string } | null>(null);
   const endpointText = endpoint && fileText?.path === endpoint ? fileText.text : null;
   const [issues, setIssues] = useState<PreviewIssue[]>([]);
+  const heardIssues = useRef(0);
+  useEffect(() => {
+    const latest = issues[issues.length - 1];
+    if (issues.length > heardIssues.current && latest && endpoint && endpointTab !== 'page') {
+      setPreviewSaid(`Preview: ${latest.kind === 'load' ? latest.message : `the page threw: ${latest.message}`}`);
+    }
+    heardIssues.current = issues.length;
+  }, [issues]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The checks' tab, which the preview can ask for (its log), and what failed in them, said on their toggle while they
+  // are put away.
+  const [checksTab, setChecksTab] = useState<ChecksTab>('svelte');
+  const [checks, setChecks] = useState<ChecksStatus>({ failing: 0, text: '', announce: '' });
+  // Whether the open file's code has edits not saved yet, and whether a newer version of it is on disk under them: the
+  // preview, which runs the file on disk, says which version it shows.
+  const [codeDirty, setCodeDirty] = useState(false);
+  const [diskNewer, setDiskNewer] = useState(false);
+  // When a save last landed: a check that ran before it says so.
+  const [savedAt, setSavedAt] = useState(0);
+  // Where the page preview is, kept while the pane is put away and brought back.
+  const previewAt = useRef<string | null>(null);
+  // A line to go to in the open file (a check's problem), asked for again with each new `at`.
+  const [reveal, setReveal] = useState<{ file: WorkspaceFile; line: number; at: number } | null>(null);
   // The defaults the open component's Properties tab has edited and not saved yet, which its preview shows (#3152).
   const [draftDefaults, setDraftDefaults] = useState<{ definitionId: string; defaults: Record<string, unknown> } | null>(null);
   const leave: LeaveGuard = useRef(null);
@@ -152,17 +177,20 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
     if (r.warning) toast(r.warning, 'error');
     if (asked === form.current && useStore.getState().snapshot?.workspaceKey === opening) {
       showForm(false);
-      choose({ kind: 'file', path: r.path ?? path });
+      // Opened in its editor, which takes focus, ready to write in.
+      choose({ kind: 'file', path: r.path ?? path }, 1);
     }
     return null;
   };
 
-  /** Open `next`, once the open editor has let go of its file (asking about unsaved work first). */
-  const choose = (next: WorkspaceFile) => {
-    if (sameFile(open, next)) return;
+  /** Open `next`, once the open editor has let go of its file (asking about unsaved work first), at `line` if given. */
+  const choose = (next: WorkspaceFile, line?: number) => {
+    const goTo = () => line && setReveal({ file: next, line, at: Date.now() });
+    if (sameFile(open, next)) return void goTo();
     const go = () => {
       setOpen(next);
       setIssues([]);
+      goTo();
     };
     if (leave.current) leave.current(go);
     else go();
@@ -186,11 +214,20 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
     setWant((w) => ({ ...w, [pane]: on }));
     if (pane !== 'checks') setAsked((a) => (on ? pane : a === pane ? null : a));
   };
+  /** Show the checks at the preview's log: where a page that threw, or an address that did not load, says why. */
+  const showLog = () => {
+    setWant((w) => ({ ...w, checks: true }));
+    setChecksTab('log');
+    // Focus goes with the request, to the log's tab.
+    requestAnimationFrame(() => document.getElementById('cw-checks-tab-log')?.focus());
+  };
+  const toolbar = useRef<HTMLDivElement>(null);
+  const toolbarKeys = useRoving(toolbar, 'button', 'horizontal');
   const actions = (
-    <div className="cw-actions" role="toolbar" aria-label="Code workspace">
+    <div className="cw-actions" role="toolbar" aria-label="Code workspace" ref={toolbar} {...toolbarKeys}>
       <PaneToggle on={panes.files} onClick={() => toggle('files')} label="Files" icon={<PanelLeft />} />
-      <PaneToggle on={panes.preview} onClick={() => toggle('preview')} label="Preview" icon={<PanelRight />} />
-      <PaneToggle on={panes.checks} onClick={() => toggle('checks')} label="Checks" icon={<PanelBottom />} />
+      <PaneToggle on={panes.preview} onClick={() => toggle('preview')} label={endpoint ? 'Preview and endpoint tools' : 'Preview'} icon={<PanelRight />} />
+      <PaneToggle on={panes.checks} onClick={() => toggle('checks')} label="Checks" icon={<PanelBottom />} alert={checks.failing ? checks.text : null} />
       <span className="cw-actions-sep" aria-hidden="true" />
       <Tooltip state={`Opens this file in ${editorName ?? 'your code editor'}`}>
         <button type="button" className="btn btn-sm btn-ghost" disabled={!openTarget || !!projectReadOnly} onClick={() => openTarget && void hand(openTarget)}>
@@ -218,22 +255,56 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
 
   const saved = () => {
     setSaves((n) => n + 1);
+    setSavedAt(Date.now());
+    // What the page threw was about the code before the save; the preview reports again as it reloads.
+    setIssues([]);
     // A save may make or end a file the app writes (a page's route): the list is read again.
     if (dev) void refresh();
   };
+  /** A newer version of the open file arrived on disk: the checks' runs from before it are out of date too. */
+  const newer = (is: boolean) => {
+    setDiskNewer(is);
+    if (is) setSavedAt(Date.now());
+  };
   /** The open file now goes by `path` (renamed), or by none (moved to the Trash): the editor has nothing unsaved. */
   const moved = (path: string | null, warning?: string) => {
+    setCodeDirty(false);
+    setDiskNewer(false);
     setOpen(path ? { kind: 'file', path } : null);
     setIssues([]);
     saved();
+    // Focus follows the file: into its editor under its new name, or, moved to the Trash, back to the list as it
+    // reads once the file has left it (else to New file, else the footer).
+    if (path) setReveal({ file: { kind: 'file', path }, line: 1, at: Date.now() });
+    else
+      void refresh().then(() =>
+        requestAnimationFrame(() =>
+          (document.querySelector<HTMLElement>('.cw-files .cw-file[tabindex="0"]') ?? document.querySelector<HTMLElement>('.cw-files-head [aria-label="New file"]') ?? document.querySelector<HTMLElement>('.modal-foot .btn'))?.focus()
+        )
+      );
     if (warning) toast(warning, 'error');
   };
   let editor: ReactElement;
+  // Which version the preview (and an endpoint's tester) runs, when it is not the one on screen.
+  const staleLabel = !open ? null : diskNewer ? 'Newer version on disk' : codeDirty ? 'Last saved version' : null;
+  const revealHere = reveal && sameFile(reveal.file, open) ? { line: reveal.line, at: reveal.at } : null;
+  const canNew = !projectReadOnly && !!files?.ok && !files.readOnly;
   if (open?.kind === 'component') {
     const definitionId = open.definitionId;
-    editor = <ComponentSourceEditor key={definitionId} definitionId={definitionId} frame={frame} leave={leave} onSaved={saved} onDraftDefaults={(defaults) => setDraftDefaults(Object.keys(defaults).length ? { definitionId, defaults } : (d) => (d?.definitionId === definitionId ? null : d))} />;
+    editor = (
+      <ComponentSourceEditor
+        key={definitionId}
+        definitionId={definitionId}
+        frame={frame}
+        leave={leave}
+        onSaved={saved}
+        onCodeDirty={setCodeDirty}
+        reveal={revealHere}
+        onDraftDefaults={(defaults) => setDraftDefaults(Object.keys(defaults).length ? { definitionId, defaults } : (d) => (d?.definitionId === definitionId ? null : d))}
+      />
+    );
   }
-  else if (open?.kind === 'file' && opening && dev) editor = <ProjectFileEditor key={open.path} opening={opening} path={open.path} frame={frame} leave={leave} onSaved={saved} onMoved={moved} onFile={setFileText} />;
+  else if (open?.kind === 'file' && opening && dev) editor = <ProjectFileEditor key={open.path} opening={opening} path={open.path} frame={frame} leave={leave} onSaved={saved} onMoved={moved} onFile={setFileText} onDirty={setCodeDirty} onNewer={newer} onChanged={() => setSavedAt(Date.now())} reveal={revealHere} />;
   else {
     leave.current = null;
     editor = frame({
@@ -243,15 +314,61 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
       onClose: () => setState({ modal: null }),
       footer: (
         <>
-          <span className="code-foot-note grow">
-            <span>{dev ? 'Choose a code component or one of your project’s files to edit it.' : 'The code workspace needs Developer mode. Turn it on in App settings.'}</span>
-          </span>
+          <span className="code-foot-note grow">{!dev && <span>The code workspace needs Developer mode. Turn it on in App settings.</span>}</span>
           <button className="btn" onClick={() => setState({ modal: null })}>
             Close
           </button>
         </>
       ),
-      body: (
+      body: dev ? (
+        <div className="code-dialog cw-empty">
+          <div className="cw-empty-inner">
+            <p className="cw-empty-title">Nothing is open yet.</p>
+            <p className="cw-empty-text">Choose a code component or one of your project’s files to edit it here. Project files save straight to disk; code components save with the project.</p>
+            {!panes.files && (
+              <div className="cw-empty-actions">
+                {!panes.files && (
+                  <button type="button" className="btn btn-sm" onClick={() => toggle('files')}>
+                    <PanelLeft aria-hidden="true" /> Show files
+                  </button>
+                )}
+                {canNew && !creating && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      if (!panes.files) toggle('files');
+                      showForm(true);
+                    }}
+                  >
+                    <FilePlus aria-hidden="true" /> New file
+                  </button>
+                )}
+              </div>
+            )}
+            <dl className="cw-empty-keys">
+              <div>
+                <dt>
+                  <kbd className="kbd">↑</kbd> <kbd className="kbd">↓</kbd> then <kbd className="kbd">Enter</kbd>
+                </dt>
+                <dd>Opens a file from the list</dd>
+              </div>
+              <div>
+                <dt>
+                  <kbd className="kbd">{shortcutLabel('⌘S', api.platform)}</kbd>
+                </dt>
+                <dd>Saves the open file</dd>
+              </div>
+              <div>
+                <dt>
+                  <kbd className="kbd">Esc</kbd> then <kbd className="kbd">Tab</kbd>
+                </dt>
+                <dd>Leaves the code editor</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+      ) : (
         <div className="code-dialog">
           <div className="code-loading cw-empty">Nothing is open yet.</div>
         </div>
@@ -270,8 +387,8 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
               open={open}
               onOpen={choose}
               onRefresh={() => void refresh()}
-              onNew={projectReadOnly || !files?.ok || files.readOnly ? null : () => showForm(true)}
-              newForm={creating && !projectReadOnly && files?.ok && !files.readOnly ? <NewFileForm own={own} onCreate={create} onCancel={() => showForm(false)} /> : null}
+              onNew={canNew ? () => showForm(!creating) : null}
+              newForm={creating && canNew ? <NewFileForm own={own} onCreate={create} onCancel={() => showForm(false)} /> : null}
             />
           )}
           <div className="cw-editor">{editor}</div>
@@ -281,11 +398,23 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
               saves={saves}
               defaults={open?.kind === 'component' && draftDefaults?.definitionId === open.definitionId ? draftDefaults.defaults : undefined}
               onIssues={setIssues}
-              tools={endpoint && opening ? { node: <WorkspaceEndpointTools opening={opening} file={endpoint} text={endpointText} tab={endpointTab} onTab={setEndpointTab} />, page: endpointTab === 'page', pageId: `${ENDPOINT_TABS_ID}-panel-page`, pageTabId: `${ENDPOINT_TABS_ID}-tab-page` } : undefined}
+              stale={staleLabel}
+              place={previewAt}
+              errors={issues.filter((i) => i.kind !== 'load').length}
+              onShowLog={showLog}
+              tools={endpoint && opening ? { node: <WorkspaceEndpointTools opening={opening} file={endpoint} text={endpointText} tab={endpointTab} onTab={setEndpointTab} aside={staleLabel && endpointTab !== 'page' ? <span className="code-chip readonly cw-preview-stale">{staleLabel}</span> : null} />, page: endpointTab === 'page', pageId: `${ENDPOINT_TABS_ID}-panel-page`, pageTabId: `${ENDPOINT_TABS_ID}-tab-page` } : undefined}
             />
           )}
         </div>
-        {dev && panes.checks && <WorkspaceChecks opening={opening ?? null} issues={issues} onOpen={choose} own={own} />}
+        {dev && <WorkspaceChecks shown={panes.checks} tab={checksTab} onTab={setChecksTab} opening={opening ?? null} issues={issues} onOpen={choose} own={own} listed={!!files?.ok && !files.truncated} dirty={codeDirty && !!open} changedAt={savedAt} onStatus={setChecks} />}
+        {/* How each check run ended, said once as it ends, whichever tab shows and whether the checks show at all. */}
+        <span className="sr-only" role="status">
+          {dev ? checks.announce : ''}
+        </span>
+        {/* What the preview reports while an endpoint's tool covers it (its own alert is in a hidden panel then). */}
+        <span className="sr-only" role="status">
+          {dev ? previewSaid : ''}
+        </span>
       </div>
     </Modal>
   );
@@ -316,14 +445,56 @@ function EditorChrome({ f, slots, onBusy, closing }: { f: EditorFrame; slots: Sl
   );
 }
 
-function PaneToggle({ on, onClick, label, icon }: { on: boolean; onClick: () => void; label: string; icon: ReactElement }) {
+/** A side pane's toggle: pressed while it shows. `alert`: what failed in it, marked on the toggle while it is away. */
+function PaneToggle({ on, onClick, label, icon, alert }: { on: boolean; onClick: () => void; label: string; icon: ReactElement; alert?: string | null }) {
+  const action = `${on ? 'Hide' : 'Show'} ${label.toLowerCase()}`;
+  const flagged = !!alert && !on;
   return (
-    <Tooltip label={on ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}>
-      <button type="button" className="icon-btn cw-pane-toggle" aria-pressed={on} onClick={onClick} aria-label={label}>
+    <Tooltip label={flagged ? `${action}: ${alert}` : action}>
+      <button type="button" className={`icon-btn cw-pane-toggle${flagged ? ' alert' : ''}`} aria-pressed={on} onClick={onClick} aria-label={label} aria-description={flagged ? alert : undefined}>
         {icon}
+        {flagged && <CircleAlert className="cw-toggle-alert" aria-hidden="true" />}
       </button>
     </Tooltip>
   );
+}
+
+/**
+ * One tab stop for a set of controls (a toolbar, a list of rows; WAI-ARIA APG): the one focused last, else the one
+ * marked current, else the first. Arrows move between them, Home and End go to the ends. `autofocus` marks that stop
+ * as the dialog's first focus.
+ */
+function useRoving(ref: { current: HTMLElement | null }, selector: string, axis: 'horizontal' | 'vertical', current?: string, autofocus?: boolean) {
+  const last = useRef<HTMLElement | null>(null);
+  const items = () => [...(ref.current?.querySelectorAll<HTMLElement>(selector) ?? [])].filter((el) => !(el as HTMLButtonElement).disabled);
+  const settle = () => {
+    const all = items();
+    const active = document.activeElement as HTMLElement | null;
+    // Coming back to the set, the current one (the open file) comes first, then the one left last.
+    const stop = (active && all.includes(active) ? active : null) ?? (current ? all.find((el) => el.matches(current)) : undefined) ?? (last.current && all.includes(last.current) ? last.current : null) ?? all[0];
+    for (const el of ref.current?.querySelectorAll<HTMLElement>(selector) ?? []) {
+      el.tabIndex = el === stop ? 0 : -1;
+      if (autofocus !== undefined) el.toggleAttribute('data-autofocus', autofocus && el === stop);
+    }
+  };
+  useLayoutEffect(settle);
+  return {
+    onFocus: (e: FocusEvent) => {
+      if (!(e.target as HTMLElement).matches?.(selector)) return;
+      last.current = e.target as HTMLElement;
+      settle();
+    },
+    onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
+      const all = items();
+      const at = all.indexOf(document.activeElement as HTMLElement);
+      if (at < 0) return;
+      const [back, on] = axis === 'horizontal' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
+      const next = e.key === on ? at + 1 : e.key === back ? at - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : null;
+      if (next === null) return;
+      e.preventDefault();
+      all[Math.max(0, Math.min(all.length - 1, next))].focus();
+    }
+  };
 }
 
 /** A file's folder as the list groups it: below src/, with a slash, or the top of src/ itself. */
@@ -333,6 +504,14 @@ const folderOf = (path: string) => {
   return at < 0 ? '' : `${rel.slice(0, at)}/`;
 };
 const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+/** A file's name as its title gives it: a SvelteKit route file (`+server.ts`) with its route's folder, which is what tells it apart. */
+const titleOf = (path: string) => {
+  const name = nameOf(path);
+  if (!name.startsWith('+')) return name;
+  const folder = path.slice(0, path.lastIndexOf('/'));
+  const parent = folder.slice(folder.lastIndexOf('/') + 1);
+  return parent && parent !== 'routes' ? `${parent}/${name}` : name;
+};
 
 /**
  * The files the workspace can open: the project's code components, then its own code files grouped by folder. Up and
@@ -355,14 +534,19 @@ function FileList({ code, files, loading, open, onOpen, onRefresh, onNew, newFor
     if (files?.ok) for (const f of files.files) by.set(folderOf(f.path), [...(by.get(folderOf(f.path)) ?? []), f]);
     return [...by].sort(([a], [b]) => a.localeCompare(b));
   }, [files]);
-  const move = (e: KeyboardEvent<HTMLDivElement>) => {
-    const items = [...(list.current?.querySelectorAll<HTMLButtonElement>('.cw-file') ?? [])];
-    const at = items.indexOf(document.activeElement as HTMLButtonElement);
-    const next = e.key === 'ArrowDown' ? at + 1 : e.key === 'ArrowUp' ? at - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : null;
-    if (next === null || !items.length) return;
-    e.preventDefault();
-    items[Math.max(0, Math.min(items.length - 1, next))].focus();
-  };
+  // The rows are one tab stop: the open file's, and with nothing open the first, where the dialog starts.
+  const rows = useRoving(list, '.cw-file', 'vertical', "[aria-current='true']", true);
+  // The dialog takes its first focus before the list is read: once it is, the open file's row (else the first) takes
+  // it over from where the dialog had to put it, unless the developer has gone somewhere of their own.
+  const settled = useRef(false);
+  useEffect(() => {
+    if (settled.current || !files) return;
+    settled.current = true;
+    const target = list.current?.querySelector<HTMLElement>("[aria-current='true']") ?? list.current?.querySelector<HTMLElement>('.cw-file');
+    const at = document.activeElement as HTMLElement | null;
+    if (!target || at === target) return;
+    if (!at || at === document.body || at.closest('.cw-files-head') || at.matches('.cw-file')) target.focus();
+  }, [files]);
   const isOpen = (f: WorkspaceFile) => sameFile(open, f);
   return (
     <nav className="cw-files" aria-label="Project code">
@@ -370,21 +554,21 @@ function FileList({ code, files, loading, open, onOpen, onRefresh, onNew, newFor
         <span className="grow">Files</span>
         {onNew && (
           <Tooltip label="New file">
-            <button type="button" className="icon-btn" onClick={onNew} aria-label="New file">
+            <button type="button" className="icon-btn" onClick={onNew} aria-label="New file" aria-pressed={!!newForm}>
               <FilePlus aria-hidden="true" />
             </button>
           </Tooltip>
         )}
         <Tooltip label="Refresh files">
-          <button type="button" className="icon-btn" onClick={onRefresh} disabled={loading} aria-label="Refresh the file list">
+          <button type="button" className="icon-btn" onClick={() => !loading && onRefresh()} aria-disabled={loading || undefined} aria-label="Refresh the file list">
             {loading ? <Spinner decorative /> : <RefreshCw aria-hidden="true" />}
           </button>
         </Tooltip>
       </div>
       {newForm}
-      <div className="cw-files-list" ref={list} onKeyDown={move}>
-        <div className="cw-group" role="group" aria-label="Code components">
-          <div className="cw-group-head">Code components</div>
+      <div className="cw-files-list" ref={list} {...rows}>
+        <div className="cw-section" role="group" aria-label="Code components">
+          <div className="cw-section-head">Code components</div>
           {code.length ? (
             code.map((d) => (
               <button key={d.id} type="button" className="cw-file component" aria-current={isOpen({ kind: 'component', definitionId: d.id }) ? 'true' : undefined} onClick={() => onOpen({ kind: 'component', definitionId: d.id })}>
@@ -396,13 +580,14 @@ function FileList({ code, files, loading, open, onOpen, onRefresh, onNew, newFor
             <p className="cw-files-note">None yet. Create one from Insert.</p>
           )}
         </div>
+        <div className="cw-section" role="group" aria-label="Project files">
+        <div className="cw-section-head">Project files</div>
         {files && !files.ok ? (
           <p className="cw-files-note" role="alert">
             <CircleAlert aria-hidden="true" /> {files.message}
           </p>
         ) : files?.ok && !files.files.length ? (
           <div className="cw-group">
-            <div className="cw-group-head">Project files</div>
             <p className="cw-files-note cw-files-empty">
               No code of the project’s own yet. Helpers go in <code>src/lib/</code>, endpoints and pages of your own in <code>src/routes/</code>.
             </p>
@@ -419,7 +604,7 @@ function FileList({ code, files, loading, open, onOpen, onRefresh, onNew, newFor
               {entries.map((f) => (
                 <Tooltip key={f.path} label={f.path} side="right">
                   <button type="button" className="cw-file" aria-current={isOpen({ kind: 'file', path: f.path }) ? 'true' : undefined} onClick={() => onOpen({ kind: 'file', path: f.path })}>
-                    <span className={`cw-file-lang ${codeLanguage(f.path) ?? ''}`} aria-hidden="true" />
+                    <FileCode aria-hidden="true" />
                     <span className="cw-file-name">{nameOf(f.path)}</span>
                   </button>
                 </Tooltip>
@@ -428,6 +613,7 @@ function FileList({ code, files, loading, open, onOpen, onRefresh, onNew, newFor
           ))
         )}
         {files?.ok && files.truncated && <p className="cw-files-note">The project has more files than the list shows. Open the rest in your code editor.</p>}
+        </div>
       </div>
     </nav>
   );
@@ -437,13 +623,25 @@ function FileList({ code, files, loading, open, onOpen, onRefresh, onNew, newFor
  * A project-relative path to type, for a new file or a rename: Enter makes it, Escape lets go. What the main process
  * refuses (a name already taken, the app's) is said under it, and the path stays to fix.
  */
-function PathForm({ label, initial, submit, onSubmit, onCancel, suggestions }: { label: string; initial: string; submit: string; onSubmit: (path: string) => Promise<string | null>; onCancel: () => void; suggestions?: string[] }) {
+function PathForm({ label, initial, submit, onSubmit, onCancel, suggestions, fallback }: {
+  label: string;
+  initial: string;
+  submit: string;
+  onSubmit: (path: string) => Promise<string | null>;
+  onCancel: () => void;
+  suggestions?: string[];
+  /** Where focus goes back to when what opened the form is gone (a button the form took the place of). */
+  fallback?: () => HTMLElement | null;
+}) {
   const [path, setPath] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const alive = useRef(true);
   const box = useRef<HTMLFormElement>(null);
+  // The suggestions are one tab stop, with arrows between them, so Cancel and Create are a Tab away.
+  const picks = useRef<HTMLDivElement>(null);
+  const pickKeys = useRoving(picks, '.cw-path-suggestion', 'vertical');
   useLayoutEffect(() => {
     // What opened the form (New file, Rename) has focus back as it goes, while focus is still in it: a key pressed
     // straight after (Cmd/Ctrl+S) then still reaches the dialog.
@@ -455,7 +653,9 @@ function PathForm({ label, initial, submit, onSubmit, onCancel, suggestions }: {
     const form = box.current;
     return () => {
       alive.current = false;
-      if (form?.contains(document.activeElement) && opener?.isConnected && !(opener as HTMLButtonElement).disabled) opener.focus();
+      if (!form?.contains(document.activeElement)) return;
+      if (opener?.isConnected && !(opener as HTMLButtonElement).disabled) opener.focus();
+      else fallback?.()?.focus();
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const go = async (e: FormEvent) => {
@@ -485,7 +685,8 @@ function PathForm({ label, initial, submit, onSubmit, onCancel, suggestions }: {
         if (e.key !== 'Escape' || e.nativeEvent.isComposing || e.keyCode === 229) return;
         e.stopPropagation();
         e.preventDefault();
-        onCancel();
+        // While the file is being made or renamed, Escape waits for it, as Cancel does.
+        if (!busy) onCancel();
       }}
     >
       <label htmlFor={id}>{label}</label>
@@ -503,11 +704,19 @@ function PathForm({ label, initial, submit, onSubmit, onCancel, suggestions }: {
           setError(null);
         }}
       />
+      {error && (
+        <p className="cw-path-error field-error" id={`${id}-error`} role="alert">
+          {error}
+        </p>
+      )}
       {suggestions && suggestions.length > 0 && (
-        <div className="cw-path-suggestions" aria-label="Suggestions" role="group">
+        <div className="cw-path-suggestions" aria-labelledby={`${id}-suggested`} role="group" ref={picks} {...pickKeys}>
+          <span className="cw-path-caption" id={`${id}-suggested`}>
+            Suggestions
+          </span>
           {suggestions.map((s) => (
-            <button
-              key={s}
+            <Tooltip key={s} label={s} side="right" clipped>
+              <button
               type="button"
               className="cw-path-suggestion mono"
               onClick={() => {
@@ -516,15 +725,17 @@ function PathForm({ label, initial, submit, onSubmit, onCancel, suggestions }: {
                 input.current?.focus();
               }}
             >
-              {s}
+              <FilePlus aria-hidden="true" />
+              {/* The folder gives way first; the file's name, which says what it is, stays whole. */}
+              <span className="cw-path-dir">{s.slice(0, s.lastIndexOf('/'))}</span>
+              <span className="cw-path-name">
+                <span className="cw-path-slash">/</span>
+                {nameOf(s)}
+              </span>
             </button>
+            </Tooltip>
           ))}
         </div>
-      )}
-      {error && (
-        <p className="cw-path-error" id={`${id}-error`} role="alert">
-          {error}
-        </p>
       )}
       <div className="cw-path-buttons">
         <button type="button" className="btn btn-sm" onClick={onCancel} disabled={busy}>
@@ -541,8 +752,8 @@ function PathForm({ label, initial, submit, onSubmit, onCancel, suggestions }: {
 /** The form for a new file, with the files a project most often starts: a helper, its own server hook, a test. */
 function NewFileForm({ own, onCreate, onCancel }: { own: ReadonlySet<string>; onCreate: (path: string) => Promise<string | null>; onCancel: () => void }) {
   const hasHook = [...own].some((p) => /^src\/hooks\.server(\.|\/|$)/.test(p));
-  const suggestions = ['src/lib/helpers.ts', ...(hasHook ? [] : ['src/hooks.server.ts']), 'src/lib/helpers.test.ts'].filter((p) => !own.has(p));
-  return <PathForm label="New file" initial="src/lib/" submit="Create" onSubmit={onCreate} onCancel={onCancel} suggestions={suggestions} />;
+  const suggestions = ['src/lib/helpers.ts', 'src/routes/api/hello/+server.ts', ...(hasHook ? [] : ['src/hooks.server.ts']), 'src/lib/helpers.test.ts'].filter((p) => !own.has(p));
+  return <PathForm label="Path of the new file" initial="src/lib/" submit="Create" onSubmit={onCreate} onCancel={onCancel} suggestions={suggestions} fallback={() => document.querySelector<HTMLElement>('.cw-files-head [aria-label="New file"]')} />;
 }
 
 const CHANGED_ON_DISK = 'This file changed on disk since you started editing it.';
@@ -562,7 +773,23 @@ const readResult = (r: unknown): CodeFileRead => {
  * `onFile`: the file's text each time it is read from disk or saved (#3056): a newer version on disk, while there is a
  * choice to make about it, since that is the code the preview runs.
  */
-function ProjectFileEditor({ opening, path, frame, leave, onSaved, onMoved, onFile }: { opening: string; path: string; frame: (f: EditorFrame) => ReactElement; leave: LeaveGuard; onSaved: () => void; onMoved: (path: string | null, warning?: string) => void; onFile?: (file: { path: string; text: string }) => void }) {
+function ProjectFileEditor({ opening, path, frame, leave, onSaved, onMoved, onFile, onDirty, onNewer, onChanged, reveal }: {
+  opening: string;
+  path: string;
+  frame: (f: EditorFrame) => ReactElement;
+  leave: LeaveGuard;
+  onSaved: () => void;
+  onMoved: (path: string | null, warning?: string) => void;
+  onFile?: (file: { path: string; text: string }) => void;
+  /** Told whether there are edits not saved yet, which the preview of the saved file does not show. */
+  onDirty?: (dirty: boolean) => void;
+  /** Told whether a newer version is on disk under the edits, which is what the preview runs meanwhile. */
+  onNewer?: (newer: boolean) => void;
+  /** The file changed on disk under a clean editor, which shows the new version: the checks' runs are older. */
+  onChanged?: () => void;
+  /** A line to go to (a check's problem), asked for again with each new `at`. */
+  reveal?: { line: number; at: number } | null;
+}) {
   const [file, setFile] = useState<Extract<CodeFileRead, { ok: true }> | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
@@ -611,6 +838,7 @@ function ProjectFileEditor({ opening, path, frame, leave, onSaved, onMoved, onFi
       setFailed(null);
       const { dirty: editing, file: shown } = current.current;
       if (!shown || !editing) {
+        if (shown && r.hash !== shown.hash) toldChanged.current?.();
         setFile(r);
         setNewer(null);
         if (!editing) setEdit(null);
@@ -631,6 +859,24 @@ function ProjectFileEditor({ opening, path, frame, leave, onSaved, onMoved, onFi
     markDraft(CODE_DRAFT, dirty);
     return () => markDraft(CODE_DRAFT, false);
   }, [dirty]);
+  const toldDirty = useRef(onDirty);
+  toldDirty.current = onDirty;
+  useEffect(() => toldDirty.current?.(dirty), [dirty]);
+  useEffect(() => () => toldDirty.current?.(false), []);
+  // The rename acts on the file as last read: edits made, or a newer version arriving, close its form.
+  useEffect(() => {
+    if (dirty || newer) setRenaming(false);
+  }, [dirty, newer]);
+  const toldChanged = useRef(onChanged);
+  toldChanged.current = onChanged;
+  const toldNewer = useRef(onNewer);
+  toldNewer.current = onNewer;
+  useEffect(() => toldNewer.current?.(!!newer), [newer]);
+  useEffect(() => () => toldNewer.current?.(false), []);
+  const loaded = !!file;
+  useEffect(() => {
+    if (reveal && loaded) setTimeout(() => editor.current?.goTo(reveal.line));
+  }, [reveal?.at, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   const fileText = newer?.text ?? file?.text;
   useEffect(() => {
     if (fileText !== undefined) onFile?.({ path, text: fileText });
@@ -776,9 +1022,9 @@ function ProjectFileEditor({ opening, path, frame, leave, onSaved, onMoved, onFi
   };
 
   const justSaved = saved && !dirty;
-  const note = saving ? 'Saving…' : changing ? 'Working…' : readOnly ? readOnly : newer ? 'Choose which version of the file to keep before saving.' : problem ? problem : justSaved ? 'Saved to the file. The preview shows it.' : dirty ? 'Saves straight to the file, as your own code editor would.' : 'No unsaved changes';
+  const note = saving ? 'Saving…' : changing ? 'Working…' : readOnly ? readOnly : newer ? 'Choose which version of the file to keep before saving.' : problem ? problem : justSaved ? 'Saved to the file.' : dirty ? 'Saves straight to the file, as your own code editor would.' : 'No unsaved changes';
   const language = codeLanguage(path) ?? 'javascript';
-  const name = nameOf(path);
+  const name = titleOf(path);
   return frame({
     busy: saving || changing,
     title: <CodeTitle name={name} file={path} state={!file ? null : readOnly ? 'readonly' : dirty ? 'unsaved' : null} />,
@@ -789,22 +1035,25 @@ function ProjectFileEditor({ opening, path, frame, leave, onSaved, onMoved, onFi
         {file && !readOnly && (
           <>
             <Tooltip state={changeTitle('rename')}>
-              <button className="btn btn-ghost" disabled={!canChange} onClick={() => setRenaming(true)}>
-                Rename
+              <button className="btn btn-ghost" disabled={!canChange} aria-pressed={renaming || undefined} onClick={() => setRenaming((r) => !r)}>
+                <Pencil aria-hidden="true" /> Rename
               </button>
             </Tooltip>
             <Tooltip state={changeTitle('delete')}>
               <button className="btn btn-ghost" disabled={!canChange} onClick={() => void remove()}>
-                Delete
+                <Trash2 aria-hidden="true" /> Delete
               </button>
             </Tooltip>
+            {note && <span className="cw-actions-sep" aria-hidden="true" />}
           </>
         )}
-        <span className={`code-foot-note grow${justSaved ? ' saved' : ''}`} role="status">
+        <span className={`code-foot-note grow${justSaved ? ' saved' : ''}${problem && !saving && !changing && !readOnly && !newer ? ' problem' : ''}`} role="status">
           {(saving || changing) && <Spinner decorative />}
+          {problem && !saving && !changing && !readOnly && !newer && <CircleAlert aria-hidden="true" />}
           <span>{note}</span>
         </span>
-        {dirty && !readOnly && (
+        {/* While a newer version waits on a choice, the banner's two buttons are the way back. */}
+        {dirty && !readOnly && !newer && (
           <button className="btn" disabled={saving} onClick={() => void revert()}>
             Revert
           </button>

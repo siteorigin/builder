@@ -11,7 +11,7 @@
  * visitors see it.
  */
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { Globe, RefreshCw, TriangleAlert } from 'lucide-react';
+import { CircleAlert, Globe, RefreshCw, TriangleAlert } from 'lucide-react';
 import { api, useStore } from '../store';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import { Spinner } from '../components/ui';
@@ -27,6 +27,8 @@ export interface PreviewIssue {
   message: string;
   file?: string;
   at: number;
+  /** `load`: an address that did not load, rather than an error the page threw. */
+  kind?: 'load';
 }
 
 /** How long a component's preview gets to be prepared before the pane says it could not be. */
@@ -58,13 +60,21 @@ export interface PreviewTools {
   pageTabId: string;
 }
 
-export function WorkspacePreview({ file, saves, defaults, onIssues, tools }: {
+export function WorkspacePreview({ file, saves, defaults, onIssues, tools, stale, errors = 0, onShowLog, place }: {
   file: WorkspaceFile | null;
   saves: number;
   /** The open component's defaults edited in Properties and not saved yet, by property name (#3152). */
   defaults?: Record<string, unknown>;
   onIssues: (issues: PreviewIssue[]) => void;
   tools?: PreviewTools;
+  /** Which version of the open file the preview runs, when it is not the one on screen ("Last saved version"). */
+  stale?: string | null;
+  /** How many errors the previewed page threw, said over the frame. */
+  errors?: number;
+  /** Show the preview's log, where a page that threw or an address that did not load says why. */
+  onShowLog?: () => void;
+  /** Where the page preview is, kept by the workspace so the pane comes back there after being put away. */
+  place?: { current: string | null };
 }) {
   const runtime = useStore((s) => s.runtime);
   const def = useStore((s) => (file?.kind === 'component' ? s.snapshot?.state.components[file.definitionId] : undefined));
@@ -84,7 +94,8 @@ export function WorkspacePreview({ file, saves, defaults, onIssues, tools }: {
   const [page, setPage] = useState<string | null>(null);
   const [load, setLoad] = useState(0);
   // Where the page preview's frame is now: the page it was given, or where its links have taken it since.
-  const at = useRef<string | null>(null);
+  const ownPlace = useRef<string | null>(null);
+  const at = place ?? ownPlace;
   const showing = useRef<'component' | 'page'>('page');
   showing.current = component ? 'component' : 'page';
   // A component preview is prepared again whenever what it shows may have changed: its code, its properties, a save,
@@ -177,7 +188,9 @@ export function WorkspacePreview({ file, saves, defaults, onIssues, tools }: {
   const session = useMemo(() => MEASURING_SESSION_PREFIX + newSessionId(), []);
   const frame = useRef<HTMLIFrameElement>(null);
   const view = useRef<FrameView | null>(null);
-  const [shownPath, setShownPath] = useState<string | null>(null);
+  const [shownPath, setShownPath] = useState<string | null>(at.current);
+  // An address typed that is not one of the site's: said under the field, which keeps it to correct.
+  const [addressProblem, setAddressProblem] = useState(false);
   const issues = useRef<PreviewIssue[]>([]);
   const told = useRef(onIssues);
   told.current = onIssues;
@@ -186,6 +199,8 @@ export function WorkspacePreview({ file, saves, defaults, onIssues, tools }: {
     issues.current = [];
     told.current([]);
   }, [load]);
+  // Put away, the preview no longer speaks for the page: what it threw is let go of.
+  useEffect(() => () => told.current([]), []);
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
       const m = acceptMessage(e, frame.current, origin, session, view.current);
@@ -205,6 +220,14 @@ export function WorkspacePreview({ file, saves, defaults, onIssues, tools }: {
     const arrived = (path: string) => {
       if (at.current === null || at.current.replace(/[?#].*$/, '') !== path) at.current = path;
       setShownPath(at.current);
+      confirmed.current = path;
+      // A page that loads after one that did not: the failure is over, here and in the log.
+      setLoadFailed((was) => {
+        if (was === null || was.replace(/[?#].*$/, '') === path) return was;
+        issues.current = issues.current.filter((i) => i.kind !== 'load');
+        told.current(issues.current);
+        return null;
+      });
     };
     const add = (issue: PreviewIssue) => {
       issues.current = [...issues.current.filter((i) => i.message !== issue.message), issue].slice(-20);
@@ -214,14 +237,41 @@ export function WorkspacePreview({ file, saves, defaults, onIssues, tools }: {
     return () => window.removeEventListener('message', onMsg);
   }, [origin, session]);
   // A load that failed in this frame (the server stopped, the address has nothing): said here, never on the canvas.
-  const [loadFailed, setLoadFailed] = useState(false);
-  useEffect(() => setLoadFailed(false), [load]);
-  useEffect(() => api.on('preview:load-failed', (f) => f && f.frame === session && setLoadFailed(true)), [session]);
+  // The address that did not load, or '' when it is not known; null while nothing failed.
+  const [loadFailed, setLoadFailed] = useState<string | null>(null);
+  // The page the frame last said it shows: what stays on screen when an address does not load. A new frame starts
+  // with none, so a failed load in it never claims a page that went with the old one.
+  const confirmed = useRef<string | null>(null);
+  useEffect(() => {
+    setLoadFailed(null);
+    confirmed.current = null;
+  }, [load, session]);
+  useEffect(
+    () =>
+      api.on('preview:load-failed', (f) => {
+        if (!f || f.frame !== session) return;
+        let path = '';
+        try {
+          const u = new URL(String(f.url ?? ''), 'http://site.invalid');
+          path = `${u.pathname}${u.search}`;
+        } catch {
+          path = '';
+        }
+        setLoadFailed(path);
+        // Said in the preview's log too, where the way to it leads: once, however often it is tried.
+        const message = path ? `${path} did not load.` : 'The address did not load.';
+        issues.current = [...issues.current.filter((i) => i.message !== message), { message, at: Date.now(), kind: 'load' as const }].slice(-20);
+        told.current(issues.current);
+      }),
+    [session]
+  );
 
   const go = (e: FormEvent) => {
     e.preventDefault();
     const path = typed === null ? null : sitePath(typed);
+    if (!path && typed !== null && typed.trim() !== '') return setAddressProblem(true);
     if (!path || !ready) return;
+    setAddressProblem(false);
     at.current = path;
     // An address that answers without a page (an endpoint's JSON) says nothing back: the field shows it anyway.
     setShownPath(path);
@@ -234,6 +284,7 @@ export function WorkspacePreview({ file, saves, defaults, onIssues, tools }: {
     e.preventDefault();
     e.stopPropagation();
     setTyped(null);
+    setAddressProblem(false);
   };
   const where = shownPath ?? pageRoute ?? '/';
   // What the frame shows now: the heading never runs ahead of a preview still being prepared.
@@ -243,7 +294,7 @@ export function WorkspacePreview({ file, saves, defaults, onIssues, tools }: {
   return (
     <section className="cw-preview" aria-label={tools ? 'Preview and endpoint tools' : 'Preview'}>
       {tools ? tools.node : null}
-      <div className="cw-preview-page" id={tools?.pageId} role={tools ? 'tabpanel' : undefined} tabIndex={tools ? 0 : undefined} aria-labelledby={tools?.pageTabId} hidden={!!tools && !tools.page}>
+      <div className="cw-preview-page" id={tools?.pageId} role={tools ? 'tabpanel' : undefined} aria-labelledby={tools?.pageTabId} hidden={!!tools && !tools.page}>
         <div className="cw-preview-head">
           {component ? (
             <Tooltip label={savedOnly ? `${heading}: ${savedOnly}` : heading} skip={savedOnly ? undefined : untruncated}>
@@ -258,21 +309,34 @@ export function WorkspacePreview({ file, saves, defaults, onIssues, tools }: {
                 placeholder="/about"
                 aria-description="An address of the site, such as /about. Press Enter to show it."
                 value={typed ?? where}
-                onFocus={() => setTyped(where)}
-                onChange={(e) => setTyped(e.target.value)}
-                onBlur={() => setTyped(null)}
+                // An address still to correct stays as it was typed.
+                onFocus={() => setTyped((t) => t ?? where)}
+                onChange={(e) => {
+                  setTyped(e.target.value);
+                  setAddressProblem(false);
+                }}
+                // Leaving the field puts back where the preview is, unless what was typed is still to correct.
+                onBlur={() => !addressProblem && setTyped(null)}
                 onKeyDown={escape}
                 spellCheck={false}
-                aria-invalid={typed !== null && typed.trim() !== '' && !sitePath(typed) ? 'true' : undefined}
+                aria-invalid={addressProblem || undefined}
+                aria-errormessage={addressProblem ? 'cw-preview-address-problem' : undefined}
               />
             </form>
           )}
+          {/* The edits on screen are not in the preview until they are saved. */}
+          {stale && <span className="code-chip readonly cw-preview-stale">{stale}</span>}
           <Tooltip label="Reload">
             <button type="button" className="icon-btn" onClick={reload} disabled={!ready || (!src && !component)} aria-label="Reload the preview">
               <RefreshCw aria-hidden="true" />
             </button>
           </Tooltip>
         </div>
+        {addressProblem && !component && (
+          <p className="field-error cw-preview-problem" id="cw-preview-address-problem" role="alert">
+            Type an address that starts with /, such as /about.
+          </p>
+        )}
         <div className="cw-preview-frame">
           {runtime.state !== 'ready' ? (
             <PreviewState runtime={runtime} />
@@ -288,10 +352,37 @@ export function WorkspacePreview({ file, saves, defaults, onIssues, tools }: {
             <>
               {/* Named before it loads, so its page knows from its first moment that it does not speak for the canvas. */}
               <iframe key={load} ref={frame} name={session} title={component ? `${component.name} preview` : 'Page preview'} src={src} sandbox="allow-scripts allow-same-origin allow-forms" />
-              {loadFailed && (
-                <p className="cw-preview-note over" role="alert">
-                  <TriangleAlert aria-hidden="true" /> This address did not load. Check the preview log below, then reload.
-                </p>
+              {(loadFailed !== null || errors > 0) && (
+                <div className="cw-preview-note over" role="alert">
+                  <CircleAlert aria-hidden="true" />
+                  <span className="grow">
+                    {loadFailed !== null ? (
+                      loadFailed ? (
+                        <>
+                          <span className="mono">{loadFailed}</span> did not load.
+                          {/* The page behind is the one before: said, so it is not read as the answer. */}
+                          {confirmed.current && confirmed.current !== loadFailed.replace(/[?#].*$/, '') && (
+                            <>
+                              {' '}
+                              Still showing{'\u00a0'}<span className="mono">{confirmed.current}</span>.
+                            </>
+                          )}
+                        </>
+                      ) : (
+                        'This address did not load.'
+                      )
+                    ) : errors === 1 ? (
+                      'The page threw an error.'
+                    ) : (
+                      `The page threw ${errors} errors.`
+                    )}
+                  </span>
+                  {onShowLog && (
+                    <button type="button" className="btn btn-sm" onClick={onShowLog}>
+                      Open preview log
+                    </button>
+                  )}
+                </div>
               )}
             </>
           )}

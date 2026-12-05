@@ -13,44 +13,66 @@
   /* Beside a pane asked for where it doesn't fit (fitPanes) the pane narrows, to its own 160px floor, so the editor keeps
      300px where the row has it and what is left where it doesn't. */
   .cw-editor { flex: 1; min-width: max(0px, min(300px, 100% - 172px)); min-height: 0; display: flex; flex-direction: column; }
-  .cw-editor > .code-dialog { flex: 1; min-height: 0; }
-  /* A tab bar reaches out across .modal-body's padding when it sits straight in the dialog; in a pane it keeps to it. */
-  .code-workspace .tabs { margin-inline: 0; }
-  .cw-empty { color: var(--text-2); }
+  .cw-editor > .code-dialog { flex: 1; min-height: 0; gap: 8px; }
+  /* A tab bar reaches out across .modal-body's padding when it sits straight in the dialog; in a pane it keeps to it.
+     Every pane's head is one 34px row over one divider, so the editor's tabs, the files' head and the preview's
+     address (or an endpoint's tabs, inside the pane's edge) share a line. */
+  .code-workspace .tabs { margin: 0; }
+  .cw-editor > .code-dialog > .tabs .tab, .cw-checks .tabs .tab { height: 34px; }
+  .cw-editor .tab .code-tab-dot { top: calc(50% - 3px); }
+  /* The heading keeps the height of a name over a path before a file is open, centred on the badge, so opening one
+     moves nothing. */
+  .modal:has(> .modal-body > .code-workspace) .code-title { min-height: 42px; justify-content: center; }
+  .modal:has(> .modal-body > .code-workspace) .code-title-file { line-height: 17px; }
+  .code-loading.cw-empty { color: var(--text-2); }
   .cw-read-failed { margin: 0; font-size: 12px; color: var(--text-2); }
+
+  /* Nothing open: what to do, the ways to begin, and the keys the editor answers to, on the workspace's own ground. */
+  .code-dialog.cw-empty { align-items: center; justify-content: center; }
+  .cw-empty-inner { width: min(400px, 100% - 32px); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-bottom: 6vh; }
+  .cw-empty-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--text); }
+  .cw-empty-text { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+  .cw-empty-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+  .cw-empty-actions .btn svg { width: 14px; height: 14px; }
+  .cw-empty-keys { align-self: stretch; display: grid; gap: 8px; margin: 14px 0 0; padding-top: 14px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-2); }
+  .cw-empty-keys > div { display: flex; align-items: center; gap: 12px; }
+  .cw-empty-keys dt { display: flex; align-items: center; gap: 4px; min-width: 128px; color: var(--text-3); }
+  .cw-empty-keys dd { margin: 0; }
+  .cw-empty-keys .kbd { color: var(--text-2); }
 
   /* The header's toolbar: the pane toggles, then the hand-off to the developer's own editor. */
   .cw-actions { display: flex; align-items: center; gap: 4px; flex: none; }
   .cw-actions .btn svg { width: 14px; height: 14px; }
   .cw-actions-sep { width: 1px; height: 18px; margin: 0 6px; background: var(--border-strong); }
+  .cw-pane-toggle { position: relative; }
   .cw-pane-toggle svg { width: 16px; height: 16px; }
+  /* A check that failed while the checks are put away: the alert glyph on the toggle's corner, its words in the tooltip. */
+  .cw-pane-toggle .cw-toggle-alert { position: absolute; top: 1px; right: 1px; width: 12px; height: 12px; border-radius: 50%; background: var(--panel); box-shadow: 0 0 0 1.5px var(--panel); color: var(--red); }
 
   /* The files: code components first, then the project's own code by folder. */
-  .cw-files { width: 228px; flex: 0 1 auto; min-width: 160px; min-height: 0; display: flex; flex-direction: column; border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--panel-2); overflow: hidden; }
+  .cw-files { width: 208px; flex: 0 1 auto; min-width: 160px; min-height: 0; display: flex; flex-direction: column; border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--panel-2); overflow: hidden; }
   .cw-files-head { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 600; color: var(--text-2); }
   .cw-files-head .icon-btn { width: 26px; height: 26px; }
   .cw-files-head .icon-btn svg { width: 14px; height: 14px; }
   .cw-files-list { flex: 1; min-height: 0; overflow: auto; padding: 6px; scrollbar-width: thin; scrollbar-color: var(--border-control) transparent; }
-  .cw-group + .cw-group { margin-top: 10px; }
-  .cw-group-head { padding: 4px 6px; font-size: 11px; font-weight: 600; color: var(--text-3); text-transform: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .cw-group-head.mono { font-size: 11px; }
+  /* Two sections (the code components, the project's own files), the files in folders under the second. */
+  .cw-section + .cw-section { margin-top: 14px; }
+  .cw-section-head { padding: 4px 6px 6px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+  .cw-group + .cw-group { margin-top: 8px; }
+  .cw-group-head { padding: 2px 6px 4px; font-family: var(--mono); font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cw-file { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text); font-size: 12.5px; text-align: left; }
   .cw-file:hover { background: var(--hover); }
-  .cw-file[aria-current='true'] { background: var(--raised); box-shadow: inset 0 0 0 1px var(--border-control), var(--shadow-sm); font-weight: 500; }
-  .cw-file:focus-visible { outline-offset: -2px; }
-  .cw-file svg { width: 14px; height: 14px; flex: none; }
+  /* Inside the list's clipping edge the ring is drawn 2px in, the dialog's first focus included. */
+  .cw-file:focus-visible, .modal .cw-file[data-autofocus]:focus { outline-offset: -2px; }
+  .cw-file svg { width: 14px; height: 14px; flex: none; color: var(--text-3); }
+  /* The open file is the list's selected row, as the app's other lists mark theirs. */
+  .cw-file[aria-current='true'] { background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 500; }
   .cw-file.component svg { color: var(--plum); }
+  .cw-file[aria-current='true'] svg { color: inherit; }
   .cw-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* A file's language as a small swatch beside its name, in the editor's own syntax colours. */
-  .cw-file-lang { width: 8px; height: 8px; flex: none; border-radius: 2px; background: var(--text-3); }
-  .cw-file-lang.svelte { background: var(--cm-tag); }
-  .cw-file-lang.javascript { background: var(--cm-attr); }
-  .cw-file-lang.typescript { background: var(--cm-fn); }
-  .cw-file-lang.css { background: var(--cm-kw); }
-  .cw-file-lang.json { background: var(--cm-str); }
   .cw-files-note { display: flex; gap: 6px; margin: 2px 6px 8px; font-size: 12px; line-height: 1.45; color: var(--text-2); }
   .cw-files-note svg { width: 14px; height: 14px; flex: none; margin-top: 1px; color: var(--red); }
-  .cw-files-note code { font-family: var(--mono); font-size: 11.5px; }
+  .cw-files-note code { font-family: var(--mono); font-size: 12px; }
   /* Plain text with folder names in it, so it flows as a paragraph rather than as the alert's icon-and-text row. */
   .cw-files-empty { display: block; }
   .cw-group > .btn { margin: 0 6px; }
@@ -58,16 +80,29 @@
   .cw-path-form { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--border); font-size: 12px; }
   .cw-path-form > label { font-weight: 600; color: var(--text-2); }
   .cw-path-form > .input { width: 100%; min-width: 0; font-family: var(--mono); font-size: 12px; }
-  .cw-path-suggestions { display: flex; flex-wrap: wrap; gap: 4px; }
-  .cw-path-suggestion { max-width: 100%; padding: 2px 6px; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--raised); color: var(--text-2); font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Paths to start from: rows to pick, not fields, under a caption of their own. */
+  .cw-path-suggestions { display: flex; flex-direction: column; margin: 0 -8px; }
+  .cw-path-caption { padding: 2px 8px; color: var(--text-3); }
+  .cw-path-suggestion { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text); font-family: var(--mono); font-size: 12px; text-align: left; }
+  .cw-path-suggestion svg { width: 14px; height: 14px; flex: none; color: var(--text-3); }
+  .cw-path-suggestion { gap: 0; }
+  .cw-path-suggestion { padding: 0 8px; }
+  .cw-path-suggestion svg { margin-right: 6px; }
+  .cw-path-dir { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+  .cw-path-name { flex: none; white-space: nowrap; }
+  .cw-path-slash { color: var(--text-2); }
   .cw-path-suggestion:hover { background: var(--hover); color: var(--text); }
-  .cw-path-error { margin: 0; color: var(--red); line-height: 1.45; overflow-wrap: anywhere; }
+  .cw-path-suggestion:focus-visible { outline-offset: -2px; }
+  .cw-path-error { margin: 0; }
   .cw-path-buttons { display: flex; justify-content: flex-end; gap: 6px; }
-  .code-dialog > .cw-path-form { flex: none; border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--panel-2); margin-bottom: 8px; }
-  .code-dialog > .cw-path-form > .input { max-width: 520px; }
+  /* A rename sits on one row over the editor: what it is, the path, and its two buttons beside it. */
+  .code-dialog > .cw-path-form { flex: none; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 34px; padding: 0; border: 0; }
+  .code-dialog > .cw-path-form > label { flex: none; }
+  .code-dialog > .cw-path-form > .input { flex: 1; width: auto; min-width: 200px; }
+  .code-dialog > .cw-path-form > .cw-path-error { order: 1; flex-basis: 100%; }
 
   /* The preview: an address (or what it shows) and Reload above a frame of the site. */
-  .cw-preview { width: clamp(320px, 34%, 560px); flex: 0 1 auto; min-width: 160px; min-height: 0; display: flex; flex-direction: column; border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--panel-2); overflow: hidden; }
+  .cw-preview { width: clamp(300px, 30%, 480px); flex: 0 1 auto; min-width: 160px; min-height: 0; display: flex; flex-direction: column; border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--panel-2); overflow: hidden; }
   .cw-preview-head { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 4px 0 6px; border-bottom: 1px solid var(--border); }
   .cw-preview-head .icon-btn { width: 26px; height: 26px; }
   .cw-preview-head .icon-btn svg { width: 14px; height: 14px; }
@@ -75,7 +110,11 @@
   .cw-preview-address { display: flex; align-items: center; gap: 6px; min-width: 0; padding-left: 4px; }
   .cw-preview-address > svg { width: 14px; height: 14px; flex: none; color: var(--text-3); }
   .cw-preview-address .input { width: 100%; height: 26px; font-size: 12px; }
-  .cw-preview-address .input[aria-invalid='true'] { box-shadow: inset 0 0 0 1px var(--red); }
+  /* The editor has edits the preview does not show yet: said in words beside Reload, neutral. */
+  .cw-preview-stale { margin-left: 2px; white-space: nowrap; }
+  /* The glyph on the globe's column, the words on the field's edge. */
+  .cw-preview-problem { flex: none; margin: 0; padding: 7px 10px 7px 33px; border-bottom: 1px solid var(--border); }
+  .cw-preview-problem::before { left: 12px; top: 9px; }
   .cw-preview-frame { flex: 1; position: relative; min-height: 0; display: flex; background: var(--panel); }
   .cw-preview-frame iframe { flex: 1; width: 100%; height: 100%; border: 0; background: #fff; }
   .cw-preview-note { display: flex; align-items: center; gap: 8px; margin: auto; padding: 16px; max-width: 360px; font-size: 12.5px; line-height: 1.45; color: var(--text-2); text-align: left; }
@@ -86,49 +125,105 @@
   .cw-preview-page[hidden] { display: none; }
   /* An endpoint's tools (WorkspaceEndpoint.tsx): tabs over the request tester, the variables and the page preview. The
      tabs wrap in a pane narrowed to its floor, and each tool scrolls on its own in the room left. */
-  .cw-preview > .cw-side-tabs { flex: none; flex-wrap: wrap; margin: 0; padding: 0 6px; background: var(--panel-2); }
+  .cw-preview > .cw-side-head { flex: none; display: flex; align-items: center; gap: 6px; padding-right: 6px; border-bottom: 1px solid var(--border); background: var(--panel-2); }
+  .cw-side-head > .cw-side-tabs { flex: 1; min-width: 0; flex-wrap: wrap; margin: 0; padding: 0 6px; border-bottom: 0; }
+  /* The tabs keep their one row; the chip beside them gives way first. */
+  .cw-side-head:has(> .cw-preview-stale) > .cw-side-tabs { flex-wrap: nowrap; }
+  /* A chip that gives way does so with an ellipsis (a block, since a flex box ignores text-overflow). */
+  .cw-side-head > .cw-preview-stale, .cw-preview-head > .cw-preview-stale { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 20px; flex: 0 1 auto; }
+  .cw-preview-head > .cw-preview-address { min-width: min(96px, 45%); }
+  /* Inside the pane's edge: 33px and the divider land where the other heads' do. */
+  .cw-side-head .tab { height: 33px; }
   .cw-side-panel { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px; background: var(--panel); scrollbar-width: thin; scrollbar-color: var(--border-control) transparent; }
   .cw-side-panel > .ep-tester, .cw-side-panel > .ep-env { padding-top: 0; border-top: 0; }
-  .cw-preview-note.over { position: absolute; inset: auto 8px 8px; margin: 0; max-width: none; border-radius: var(--r-sm); background: var(--raised); box-shadow: var(--shadow-md); color: var(--text); }
+  .cw-preview-note.over { position: absolute; inset: auto 8px 8px; margin: 0; max-width: none; padding: 8px 8px 8px 12px; border-radius: var(--r-sm); background: var(--raised); box-shadow: inset 0 0 0 1px var(--border-control), var(--shadow-md); color: var(--text); }
+  .cw-preview-note.over svg { color: var(--red); }
+  .cw-preview-note .btn { flex: none; }
 
   /* The checks: tabs over each check's result. */
   /* At most two fifths of the workspace, so a short window (or a zoomed interface) keeps the editor's rows above. */
   .cw-checks { flex: none; height: clamp(170px, 28vh, 300px); max-height: 40%; min-height: 0; display: flex; flex-direction: column; }
-  /* In a short window the panel scrolls as a whole, so a result keeps a few readable lines rather than none. */
-  .cw-checks-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-top: 8px; overflow: auto; }
+  /* A list of problems takes the height it needs, up to the same cap; output keeps its fixed viewport. */
+  .cw-checks:has(#cw-checks-panel-svelte:not([hidden])) { height: auto; max-height: min(40%, clamp(170px, 28vh, 300px)); }
+  .cw-checks[hidden] { display: none; }
+  /* In a short window the panel scrolls as a whole, so a result keeps a few readable lines rather than none. It keeps
+     4px round what it holds, so their focus rings are not cut. */
+  .cw-checks-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 0 -4px; padding: 8px 4px 4px; overflow: auto; }
   .cw-checks-panel[hidden] { display: none; }
-  .cw-checks .tabs .tab { padding-right: 18px; }
-  .cw-checks .tab .spinner, .cw-checks .tab .cw-run-mark { position: absolute; top: 9px; right: 3px; width: 11px; height: 11px; }
-  .cw-run-mark.passed { color: var(--green); }
+  /* A check's last run marks its tab before the name, and what is wrong is counted after it. */
+  .cw-checks .tab .cw-run-mark { width: 14px; height: 14px; flex: none; }
+  .cw-checks .tab .spinner { width: 12px; height: 12px; border-width: 1.5px; border-top-color: var(--text-2); }
+  .cw-tab-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--r-sm); background: var(--active); color: var(--text); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  /* A pass is plain: green means a shared header or footer here. */
+  .cw-run-mark.passed { color: var(--text-2); }
   .cw-run-mark.failed, .cw-run-mark.timed-out { color: var(--red); }
   .cw-run-mark.cancelled, .cw-run-mark.not-started { color: var(--text-3); }
   .cw-check { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
-  .cw-check-head { display: flex; align-items: center; gap: 12px; }
+  /* The tab's mark, the summary's and each problem's sit on one column, 11px in. */
+  .cw-checks .tabs { padding: 0 0 0 1px; }
+  .cw-check-head { display: flex; align-items: center; gap: 12px; padding-left: 11px; }
   .cw-check-head .btn { flex: none; }
   .cw-check-head .btn svg { width: 13px; height: 13px; }
-  .cw-check-summary { flex: 1; display: flex; align-items: center; gap: 6px; margin: 0; min-width: 0; font-size: 12.5px; line-height: 1.45; color: var(--text-2); }
-  .cw-check-summary svg { width: 14px; height: 14px; flex: none; }
+  .cw-check-summary { display: flex; align-items: flex-start; gap: 6px; margin: 0; min-width: 0; font-size: 12.5px; line-height: 1.45; color: var(--text-2); }
+  .cw-check-head > .cw-check-summary { flex: 1; }
+  .cw-check-summary svg { width: 14px; height: 14px; flex: none; margin-top: 2px; }
   .cw-check-summary.passed { color: var(--text); }
-  .cw-check-summary.passed svg { color: var(--green); }
+  .cw-check-summary.passed svg { color: var(--text-2); }
   .cw-check-summary.failed, .cw-check-summary.timed-out { color: var(--text); }
   .cw-check-summary.failed svg, .cw-check-summary.timed-out svg { color: var(--red); }
   .cw-check-summary .spinner { width: 12px; height: 12px; border-top-color: var(--text-2); }
-  .cw-check-when { color: var(--text-3); }
-  .cw-check-problems { flex: 1; min-height: 64px; overflow: auto; margin: 0; padding: 0; list-style: none; border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--raised); }
+  .cw-check-when { margin-left: 2px; color: var(--text-3); }
+  /* As long as its problems, up to the room there is. */
+  .cw-check-problems { flex: 0 1 auto; min-height: 0; overflow: auto; margin: 0; padding: 0; list-style: none; border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--raised); scrollbar-width: thin; scrollbar-color: var(--border-control) transparent; }
   .cw-check-problems li + li { border-top: 1px solid var(--border); }
-  .cw-problem { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 6px 10px; border: 0; background: none; color: var(--text); font-size: 12.5px; text-align: left; }
+  .cw-problem { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 6px 10px; border: 0; background: none; color: var(--text); font-size: 12.5px; line-height: 1.45; text-align: left; }
   button.cw-problem:hover { background: var(--hover); }
-  .cw-problem-at { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
-  button.cw-problem .cw-problem-at { color: var(--text); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
-  .cw-problem-text { min-width: 0; }
+  button.cw-problem:focus-visible { outline-offset: -2px; }
+  .cw-problem-mark { width: 14px; height: 14px; flex: none; margin-top: 2px; color: var(--red); }
+  .cw-problem-text { flex: 1; min-width: 0; }
+  .cw-problem-at { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-2); }
+  /* A jump reads as the source dialogs' line references do: mono, semibold, underlined. */
+  .cw-problem-at.go { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
+  /* On the first line's centre, with the location beside it, however the message wraps. */
+  .cw-problem-kind { flex: none; align-self: flex-start; height: 18px; margin-top: 0; }
+  .cw-check-problems li:first-child .cw-problem { border-radius: calc(var(--r-md) - 1px) calc(var(--r-md) - 1px) 0 0; }
+  .cw-check-problems li:last-child .cw-problem { border-radius: 0 0 calc(var(--r-md) - 1px) calc(var(--r-md) - 1px); }
+  .cw-check-problems li:only-child .cw-problem { border-radius: calc(var(--r-md) - 1px); }
+  .cw-check-note { flex: none; margin: 0; padding-left: 11px; font-size: 12px; line-height: 1.45; color: var(--text-2); }
+  /* The preview log's own lines sit on the strip's glyph column. */
+  .cw-check > .cw-check-summary { padding-left: 11px; }
+  /* Held as its tabs change: the measured height, and no auto sizing in the way. */
+  .cw-checks.held { max-height: 40%; }
+  .cw-output:focus-visible { outline-offset: -2px; }
+  .cw-output { position: relative; }
   .cw-output { flex: 1; min-height: 64px; overflow: auto; margin: 0; padding: 8px 10px; border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--raised); font-family: var(--mono); font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); user-select: text; scrollbar-width: thin; scrollbar-color: var(--border-control) transparent; }
   :where(:root[data-appearance='dark']) .cw-output, :where(:root[data-appearance='dark']) .cw-check-problems { background: var(--bg); }
   .cw-log-line.error { color: var(--red-ink); }
+  .cw-log-mark { width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; }
   .cw-log-line.warn { color: var(--amber); }
 
   /* In a narrower row the side panes give the editor more of the room (the widths fitPanes in lib/workspace-panes.ts counts). */
   @container (max-width: 1000px) {
     .cw-files { width: 190px; }
     .cw-preview { width: clamp(260px, 36%, 420px); }
+  }
+  /* The footer's way to the file (Rename, Delete) is set off from what it says about the save. */
+  .modal-foot .cw-actions-sep { flex: none; }
+  .modal:has(> .modal-body > .code-workspace) > .modal-foot .btn-ghost svg { width: 14px; height: 14px; }
+  /* The editor here is narrower than a source dialog's: its save key still has room in the strip. */
+  @container (min-width: 560px) { .cw-editor .code-status-keys.save { display: inline-flex; } }
+  .code-foot-note.problem { color: var(--text); }
+  .code-foot-note.problem svg { color: var(--red); }
+  /* Short windows: the dialog's inset and padding give way, as the source dialogs' do, so the code keeps its lines. */
+  @media (max-height: 760px) {
+    /* The notices' band at the bottom (--toast-band) is still kept, so none covers Save or Close. */
+    .overlay-backdrop:has(> .modal > .modal-body > .code-workspace) { padding-top: 16px; padding-bottom: max(16px, var(--toast-band, 0px)); }
+    .modal:has(> .modal-body > .code-workspace) { height: calc(100vh - 16px - max(16px, var(--toast-band, 0px))); max-height: none; }
+    .modal:has(> .modal-body > .code-workspace) > .modal-head { padding-top: 10px; padding-bottom: 8px; }
+    .modal:has(> .modal-body > .code-workspace) > .modal-body { padding-bottom: 10px; }
+    .modal:has(> .modal-body > .code-workspace) > .modal-foot { padding-top: 9px; padding-bottom: 9px; }
+  }
+  @media (forced-colors: active) {
+    .cw-file[aria-current='true'] { box-shadow: none; outline: 1px solid SelectedItem; outline-offset: -1px; }
   }
 }
