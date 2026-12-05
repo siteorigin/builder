@@ -297,7 +297,8 @@ const SERVICE: Record<IntegrationId, Service> = {
       const sent = json(request) as { type?: string; payload?: { url?: string; hostname?: string; title?: string; name?: string; website?: string } };
       if (sent.type !== 'event' || !sent.payload || sent.payload.name) return [];
       const at = new URL(String(sent.payload.url), `https://${sent.payload.hostname}`);
-      return [{ host: String(sent.payload.hostname), at: at.pathname + at.search + at.hash, title: sent.payload.title, id: String(sent.payload.website) }];
+      const host = at.hostname === sent.payload.hostname ? at.hostname : `${sent.payload.hostname} beside ${at.hostname}`;
+      return [{ host, at: at.pathname + at.search + at.hash, title: sent.payload.title, id: String(sent.payload.website) }];
     },
     source: 'umami',
     query: true,
@@ -614,7 +615,7 @@ async function plainWalk(browser: Browser, root: string, service: IntegrationId,
 /**
  * The site asking for consent: nothing of the service loads on Home or on About, shown by the router, until the
  * visitor accepts on About, which is counted then; Home after it is counted as usual, and so is Home opened again with
- * the choice remembered. Contact, served as plain HTML, waits for the visitor the same way.
+ * the choice remembered.
  */
 async function consentWalk(browser: Browser, root: string, service: IntegrationId, scripts: Record<Source, Buffer>): Promise<void> {
   const site = await openSite(browser, root, service, scripts);
@@ -633,11 +634,16 @@ async function consentWalk(browser: Browser, root: string, service: IntegrationI
   await tab.locator('[data-so-consent="accept"]').click();
   await see(walk, before);
   await see(walk, await follow(tab, '/'));
+  // Quiet before the reload, so a count still to come for Home is not cut off by it.
+  await settled(tab, ledger, expected(service, walk.steps).length);
   await tab.reload({ waitUntil: 'load' });
   await see(walk, await shown(tab, 'page', TITLES['/']));
   await finish(walk);
   await context.close();
+}
 
+/** Contact, served as plain HTML, opened first on the site asking for consent: counted once the visitor accepts. */
+async function plainConsentWalk(browser: Browser, root: string, service: IntegrationId, scripts: Record<Source, Buffer>): Promise<void> {
   const plain = await openSite(browser, root, service, scripts);
   const contact = walking(plain, service, 'asking for consent on a page served as plain HTML');
   plain.ledger.closed = true;
@@ -688,6 +694,7 @@ try {
     await attempt(`${service}, pages shown by the router`, () => routerWalk(browser, sites[`${service}-open`], service, scripts));
     await attempt(`${service}, a page served as plain HTML`, () => plainWalk(browser, sites[`${service}-open`], service, scripts));
     await attempt(`${service}, asking for consent`, () => consentWalk(browser, sites[`${service}-consent`], service, scripts));
+    await attempt(`${service}, asking for consent on a page served as plain HTML`, () => plainConsentWalk(browser, sites[`${service}-consent`], service, scripts));
   }
   await attempt('googleAnalytics, a stream without the history setting', () => withoutHistory(browser, sites['googleAnalytics-open'], scripts));
 } finally {
