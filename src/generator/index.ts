@@ -159,6 +159,7 @@ import { isShopifyConnection, shopifyBindingProblem, type ShopifyBinding, type S
 import { isVideoValue, parseVideoUrl, videoAssetPath } from '@shared/video';
 import { APPEAR_FILE, appearJs, siteAppearCss, siteEntrances, usesAppear } from './appear';
 import { PARALLAX_CSS, PARALLAX_HOST_CLASS, parallaxLayerMarkup, setsParallax, whereMoving } from './parallax';
+import { MOTION_FILE, motionHelpers, motionJs, siteMotionCss, usesMotion } from './motion';
 import { THEME_TOGGLE_CSS, THEME_TOGGLE_FILE, themeBootstrap, themeStorageKey, themeToggleJs, usesThemeToggle } from './color-scheme';
 import { LANGUAGE_SELECTOR_CSS, LANGUAGE_SELECTOR_MARKUP, languageChoice, type LanguageChoice } from './language-selector';
 // static-pages imports this module too: only its functions are used here, at generation time, never while loading.
@@ -1891,6 +1892,9 @@ export function generateComponentsCss(state: ProjectState): string {
   // Asked as one answer, so a change to a page's content makes this file again only when the answer changes.
   if (derived(state, 'dividerShapes', usesDividerShapes)) parts.push(bandCss());
   if (derived(state, 'listEmpty', usesListEmpty)) parts.push(listEmptyCss());
+  // The motion helpers' rules at the site's speed, while some code imports them (see generator/motion.ts): here rather
+  // than in site.css, so a code component previewed alone moves as it does on its page.
+  if (motionHelpers(state)) parts.push(siteMotionCss(state).trimEnd());
   for (const def of sortedDefs(state)) {
     if (def.kind !== 'managed' || !def.tree) continue;
     // A design's pictures are named in its own .svelte file (see designFileCss), never here.
@@ -7566,6 +7570,9 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   // The entrance observer, while a page of the site can show an entrance (see generator/appear.ts); the layout that
   // starts it is written after it. Like search, asked of the plain state: it decides only whether the file exists.
   if (appearPlumbing(state)) put(`${RUNTIME_DIR}/${APPEAR_FILE}`, () => appearJs(!!opts.instrument));
+  // The motion helpers, while some code component imports them, written ahead of the components that do. Like the
+  // video player, asked of the plain state: whether some code names the module decides only whether the file exists.
+  if (usesMotion(state)) put(`${RUNTIME_DIR}/${MOTION_FILE}`, () => motionJs(!!opts.instrument));
   // The visitor's Light/Dark switch, while the site's palettes have one; the layout that starts it is written after it.
   if (usesThemeToggle(state)) put(`${RUNTIME_DIR}/${THEME_TOGGLE_FILE}`, () => themeToggleJs(themeStorageKey(state), !!opts.instrument));
   put(`${RUNTIME_DIR}/not-found.js`, () => NOT_FOUND_JS);

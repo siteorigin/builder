@@ -33,10 +33,10 @@ const IMAGE_WAIT_MS = 2500;
 const FONT_WAIT_MS = 2500;
 
 /** The longest stagger, in steps: later items that enter together start with the last of them. */
-const MAX_STAGGER = 4;
+export const MAX_STAGGER = 4;
 /** The longest an entrance waits (`data-appear-delay`), in steps, and the most it waits in all, its stagger included. */
 export const MAX_DELAY = 3;
-const MAX_STEP = 6;
+export const MAX_STEP = 6;
 /** A heading's words: the most time between one word and the next, and the most from its first word to its last. */
 const WORD_GAP_MS = 70;
 const WORD_SPREAD_MS = 350;
@@ -116,9 +116,8 @@ export const APPEAR_TIMING: Readonly<Record<MotionSpeed, { duration: number; ste
  * on every frame. A reveal does not fade: the covered picture is hidden until the edge passes it.
  */
 export function appearCss(speed: MotionSpeed = 'standard'): string {
-  const { duration, step } = APPEAR_TIMING[speed] ?? APPEAR_TIMING.standard;
   return `/* Entrances (runtime/${APPEAR_FILE}): only what that script arms, only on screens and without reduced motion. */
-:root { --so-appear-duration: ${duration}ms; --so-appear-step: ${step}ms; }
+${appearTimingCss(speed)}
 @keyframes so-appear-wait { from, to { opacity: 0; } }
 @keyframes so-appear-fade { from { opacity: 0; } }
 @keyframes so-appear-lift { from { transform: translateY(1.25rem); } }
@@ -148,9 +147,23 @@ ${revealRules()}
 `;
 }
 
-/** The entrance rules at the site's speed (standard while it has no motion style). */
+/**
+ * The site's speed on the root: how long an entrance plays (`--so-appear-duration`) and how much later each step of a
+ * staggered list starts (`--so-appear-step`). The entrances' rules and the motion helpers' (motion.ts) both read them.
+ */
+export function appearTimingCss(speed: MotionSpeed = 'standard'): string {
+  const { duration, step } = APPEAR_TIMING[speed] ?? APPEAR_TIMING.standard;
+  return `:root { --so-appear-duration: ${duration}ms; --so-appear-step: ${step}ms; }`;
+}
+
+/** The site's speed (standard while it has no motion style). */
+export function siteMotionSpeed(state: ProjectState): MotionSpeed {
+  return once(state, 'appearSpeed', (s) => siteMotion(s.tokens)?.speed ?? 'standard');
+}
+
+/** The entrance rules at the site's speed. */
 export function siteAppearCss(state: ProjectState): string {
-  return appearCss(once(state, 'appearSpeed', (s) => siteMotion(s.tokens)?.speed ?? 'standard'));
+  return appearCss(siteMotionSpeed(state));
 }
 
 /**
@@ -199,6 +212,38 @@ function siteMotionTree(state: ProjectState, owner: OwnerRef): NodeTree | undefi
 
 /** Whether any top-level section of `owner` takes its entrance from the site's motion style. */
 const takesSiteEntrance = (state: ProjectState, owner: OwnerRef): boolean => Object.keys(siteEntrances(state, owner)).length > 0;
+
+/**
+ * The words of a heading, as the entrance observer and the motion helpers (motion.ts) split them: where a line may
+ * break between words, and the heading's text when it is one run of text. Plain portable source.
+ */
+export const HEADING_WORDS_JS = `/** Where a line may break between words: every space but those that keep words together (no-break spaces). */
+const WORD = /[^\\t\\n\\f\\r \\u1680\\u2000-\\u2006\\u2008-\\u200a\\u205f\\u3000]+/g;
+
+/**
+ * The heading's text, when it is one run of text (or one inside a <time> it holds alone): a heading holding anything
+ * else (a link, emphasis) comes in whole. So does text the page shows only while something holds (Svelte marks such a
+ * block with comments around it), which the page may take away and replace while the words come in. A heading the
+ * page was served with (\`served\`) may end in the one empty comment the server writes after an element's content when
+ * code chooses the element's tag (<svelte:element>, as a theme's heading does): it marks no block, and stays where it
+ * is, after the words. Anywhere else an empty comment anchors a block Svelte built in the browser, so it counts.
+ */
+function headingText(el, served) {
+	let host = el;
+	for (let depth = 0; depth < 2; depth++) {
+		const children = [...host.childNodes];
+		const last = children[children.length - 1];
+		if (served && depth === 0 && children.length > 1 && last.nodeType === Node.COMMENT_NODE && last.nodeValue === '') children.pop();
+		if (children.some((n) => n.nodeType === Node.COMMENT_NODE)) return null;
+		const parts = children.filter((n) => n.nodeType === Node.ELEMENT_NODE || (n.nodeType === Node.TEXT_NODE && n.nodeValue.trim()));
+		if (parts.length !== 1) return null;
+		const [only] = parts;
+		if (only.nodeType === Node.TEXT_NODE) return only;
+		if (only.localName !== 'time') return null;
+		host = only;
+	}
+	return null;
+}`;
 
 /**
  * The observer, as plain portable source. The editor's variant (`instrument`) also waits for Preview: in Edit it arms
@@ -263,33 +308,7 @@ const BIDI_CONTROL = /[\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]/;
 /** Letters written right to left: Hebrew, Arabic, Syriac, Thaana, N'Ko and their neighbours (letters only, not their digits). */
 const RTL = /(?=\\p{L})[\\u0590-\\u08ff\\ufb1d-\\ufdff\\ufe70-\\ufefc\\u{10800}-\\u{10fff}\\u{1e800}-\\u{1efff}]/u;
 const RTL_ALL = new RegExp(RTL.source, 'gu');
-/** Where a line may break between words: every space but those that keep words together (no-break spaces). */
-const WORD = /[^\\t\\n\\f\\r \\u1680\\u2000-\\u2006\\u2008-\\u200a\\u205f\\u3000]+/g;
-
-/**
- * The heading's text, when it is one run of text (or one inside a <time> it holds alone): a heading holding anything
- * else (a link, emphasis) comes in whole. So does text the page shows only while something holds (Svelte marks such a
- * block with comments around it), which the page may take away and replace while the words come in. A heading the
- * page was served with (\`served\`) may end in the one empty comment the server writes after an element's content when
- * code chooses the element's tag (<svelte:element>, as a theme's heading does): it marks no block, and stays where it
- * is, after the words. Anywhere else an empty comment anchors a block Svelte built in the browser, so it counts.
- */
-function headingText(el, served) {
-	let host = el;
-	for (let depth = 0; depth < 2; depth++) {
-		const children = [...host.childNodes];
-		const last = children[children.length - 1];
-		if (served && depth === 0 && children.length > 1 && last.nodeType === Node.COMMENT_NODE && last.nodeValue === '') children.pop();
-		if (children.some((n) => n.nodeType === Node.COMMENT_NODE)) return null;
-		const parts = children.filter((n) => n.nodeType === Node.ELEMENT_NODE || (n.nodeType === Node.TEXT_NODE && n.nodeValue.trim()));
-		if (parts.length !== 1) return null;
-		const [only] = parts;
-		if (only.nodeType === Node.TEXT_NODE) return only;
-		if (only.localName !== 'time') return null;
-		host = only;
-	}
-	return null;
-}
+${HEADING_WORDS_JS}
 
 /** Starts watching the page, and gives back what stops it. */
 export function observeAppear() {
