@@ -32,7 +32,7 @@ const HELPERS: Readonly<Record<string, string>> = {
 		if (!/^\\p{L}/u.test(n) || /^(?:firebase_|ga_|google_|gtag_|query_id)/i.test(n) || GOOGLE_NAMES.has(n.toLowerCase())) n = 'link_' + n;
 		return Array.from(n).slice(0, 40).join('').replace(/_+$/, '');
 	};
-	const GOOGLE_NAMES = new Set(['app_remove', 'app_store_refund', 'app_store_subscription_cancel', 'app_store_subscription_renew', 'click', 'error', 'file_download', 'first_open', 'first_visit', 'form_start', 'form_submit', 'in_app_purchase', 'page_view', 'scroll', 'session_start', 'user_engagement', 'video_complete', 'video_progress', 'video_start', 'view_search_results']);`
+	const GOOGLE_NAMES = new Set(['app_remove', 'app_store_refund', 'app_store_subscription_cancel', 'app_store_subscription_renew', 'click', 'error', 'file_download', 'first_open', 'first_visit', 'form_start', 'form_submit', 'in_app_purchase', 'page_view', 'scroll', 'session_start', 'user_engagement', 'video_complete', 'video_progress', 'video_start', 'view_complete', 'view_search_results']);`
 };
 
 /** A string literal that is safe inside an inline <script>, whatever it holds. */
@@ -80,11 +80,13 @@ export function linkEventsScript(site: Pick<SiteDoc, 'integrations' | 'privacyCo
 		return t.length > MAX ? t.slice(0, MAX).replace(/[\\ud800-\\udbff]$/, '').trim() : t;
 	};
 	// The same link drawn again beside this one, past the page's markers and the spaces between: in text, one link
-	// whose words are partly bold or italic is an anchor for each part.
+	// whose words are partly bold or italic is an anchor for each part. A link anywhere else (another tab, another
+	// name, another file) is another link.
+	const same = (a) => JSON.stringify(['href', 'target', 'rel', 'download', ATTR].map((k) => a.getAttribute(k)));
 	const beside = (a, back) => {
 		let n = back ? a.previousSibling : a.nextSibling, gap = '';
 		for (; n && (n.nodeType === 8 || (n.nodeType === 3 && !n.nodeValue.trim())); n = back ? n.previousSibling : n.nextSibling) if (n.nodeType === 3) gap = ' ';
-		return n && n.nodeType === 1 && n.localName === 'a' && n.getAttribute('href') === a.getAttribute('href') && n.getAttribute(ATTR) === a.getAttribute(ATTR) ? { n, gap } : null;
+		return n && n.nodeType === 1 && n.localName === 'a' && same(n) === same(a) ? { n, gap } : null;
 	};
 	// All of a link's words, from its first part to its last.
 	const words = (a) => {

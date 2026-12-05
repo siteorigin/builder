@@ -28,7 +28,7 @@ export function linkSvelte(instrument = false): string {
 	 * Other links without a destination render as their text. With \`card\` (a tag), the link is a
 	 * whole container: an anchor around everything inside it, or that tag when there is nowhere to go. A link to one
 	 * of the site's documents downloads it under its own file name. A link whose clicks the site's analytics count
-	 * (\`event\`: a name, or empty for the link's own words) says so in data-click-event, which the site's click listener reads.
+	 * (\`event\`: a name, or empty for the link's own words) says so in data-siteorigin-event, which the site's click listener reads.
 	 */
 	import { resolve } from '$app/paths';
 	let { link = null, appearance = '', card = '', so_control = false, class: className = '', children, ...rest } = $props();
@@ -53,7 +53,7 @@ export function linkSvelte(instrument = false): string {
 			class={['so-card-link', className]}
 			target={link?.newTab ? '_blank' : undefined}
 			{rel}
-			data-click-event={event}
+			data-siteorigin-event={event}
 			{...rest}>{@render children?.()}</a
 		>
 	{:else}
@@ -66,7 +66,7 @@ export function linkSvelte(instrument = false): string {
 		class={[kind, className]}
 		target={link?.newTab ? '_blank' : undefined}
 		{rel}
-		data-click-event={event}
+		data-siteorigin-event={event}
 		{...rest}>{@render children?.()}</a
 	>
 {:else if (button || so_control) && typeof rest.onclick === 'function'}
@@ -458,7 +458,7 @@ export const ACTION_SVELTE = `<script>
 		class="so-card-link so-action"
 		target={link?.newTab ? '_blank' : undefined}
 		{rel}
-		data-click-event={typeof link?.event === 'string' ? link.event : undefined}>{@render children?.()}</a
+		data-siteorigin-event={typeof link?.event === 'string' ? link.event : undefined}>{@render children?.()}</a
 	>
 {:else}
 	{@render children?.()}

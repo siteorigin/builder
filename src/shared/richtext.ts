@@ -1,7 +1,7 @@
 import type { LinkCount, LinkRel, LinkValue } from './types';
 import { readablePath } from './routes';
 import { canonicalRels, linkRels, linkTitle } from './link-rel';
-import { linkCount } from './link-count';
+import { linkCount, withCount } from './link-count';
 import { COLLECTION_ID_RE, TERM_ID_RE } from './collections';
 import { RSS_HREF } from './rss-files';
 import { storefrontPath, storefrontTarget } from './storefront/routes';
@@ -494,8 +494,9 @@ const SEPARATOR = '\\|';
 const MAX_MARK_DEPTH = 4;
 // An address in <…> may hold spaces (a phone number written with them) or brackets. After it, a link's options, in
 // this order, each one or more of them: "new tab", "rel=nofollow,sponsored" (any of nofollow, sponsored and ugc), and
-// "count" (clicks counted under the link's words) or "count=Book a call" (under that name, `\"` and `\\` in it a
-// quote mark and a backslash), as linkTitle writes them.
+// "count" (clicks counted under the link's words) or "count=Book a call" (under that name, with a backslash before
+// each quote mark, backslash, asterisk or pipe in it, so it never ends the options, a bold or italic run around the
+// link, or a table's cell), as linkTitle writes them. Any other backslash in a name is the name's own.
 const REL_LIST = '(?:nofollow|sponsored|ugc)(?:,(?:nofollow|sponsored|ugc))*';
 const COUNT = '(count)(?:=((?:\\\\.|[^"\\\\\\n])+))?';
 const LINK_OPTIONS = `(?:(new tab)(?: rel=(${REL_LIST}))?(?: ${COUNT})?|rel=(${REL_LIST})(?: ${COUNT})?|${COUNT})`;
@@ -504,7 +505,7 @@ const LINK_RE = new RegExp(`\\[((?:\\\\.|[^[\\]\\\\])+)\\]\\(\\s*(?:<([^<>\\n]+)
 /** The options written after a link's destination: whether it opens a new tab, its relationships, and its count. */
 function linkOptions(m: RegExpExecArray): { newTab: boolean; rel: LinkRel[]; count?: LinkCount } {
   const counted = m[6] ?? m[9] ?? m[11];
-  const event = (m[7] ?? m[10] ?? m[12] ?? '').replace(/\\(.)/g, '$1');
+  const event = (m[7] ?? m[10] ?? m[12] ?? '').replace(/\\(["\\*|])/g, '$1');
   return { newTab: !!m[4], rel: canonicalRels((m[5] ?? m[8] ?? '').split(',')), ...(counted ? { count: event ? { event } : {} } : {}) };
 }
 
@@ -636,7 +637,9 @@ function parseInline(text: string, marks: Partial<RichSpan>, opts: ParseOptions,
       LINK_RE.lastIndex = i;
       const m = LINK_RE.exec(text);
       const options = m ? linkOptions(m) : null;
-      const link = m && options ? opts.link(m[2] ?? m[3], options.newTab, options.rel, options.count) : null;
+      const found = m && options ? opts.link(m[2] ?? m[3], options.newTab, options.rel, options.count) : null;
+      // Counted as written, whatever the caller made of the destination, while it is still a link that can be.
+      const link = found && options?.count && !found.count ? withCount(found, options.count) : found;
       if (m && link) {
         flush();
         const end = i + m[0].length;

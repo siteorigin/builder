@@ -177,6 +177,15 @@ describe('link fields with every option a link has', () => {
     }
   });
 
+  it('stops counting a link sent again without its count (#3614)', async () => {
+    const { h, now } = host(site());
+    const send = (value: unknown) => tool(h, 'upsert_collection_entry', { collectionId: 'team', entryId: 'en_member01', values: [{ field: 'site', value }] });
+    expect((await send({ link: 'https://example.org/book', newTab: true, count: { event: 'Book' } })).ok).toBe(true);
+    expect(linkOf(now())).toEqual({ type: 'url', target: 'https://example.org/book', newTab: true, count: { event: 'Book' } });
+    expect((await send({ link: 'https://example.org/book', newTab: true })).ok).toBe(true);
+    expect(linkOf(now())).toEqual({ type: 'url', target: 'https://example.org/book', newTab: true });
+  });
+
   it('reads a collection link stored by the editor as collection:<ID>, never its bare ID', async () => {
     const s = site();
     s.collections.team.entries.en_member01.values.site = { type: 'collection', target: 'posts' };

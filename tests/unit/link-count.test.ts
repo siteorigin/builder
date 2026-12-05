@@ -1,10 +1,10 @@
 /**
  * Counting clicks on a chosen link (#3614): a web address or a document link marked `count` (with an event name, or
  * none for the link's own words) is stored as such through every edit that carries links, written in the text form
- * after its destination, read back from the page's anchors, and rendered with `data-click-event` on the published site,
+ * after its destination, read back from the page's anchors, and rendered with `data-siteorigin-event` on the published site,
  * whose head holds the script that records the click (generator/link-events.ts, its browser test beside this one).
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { compile } from 'svelte/compiler';
 import { render } from 'svelte/server';
@@ -13,9 +13,9 @@ import { afterAll, describe, expect, it } from 'vitest';
 import type { AssetRecord, LinkValue, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
-import { countable, linkCount, linkEventProblem, withCount, LINK_EVENT_MAX } from '@shared/link-count';
+import { countable, countsLinks, linkCount, linkEventProblem, withCount, LINK_EVENT_MAX } from '@shared/link-count';
 import { linkTitle } from '@shared/link-rel';
-import { linkFromTarget, linkTokens, richTextToMarkdown } from '@shared/richtext';
+import { linkFromTarget, linkTokens, parseRichText, richTextToMarkdown } from '@shared/richtext';
 import { blocksFromDom } from '@shared/richtext-tree';
 import { EVENT_SERVICES, eventServices } from '@shared/integrations';
 import { createStarterState } from '@catalogue/starters';
@@ -23,8 +23,9 @@ import { applyOperations } from '@engine/apply';
 import { normalizeLink, normalizeRichText } from '@engine/values';
 import { generateProject, publishedHead, resolveLink } from '@generator/index';
 import { linkEventsScript, recordsEvents } from '@generator/link-events';
+import { ACTION_SVELTE, linkSvelte } from '@generator/runtime-files';
 import { CONSENT_TEMPLATE_ID } from '@generator/privacy-consent';
-import { linkAt, setLink, typedLink } from '../../src/renderer/src/lib/richtext-commands';
+import { linkAt, pasteEdit, setLink, typedLink } from '../../src/renderer/src/lib/richtext-commands';
 import { richDom } from '../../src/renderer/src/lib/richtext';
 import { articleLinks } from '../../src/renderer/src/lib/article-links';
 
@@ -59,10 +60,22 @@ describe('a link’s count as an edit sends it', () => {
     expect(normalizeLink({ type: 'none', target: '', count: {} }, s, 'Link')).toEqual({ type: 'none', target: '' });
   });
 
-  it('refuses a count it cannot read, and a name no report could show, saying why', () => {
-    for (const count of ['yes', 1, [], { name: 'Book' }, { event: 5 }, { event: 'Book', extra: true }]) expect(() => normalizeLink({ type: 'url', target: SHOP, count }, s, 'Link'), JSON.stringify(count)).toThrow(/count is \{ event\?/);
-    expect(() => normalizeLink({ type: 'url', target: SHOP, count: { event: 'x'.repeat(LINK_EVENT_MAX + 1) } }, s, 'Link')).toThrow(/at most 50 characters/);
-    expect(() => normalizeLink({ type: 'url', target: SHOP, count: { event: 'Book\u0007' } }, s, 'Link')).toThrow(/control characters/);
+  it('reads what a hand edit left for what it can say, and never refuses the edit over it, as a rel', () => {
+    // A stored link goes back through here with every edit of what holds it (the other words of its text, another cell
+    // of its table), which may be about something else entirely.
+    const cases: Array<[unknown, object | undefined]> = [
+      ['yes', undefined],
+      [1, undefined],
+      [[], undefined],
+      [{ name: 'Book' }, {}],
+      [{ event: 5 }, {}],
+      [{ event: 'Book', extra: true }, { event: 'Book' }],
+      [{ event: 'x'.repeat(LINK_EVENT_MAX + 1) }, {}],
+      [{ event: 'Book\u0007' }, {}]
+    ];
+    for (const [count, want] of cases) expect(normalizeLink({ type: 'url', target: SHOP, count }, s, 'Link'), JSON.stringify(count)).toEqual(want ? { type: 'url', target: SHOP, count: want } : { type: 'url', target: SHOP });
+    const text = [{ type: 'p', spans: [{ text: 'Shop', link: { type: 'url', target: SHOP, count: { event: 7 } } }, { text: ' now' }] }];
+    expect(normalizeRichText(text, s, 'Body')).toEqual([{ type: 'p', spans: [{ text: 'Shop', link: { type: 'url', target: SHOP, count: {} } }, { text: ' now' }] }]);
     // Fifty is fine, however it was spaced.
     expect(normalizeLink({ type: 'url', target: SHOP, count: { event: ` ${'x'.repeat(LINK_EVENT_MAX)} ` } }, s, 'Link')).toEqual({ type: 'url', target: SHOP, count: { event: 'x'.repeat(LINK_EVENT_MAX) } });
   });
@@ -89,7 +102,7 @@ describe('a link’s count as an edit sends it', () => {
     expect(withLink({ type: 'url', target: SHOP, count: { name: 'Book' } })).toBe(false);
   });
 
-  it('is applied, undone and changed like any edit of the link', () => {
+  it('is applied and taken off like any edit of the link', () => {
     let state = blank();
     const owner = { kind: 'page' as const, id: state.site.homePageId };
     const r = applyOperations(state, [{ type: 'node.insert', owner, parentId: null, primitive: 'button', text: 'Book' }]);
@@ -127,6 +140,18 @@ describe('the stored count', () => {
   });
 });
 
+describe('which components offer a count for their links', () => {
+  it('is every one built in the editor, and code that draws its links with the site’s Link or the attribute, never the Foundation header’s own anchors', () => {
+    expect(countsLinks({})).toBe(true);
+    expect(countsLinks({ source: `<script>import SoLink from '../runtime/Link.svelte';</script>` })).toBe(true);
+    expect(countsLinks({ source: '<a href={link.href} data-siteorigin-event={link.event}>Go</a>' })).toBe(true);
+    expect(countsLinks({ source: '<a href={link.href}>Go</a>' })).toBe(false);
+    const pack = JSON.parse(readFileSync(resolve('resources/packs/foundation/pack.json'), 'utf8')) as { components: Array<{ id: string; source?: string }> };
+    const of = (id: string) => countsLinks(pack.components.find((c) => c.id === id)!);
+    expect([of('foundation.shell.header'), of('foundation.cta.banner')]).toEqual([false, true]);
+  });
+});
+
 describe('a count in the text form', () => {
   const s = fresh();
   const about = aboutOf(s);
@@ -157,9 +182,33 @@ describe('a count in the text form', () => {
     expect(linkTitle(false, [], { event: 'a\\b' })).toBe(' "count=a\\\\b"');
   });
 
-  it('is found in a line as the parser reads it', () => {
-    const tokens = linkTokens(`a [b](${SHOP} "count") [c](${SHOP} "count=Go") [d](${SHOP} "new tab")`, (t, n, r) => linkFromTarget(t, s.pages, n, r));
-    expect(tokens.map((t) => t.count)).toEqual([{}, { event: 'Go' }, undefined]);
+  it('is found in a line as the parser reads it, and handed to what reads the destination', () => {
+    const tokens = linkTokens(`a [b](${SHOP} "count") [c](${SHOP} "count=Go") [d](${SHOP} "new tab")`, (t, n, r, c) => (c ? linkFromTarget(t, s.pages, n, r) : null));
+    expect(tokens.map((t) => t.count)).toEqual([{}, { event: 'Go' }]);
+  });
+
+  it('is kept by a reader that knows nothing of it, as pasting beside a counted link reads the line', () => {
+    const plain = (text: string) => parseRichText(text, { markdown: true, link: (t, n, r) => linkFromTarget(t, s.pages, n, r) });
+    expect(plain(`[shop](${SHOP} "count=Shop")`)).toEqual([p({ text: 'shop', link: { type: 'url', target: SHOP, count: { event: 'Shop' } } })]);
+    expect(plain(`[about](${about.route} "count")`)).toEqual([p({ text: 'about', link: { type: 'page', target: about.id } })]);
+    const text = `[Shop](${SHOP} "count=Shop") and `;
+    const pasted = pasteEdit({ text, start: text.length, end: text.length }, [{ type: 'p', spans: [{ text: 'bold', strong: true }] }], s.pages);
+    expect(pasted && text.slice(0, pasted.edit.from) + pasted.edit.insert + text.slice(pasted.edit.to)).toBe(`[Shop](${SHOP} "count=Shop") and **bold**`);
+  });
+
+  it('keeps a name’s quote marks, backslashes, asterisks and pipes inside bold words and a table’s cell, and any other backslash as written', () => {
+    const link = { type: 'url' as const, target: SHOP, count: { event: 'Plan**B | "C" \\ D' } };
+    const written = richTextToMarkdown([p({ text: 'shop', link })] as never, s.pages);
+    expect(written).toBe(`[shop](${SHOP} "count=Plan\\*\\*B \\| \\"C\\" \\\\ D")`);
+    expect(normalizeRichText(written, s, 'Body')).toEqual([p({ text: 'shop', link })]);
+    // Inside bold words, its asterisks never end them.
+    expect(norm(`**See [shop](${SHOP} "count=Plan\\*\\*B")**`)).toEqual([p({ text: 'See', strong: true }, { text: ' ' }, { text: 'shop', strong: true, link: { type: 'url', target: SHOP, count: { event: 'Plan**B' } } })]);
+    // In a table's cell, its pipe never ends the cell.
+    const articles = (v: string) => parseRichText(v, { markdown: true, articles: true, link: (t, n, r) => linkFromTarget(t, s.pages, n, r) });
+    const table = [{ type: 'table', head: true, rows: [[[{ text: 'Where' }], [{ text: 'Go' }]], [[{ text: 'North' }], [{ text: 'shop', link }]]] }];
+    expect(articles(richTextToMarkdown(table as never, s.pages))).toEqual(table);
+    // A backslash before anything else is the name's own.
+    expect(norm(`[x](${SHOP} "count=C:\\menu")`)).toEqual([p({ text: 'x', link: { type: 'url', target: SHOP, count: { event: 'C:\\menu' } } })]);
   });
 });
 
@@ -173,6 +222,11 @@ describe('the rich text link field', () => {
     if (typeof edit === 'string') throw new Error(edit);
     return a.text.slice(0, edit.from) + edit.insert + a.text.slice(edit.to);
   };
+
+  it('reads two neighbouring parts counted under one name, however it is spaced, as one link', () => {
+    const a = at(`[**Bo|ok**](${SHOP} "count=Book  now")[*now*](${SHOP} "count=Book now")`);
+    expect((linkAt(a, s.pages) as { tokens: unknown[] }).tokens).toHaveLength(2);
+  });
 
   it('keeps two neighbouring links to one address counted under different names apart', () => {
     const a = at(`[**Bo|ok**](${SHOP} "count=Book")[*now*](${SHOP} "count")`);
@@ -268,14 +322,16 @@ describe('a counted link on the published site', () => {
     ] as EditOperation[]);
     state = r.state;
     const body = await renderHome(state);
-    expect(body).toMatch(/<a [^>]*href="https:\/\/book\.example\/"[^>]*data-click-event="Book a call"|<a [^>]*data-click-event="Book a call"[^>]*href="https:\/\/book\.example\/"/);
-    expect(body).toMatch(/<a [^>]*href="https:\/\/guide\.example\/"[^>]*data-click-event=""|<a [^>]*data-click-event=""[^>]*href="https:\/\/guide\.example\/"/);
-    expect(body).not.toMatch(/<a [^>]*href="https:\/\/menu\.example\/"[^>]*data-click-event/);
+    expect(body).toMatch(/<a [^>]*href="https:\/\/book\.example\/"[^>]*data-siteorigin-event="Book a call"|<a [^>]*data-siteorigin-event="Book a call"[^>]*href="https:\/\/book\.example\/"/);
+    expect(body).toMatch(/<a [^>]*href="https:\/\/guide\.example\/"[^>]*data-siteorigin-event=""|<a [^>]*data-siteorigin-event=""[^>]*href="https:\/\/guide\.example\/"/);
+    expect(body).not.toMatch(/<a [^>]*href="https:\/\/menu\.example\/"[^>]*data-siteorigin-event/);
   });
 
   it('is recorded by a script in every published page’s head while a service the site added records events, never in the preview', () => {
     const none = blank();
     expect([recordsEvents(none.site), linkEventsScript(none.site), eventServices(none.site)]).toEqual([false, '', []]);
+    // Every anchor the site's Link and Action draw carries the name.
+    expect([linkSvelte(false).match(/data-siteorigin-event=/g)?.length, ACTION_SVELTE.match(/data-siteorigin-event=/g)?.length]).toEqual([2, 1]);
     // Cloudflare Web Analytics records no events.
     const cloudflare = run(none, { type: 'site.update', integrations: { cloudflare: { token: '0123456789abcdef0123456789abcdef' } } } as EditOperation);
     expect(recordsEvents(cloudflare.site)).toBe(false);
@@ -283,6 +339,7 @@ describe('a counted link on the published site', () => {
     expect(EVENT_SERVICES).toEqual(['Fathom Analytics', 'Plausible Analytics', 'Umami', 'Google Analytics']);
     const fathom = run(none, { type: 'site.update', integrations: { fathom: { siteId: 'ABCDEFGH' }, googleAnalytics: { measurementId: 'G-AB12CD34EF' } } } as EditOperation);
     expect(eventServices(fathom.site)).toEqual(['Fathom Analytics', 'Google Analytics']);
+    expect(recordsEvents(fathom.site)).toBe(true);
     const script = linkEventsScript(fathom.site);
     expect(script).toContain('window.fathom?.trackEvent?.(name)');
     expect(script).toContain(`googleEventName(name), { send_to: 'G-AB12CD34EF', link_url: url }`);
