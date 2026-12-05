@@ -216,8 +216,9 @@ function posthogProxyProblem(v: string): string | null {
   try {
     const url = new URL(v);
     // PostHog Cloud's own, or an address PostHog's snippet and code would take for it (the snippet rewrites
-    // .i.posthog.com wherever it is in the address): choosing the region says the same.
-    if (/(?:^|\.)posthog\.com$/.test(url.hostname) || v.includes('.i.posthog.com')) return 'That is PostHog Cloud’s own address: choose its region, and leave this empty.';
+    // .i.posthog.com wherever it is in the address, and its code sends to the Cloud itself from any address with one
+    // of the Cloud's hosts in it): choosing the region says the same.
+    if (/(?:^|\.)posthog\.com$/.test(url.hostname) || v.includes('.i.posthog.com') || /https:\/\/(?:app|us|us-assets|eu|eu-assets)(?:\.i)?\.posthog\.com/i.test(v)) return 'That is PostHog Cloud’s own address: choose its region, and leave this empty.';
     const path = url.pathname.replace(/\/$/, '');
     return url.protocol === 'https:' && HOST.test(url.hostname) && /^(?:\/[A-Za-z0-9._~-]+)*$/.test(path) && `${url.origin}${path}` === v ? null : problem;
   } catch {

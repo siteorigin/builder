@@ -78,6 +78,8 @@ describe('PostHog', () => {
     expect(s.site.integrations?.posthog?.host).toBe('https://www.example.com/ingest');
     expect(init(s).options).toMatchObject({ api_host: 'https://www.example.com/ingest', ui_host: 'https://eu.posthog.com' });
     expect(run(s, posthog({ host: 'https://ph.example.com/' })).site.integrations?.posthog?.host).toBe('https://ph.example.com');
+    // A proxy named for PostHog is still the author's own.
+    expect(run(s, posthog({ host: 'https://posthog.company.example' })).site.integrations?.posthog?.host).toBe('https://posthog.company.example');
     // Cleared, it sends to PostHog Cloud again.
     const cloud = init(run(s, posthog({ host: '' }))).options;
     expect(cloud.api_host).toBe('https://eu.i.posthog.com');
@@ -116,6 +118,7 @@ describe('PostHog', () => {
       [{ apiKey: KEY, host: 'https://eu.posthog.com' }, /PostHog Cloud’s own address/],
       [{ apiKey: KEY, host: 'https://ph.i.posthog.com-proxy.example' }, /PostHog Cloud’s own address/],
       [{ apiKey: KEY, host: 'https://ph.example.com/x.i.posthog.com' }, /PostHog Cloud’s own address/],
+      [{ apiKey: KEY, host: 'https://us.posthog.com.example.org/ingest' }, /PostHog Cloud’s own address/],
       [{ apiKey: KEY, host: 'https://ph.example.com#x' }, /answers at/],
       [{ apiKey: KEY, host: 'https://' }, /answers at/]
     ] as const)

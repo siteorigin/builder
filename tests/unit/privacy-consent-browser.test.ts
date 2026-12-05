@@ -254,7 +254,7 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
         opt_out_capturing: () => (told.push(`opt out, ID ${localStorage.getItem(id) ? 'kept' : 'gone'}`), localStorage.setItem(`__ph_opt_in_out_${ph}`, '0')),
         set_config: (c: unknown) => told.push(`${JSON.stringify(c)}, ID ${localStorage.getItem(id) ? 'kept' : 'gone'}`)
       };
-      (globalThis as unknown as Pick<Window, 'addEventListener'>).addEventListener('pagehide', () => sessionStorage.setItem('told', JSON.stringify(told)));
+      (globalThis as unknown as { addEventListener(type: string, listener: () => void): void }).addEventListener('pagehide', () => sessionStorage.setItem('told', JSON.stringify(told)));
     }, [ID, OTHER, PH]);
     await tab.getByRole('button', { name: 'Privacy settings' }).click();
     await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Reject' }).click()]);
@@ -264,11 +264,13 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     expect(local).toEqual([`__ph_opt_in_out_${PH}`, 'cart', OTHER]);
     expect(session).toEqual(['step', 'told']);
     expect(told).toEqual(['opt out, ID kept', '{"disable_persistence":true}, ID kept']);
-    // A yes again starts it free of that.
+    // A yes again starts it free of that, kept in storage or, as PostHog can be set to keep it, in a cookie.
+    await context.addCookies([{ name: `__ph_opt_in_out_${PH}`, value: '0', domain: 'consent.test', path: '/' }]);
     await tab.getByRole('button', { name: 'Privacy settings' }).click();
     await tab.getByRole('button', { name: 'Accept' }).click();
     await expect.poll(order).toContain('inline after slow');
     expect(await tab.evaluate(() => Object.keys(localStorage).filter((k) => !k.startsWith('so-consent')).sort())).toEqual(['cart', OTHER]);
+    expect((await context.cookies()).map((c) => c.name).sort()).toEqual([OTHER, 'session']);
   });
 
   it('expires them too in another tab that a withdrawal reloads, on its own path', async () => {
