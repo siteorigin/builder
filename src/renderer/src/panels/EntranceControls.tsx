@@ -6,6 +6,7 @@ import { wordsCapable } from '@engine/schema';
 import { applyOps, getState, useStore } from '../store';
 import { Field, SwitchRow } from '../components/ui';
 import { Disclosure } from '../components/Disclosure';
+import { Tooltip } from '../components/Tooltip';
 import { forLabel, refTo } from '../lib/edit-label';
 import { replayEntrance } from '../lib/entrance-replay';
 
@@ -147,18 +148,19 @@ function ReplayButton({ owner, node }: { owner: OwnerRef; node: ElementNode | In
   if (!resolved || !isAppearPreset(resolved.preset)) return null;
   const { preset, source } = resolved;
   return (
-    <button
-      type="button"
-      className="link-btn"
-      disabled={reduced}
-      title={reduced ? REPLAY_REDUCED : `Play the ${APPEAR_LABELS[preset].toLowerCase()} entrance once in the canvas`}
-      // The page plays the entrance it gives the element. The editor names one the page may not have: the site's motion
-      // style's (#3497), and in Component Studio, which shows the design alone with no placement to turn it off, the
-      // design's own (a design nothing places yet has no entrance on its page).
-      onClick={() => replayEntrance(source === 'site' || getState().definitionMode?.studio ? preset : undefined)}
-    >
-      Replay
-    </button>
+    <Tooltip state={reduced ? REPLAY_REDUCED : `Plays the ${APPEAR_LABELS[preset].toLowerCase()} entrance once in the canvas`}>
+      <button
+        type="button"
+        className="link-btn"
+        disabled={reduced}
+        // The page plays the entrance it gives the element. The editor names one the page may not have: the site's motion
+        // style's (#3497), and in Component Studio, which shows the design alone with no placement to turn it off, the
+        // design's own (a design nothing places yet has no entrance on its page).
+        onClick={() => replayEntrance(source === 'site' || getState().definitionMode?.studio ? preset : undefined)}
+      >
+        Replay
+      </button>
+    </Tooltip>
   );
 }
 

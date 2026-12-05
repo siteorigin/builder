@@ -149,7 +149,9 @@ describe.skipIf(!browserInstalled)('Replay beside the Entrance field (#3500)', {
     for (const reduced of ['page', 'preview'] as const) {
       await show(own, reduced);
       await expect.poll(() => replay().isDisabled()).toBe(true);
-      expect(await replay().getAttribute('title')).toContain('reduced motion');
+      // Still reachable, saying why it is off.
+      expect(await replay().getAttribute('aria-disabled')).toBe('true');
+      expect(await replay().getAttribute('aria-description')).toBe('Replay is off while the canvas shows reduced motion.');
       expect(await page.locator('#dock-panel-inspect').innerText()).toContain('Replay is off while the canvas shows reduced motion.');
       await replay().click({ force: true });
       expect(await heard()).toEqual([]);
