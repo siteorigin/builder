@@ -59,6 +59,7 @@ vi.mock('../../src/main/runtime/manager', async () => {
     await run?.(dir, signal);
   };
   return {
+    nativeCheckStuck: () => false,
     dependenciesReady: async () => deps.ready,
     prepareDependencies,
     previewOutputReady: async () => {},

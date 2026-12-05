@@ -26,6 +26,7 @@ vi.mock('../../src/main/settings', () => ({
 const servers = vi.hoisted(() => [] as Array<{ stopped: boolean; started: boolean; dir: string }>);
 const behaviour = vi.hoisted(() => ({ fail: false, stopping: null as Promise<void> | null, finish: () => {}, starting: null as Promise<void> | null }));
 vi.mock('../../src/main/runtime/manager', () => ({
+  nativeCheckStuck: () => false,
   dependenciesReady: async () => true,
   prepareDependencies: async () => undefined,
   previewOutputReady: async () => {},

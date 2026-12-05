@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -42,7 +42,27 @@ vi.mock('electron', () => ({
   }
 }));
 
-const { BUILD_LIMITS, BUILD_V8_FLAGS, DEV_SERVER_V8_FLAGS, HOLD_ACK_MS, START_LIMITS, STOP_LIMITS, DevServer, buildProject, prepareDependencies, previewOutputReady, projectEnv } = await import('../../src/main/runtime/manager');
+const {
+  BUILD_LIMITS,
+  BUILD_V8_FLAGS,
+  CHECK_STILL_STUCK,
+  CHECK_STUCK,
+  DEV_SERVER_V8_FLAGS,
+  HOLD_ACK_MS,
+  START_LIMITS,
+  STOP_LIMITS,
+  DevServer,
+  buildProject,
+  clearStuckChecks,
+  nativeCheckStuck,
+  prepareDependencies,
+  previewOutputReady,
+  projectEnv,
+  sampleSyspolicyd,
+  setCheckSampler,
+  syspolicydCpu
+} = await import('../../src/main/runtime/manager');
+type CheckSample = import('../../src/main/runtime/manager').CheckSample;
 const { setCloudFiles } = await import('../../src/main/runtime/cloud-files');
 
 afterEach(() => {
@@ -989,5 +1009,333 @@ describe('the preview’s output folder and a cloud drive (#3414, #3437)', () =>
     await Promise.all([first, second]);
     expect(ready.sort()).toEqual(['first', 'second']);
     expect(marks).toHaveLength(1);
+  });
+});
+
+describe('a start macOS’s security check holds up (#3439)', () => {
+  const ROLLDOWN = 'node_modules/@rolldown/binding-darwin-arm64/rolldown-binding.darwin-arm64.node';
+  const FSEVENTS = 'node_modules/fsevents/fsevents.node';
+  type Stopped = { state: 'error'; message: string; detail?: string };
+  /** The files as the worker names them: device and inode, as macOS remembers its check. */
+  const ROLLDOWN_ID = '16777232:1001';
+  const FSEVENTS_ID = '16777232:1002';
+  /** What syspolicyd looks like when the next start held up looks at it. */
+  let sample: CheckSample | Promise<CheckSample> = 99.6;
+  let samples = 0;
+  beforeEach(() => {
+    samples = 0;
+    setCloudFiles({ cloudOnly: async () => false, keepLocal: async () => true, marked: async () => null, cloudOnlyFiles: async () => [], download: async () => true });
+    setCheckSampler(async () => (samples++, sample));
+  });
+  afterEach(() => {
+    setCloudFiles(null);
+    setCheckSampler(null);
+    clearStuckChecks();
+    sample = 99.6;
+  });
+
+  /** A native binary's load, as the worker reports it: begun, and (`ok` given) ended. */
+  const begin = (w: FakeWorker, file: string, id?: string) => w.emit('message', { type: 'native', file, ...(id ? { id } : {}) });
+  const end = (w: FakeWorker, file: string, ok = true) => w.emit('message', { type: 'native-loaded', file, ok });
+  /** Start `dev`, its worker on the native binaries step. */
+  const natives = (dev: InstanceType<typeof DevServer>) => {
+    let settled = false;
+    void dev.start().then(() => (settled = true));
+    const w = workers[workers.length - 1];
+    w.emit('message', { type: 'step', step: 'natives' });
+    return { w, settled: () => settled };
+  };
+  /** Start `dev` and have Rolldown's binding load, then the watcher's begin (and, unless held, never end). */
+  const heldOnWatcher = async (dev: InstanceType<typeof DevServer>, id = FSEVENTS_ID) => {
+    const run = natives(dev);
+    begin(run.w, ROLLDOWN, ROLLDOWN_ID);
+    await vi.advanceTimersByTimeAsync(200);
+    end(run.w, ROLLDOWN);
+    begin(run.w, FSEVENTS, id);
+    return run;
+  };
+  /** Stop `dev`'s server, its stuck process gone, ready to start again. */
+  const stopped = async (dev: InstanceType<typeof DevServer>, w: FakeWorker) => {
+    const done = dev.stop();
+    w.emit('exit', null);
+    await vi.advanceTimersByTimeAsync(0);
+    await done;
+  };
+
+  it('names macOS’s security check, not the project, when a native binary’s load never returns, with what it saw in the details', async () => {
+    vi.useFakeTimers();
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => true);
+    try {
+      const dev = new DevServer('/project');
+      let look!: (s: CheckSample) => void;
+      sample = new Promise<CheckSample>((r) => (look = r));
+      // Rolldown's binding loads; the watcher's never does (a fake load that never returns), and the process ignores
+      // being asked to stop, as one waiting on the check does.
+      const { w, settled } = await heldOnWatcher(dev);
+      w.pid = 6161;
+      w.stubborn = true;
+      await vi.advanceTimersByTimeAsync(START_LIMITS.stepMs - 1);
+      expect(dev.status).toMatchObject({ state: 'starting', steps: [{ step: 'process' }, { step: 'natives' }] });
+      expect(settled()).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settled()).toBe(true);
+      const now = dev.status as Stopped;
+      expect(now.message).toBe('macOS’s security check of the website tools appears to be stuck. Nothing is wrong with the project: restarting your Mac clears a stuck check.');
+      expect(now.message).toBe(CHECK_STUCK);
+      // Said at once: the binary, how long; syspolicyd's CPU use comes once it has been looked at.
+      const lines = now.detail!.split('\n');
+      expect(lines.slice(0, 4)).toEqual([CHECK_STUCK, '', `Waited 2 min for macOS’s security check (syspolicyd) of ${FSEVENTS}.`, expect.stringMatching(/^A stuck check holds every native binary this Mac has not checked before\. Restarting the Mac clears it/)]);
+      expect(lines).toContain('  Loading native binaries: 2 min (stopped here)');
+      look(99.6);
+      await vi.advanceTimersByTimeAsync(0);
+      const told = dev.status as Stopped;
+      expect(told.message).toBe(CHECK_STUCK);
+      expect(told.detail!.split('\n').slice(2, 5)).toEqual([`Waited 2 min for macOS’s security check (syspolicyd) of ${FSEVENTS}.`, 'syspolicyd was busy, at 100% CPU.', expect.stringMatching(/^A stuck check/)]);
+      await dev.diagnosed;
+      expect(samples).toBe(1);
+      // The stuck process is stopped as any stuck start's is: asked, terminated, then killed.
+      expect(w.posted).toContainEqual({ type: 'stop' });
+      await vi.advanceTimersByTimeAsync(STOP_LIMITS.killMs);
+      expect(kill).toHaveBeenCalledWith(6161, 'SIGKILL');
+      expect(nativeCheckStuck('/project')).toBe(true);
+      // A late word from it changes nothing, nor clears what was seen.
+      end(w, FSEVENTS);
+      w.emit('message', { type: 'step', step: 'loading' });
+      expect(dev.status).toEqual(told);
+      expect(nativeCheckStuck('/project')).toBe(true);
+    } finally {
+      kill.mockRestore();
+    }
+  });
+
+  it('gives a start that loads that binary again only a short while on it, says it is still stuck, and waits as usual once it loads', async () => {
+    vi.useFakeTimers();
+    const dev = new DevServer('/project');
+    const first = await heldOnWatcher(dev);
+    await vi.advanceTimersByTimeAsync(START_LIMITS.stepMs);
+    expect((dev.status as Stopped).message).toBe(CHECK_STUCK);
+    await stopped(dev, first.w);
+    // Try again: Rolldown's binding, which loaded, keeps the full limit; the watcher's gets a short while.
+    sample = 3;
+    const again = natives(dev);
+    begin(again.w, ROLLDOWN, ROLLDOWN_ID);
+    await vi.advanceTimersByTimeAsync(START_LIMITS.stuckCheckMs);
+    expect(dev.status.state).toBe('starting');
+    end(again.w, ROLLDOWN);
+    begin(again.w, FSEVENTS, FSEVENTS_ID);
+    await vi.advanceTimersByTimeAsync(START_LIMITS.stuckCheckMs - 1);
+    expect(dev.status.state).toBe('starting');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(again.settled()).toBe(true);
+    const still = dev.status as Stopped;
+    expect(still.message).toBe('macOS’s security check of the website tools still appears to be stuck. Nothing is wrong with the project: restarting your Mac clears a stuck check.');
+    expect(still.message).toBe(CHECK_STILL_STUCK);
+    await dev.diagnosed;
+    expect((dev.status as Stopped).detail!.split('\n').slice(2, 5)).toEqual([
+      `Waited 15 s for macOS’s security check (syspolicyd) of ${FSEVENTS}, which it was stuck on in an earlier start too.`,
+      'syspolicyd was at 3% CPU.',
+      'With syspolicyd not busy, something other than the check may be holding the load.'
+    ]);
+    await stopped(dev, again.w);
+    // A load that fails says nothing of the check, nor does a step past one never said to have ended: still stuck.
+    const failed = natives(dev);
+    begin(failed.w, FSEVENTS, FSEVENTS_ID);
+    end(failed.w, FSEVENTS, false);
+    failed.w.emit('message', { type: 'step', step: 'loading' });
+    expect(nativeCheckStuck('/project')).toBe(true);
+    await stopped(dev, failed.w);
+    const skipped = natives(dev);
+    begin(skipped.w, FSEVENTS, FSEVENTS_ID);
+    skipped.w.emit('message', { type: 'step', step: 'loading' });
+    expect(nativeCheckStuck('/project')).toBe(true);
+    await stopped(dev, skipped.w);
+    // The check works again (the Mac restarted, say): the binary loads, just in time, and is known stuck no longer.
+    const cleared = natives(dev);
+    begin(cleared.w, FSEVENTS, FSEVENTS_ID);
+    await vi.advanceTimersByTimeAsync(START_LIMITS.stuckCheckMs - 1_000);
+    end(cleared.w, FSEVENTS);
+    expect(nativeCheckStuck('/project')).toBe(false);
+    // Loaded is progress: what comes next has the step's full limit, not what is left of that short while.
+    await vi.advanceTimersByTimeAsync(START_LIMITS.stuckCheckMs);
+    expect(dev.status.state).toBe('starting');
+    cleared.w.emit('message', { type: 'step', step: 'loading' });
+    cleared.w.emit('message', { type: 'ready', url: 'http://127.0.0.1:1' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(dev.status).toEqual({ state: 'ready', url: 'http://127.0.0.1:1' });
+    await stopped(dev, cleared.w);
+    // So a start after that gives it the full limit again.
+    const later = natives(dev);
+    begin(later.w, FSEVENTS, FSEVENTS_ID);
+    await vi.advanceTimersByTimeAsync(START_LIMITS.stuckCheckMs * 2);
+    expect(dev.status.state).toBe('starting');
+    expect(later.settled()).toBe(false);
+  });
+
+  it('gives the project’s next copy of a binary the check was stuck on, and that same file anywhere, the short while; other projects’ copies the full limit', async () => {
+    vi.useFakeTimers();
+    const dev = new DevServer('/project');
+    const first = await heldOnWatcher(dev);
+    await vi.advanceTimersByTimeAsync(START_LIMITS.stepMs);
+    await stopped(dev, first.w);
+    // The same file under another project's path (a link to it): the short while, and both projects known stuck.
+    const linked = new DevServer('/other');
+    const link = natives(linked);
+    begin(link.w, 'node_modules/shared/fsevents.node', FSEVENTS_ID);
+    await vi.advanceTimersByTimeAsync(START_LIMITS.stuckCheckMs);
+    expect((linked.status as Stopped).message).toBe(CHECK_STILL_STUCK);
+    await stopped(linked, link.w);
+    expect(nativeCheckStuck('/project')).toBe(true);
+    expect(nativeCheckStuck('/other')).toBe(true);
+    // A read-only project's private copy (a stage of its own each time) needs the same check.
+    const staged = new DevServer('/stage-1', async () => true, '/project');
+    const copy = natives(staged);
+    begin(copy.w, FSEVENTS, '16777232:2001');
+    await vi.advanceTimersByTimeAsync(START_LIMITS.stuckCheckMs);
+    expect((staged.status as Stopped).message).toBe(CHECK_STILL_STUCK);
+    await stopped(staged, copy.w);
+    // The next private copy is another file again: the short while, as for the one before.
+    const staged2 = new DevServer('/stage-2', async () => true, '/project');
+    const copy2 = natives(staged2);
+    begin(copy2.w, FSEVENTS, '16777232:2002');
+    await vi.advanceTimersByTimeAsync(START_LIMITS.stuckCheckMs);
+    expect((staged2.status as Stopped).message).toBe(CHECK_STILL_STUCK);
+    await stopped(staged2, copy2.w);
+    // Another project's own copy of the same binary, though, has its own check: the full limit.
+    const other = new DevServer('/another');
+    const own = natives(other);
+    begin(own.w, FSEVENTS, '16777232:3001');
+    await vi.advanceTimersByTimeAsync(START_LIMITS.stuckCheckMs * 2);
+    expect(other.status.state).toBe('starting');
+    // And it loading says nothing of this project's.
+    end(own.w, FSEVENTS);
+    expect(nativeCheckStuck('/project')).toBe(true);
+    expect(nativeCheckStuck('/another')).toBe(false);
+    // The project's tools set up again (a new file in the same place): loaded, the project's check is clear.
+    const reinstalled = natives(dev);
+    begin(reinstalled.w, FSEVENTS, '16777232:4001');
+    end(reinstalled.w, FSEVENTS);
+    expect(nativeCheckStuck('/project')).toBe(false);
+  });
+
+  it('keeps today’s message for a stall anywhere else, and takes a native binary named out of turn as nothing', async () => {
+    vi.useFakeTimers();
+    const dev = new DevServer('/project');
+    const { w } = await heldOnWatcher(dev);
+    end(w, FSEVENTS);
+    w.emit('message', { type: 'step', step: 'loading' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    // No progress, and no native load now.
+    begin(w, FSEVENTS, FSEVENTS_ID);
+    await vi.advanceTimersByTimeAsync(START_LIMITS.stepMs - 60_000);
+    const stalled = dev.status as Stopped;
+    expect(stalled.message).toBe('The preview timed out while loading Vite: that step went 2 min without finishing.');
+    expect(stalled.detail!.split('\n')).toContain('  Loading native binaries: 0 s');
+    expect(nativeCheckStuck('/project')).toBe(false);
+    // Stuck on the step before any binary began to load: no binary to blame, so no word of macOS's check.
+    const none = new DevServer('/project');
+    natives(none);
+    await vi.advanceTimersByTimeAsync(START_LIMITS.stepMs);
+    expect((none.status as Stopped).message).toBe('The preview timed out while loading native binaries: that step went 2 min without finishing.');
+    // A second binary named while the first is still loading is no progress: the first is the one held up.
+    const twice = new DevServer('/project');
+    const run = natives(twice);
+    begin(run.w, ROLLDOWN, ROLLDOWN_ID);
+    await vi.advanceTimersByTimeAsync(60_000);
+    begin(run.w, FSEVENTS, FSEVENTS_ID);
+    await vi.advanceTimersByTimeAsync(START_LIMITS.stepMs - 60_000);
+    expect((twice.status as Stopped).detail).toContain(`Waited 2 min for macOS’s security check (syspolicyd) of ${ROLLDOWN}.`);
+    expect(samples).toBe(1);
+  });
+
+  it('says a process that exits while loading a native binary exited, not that the check is stuck', async () => {
+    const dev = new DevServer('/project');
+    const run = natives(dev);
+    begin(run.w, FSEVENTS, FSEVENTS_ID);
+    run.w.emit('exit', 134);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(run.settled()).toBe(true);
+    expect((dev.status as Stopped).message).toBe('The preview process exited with code 134 while loading native binaries.');
+    expect(samples).toBe(0);
+    expect(nativeCheckStuck('/project')).toBe(false);
+  });
+
+  it('never says a stuck check over the start Try again began meanwhile', async () => {
+    vi.useFakeTimers();
+    const dev = new DevServer('/project');
+    let look!: (s: CheckSample) => void;
+    sample = new Promise<CheckSample>((r) => (look = r));
+    const first = await heldOnWatcher(dev);
+    await vi.advanceTimersByTimeAsync(START_LIMITS.stepMs);
+    expect((dev.status as Stopped).message).toBe(CHECK_STUCK);
+    await stopped(dev, first.w);
+    const again = natives(dev);
+    look(99.6);
+    await dev.diagnosed;
+    expect(dev.status).toMatchObject({ state: 'starting', steps: [{ step: 'process' }, { step: 'natives' }] });
+    await stopped(dev, again.w);
+  });
+
+  it('says syspolicyd could not be looked at when the look fails, however it fails', async () => {
+    vi.useFakeTimers();
+    for (const sampler of [
+      async () => {
+        throw new Error('no ps');
+      },
+      () => {
+        throw new Error('no ps at all');
+      }
+    ]) {
+      setCheckSampler(sampler);
+      const dev = new DevServer('/project');
+      await heldOnWatcher(dev);
+      await vi.advanceTimersByTimeAsync(START_LIMITS.stuckCheckMs * 9);
+      await dev.diagnosed;
+      expect((dev.status as Stopped).message).toMatch(/appears to be stuck|still appears to be stuck/);
+      expect((dev.status as Stopped).detail).toContain('syspolicyd’s CPU use could not be read.');
+    }
+  });
+});
+
+describe('looking at syspolicyd (#3439)', () => {
+  const dirs: string[] = [];
+  afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
+
+  it('reads its CPU use from ps, and nothing when it is not there', () => {
+    expect(syspolicydCpu('  0.0 launchd\n 97,5 syspolicyd\n  1.2 Finder\n')).toBe(97.5);
+    expect(syspolicydCpu('  0.0 launchd\n100 syspolicyd\n')).toBe(100);
+    expect(syspolicydCpu('  0.0 launchd\n  0.0 syspolicyd-helper\n')).toBeNull();
+  });
+
+  it('reads what ps prints, and gives undefined for a ps that fails or is not there', async () => {
+    const node = process.execPath;
+    expect(await sampleSyspolicyd(10_000, [node, ['-e', "console.log('  0.0 launchd\\n 12.5 syspolicyd')"]])).toBe(12.5);
+    expect(await sampleSyspolicyd(10_000, [node, ['-e', "console.log('  0.0 launchd')"]])).toBeNull();
+    expect(await sampleSyspolicyd(10_000, [node, ['-e', 'process.exit(1)']])).toBeUndefined();
+    expect(await sampleSyspolicyd(10_000, ['/no/such/ps', []])).toBeUndefined();
+  });
+
+  it('gives up on a look that takes too long, or prints far too much, and ends it rather than waiting for it', async () => {
+    const node = process.execPath;
+    const dir = mkdtempSync(join(tmpdir(), 'so-ps-'));
+    dirs.push(dir);
+    /** A stand-in for ps that says its pid, then does `then`. */
+    const stuck = (name: string, then: string): [string, string[]] => [node, ['-e', `require('fs').writeFileSync(${JSON.stringify(join(dir, name))}, String(process.pid)); ${then}`]];
+    const gone = async (name: string) => {
+      const pid = Number(readFileSync(join(dir, name), 'utf8'));
+      await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 5_000 });
+    };
+    let began = Date.now();
+    expect(await sampleSyspolicyd(1_500, stuck('slow', 'setTimeout(() => {}, 60_000)'))).toBeUndefined();
+    expect(Date.now() - began).toBeLessThan(10_000);
+    await gone('slow');
+    began = Date.now();
+    expect(await sampleSyspolicyd(30_000, stuck('loud', "process.stdout.write('x'.repeat(5_000_000)); setTimeout(() => {}, 60_000)"))).toBeUndefined();
+    expect(Date.now() - began).toBeLessThan(25_000);
+    await gone('loud');
+  });
+
+  it.runIf(process.platform === 'darwin')('looks on this Mac', async () => {
+    const found = await sampleSyspolicyd(5_000);
+    expect(found === null || typeof found === 'number').toBe(true);
   });
 });

@@ -25,6 +25,7 @@ vi.mock('../../src/main/settings', () => ({
 // ticket of the last notification it was given, unless the test names an earlier one.
 const servers = vi.hoisted(() => [] as Array<{ publish(revision: number, ticket?: number): void; notices: Array<[number, number]>; stopped: boolean }>);
 vi.mock('../../src/main/runtime/manager', () => ({
+  nativeCheckStuck: () => false,
   dependenciesReady: async () => true,
   prepareDependencies: async () => undefined,
   previewOutputReady: async () => {},

@@ -250,10 +250,12 @@ function useNow(on: boolean): number {
  */
 function StartSteps({ steps }: { steps: PreviewStartMark[] }) {
   const now = useNow(true);
-  const current = PREVIEW_START_STEPS.indexOf(steps[steps.length - 1].step);
+  // Loading the native binaries is a step of its own only on macOS (#3439): listed once the start has begun it.
+  const shown = PREVIEW_START_STEPS.filter((step) => step !== 'natives' || steps.some((s) => s.step === step));
+  const current = shown.indexOf(steps[steps.length - 1].step);
   return (
     <ol className="start-steps" aria-label="Steps">
-      {PREVIEW_START_STEPS.map((step, i) => {
+      {shown.map((step, i) => {
         const mark = steps.findIndex((s) => s.step === step);
         const state = i < current ? 'done' : i === current ? 'current' : 'next';
         // A step's time runs to the next one begun, or to now for the one under way; a step passed over has none.

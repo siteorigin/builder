@@ -36,7 +36,7 @@ class FakeWorker extends EventEmitter {
   exiting = false;
 }
 
-const env = vi.hoisted(() => ({ userData: '', onFork: null as null | ((cwd: string) => void), exitGate: null as Promise<void> | null }));
+const env = vi.hoisted(() => ({ userData: '', onFork: null as null | ((cwd: string) => void), exitGate: null as Promise<void> | null, stuck: [] as string[] }));
 const workers: FakeWorker[] = [];
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
@@ -60,7 +60,9 @@ vi.mock('../../src/main/runtime/manager', async (importOriginal) => {
     ...real,
     prepareDependencies: async () => {
       throw new Error('An install was started');
-    }
+    },
+    // The projects macOS's security check was stuck on a native binary of (#3439).
+    nativeCheckStuck: (dir: string) => env.stuck.includes(dir)
   };
 });
 
@@ -71,6 +73,7 @@ const { sha } = await import('../../src/main/project/fsutil');
 const { earlyTakeable, warmForOpen } = await import('../../src/main/runtime/warm-preview');
 const { removeRecent } = await import('../../src/main/settings');
 const { setCloudFiles } = await import('../../src/main/runtime/cloud-files');
+const { startTrace, stopTrace } = await import('../../src/main/trace');
 
 const dirs: string[] = [];
 const controllers: InstanceType<typeof Controller>[] = [];
@@ -84,6 +87,7 @@ beforeEach(() => {
   env.userData = temp('userdata');
   env.onFork = null;
   env.exitGate = null;
+  env.stuck = [];
 });
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -642,6 +646,34 @@ describe('a project whose open would not start its preview without asking', () =
       expect(marks.filter((m) => m.dir === output)).toHaveLength(2);
     } finally {
       setCloudFiles(null);
+    }
+  });
+
+  it('is never warmed, nor started early as it opens, while macOS’s check was stuck on its native binaries; the open starts it once (#3439)', async () => {
+    const c = controller();
+    const held = await recentProject(c, 'held');
+    const fine = await recentProject(c, 'fine');
+    env.stuck = [held];
+    const file = startTrace(temp('trace'));
+    try {
+      c.warm(held);
+      await until(() => !c.isWarm, 'the warm start to give up');
+      expect(forkedIn(held)).toHaveLength(1);
+      expect(existsSync(lockPath(held))).toBe(false);
+      // Another project is warmed as usual.
+      c.warm(fine);
+      await until(() => forkedIn(fine).length === 2, 'the other project to warm');
+      c.warm(null);
+      await until(() => !c.isWarm, 'the other project’s warm start to stop');
+      // Opened, its one start is the open's own, after the opening's checks, not one forked while it opens.
+      expect((await c.open(held)).ok).toBe(true);
+      await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
+      expect(forkedIn(held)).toHaveLength(2);
+      const said = readFileSync(file, 'utf8');
+      expect(said).toContain('warm start skipped: macOS’s check of its native binaries was stuck');
+      expect(said).toContain('early start skipped: macOS’s check of its native binaries was stuck');
+    } finally {
+      stopTrace();
     }
   });
 

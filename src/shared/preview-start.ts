@@ -1,15 +1,17 @@
 /**
  * The steps a preview start goes through (#3264), in order: the main process forks the preview's process, which then
+ * loads the native binaries Vite loads (#3439: on macOS each one's first load waits on the system's security check),
  * loads the project's Vite, creates the dev server, starts it listening, and waits for the home page to answer
  * (src/runtime/worker.ts). Each step is reported as it begins, so the canvas can say which one a slow start is on and
  * that it is still moving, and a start that stops can say where.
  */
-export const PREVIEW_START_STEPS = ['process', 'loading', 'creating', 'listening', 'first-page'] as const;
+export const PREVIEW_START_STEPS = ['process', 'natives', 'loading', 'creating', 'listening', 'first-page'] as const;
 export type PreviewStartStep = (typeof PREVIEW_START_STEPS)[number];
 
 /** Each step as the canvas lists it. */
 export const PREVIEW_START_LABELS: Record<PreviewStartStep, string> = {
   process: 'Starting the preview process',
+  natives: 'Loading native binaries',
   loading: 'Loading Vite',
   creating: 'Creating the dev server',
   listening: 'Starting the dev server',
@@ -29,10 +31,11 @@ export interface PreviewStartMark {
 }
 
 /**
- * How long a start may stay on one step before it is taken as stuck. Only a step ending counts as progress: what the
- * server prints does not, so a start that keeps printing but gets nowhere still ends, and one that moves on is never
- * given up on for its total time. A cold first launch can spend most of a minute loading Vite alone, printing nothing
- * (its native modules are scanned as they load). With one limit per step, a start ends within that many limits.
+ * How long a start may stay on one step before it is taken as stuck. Only a step ending counts as progress (and, on
+ * macOS, each native binary loaded): what the server prints does not, so a start that keeps printing but gets nowhere
+ * still ends, and one that moves on is never given up on for its total time. A cold first launch can spend most of a
+ * minute loading Vite alone, printing nothing (its native modules are scanned as they load). With one limit per step,
+ * a start ends within that many limits.
  */
 export const PREVIEW_STEP_LIMIT_MS = 120_000;
 

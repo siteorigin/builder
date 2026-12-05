@@ -518,6 +518,12 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     await so('status', { runtime: { state: 'starting' }, outlined: false, slow: true });
     expect(await page.locator('#status .start-step').count()).toBe(0);
     expect(await card().getByRole('button', { name: 'Restart preview' }).count()).toBe(0);
+    // A macOS start loads the native binaries as a step of its own, listed in its place once begun (#3439).
+    const at = await page.evaluate(() => Date.now());
+    await so('status', { runtime: { state: 'starting', attempt: 9, steps: [{ step: 'process', at: at - 3_000 }, { step: 'natives', at: at - 2_000 }] }, outlined: false });
+    expect(await rows()).toEqual(['Starting the preview process, done1 s', 'Loading native binaries, under way2 s', 'Loading Vite', 'Creating the dev server', 'Starting the dev server', 'Waiting for the home page']);
+    await so('status', { runtime: { state: 'starting', attempt: 9, steps: [{ step: 'process', at: at - 3_000 }, { step: 'natives', at: at - 2_000 }, { step: 'loading', at }] }, outlined: false });
+    expect(await rows()).toEqual(['Starting the preview process, done1 s', 'Loading native binaries, done2 s', 'Loading Vite, under way0 s', 'Creating the dev server', 'Starting the dev server', 'Waiting for the home page']);
   });
 
   it('says why a preview stopped on the card itself, the details folded away (#3264)', async () => {

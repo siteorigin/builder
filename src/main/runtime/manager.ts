@@ -15,6 +15,7 @@ import { safeJoin, sha } from '../project/fsutil';
 import { trace } from '../trace';
 import { maskSecrets, statesFailure, type BuildErrorInfo } from '../../runtime/build-diagnostics';
 import { CREATE_PARTS, formatMs, formatParts, type CreatePartTime } from '../../runtime/create-timing';
+import { canonicalDir } from '../../runtime/policy';
 import { LineTail } from './line-tail';
 import { NETWORK_CODES, ToolsDownloadError, cacheCoverage, installedForLock, lockedPackages, nativeNotInstalled, npmErrorCode, npmLibc, samePackage, type LockEntry, type LockedPackage, type ToolsAvailability } from './availability';
 import { perf } from '../perf';
@@ -1094,8 +1095,150 @@ export const STOP_LIMITS = { termMs: 1500, killMs: 3000, giveUpMs: 5000 };
 /** Numbers the lines every preview server logs, in one sequence for the app's life, so one started again goes on from the last. */
 let logSeq = 0;
 
-/** How long a preview start may stay on one step before it is taken as stuck (#3264; see PREVIEW_STEP_LIMIT_MS). */
-export const START_LIMITS = { stepMs: PREVIEW_STEP_LIMIT_MS, pipeWaitMs: 500 };
+/**
+ * How long a preview start may stay on one step before it is taken as stuck (#3264; see PREVIEW_STEP_LIMIT_MS), or on
+ * one native binary (macOS); `stuckCheckMs`, on a binary macOS's security check was stuck on before (#3439), which loads
+ * in a moment once the check works again; `sampleMs`, how long the look at that check's process may take.
+ */
+export const START_LIMITS = { stepMs: PREVIEW_STEP_LIMIT_MS, pipeWaitMs: 500, stuckCheckMs: 15_000, sampleMs: 1_000 };
+
+/**
+ * What a start held up by macOS's security check of a native binary says (#3439): the check, never the project, and
+ * what clears it. Said again, sooner, by a start held up on a binary the check was stuck on before.
+ */
+export const CHECK_STUCK = 'macOS’s security check of the website tools appears to be stuck. Nothing is wrong with the project: restarting your Mac clears a stuck check.';
+export const CHECK_STILL_STUCK = 'macOS’s security check of the website tools still appears to be stuck. Nothing is wrong with the project: restarting your Mac clears a stuck check.';
+
+/**
+ * A native binary a preview start was held up loading on macOS (#3439): the project whose start it was (a read-only
+ * project's, not its private copy's), the binary by its path there, which file it is (`id`, device and inode: macOS
+ * remembers its check per file), and what (`binary`, its path from node_modules on: the project's next copy of it, a
+ * reinstall or another private copy, needs the same check).
+ */
+interface StuckCheck {
+  project: string;
+  file: string;
+  id: string | null;
+  binary: string;
+}
+
+/** The binaries macOS's check is known stuck on, newest last, at most STUCK_KEPT; each goes once it has loaded. */
+const stuckChecks: StuckCheck[] = [];
+const STUCK_KEPT = 16;
+
+/** Whether a preview start of `dir` was held up by macOS's check of one of its binaries that has not loaded since (#3439). */
+export function nativeCheckStuck(dir: string): boolean {
+  if (!stuckChecks.length) return false;
+  const real = canonicalDir(dir);
+  return stuckChecks.some((c) => c.project === dir || canonicalDir(c.project) === real);
+}
+
+/** A binary's path from its package on (`@rolldown/binding-darwin-arm64/rolldown-binding.darwin-arm64.node`). */
+function binaryName(file: string): string {
+  const path = file.replace(/\\/g, '/');
+  const at = path.lastIndexOf('node_modules/');
+  return at < 0 ? path : path.slice(at + 'node_modules/'.length);
+}
+
+/** Whether `c` is about this load: the same file, or this project's copy of the same binary. */
+function sameCheck(c: StuckCheck, load: { project: string; id: string | null; binary: string }): boolean {
+  return (!!load.id && c.id === load.id) || (c.project === load.project && c.binary === load.binary);
+}
+
+/**
+ * What a look at syspolicyd, the process that runs macOS's security check, found: its CPU use (percent), null when it
+ * is not running, undefined when it could not be looked at.
+ */
+export type CheckSample = number | null | undefined;
+
+/** syspolicyd's CPU use in what `ps -A -c -o pcpu=,comm=` printed, or null when it is not there. */
+export function syspolicydCpu(ps: string): number | null {
+  for (const line of ps.split('\n')) {
+    const m = /^\s*(\d+(?:[.,]\d+)?)\s+syspolicyd\s*$/.exec(line);
+    if (m) return Number(m[1].replace(',', '.'));
+  }
+  return null;
+}
+
+/** How syspolicyd is looked at: every process's CPU use and name, unprivileged, in a few milliseconds. */
+const PS: readonly [string, string[]] = ['/bin/ps', ['-A', '-c', '-o', 'pcpu=,comm=']];
+
+/**
+ * Look at syspolicyd's CPU use once, in at most `limitMs`, with `command` (tests give their own): one that takes longer,
+ * or prints far too much, is killed and not waited for, and gives undefined.
+ */
+export function sampleSyspolicyd(limitMs: number, command: readonly [string, string[]] = PS): Promise<CheckSample> {
+  return new Promise<CheckSample>((resolve) => {
+    let out = '';
+    let done = false;
+    let child: ReturnType<typeof spawn>;
+    const finish = (sample: CheckSample) => {
+      if (done) return;
+      done = true;
+      clearTimeout(limit);
+      resolve(sample);
+    };
+    const end = () => {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        /* gone */
+      }
+      child.stdout?.destroy();
+      // Not waited for, nor kept alive for: one the kill could not end goes when it goes.
+      child.unref();
+      finish(undefined);
+    };
+    const limit = setTimeout(() => end(), limitMs);
+    try {
+      child = spawn(command[0], command[1], { stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch {
+      return finish(undefined);
+    }
+    child.on('error', () => finish(undefined));
+    child.stdout?.on('error', () => end());
+    child.stdout?.on('data', (d: Buffer) => {
+      out += d.toString();
+      if (out.length > 4_000_000) end();
+    });
+    child.on('close', (code) => finish(code === 0 ? syspolicydCpu(out) : undefined));
+  });
+}
+
+/** How syspolicyd is looked at; tests set their own (null puts back `ps`). */
+let checkSampler: (limitMs: number) => Promise<CheckSample> = sampleSyspolicyd;
+export function setCheckSampler(sampler: ((limitMs: number) => Promise<CheckSample>) | null): void {
+  checkSampler = sampler ?? sampleSyspolicyd;
+}
+
+/** Forget every binary macOS's check was known stuck on (tests). */
+export function clearStuckChecks(): void {
+  stuckChecks.splice(0);
+}
+
+/** A busy syspolicyd: well over its usual idle. */
+const CHECK_BUSY_CPU = 50;
+
+/** What a start held up by macOS's check saw, for its details: which binary, for how long, and syspolicyd's CPU use. */
+function checkLines(file: string, waitedMs: number, again: boolean, sample: CheckSample | 'pending'): string[] {
+  const cpu = (n: number) => `${Math.round(n)}% CPU`;
+  const seen: string[] =
+    sample === 'pending'
+      ? []
+      : sample === undefined
+        ? ['syspolicyd’s CPU use could not be read.']
+        : sample === null
+          ? ['syspolicyd was not running.']
+          : [sample >= CHECK_BUSY_CPU ? `syspolicyd was busy, at ${cpu(sample)}.` : `syspolicyd was at ${cpu(sample)}.`];
+  // Not busy, or not there: the check may not be what holds the load (a binary's own start that never ends).
+  if (sample !== 'pending' && sample !== undefined && (sample === null || sample < CHECK_BUSY_CPU)) seen.push('With syspolicyd not busy, something other than the check may be holding the load.');
+  return [
+    '',
+    `Waited ${formatStepTime(waitedMs)} for macOS’s security check (syspolicyd) of ${file}${again ? ', which it was stuck on in an earlier start too' : ''}.`,
+    ...seen,
+    'A stuck check holds every native binary this Mac has not checked before. Restarting the Mac clears it, as does running “sudo killall syspolicyd” in Terminal (macOS starts the check again).'
+  ];
+}
 
 /**
  * Lines a tool prints about its own timing, which read like an error and never are one (Rolldown's report of how long
@@ -1239,10 +1382,15 @@ export class DevServer {
   private holdAcks = new Map<string, () => void>();
   private holdCount = 0;
 
-  /** `mayRestart` is asked before a process that stopped unexpectedly is started again in the same folder. */
+  /**
+   * `mayRestart` is asked before a process that stopped unexpectedly is started again in the same folder. `project` is
+   * the project the server previews, when `dir` is a private copy of it (a read-only project's): what macOS's check is
+   * remembered stuck on is the project's (#3439).
+   */
   constructor(
     private dir: string,
-    private mayRestart: () => Promise<boolean> = async () => true
+    private mayRestart: () => Promise<boolean> = async () => true,
+    private project: string = dir
   ) {}
 
   onStatus(fn: (s: RuntimeStatus) => void) {
@@ -1364,9 +1512,19 @@ export class DevServer {
     /** How long each part of creating the server took, as the worker timed them. */
     let parts: CreatePartTime[] | null = null;
     const phrase = () => previewStepPhrase(steps[steps.length - 1].step);
-    /** A start's details: how it ended, what it reported first, how long each step took, and what it printed last. */
-    const details = (head: string, at: number, skip = reported?.seq) =>
-      [head, ...(reported ? ['', 'It reported an error first:', reported.stack] : []), '', ...stepTimes(steps, at), ...this.tail(since, skip)].join('\n');
+    /**
+     * A start's details: how it ended, what it saw (`seen`), what it reported first, how long each step took, and what
+     * it printed last.
+     */
+    const details = (head: string, at: number, skip = reported?.seq, seen: string[] = []) =>
+      [head, ...seen, ...(reported ? ['', 'It reported an error first:', reported.stack] : []), '', ...stepTimes(steps, at), ...this.tail(since, skip)].join('\n');
+    /**
+     * The native binary being loaded (macOS, #3439): its path in the project, which file it is, when its load began,
+     * and whether macOS's check was known stuck on it (or on the project's copy of it before) then.
+     */
+    let native: { file: string; id: string | null; binary: string; at: number; stuck: boolean } | null = null;
+    /** The project, as the record of checks known stuck names it (as given: nothing on disk is looked at to start). */
+    const project = this.project;
     await new Promise<void>((resolve) => {
       // Given up on only once a step has gone on too long: a start that keeps moving is waited for however long it
       // takes, and one stuck on a step ends within the limit, with the step it stuck on (#3264).
@@ -1376,20 +1534,51 @@ export class DevServer {
         if (this.settleStart === settle) this.settleStart = null;
         resolve();
       };
-      const watch = () => {
+      const watch = (limitMs = START_LIMITS.stepMs) => {
         clearTimeout(stall);
         stall = setTimeout(() => {
           if (this.proc !== proc || this.status.state !== 'starting') return settle();
-          const message = `The preview timed out while ${phrase()}: that step went ${formatStepTime(START_LIMITS.stepMs)} without finishing.`;
+          const at = Date.now();
+          // Held up loading a native binary (macOS): its security check of that binary is what never finished (#3439).
+          if (native && steps[steps.length - 1].step === 'natives') return checkStuck(native, at);
+          const message = `The preview timed out while ${phrase()}: that step went ${formatStepTime(limitMs)} without finishing.`;
           trace('preview', `worker ${worker} stalled while ${phrase()}`);
           // Stopped, keeping the failure: nothing a stuck process says later speaks for this server.
-          this.abandon(proc, { state: 'error', message, detail: details(message, Date.now()) });
+          this.abandon(proc, { state: 'error', message, detail: details(message, at) });
           settle();
-        }, START_LIMITS.stepMs);
+        }, limitMs);
+      };
+      /**
+       * Stop a start macOS's check of a native binary has held up, saying so, and remember the binary, so a start that
+       * loads it again (Try again, the app's own) is given only a short while on it. Its details say what was seen,
+       * syspolicyd's CPU use once it has been looked at.
+       */
+      const checkStuck = (held: NonNullable<typeof native>, at: number) => {
+        const message = held.stuck ? CHECK_STILL_STUCK : CHECK_STUCK;
+        trace('preview', `worker ${worker} stalled loading ${held.file}: macOS’s security check of it ${held.stuck ? 'is still' : 'appears'} stuck`);
+        // One record per file in each project; a private copy's file goes with the copy, so its record is the
+        // project's copies'.
+        const id = this.dir === this.project ? held.id : null;
+        for (let i = stuckChecks.length - 1; i >= 0; i--) {
+          const c = stuckChecks[i];
+          if (c.id === id && c.project === project && (id !== null || c.binary === held.binary)) stuckChecks.splice(i, 1);
+        }
+        stuckChecks.push({ project, id, binary: held.binary, file: held.file });
+        if (stuckChecks.length > STUCK_KEPT) stuckChecks.shift();
+        const said: RuntimeStatus = { state: 'error', message, detail: details(message, at, undefined, checkLines(held.file, at - held.at, held.stuck, 'pending')) };
+        const sampled = Promise.resolve()
+          .then(() => checkSampler(START_LIMITS.sampleMs))
+          .catch((): CheckSample => undefined);
+        this.diagnosed = sampled.then((sample) => {
+          if (this.status !== said || this.stopped || this.proc) return;
+          this.set({ state: 'error', message, detail: details(message, at, undefined, checkLines(held.file, at - held.at, held.stuck, sample)) });
+        }).catch(() => undefined);
+        this.abandon(proc, said);
+        settle();
       };
       watch();
       this.settleStart = settle;
-      proc.on('message', (m: { type: string; url?: string; message?: unknown; level?: string; id?: string; revision?: number; ticket?: unknown; name?: unknown; at?: unknown; by?: unknown; step?: unknown; parts?: unknown }) => {
+      proc.on('message', (m: { type: string; url?: string; message?: unknown; level?: string; id?: string; revision?: number; ticket?: unknown; name?: unknown; at?: unknown; by?: unknown; step?: unknown; parts?: unknown; file?: unknown; ok?: unknown }) => {
         // What it says in words is text, whatever arrives.
         const said = typeof m.message === 'string' ? m.message : '';
         // The worker's own timing marks, taken at the time it gives (src/runtime/worker.ts; sent only while marks are on).
@@ -1408,9 +1597,34 @@ export class DevServer {
           // Only a step after the one under way is progress: a repeat, or one out of order, renews nothing.
           const next = PREVIEW_START_STEPS.indexOf(m.step as PreviewStartStep);
           if (ready || this.status.state !== 'starting' || next <= PREVIEW_START_STEPS.indexOf(steps[steps.length - 1].step)) return;
+          // Past the native binaries: whatever one was being loaded is no longer.
+          native = null;
           steps.push({ step: m.step as PreviewStartStep, at: Date.now() });
           watch();
           starting();
+        } else if (m.type === 'native') {
+          // A native binary's load begins (macOS, #3439), once the one before has ended: progress. Each is given a
+          // step's limit, or a short while when macOS's check was stuck on that file, or on the project's copy of it.
+          if (ready || native || this.status.state !== 'starting' || steps[steps.length - 1].step !== 'natives' || typeof m.file !== 'string' || !m.file) return;
+          const id = typeof m.id === 'string' && m.id ? m.id.slice(0, 100) : null;
+          const binary = binaryName(m.file);
+          const stuck = stuckChecks.some((c) => sameCheck(c, { project, id, binary }));
+          native = { file: m.file.slice(0, 1000), id, binary, at: Date.now(), stuck };
+          trace('preview', `worker ${worker} loading native binary ${native.file}${stuck ? ', which macOS’s check was stuck on before' : ''}`);
+          watch(stuck ? START_LIMITS.stuckCheckMs : START_LIMITS.stepMs);
+        } else if (m.type === 'native-loaded') {
+          // Its load ended. Loaded, macOS's check of it, stuck before, is stuck no longer; failed, it says nothing of that.
+          if (!native || typeof m.file !== 'string' || m.file.slice(0, 1000) !== native.file) return;
+          const done = native;
+          native = null;
+          // Ended: progress, whatever its limit was. The next binary, or the next step, is given its own.
+          watch();
+          if (m.ok !== true) return;
+          for (let i = stuckChecks.length - 1; i >= 0; i--) {
+            if (!sameCheck(stuckChecks[i], { project, id: done.id, binary: done.binary })) continue;
+            trace('preview', `macOS’s check of ${stuckChecks[i].file} is no longer stuck`);
+            stuckChecks.splice(i, 1);
+          }
         } else if (m.type === 'create-parts') {
           if (!ready) parts = createParts(m.parts);
         } else if (m.type === 'held') this.holdAcks.get(String(m.id))?.();

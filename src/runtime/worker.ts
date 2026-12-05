@@ -6,7 +6,7 @@
 import { createRequire } from 'node:module';
 import { readFileSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Plugin } from 'vite';
 import { maskSecrets, serializeBuildError } from './build-diagnostics';
@@ -16,6 +16,7 @@ import { routeDebugOutput } from './debug-output';
 import { devPlugin } from './dev-plugin';
 import { firstPagePlugin } from './first-page';
 import { guardProjectFolder } from './folder-guard';
+import { viteNativeBinaries } from './native-binaries';
 import { canonicalDir, frameAncestorsCsp, framePolicyPlugin, liveGuestPlugin, previewFsPolicy, unwatched } from './policy';
 import { collectGarbage, createIdleCollector, heapGrowth, IDLE_COLLECT, idleCollectPlugin, type IdleCollector } from './idle-collect';
 import { createPublicationGate, type GateServer, type PublicationGate } from './publication-gate';
@@ -90,6 +91,42 @@ const mark = (name: string) => {
 const count = (name: string, by = 1) => {
   if (marks) post({ type: 'perf-count', name: `preview.${name}`, by });
 };
+
+/**
+ * Load the native binaries importing Vite loads (native-binaries.ts), as a step of their own before Vite's JavaScript
+ * (#3439), through the project's own require: Vite's load of each is then the module already loaded, not a second one.
+ * Each is named to the editor as its load begins, with which file it is (macOS remembers its check per file), and how
+ * its load went once it has, so a start held up by one (macOS's security check of it) can say which, and a check known
+ * stuck is known to work again only once that file has loaded. One that fails to load ends the step: Vite's own load
+ * of it, which comes first, says what is wrong.
+ */
+function loadNativeBinaries(dir: string) {
+  let files: string[];
+  try {
+    files = viteNativeBinaries(dir);
+  } catch {
+    return;
+  }
+  const req = createRequire(join(dir, 'package.json'));
+  for (const path of files) {
+    const file = relative(dir, path);
+    let id: string | undefined;
+    try {
+      const s = statSync(path);
+      if (s.isFile()) id = `${s.dev}:${s.ino}`;
+    } catch {
+      /* named without it */
+    }
+    post({ type: 'native', file, ...(id ? { id } : {}) });
+    try {
+      req(path);
+    } catch {
+      post({ type: 'native-loaded', file, ok: false });
+      return;
+    }
+    post({ type: 'native-loaded', file, ok: true });
+  }
+}
 
 async function loadVite(dir: string) {
   const req = createRequire(join(dir, 'package.json'));
@@ -195,6 +232,12 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
   guardProjectFolder(dir);
   const site = JSON.parse(await readFile(join(dir, 'siteorigin/site.json'), 'utf8')) as { homePageId: string };
   const home = JSON.parse(await readFile(join(dir, 'siteorigin/pages', `${site.homePageId}.json`), 'utf8')) as { route: string };
+  // macOS checks a native binary the first time anything loads it (syspolicyd), which stuck never ends: loaded as a step
+  // of their own there, a start held up by that check says so (#3439). Elsewhere they load with Vite, as they always have.
+  if (process.platform === 'darwin') {
+    step('natives');
+    loadNativeBinaries(dir);
+  }
   step('loading');
   post({ type: 'trace', message: `loading Vite for ${dir}` });
   const vite = await loadVite(dir);
