@@ -4,8 +4,8 @@
  *
  * An explicit choice on the node or placement comes first, `none` included. Then the design's own choice for its root
  * (a placement's), `none` included. Then the site's motion style (TokensDoc `motion`, shared/motion.ts), which reaches
- * only a page's own top-level sections: never the shared header or footer, a design's nodes, a collection's layouts,
- * or anything nested (cards, list items, a section's containers).
+ * only the top-level sections of a page or of a collection's entry or archive layout (#3506): never the shared header
+ * or footer, a design's nodes, or anything nested (cards, list items, a section's containers).
  */
 import type { AppearPreset, ComponentDefinition, ElementNode, EntranceEffect, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { isAppearPreset } from '@shared/types';
@@ -50,13 +50,16 @@ function rootElement(state: ProjectState, def: ComponentDefinition | undefined, 
   return root?.kind === 'instance' ? rootElement(state, own(state.components, root.definitionId), depth + 1) : undefined;
 }
 
+/** The documents whose top-level sections the site's motion style reaches: pages and a collection's two layouts. */
+const SITE_MOTION_OWNERS: ReadonlySet<OwnerRef['kind']> = new Set(['page', 'template', 'archive']);
+
 /**
- * Whether the site's motion style reaches `node`: one of a page's own top-level sections (drafts included), a content
- * container or a section placement. A menu (`nav`), a dialog or drawer, and a block a component inserts as an element
+ * Whether the site's motion style reaches `node`: one of the top-level sections of a page (drafts included) or of a
+ * collection's entry or archive layout, a content container or a section placement. A menu (`nav`), a dialog or drawer, and a block a component inserts as an element
  * inside a layout (a card) are no sections, wherever they sit.
  */
 function takesSiteMotion(state: ProjectState, owner: OwnerRef, tree: NodeTree, node: ElementNode | InstanceNode): boolean {
-  if (owner.kind !== 'page' || !tree.rootIds.includes(node.id)) return false;
+  if (!SITE_MOTION_OWNERS.has(owner.kind) || !tree.rootIds.includes(node.id)) return false;
   if (node.kind === 'element') return node.tag !== 'nav' && node.overlay === undefined;
   const def = own(state.components, node.definitionId);
   // The author's own word for what it is, never one read from where its other placements sit.

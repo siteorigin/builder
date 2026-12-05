@@ -2184,8 +2184,8 @@ interface EmitCtx {
   /** The direct children of the repeat being emitted, while it staggers its items' entrances (`appearStagger`). */
   staggered?: Set<string>;
   /**
-   * A page's own top-level sections that take their entrance from the site's motion style, with that entrance, by
-   * node ID (see siteEntrances in ./appear). Set only while a page is written.
+   * The top-level sections of a page, or of a collection's entry or archive layout, that take their entrance from the
+   * site's motion style, with that entrance, by node ID (see siteEntrances in ./appear). Set only while one is written.
    */
   siteAppear?: Readonly<Record<string, AppearPreset>>;
   /**
@@ -3096,7 +3096,7 @@ function staggerKey(ctx: EmitCtx): string {
   return `{\`${ctx.def ? '${uid}' : ''}.${repeat}${outer.map((v) => `.\${itemKey(${v}.id)}`).join('')} \${${items[items.length - 1]}.id}\`}`;
 }
 
-/** The entrance a page's own top-level section takes from the site's motion style, when that is where its entrance comes from. */
+/** The entrance a top-level section of a page or collection layout takes from the site's motion style, when that is where its entrance comes from. */
 function siteAppearOf(ctx: EmitCtx, nodeId: string): AppearPreset | undefined {
   return ctx.siteAppear && Object.hasOwn(ctx.siteAppear, nodeId) ? ctx.siteAppear[nodeId] : undefined;
 }
@@ -3121,8 +3121,8 @@ function modifierAttrs(preset: string | undefined, from: AppearFrom | undefined,
 }
 
 /**
- * The entrance as data attributes (see generator/appear.ts): the container's own preset (or, for a page's own
- * top-level section that chooses none, the site's), and, for an item of a staggered list, the item it belongs to. A
+ * The entrance as data attributes (see generator/appear.ts): the container's own preset (or, for a top-level section
+ * of a page or collection layout that chooses none, the site's), and, for an item of a staggered list, the item it belongs to. A
  * definition's root takes what its placement gives it first; `none` there turns the design's own entrance off. Its
  * lift direction and wait follow the same way, each on its own.
  */
@@ -4363,7 +4363,7 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
     const own = ownAppear;
     if (isDefRoot(ctx, node)) attrs.push(own ? `so_appear={so_appear ?? ${js(own)}}` : 'so_appear={so_appear}', 'so_stagger={so_stagger}');
     else {
-      // A page's own top-level section the design and its placement leave to the site takes the site's entrance.
+      // A top-level section of a page or layout the design and its placement leave to the site takes the site's entrance.
       const placed = own ?? siteAppearOf(ctx, node.id);
       if (placed) attrs.push(`so_appear=${attrJs(placed)}`);
       if (ctx.staggered?.has(node.id)) attrs.push(`so_stagger=${staggerKey(ctx)}`);
@@ -5279,7 +5279,7 @@ function pageSource(state: ProjectState, page: PageDoc, opts: GenerateOptions): 
     indent: 0,
     locals: new Map(),
     // The sections that come in as the site's motion style says, unless the page is served as plain HTML.
-    siteAppear: siteEntrances(state, page.id)
+    siteAppear: siteEntrances(state, { kind: 'page', id: page.id })
   };
   if (!opts.instrument && webMcpOn(state.site)) ctx.toolNames = pageToolNames(state, page, shellTools(state).names);
   // The first section is usually what fills the first screen; its images load eagerly (see eagerSection).
@@ -6251,7 +6251,9 @@ export function generateEntry(state: ProjectState, collectionId: string, entryId
     indent: 0,
     locals: new Map(),
     articleBody: articleBodyIds(collection),
-    entryNav: entryNavIds(collection, neighbours)
+    entryNav: entryNavIds(collection, neighbours),
+    // The layout's sections that come in as the site's motion style says (#3506).
+    siteAppear: siteEntrances(state, { kind: 'template', id: collectionId })
   };
   if (!opts.instrument && webMcpOn(state.site)) ctx.toolNames = pageToolNames(state, tree, shellTools(state).names);
   // The first section is usually what fills the first screen; its images load eagerly (see eagerSection).
@@ -6322,6 +6324,8 @@ export function emitArchiveLayout(state: ProjectState, collectionId: string, ent
     rctx,
     indent: 0,
     locals: new Map(),
+    // The layout's sections that come in as the site's motion style says (#3506).
+    siteAppear: siteEntrances(state, { kind: 'archive', id: collectionId }),
     // While visitors browse the index, its loops over the page's entries show the ones that match (see generateArchive).
     ...(browse ? { archiveBrowse: { matches: browse.matches, slots: new Map(archiveLoopIds(layout).map((id, i) => [id, i])) } } : {})
   };

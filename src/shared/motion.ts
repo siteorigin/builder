@@ -1,6 +1,6 @@
 /**
- * The site's motion style (TokensDoc `motion`): one entrance for the top-level sections of its pages and one speed for
- * every entrance, set in Site styles or by the AI with `token.setMotion`. Which entrance each section or container
+ * The site's motion style (TokensDoc `motion`): one entrance for the top-level sections of its pages and collection
+ * layouts and one speed for every entrance, set in Site styles or by the AI with `token.setMotion`. Which entrance each section or container
  * actually gets, and why, is engine/entrance.ts's to say.
  */
 import { isAppearPreset, MOTION_SPEEDS, type AppearPreset, type MotionSpeed, type SiteMotion, type TokensDoc } from './types';

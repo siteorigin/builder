@@ -679,8 +679,9 @@ export interface ElementNode extends NodeBase {
    */
   collapseEmpty?: boolean;
   /**
-   * How the container enters when it first scrolls into view. Absent: it is simply there, unless it is one of a page's
-   * top-level sections and the site has a motion style (see engine/entrance.ts); `none`: no entrance even then. On a
+   * How the container enters when it first scrolls into view. Absent: it is simply there, unless it is one of the
+   * top-level sections of a page or collection layout and the site has a motion style (see engine/entrance.ts); `none`:
+   * no entrance even then. On a
    * design's root, a placement's own choice comes first.
    */
   appear?: AppearPreset | 'none';
@@ -879,8 +880,8 @@ export interface InstanceNode extends NodeBase {
   keepsText?: string[];
   /**
    * How the section enters when it first scrolls into view, on its component's root element. Absent: the design's own
-   * choice for its root, else, for one of a page's top-level sections, the site's motion style (see engine/entrance.ts);
-   * `none`: no entrance here, whatever the design or the site chooses. Managed components, and code that places it as
+   * choice for its root, else, for one of the top-level sections of a page or collection layout, the site's motion style
+   * (see engine/entrance.ts); `none`: no entrance here, whatever the design or the site chooses. Managed components, and code that places it as
    * `data-appear={so_appear}` (see entranceCapable), which has no entrance of its own for `none` to turn off.
    */
   appear?: AppearPreset | 'none';
@@ -1214,7 +1215,8 @@ export const MOTION_SPEEDS: readonly MotionSpeed[] = ['brisk', 'standard', 'leis
 
 /**
  * The site's own motion style (TokensDoc `motion`, read through shared/motion.ts): the entrance the top-level sections
- * of its pages take when neither they nor their design choose one (`none`: no entrance), and how quickly entrances play.
+ * of its pages and collection layouts take when neither they nor their design choose one (`none`: no entrance), and
+ * how quickly entrances play.
  */
 export interface SiteMotion {
   entrance: AppearPreset | 'none';

@@ -31,7 +31,7 @@ import type { JsonSchema } from './propschema';
 import type { ToolHost, ToolOutcome } from './tools';
 import { applyFailure, toolError } from './result';
 
-/** The site's motion style (#3499): an entrance for its pages' top-level sections, or "" to remove the style. */
+/** The site's motion style (#3499): an entrance for the top-level sections of its pages and collection layouts, or "" to remove the style. */
 const MOTION_ENTRANCE_CHOICES = ['', 'none', ...APPEAR_PRESETS] as ['', 'none', ...string[]];
 
 export const BRAND_ARGS = z.object({
