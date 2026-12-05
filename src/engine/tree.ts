@@ -877,13 +877,28 @@ export const SO_APPEAR_DELAY_ATTR = /(?<![\w-])data-appear-delay\s*=\s*\{\s*so_a
  * beside `data-appear={so_appear}` (`data-appear-from={so_appear_from}`, `data-appear-delay={so_appear_delay}`).
  */
 export function entranceModifiers(state: ProjectState, def: ComponentDefinition | undefined, depth = 0): { from: boolean; delay: boolean } {
-  if (!def || depth > 10 || !entranceCapable(state, def)) return { from: false, delay: false };
-  if (def.kind === 'code') return { from: SO_APPEAR_FROM_ATTR.test(def.source ?? ''), delay: SO_APPEAR_DELAY_ATTR.test(def.source ?? '') };
+  if (!def || depth > 10) return { from: false, delay: false };
+  // A design's file converted to code keeps its design's contract: the file takes what the design's root did.
+  if (def.kind === 'code' && def.generatedFrom && Object.hasOwn(state.components, def.generatedFrom)) return entranceModifiers(state, state.components[def.generatedFrom], depth + 1);
+  if (!entranceCapable(state, def)) return { from: false, delay: false };
+  if (def.kind === 'code') return { from: placedBeside(def.source, SO_APPEAR_FROM_ATTR), delay: placedBeside(def.source, SO_APPEAR_DELAY_ATTR) };
   const root = def.tree?.nodes[def.tree.rootIds[0]];
-  // A root heading reveals its words, which wait but never travel.
-  if (root?.kind === 'text') return { from: false, delay: true };
+  // A root heading takes its placement's entrance as any root does, a lift and its direction included.
   return root?.kind === 'instance' ? entranceModifiers(state, state.components[root.definitionId], depth + 1) : { from: true, delay: true };
 }
+
+/**
+ * Whether code places `attr` on the same element as its placement's entrance (`data-appear={so_appear}`): the
+ * observer reads an entrance's options only from the element it animates.
+ */
+function placedBeside(source: string | undefined, attr: RegExp): boolean {
+  return [...(source ?? '').matchAll(/<[A-Za-z][^<>]*>/g)].some(([tag]) => SO_APPEAR_ATTR.test(tag) && attr.test(tag));
+}
+
+/** Whether code places its placement's lift direction (`so_appear_from`) beside its entrance. */
+export const codeTakesFrom = (source: string | undefined): boolean => placedBeside(source, SO_APPEAR_FROM_ATTR);
+/** Whether code places its placement's wait (`so_appear_delay`) beside its entrance. */
+export const codeTakesDelay = (source: string | undefined): boolean => placedBeside(source, SO_APPEAR_DELAY_ATTR);
 
 /**
  * What a design chooses for its root's lift direction and wait, which a placement shows unless it chooses its own:

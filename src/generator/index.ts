@@ -3044,8 +3044,8 @@ function appearAttrs(ctx: EmitCtx, node: GraphNode): string {
   } else if (isDefRoot(ctx, node)) {
     out = ` data-appear={so_appear === 'none' ? undefined : so_appear${own ? ` ?? ${js(own)}` : ''}} data-appear-stagger={so_stagger}`;
     // Its placement's lift direction and wait, else its own: the observer reads them only beside an entrance, and only
-    // a lift travels.
-    if (node.kind === 'element') out += ` data-appear-from={so_appear_from${mods.from ? ` ?? ${js(mods.from)}` : ''}}`;
+    // a lift travels (a root heading has no direction of its own, but its placement's lift has one).
+    out += ` data-appear-from={so_appear_from${mods.from ? ` ?? ${js(mods.from)}` : ''}}`;
     out += ` data-appear-delay={so_appear_delay${mods.delay !== undefined ? ` ?? ${js(mods.delay)}` : ''}}`;
   } else {
     const shown = own ?? siteAppearOf(ctx, node.id);

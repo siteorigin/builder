@@ -224,8 +224,12 @@ describe.skipIf(!browserInstalled)('where an entrance comes from, in the Inspect
     await unfold();
     expect(await options('Direction')).toEqual(['From below', 'From above']);
     expect(await sent('Direction', 'above')).toBe(JSON.stringify([{ type: 'node.setContent', owner, nodeId: box, field: 'appearFrom', value: 'above' }]));
+    // A section following the site's motion style has nothing to time until the site style plays on sections (#3497).
+    await show(lift, hero);
+    expect(await page.getByTestId('entrance-options').count()).toBe(0);
     // A placement follows its design's choices until it makes its own, below and none included.
-    const designed = apply(lift, { type: 'node.setContent', owner: { kind: 'component', id: def.id }, nodeId: def.tree!.rootIds[0], field: 'appearFrom', value: 'above' }, { type: 'node.setContent', owner: { kind: 'component', id: def.id }, nodeId: def.tree!.rootIds[0], field: 'appearDelay', value: 1 });
+    const root = (field: 'appear' | 'appearFrom' | 'appearDelay', value: unknown) => ({ type: 'node.setContent' as const, owner: { kind: 'component' as const, id: def.id }, nodeId: def.tree!.rootIds[0], field, value });
+    const designed = apply(s, root('appear', 'lift'), root('appearFrom', 'above'), root('appearDelay', 1));
     await show(designed, hero);
     await unfold();
     expect(await options('Direction')).toEqual(['Follow (From above)', 'From below', 'From above']);

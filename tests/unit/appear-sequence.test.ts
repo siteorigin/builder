@@ -69,6 +69,11 @@ describe('direction and delay operations', () => {
     s = apply(s, [set(owner(s), stack, 'appear', 'fade'), set(owner(s), stack, 'appear', 'lift')]);
     node = home(s).nodes[stack] as ElementNode;
     expect([node.appear, node.appearFrom, node.appearDelay]).toEqual(['lift', 'above', 2]);
+    // Turned off on its own edit, and back on.
+    s = apply(s, [set(owner(s), stack, 'appear', null)]);
+    node = home(s).nodes[stack] as ElementNode;
+    expect([node.appear, node.appearFrom, node.appearDelay]).toEqual([undefined, 'above', 2]);
+    s = apply(s, [set(owner(s), stack, 'appear', 'lift')]);
     s = apply(s, [set(owner(s), stack, 'appearFrom', null), set(owner(s), stack, 'appearDelay', '')]);
     node = home(s).nodes[stack] as ElementNode;
     expect(Object.hasOwn(node, 'appearFrom') || Object.hasOwn(node, 'appearDelay')).toBe(false);
@@ -115,8 +120,35 @@ describe('direction and delay operations', () => {
     expect(entranceModifiers(s, code('<section data-appear={so_appear}></section>'))).toEqual({ from: false, delay: false });
     expect(entranceModifiers(s, code('<section data-appear={so_appear} data-appear-delay={so_appear_delay}></section>'))).toEqual({ from: false, delay: true });
     expect(entranceModifiers(s, code('<section data-appear={so_appear} data-appear-from={so_appear_from} data-appear-delay={so_appear_delay}></section>'))).toEqual({ from: true, delay: true });
-    // Without the entrance itself, neither reaches the page.
+    // Without the entrance itself, neither reaches the page, nor on another element than the one that comes in.
     expect(entranceModifiers(s, code('<section data-appear-delay={so_appear_delay}></section>'))).toEqual({ from: false, delay: false });
+    expect(entranceModifiers(s, code('<section data-appear={so_appear}><div data-appear-from={so_appear_from} data-appear-delay={so_appear_delay}></div></section>'))).toEqual({ from: false, delay: false });
+  });
+
+  it('lets a design’s generated file, edited and converted, take what its design takes', () => {
+    const { s, seq } = fresh();
+    const generated = generateProject(s).get(defFile(s.components[seq.id]))!;
+    const converted = { id: 'conv', componentId: 'project.conv', name: 'Converted', kind: 'code', owner: 'project', category: 'custom', properties: {}, parts: {}, source: generated, generatedFrom: seq.id } as unknown as ComponentDefinition;
+    // Its markup writes the props with fallbacks, which code opting in by hand never does.
+    expect(entranceModifiers(s, { ...converted, generatedFrom: undefined } as ComponentDefinition)).toEqual({ from: false, delay: false });
+    expect(entranceModifiers(s, converted)).toEqual({ from: true, delay: true });
+  });
+
+  it('lets a placement lift a heading-root design from above, though the heading’s own reveal never travels', () => {
+    let { s, stack } = withStack();
+    const heading = (home(s).nodes[stack] as ElementNode).children[0];
+    const made = applyOperations(s, [{ type: 'component.createFromNode', owner: owner(s), nodeId: heading, name: 'Big heading' }]);
+    s = made.state;
+    const placed = made.results[0].nodeId as string;
+    const def = s.components[(Object.values(home(s).nodes).find((n) => n.id === placed) as InstanceNode).definitionId];
+    s = apply(s, [set(owner(s), placed, 'appear', 'lift'), set(owner(s), placed, 'appearFrom', 'above'), set(owner(s), placed, 'appearDelay', 2)]);
+    expect(Object.values(home(s).nodes).find((n) => n.id === placed)).toMatchObject({ appear: 'lift', appearFrom: 'above', appearDelay: 2 });
+    const files = generateProject(s);
+    expect(files.get(defFile(def))).toMatch(/<h\d [^>]*data-appear-from=\{so_appear_from\}/);
+    expect(files.get(pageFile(home(s)))).toMatch(/so_appear_from=\{"above"\}\s+so_appear_delay=\{2\}/);
+    compiles(files);
+    // The heading itself has no direction to choose.
+    expect(() => applyOperations(s, [set({ kind: 'component', id: def.id }, def.tree!.rootIds[0], 'appearFrom', 'above')])).toThrow(/which way/);
   });
 });
 

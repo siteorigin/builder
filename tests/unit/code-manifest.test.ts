@@ -142,6 +142,10 @@ describe('checking a code component against its manifest', () => {
     expect(await messages(`<script>\n\tlet { so_appear_delay } = $props();\n</script>\n<p data-appear-delay={so_appear_delay}></p>\n`, props({}))).toEqual([
       "error: The code takes so_appear_delay from $props(), which is not one of the component's properties: declare it, or stop reading it, as no placement can set it."
     ]);
+    // On another element than the one that comes in, the observer never reads it: neither is given.
+    expect(
+      await messages(`<script>\n\tlet { so_appear = undefined, so_appear_from = undefined } = $props();\n</script>\n<section data-appear={so_appear}><div data-appear-from={so_appear_from}></div></section>\n`, props({}))
+    ).toEqual(["error: The code takes so_appear_from from $props(), which is not one of the component's properties: declare it, or stop reading it, as no placement can set it."]);
   });
 
   it('runs in the full check with the manifest given, at the policy’s severity', async () => {

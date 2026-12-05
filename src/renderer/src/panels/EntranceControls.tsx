@@ -1,5 +1,5 @@
 import type { AppearDelay, AppearFrom, ElementNode, EntranceEffect, ImageAppearPreset, ImageNode, InstanceNode, OwnerRef, ProjectState, RepeatNode, TextNode } from '@shared/types';
-import { APPEAR_DELAYS, APPEAR_FROMS, APPEAR_PRESETS, IMAGE_APPEAR_PRESETS, TEXT_APPEAR_PRESETS, isAppearDelay, isAppearFrom, isAppearPreset, isImageAppearPreset, isTextAppearPreset } from '@shared/types';
+import { APPEAR_DELAYS, APPEAR_FROMS, APPEAR_PRESETS, IMAGE_APPEAR_PRESETS, TEXT_APPEAR_PRESETS, isAppearDelay, isAppearFrom, isAppearPreset, isBinding, isHeadingTag, isImageAppearPreset, isRichHeading, isTextAppearPreset } from '@shared/types';
 import { designModifiers, entranceCapable, entranceModifiers } from '@engine/tree';
 import { inheritedEntrance, resolveEntrance, type EntranceResolution, type EntranceSource } from '@engine/entrance';
 import { applyOps, getState } from '../store';
@@ -56,7 +56,8 @@ const DELAY_HINT = 'Waits this many short steps before it starts, so the parts o
 function EntranceOptions({ state, owner, node, preset }: { state: ProjectState; owner: OwnerRef; node: ElementNode | InstanceNode | TextNode | ImageNode; preset: string | undefined }) {
   const placed = node.kind === 'instance';
   const def = placed ? state.components[node.definitionId] : undefined;
-  const takes = placed ? entranceModifiers(state, def) : { from: node.kind === 'element', delay: true };
+  // Body text (a heading changed to a paragraph) keeps only what it can clear.
+  const takes = placed ? entranceModifiers(state, def) : { from: node.kind === 'element', delay: node.kind !== 'text' || isHeadingTag(node.tag) || isBinding(node.tag) || (node.rich === true && isRichHeading(node.text)) };
   const design = placed ? designModifiers(state, def) : {};
   const from = (node.kind === 'element' || node.kind === 'instance') && isAppearFrom(node.appearFrom) ? node.appearFrom : undefined;
   const delay = isAppearDelay(node.appearDelay) ? node.appearDelay : undefined;
@@ -174,7 +175,8 @@ export function EntranceField({ state, owner, node }: { state: ProjectState; own
         ))}
       </select>
     </Field>
-    <EntranceOptions state={state} owner={owner} node={node} preset={resolved.preset} />
+    {/* The site's motion style doesn't play on page sections yet (#3497): nothing to time until it does. */}
+    <EntranceOptions state={state} owner={owner} node={node} preset={resolved.source === 'site' ? undefined : resolved.preset} />
     </>
   );
 }

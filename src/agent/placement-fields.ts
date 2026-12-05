@@ -9,7 +9,7 @@
  * which neither tool reaches; upsert_managed_component sets it.
  */
 import { z } from 'zod';
-import { APPEAR_DELAYS, APPEAR_FROMS, APPEAR_PRESETS, TEXT_APPEAR_PRESETS, type ComponentDefinition, type GraphNode, type OwnerRef, type ProjectState } from '@shared/types';
+import { APPEAR_DELAYS, APPEAR_FROMS, APPEAR_PRESETS, TEXT_APPEAR_PRESETS, type ComponentDefinition, type GraphNode, type OwnerRef, type ProjectState, type PropSchema } from '@shared/types';
 import { isWebMcpForm, WEBMCP_DESCRIPTION_MAX, WEBMCP_TYPED_NAME_MAX } from '@shared/webmcp';
 import type { EditOperation } from '@shared/ops';
 import { anchorCapable, entranceCapable, entranceModifiers } from '@engine/tree';
@@ -102,6 +102,31 @@ export function placementFields(state: ProjectState, def: ComponentDefinition | 
   out.set('webmcpToolName', form);
   out.set('webmcpToolDescription', form);
   return out;
+}
+
+const ENTRANCE_FIELDS = ['appear', 'appearFrom', 'appearDelay'] as const;
+type EntranceField = (typeof ENTRANCE_FIELDS)[number];
+const choice = (label: string, values: readonly string[]): PropSchema => ({ type: 'enum', label, default: '', options: values.map((value) => ({ value, label: value })) });
+
+/**
+ * A design node's entrance, its lift direction and its wait as content fields (`edit_definition_node`), where the node
+ * takes each (see placementFields): the definition tools edit an existing design without the selection tool.
+ */
+export function entranceFields(state: ProjectState, def: ComponentDefinition | undefined, node: GraphNode): Partial<Record<EntranceField, PropSchema>> {
+  if (node.kind === 'instance') return {};
+  const fields = placementFields(state, def, node);
+  const out: Partial<Record<EntranceField, PropSchema>> = {};
+  if (fields.get('appear') === null) out.appear = node.kind === 'text' ? choice('Entrance: "words" brings a heading\'s words in one after another; "" for none', TEXT_APPEAR_CHOICES) : choice(`Entrance on scroll: ${DESCRIPTIONS.appear} "" for none`, APPEAR_CHOICES);
+  if (fields.get('appearFrom') === null) out.appearFrom = choice(`${DESCRIPTIONS.appearFrom} "" for below`, FROM_CHOICES);
+  if (fields.get('appearDelay') === null) out.appearDelay = choice(`${DESCRIPTIONS.appearDelay} "" for none`, DELAY_CHOICES);
+  return out;
+}
+
+/** The value node.setContent takes for an entrance field sent as text: "" clears, and a wait is a number of steps. */
+export function entranceValue(field: string, value: unknown): unknown {
+  if (!(ENTRANCE_FIELDS as readonly string[]).includes(field) || typeof value !== 'string') return value;
+  if (!value.trim()) return null;
+  return field === 'appearDelay' ? Number(value) : value;
 }
 
 /** The JSON schema of the fields a node can take, for the selection tool, built for the one element selected. */

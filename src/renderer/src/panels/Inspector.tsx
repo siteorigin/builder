@@ -3844,7 +3844,7 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
           <FormToolFields state={state} owner={owner} node={node} def={placedDef} />
         </Section>
       )}
-      {(node.kind === 'element' || node.kind === 'repeat' || node.kind === 'image' || (node.kind === 'text' && (wordsCapable(def, node) || node.appear !== undefined)) || (node.kind === 'instance' && (entranceCapable(state, placedDef) || node.appear !== undefined))) && (
+      {(node.kind === 'element' || node.kind === 'repeat' || node.kind === 'image' || (node.kind === 'text' && (wordsCapable(def, node) || node.appear !== undefined || node.appearDelay !== undefined)) || (node.kind === 'instance' && (entranceCapable(state, placedDef) || node.appear !== undefined || node.appearFrom !== undefined || node.appearDelay !== undefined))) && (
         <Section
           title="Entrance"
           id="def-entrance"
