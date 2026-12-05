@@ -31,7 +31,7 @@ import { seoSlugUnsaved } from '../lib/post-seo';
 import { LinkRelControls } from '../components/LinkRelControls';
 import { LinkCountControls } from '../components/LinkCountControls';
 import { LINK_EVENT_ATTR, countProblem } from '@shared/link-count';
-import { anchorCount, linkParts } from '../lib/post-dom';
+import { anchorCount, coveredText, heldLink, linkedWords, linkParts } from '../lib/post-dom';
 import { entrySeoSummary } from '../lib/sharing';
 import { shortcutLabel } from '../lib/shortcut-keys';
 import { AssetImage } from '../components/AssetImage';
@@ -102,29 +102,6 @@ function problemText(p: DraftProblem, noun = 'post'): string {
     default:
       return `Your text could not be saved${p.message ? `: ${p.message}` : '.'} Try again now, or keep writing: it is tried again after your next change.`;
   }
-}
-
-/**
- * The link the Link command edits: the one holding the caret, or all of the chosen words. Words reaching past a link,
- * whichever way they were chosen, get a link of their own instead.
- */
-function heldLink(root: HTMLElement, range: Range | null): HTMLAnchorElement | null {
-  // Only spaces chosen: no words to say which link, so they take a link of their own.
-  if (!range || (!range.collapsed && !range.toString().trim())) return null;
-  const holder = range.collapsed ? range.startContainer : range.commonAncestorContainer;
-  const a = (holder instanceof Element ? holder : holder.parentElement)?.closest<HTMLAnchorElement>('a[href]');
-  if (a) return root.contains(a) ? a : null;
-  if (range.collapsed) return null;
-  // Words chosen from just outside a link's edge: every word they cover is in that one link.
-  let only: HTMLAnchorElement | null = null;
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  for (let t = walker.nextNode(); t; t = walker.nextNode()) {
-    if (!coveredText(range, t).trim()) continue;
-    const at = t.parentElement?.closest<HTMLAnchorElement>('a[href]') ?? null;
-    if (!at || (only && at !== only)) return null;
-    only = at;
-  }
-  return only && root.contains(only) ? only : null;
 }
 
 /** A picture in the text the Picture command edits: one chosen whole, or holding the selection. */
@@ -1099,20 +1076,17 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       document.execCommand('createLink', false, href);
       // The browser makes new links for the words, with nothing but the address: the ticked relationships, the new
       // tab and the count go on each of them, and a count the link no longer has comes off one it re-pointed.
+      // A new link the browser joined to a neighbour going to the same place gives the neighbour's words back first: they
+      // keep the tab they opened in, and their own count.
       const sel = document.getSelection();
       const now = sel?.rangeCount ? sel.getRangeAt(0) : null;
-      root.current?.querySelectorAll('a[href]').forEach((a) => {
-        if (!now || a.getAttribute('href') !== href || !now.intersectsNode(a)) return;
+      if (!now || !root.current) return;
+      for (const a of linkedWords(root.current, now, href)) {
         if (rels.length) a.setAttribute('rel', rels.join(' '));
-        // As with the new tab, a neighbour's words the browser joined to the link keep their own count.
-        if (coversAll(now, a)) {
-          if (count) a.setAttribute(LINK_EVENT_ATTR, count.event ?? '');
-          else a.removeAttribute(LINK_EVENT_ATTR);
-        }
-        // A new link the browser joined to a neighbour going to the same place holds that neighbour's words too: they
-        // keep the tab they opened in.
-        if (newTab && coversAll(now, a)) a.setAttribute('target', '_blank');
-      });
+        if (newTab) a.setAttribute('target', '_blank');
+        if (count) a.setAttribute(LINK_EVENT_ATTR, count.event ?? '');
+        else a.removeAttribute(LINK_EVENT_ATTR);
+      }
     });
   };
 
@@ -2626,20 +2600,6 @@ function PicturePicker({ state, devUrl, missing, value, altError, tried, importi
  */
 const SAVED_DESTINATION = '.insp-link-row, [data-link-gone]';
 
-/** The part of a text node's words a range covers: a range that only reaches an element's edge covers none of it. */
-function coveredText(range: Range, t: Node): string {
-  if (!range.intersectsNode(t)) return '';
-  const text = t.nodeValue ?? '';
-  return text.slice(t === range.startContainer ? range.startOffset : 0, t === range.endContainer ? range.endOffset : text.length);
-}
-
-/** Whether a range covers every word inside an element (spacing at a word's ends, which a page may collapse, aside). */
-function coversAll(range: Range, el: Element): boolean {
-  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  for (let t = walker.nextNode(); t; t = walker.nextNode()) if (t.nodeValue?.trim() && coveredText(range, t).trim() !== t.nodeValue.trim()) return false;
-  return true;
-}
-
 /**
  * Whether the words chosen for a link are all in links that open a new tab (the one at the caret, with none chosen):
  * words beside such a link, or in one that does not, keep a new link to the tab it opens in.
@@ -2697,7 +2657,7 @@ function LinkDialog({ dialog, state, self, home, onChange, onApply, onCancel, on
   const mailOrPhone = dialog.to === 'url' && /^(mailto|tel):/i.test(dialog.url.trim());
   // Only a web address is counted: an address the site has a page for (its RSS feed, the store) is not, as applying says.
   const typed = dialog.to === 'url' && dialog.url.trim() ? linkFromTarget(/^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#]\S*)?$/i.test(dialog.url.trim()) ? `https://${dialog.url.trim()}` : dialog.url.trim(), state.pages, false, undefined, {}, linkRoutes(state)) : null;
-  const counts = !typed || typed.type === 'url';
+  const counts = !dialog.url.trim() || typed?.type === 'url';
   // A failed Apply puts focus on the field that says what is wrong.
   const tried = useRef(0);
   const apply = () => {

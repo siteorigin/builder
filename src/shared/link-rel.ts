@@ -41,11 +41,11 @@ export function relAttribute(newTab: boolean | undefined, rels: readonly LinkRel
 /**
  * A link's options as the text form writes them after its destination: ` "new tab"`, ` "rel=nofollow,ugc"`, ` "count"`
  * (clicks counted under the link’s words) or ` "count=Book a call"` (under that name, with a backslash before each quote
- * mark, backslash, asterisk or pipe in it, which would otherwise end the options, a bold run or a table's cell), in
- * that order, or nothing.
+ * mark, backslash, asterisk, pipe or backtick in it, which would otherwise end the options, a bold run, a table's cell or
+ * the code after it), in that order, or nothing.
  */
 export function linkTitle(newTab: boolean | undefined, rels: readonly LinkRel[], count?: LinkCount): string {
-  const counted = count ? (count.event ? `count=${count.event.replace(/["\\*|]/g, '\\$&')}` : 'count') : '';
+  const counted = count ? (count.event ? `count=${count.event.replace(/["\\*|`]/g, '\\$&')}` : 'count') : '';
   const parts = [newTab ? 'new tab' : '', rels.length ? `rel=${rels.join(',')}` : '', counted].filter(Boolean);
   return parts.length ? ` "${parts.join(' ')}"` : '';
 }

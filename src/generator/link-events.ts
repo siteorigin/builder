@@ -79,13 +79,24 @@ export function linkEventsScript(site: Pick<SiteDoc, 'integrations' | 'privacyCo
 		return t.length > MAX ? t.slice(0, MAX).replace(/[\\ud800-\\udbff]$/, '').trim() : t;
 	};
 	// The same link drawn again beside this one, past the page's markers and the spaces between: in text, one link
-	// whose words are partly bold or italic is an anchor for each part. A link anywhere else (another tab, another
-	// name, another file) is another link.
+	// whose words are partly bold or italic is an anchor for each part, set differently from the part beside it. A
+	// link anywhere else (another tab, another name, another file), or set as this one is (a button beside a button),
+	// is another link.
 	const same = (a) => JSON.stringify(['href', 'target', 'rel', 'download', ATTR].map((k) => a.getAttribute(k)));
+	const marks = (a) => {
+		const kinds = new Set();
+		const w = d.createTreeWalker(a, 4);
+		for (let t = w.nextNode(); t; t = w.nextNode()) {
+			if (!t.nodeValue.trim()) continue;
+			const b = t.parentElement.closest('strong, b'), i = t.parentElement.closest('em, i');
+			kinds.add((b && a.contains(b) ? 'S' : '') + (i && a.contains(i) ? 'E' : ''));
+		}
+		return [...kinds].sort().join();
+	};
 	const beside = (a, back) => {
 		let n = back ? a.previousSibling : a.nextSibling, gap = '';
 		for (; n && (n.nodeType === 8 || (n.nodeType === 3 && !n.nodeValue.trim())); n = back ? n.previousSibling : n.nextSibling) if (n.nodeType === 3) gap = ' ';
-		return n && n.nodeType === 1 && n.localName === 'a' && same(n) === same(a) ? { n, gap } : null;
+		return n && n.nodeType === 1 && n.localName === 'a' && same(n) === same(a) && marks(n) !== marks(a) ? { n, gap } : null;
 	};
 	// All of a link's words, from its first part to its last.
 	const words = (a) => {

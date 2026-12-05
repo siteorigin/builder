@@ -120,6 +120,7 @@ import { briefFilled, briefText } from '@shared/brief';
 import { MAX_TASKS, projectTasks } from '@shared/tasks';
 import { clone, definitionHash, freshListIds, installComponent, installedDefinition, makeInstance, placedItemId, placedItemIndex } from './install';
 import { assetIconValue, isSvgIconAsset } from '@shared/asset-icons';
+import { countsLinks, linkCount } from '@shared/link-count';
 import { iconProblem, normalizeImage, normalizeItem, normalizeLink, normalizeProp, normalizeRichText, normalizeScalar, itemPath, refuseTopLevelGrowth, requireValue, storedAlt, tableCell } from './values';
 import { editTable } from './table';
 import { acceptedTypes, bindingProblem, bindingSlots, boundSchema, checkPropName, enclosingList, isProtoKey, itemStateProblems, normalizeProperties, usesState, wordsCapable } from './schema';
@@ -3826,6 +3827,26 @@ function followItemLinks(state: ProjectState, def: ComponentDefinition, op: Op<'
   return moved;
 }
 
+/** The counted links in a property's value, as they are stored. */
+function countedLinks(v: unknown, out: string[] = []): string[] {
+  if (Array.isArray(v)) for (const x of v) countedLinks(x, out);
+  else if (v && typeof v === 'object') {
+    if (linkCount(v)) out.push(JSON.stringify(v));
+    else for (const x of Object.values(v)) countedLinks(x, out);
+  }
+  return out;
+}
+
+/**
+ * A component whose own code draws its links without the attribute that counts them (countsLinks) has no click to
+ * count: a count an edit brings to one of its links is refused, saying so, rather than stored to do nothing (#3614).
+ */
+function refuseUncounted(def: ComponentDefinition, before: unknown, after: unknown, label: string): void {
+  if (countsLinks(def)) return;
+  const had = new Set(countedLinks(before));
+  if (countedLinks(after).some((l) => !had.has(l))) fail(`${label}: ${def.name} draws its own links, so a click on one cannot be counted yet. Send the link without count.`);
+}
+
 function instanceSetProp(state: ProjectState, op: Op<'instance.setProp'>, ctx: ApplyContext = {}): OpResult {
   const { node, def } = instanceTarget(state, op.owner, op.nodeId);
   const schema = def.properties[op.prop];
@@ -3854,6 +3875,7 @@ function instanceSetProp(state: ProjectState, op: Op<'instance.setProp'>, ctx: A
       next = normalizeItem(schema, op.value as Record<string, unknown>, state, itemPath(schema, `${def.name} → ${schema.label}`, idx), before, before);
       sent = op.value && typeof op.value === 'object' && !Array.isArray(op.value) ? (op.value as Record<string, unknown>) : {};
     }
+    refuseUncounted(def, before, next, `${def.name} → ${schema.label}`);
     const followed = followItemLinks(state, def, op, before, next, sent, ctx);
     const was = [...list];
     list[idx] = next;
@@ -3870,11 +3892,15 @@ function instanceSetProp(state: ProjectState, op: Op<'instance.setProp'>, ctx: A
     const own = node.props[op.prop];
     if (isBinding(own)) fail(`${schema.label} comes from the enclosing component's own property; edit it there.`);
     const current = own && typeof own === 'object' && !Array.isArray(own) ? own : schema.default;
-    node.props[op.prop] = normalizeProp(schema, { [op.field]: op.value }, state, `${def.name} → ${schema.label}`, current);
+    const value = normalizeProp(schema, { [op.field]: op.value }, state, `${def.name} → ${schema.label}`, current);
+    refuseUncounted(def, current, value, `${def.name} → ${schema.label}`);
+    node.props[op.prop] = value;
     settleKeeps(node.props[op.prop]);
     return {};
   }
-  node.props[op.prop] = normalizeProp(schema, op.value, state, `${def.name} → ${schema.label}`, node.props[op.prop]);
+  const value = normalizeProp(schema, op.value, state, `${def.name} → ${schema.label}`, node.props[op.prop]);
+  refuseUncounted(def, Object.hasOwn(node.props, op.prop) ? node.props[op.prop] : schema.default, value, `${def.name} → ${schema.label}`);
+  node.props[op.prop] = value;
   releaseKept(node, op.prop);
   settleKeeps(node.props[op.prop]);
   return {};
@@ -3949,6 +3975,8 @@ function listInsert(state: ProjectState, op: Op<'instance.listInsert'>): OpResul
   // New items start from the schema's field defaults, never from another item's content.
   const item = normalizeItem(schema, op.item, state, itemPath(schema, `${state.components[node.definitionId]?.name ?? 'The component'} → ${schema.label}`, at));
   item.id = newId('i');
+  const def = state.components[node.definitionId];
+  if (def) refuseUncounted(def, undefined, item, `${def.name} → ${schema.label}`);
   const before = [...list];
   list.splice(at, 0, item);
   refuseTopLevelGrowth(schema, before, list, `${state.components[node.definitionId]?.name ?? 'The component'} → ${schema.label}`);

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Bold, Heading3, Heading4, Italic, Link, List, ListOrdered, Minus, Plus, Quote, Unlink } from 'lucide-react';
 import type { RichListType, RichPages } from '@shared/richtext';
 import type { LinkCount, LinkRel, LinkValue } from '@shared/types';
-import { countable, countProblem } from '@shared/link-count';
+import { countable, countProblem, sameCount } from '@shared/link-count';
 import { linkFromTarget, parseRichText, sameRichText } from '@shared/richtext';
 import { addItem, applyTextEdit, blockState, linkAt, listState, moveItem, pasteEdit, removeItem, removeLink, setLink, toggleBlock, toggleList, typedLink, type LinkAt, type TextAt, type TextEdit, type BlockKind } from '../lib/richtext-commands';
 import { pastedRichText } from '../lib/post-dom';
@@ -277,7 +277,7 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
   valueNow.current = value;
   // A destination typed but not applied is an edit still to be made: Save and Close say so, rather than drop it.
   const draftKey = useId();
-  const linkDirty = !!link && (link.target.trim() !== link.from || link.rel.join() !== link.fromRel.join() || link.newTab !== link.fromNewTab || JSON.stringify(link.count ?? null) !== JSON.stringify(link.fromCount ?? null));
+  const linkDirty = !!link && (link.target.trim() !== link.from || link.rel.join() !== link.fromRel.join() || link.newTab !== link.fromNewTab || !sameCount(link.count, link.fromCount));
   useEffect(() => void markDraft(draftKey, linkDirty), [draftKey, linkDirty]);
   useEffect(() => () => markDraft(draftKey, false), [draftKey]);
 
@@ -501,12 +501,13 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
   };
   const applyLink = () => {
     if (!link || stale(link)) return;
-    // An event name that cannot be used is said beside it, and applies nothing until it is fixed.
-    if (countProblem(link.count)) return;
     // An emptied destination is not a way to remove a link: that is Remove link's job, so Enter never takes one off.
     if (!link.target.trim()) return setLinkDraft({ ...link, error: link.existing ? 'Type where the link goes, or press Remove link to take it off.' : 'Type where the link goes.' });
     // A collection's index is stored, and written, by the collection.
     const to = destination(link.target);
+    // An event name that cannot be used is said beside it, and applies nothing until it is fixed: while the link is one
+    // that can be counted, so the name is still shown.
+    if (to && countable(to.type) && countProblem(link.count)) return;
     if (!to) {
       const t = link.target.trim();
       // A page address no page has: say so, and where the pages are, rather than ask for what was just typed.
