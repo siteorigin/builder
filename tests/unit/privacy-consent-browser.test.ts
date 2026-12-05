@@ -485,7 +485,8 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     const accepted = [['consent', 'default', denied], ['consent', 'update', { ad_storage: 'granted', ad_user_data: 'granted', analytics_storage: 'granted' }], ['js', 'date'], ['config', 'G-AB12CD34EF'], ['config', 'AW-123456789'], ['gtag.js loaded']];
     await tab.getByRole('button', { name: 'Accept' }).click();
     await expect.poll(commands).toEqual(accepted);
-    expect(requests).toEqual(['https://www.googletagmanager.com/gtag/js?id=G-AB12CD34EF']);
+    // Beside the head code's own script, which waited with it.
+    expect(requests.filter((r) => r.startsWith('https://www.googletagmanager.com/'))).toEqual(['https://www.googletagmanager.com/gtag/js?id=G-AB12CD34EF']);
     // As its conversion linker sets them: on the site's domain and on the host.
     await context.addCookies([
       { name: '_gcl_au', value: '1.1.1', domain: '.consent.test', path: '/' },

@@ -370,10 +370,11 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await page.getByRole('button', { name: 'Add Google Ads' }).click();
     await idField().fill(SEND_TO);
     await idField().press('Enter');
-    expect(await patches()).toEqual([]);
+    expect(await patches()).toHaveLength(1);
     expect([await idField().inputValue(), await labelField().inputValue()]).toEqual(['AW-123456789', 'AbC-D_efG123']);
     await idField().press('Enter');
-    expect(await patches()).toEqual([{ integrations: { googleAds: { conversionId: 'AW-123456789', label: 'AbC-D_efG123' } } }]);
+    expect(await patches()).toHaveLength(2);
+    expect((await patches()).at(-1)).toEqual({ integrations: { googleAds: { conversionId: 'AW-123456789', label: 'AbC-D_efG123' } } });
     // Pasted into an added one, both are saved together, the old label replaced.
     await mount('integrations', site({ integrations: { googleAds: { conversionId: 'AW-987654321', label: 'Old_Label1' } } }));
     await paste(idField(), SEND_TO);

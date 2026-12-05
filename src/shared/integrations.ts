@@ -870,7 +870,7 @@ export const INTEGRATIONS: readonly Integration[] = [
   {
     id: 'googleAds',
     name: 'Google Ads',
-    summary: 'Records the forms visitors send as a Google Ads conversion, so Google can optimise your campaigns. Sets cookies for advertising.',
+    summary: 'Records the forms visitors send as a Google Ads conversion, so Google can optimize your campaigns. Sets cookies for advertising.',
     links: { service: 'https://ads.google.com/', setting: 'https://support.google.com/google-ads/answer/6331304' },
     setup: 'In Google Ads, make a website conversion action set up with code (Goals > Conversions), and copy the conversion ID and label from its event snippet’s send_to (AW-…/…).',
     // Its own on the site's domain: the conversion linker's _gcl_au, and the ad click IDs it keeps (_gcl_aw, _gcl_dc, _gcl_gb…).
