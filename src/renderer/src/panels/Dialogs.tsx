@@ -1,7 +1,7 @@
 import './Dialogs.css';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRightLeft, Bookmark, Box, Check, ChevronRight, CircleAlert, CircleMinus, Component, Copy, CornerDownRight, FileText, FolderSync, History, House, Info, Library, Newspaper, Package, PanelBottom, PanelTop, Pencil, Redo2, ShieldCheck, Sparkles, Split, Trash2, TriangleAlert, Undo2, User, Users } from 'lucide-react';
+import { ArrowRightLeft, Bookmark, Box, Check, ChevronRight, CircleAlert, CircleMinus, Component, Copy, CornerDownRight, FileCode2, FileText, FolderSync, History, House, Info, Library, Newspaper, Package, PanelBottom, PanelTop, Pencil, Redo2, ShieldCheck, Sparkles, Split, Trash2, TriangleAlert, Undo2, User, Users } from 'lucide-react';
 import type { ComponentDefinition, ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import type { AiTurnReview, ProjectSnapshot } from '@shared/api';
 import type { ApplyResult } from '@shared/ops';
@@ -24,6 +24,7 @@ import { configuredThemeSection, createComponentTarget, resolveRef, treeFor } fr
 import { aiFeaturesOn } from '../lib/ai-features';
 import { goToShellPart, insertionPoint, openComponentStudio, selectPage, setMode } from '../lib/actions';
 import { duplicateName, duplicateOperation } from '../lib/duplicate-component';
+import { copyNeedsDeveloperMode, copySource, isThemeCode, openCodeCopy, openDeveloperMode } from '../lib/editable-copy';
 import { editReach, reachOf } from '../lib/component-reach';
 import { contentMode } from '../lib/content-mode';
 import { isRemoteShell } from '../lib/remote-session';
@@ -201,6 +202,30 @@ export function GoneNotice({ refused, children }: { refused?: boolean; children:
 /** The only way out of a dialog whose subject has gone. It takes focus, because the field that had it is removed. */
 export function GoneClose({ onClose }: { onClose: () => void }) {
   return <SafeButton onClick={onClose}>Close</SafeButton>;
+}
+
+/** What a copy of a code component needs, said in place of failing (#3463), with the way to Developer mode beside it. */
+function DeveloperModeNote({ id, text }: { id: string; text: string }) {
+  return (
+    <div id={id} className="scope-note info">
+      <FileCode2 aria-hidden="true" />
+      <span>{text}</span>
+    </div>
+  );
+}
+
+/** A copy that needs Developer mode offers Settings at its switch in place of making the copy. */
+function NeedsDeveloperModeFooter({ onClose }: { onClose: () => void }) {
+  return (
+    <>
+      <button className="btn" onClick={onClose}>
+        Cancel
+      </button>
+      <button className="btn btn-primary" onClick={openDeveloperMode}>
+        Open Developer mode settings
+      </button>
+    </>
+  );
 }
 
 export function CreateComponentModal({ target }: { target: ElementRef }) {
@@ -552,11 +577,14 @@ export function MakeUniqueModal({ owner, nodeId, definitionId }: { owner: OwnerR
   const reach = st && def ? reachOf(st, placesOf(st, definitionId)) : null;
   const input = useSelectedOnOpen();
   const close = useCloseOwn();
+  // A code component's copy is new code: without Developer mode the dialog says so in place of the copy (#3463).
+  const dev = useStore((s) => !!s.settings?.developerMode);
+  const needs = def ? copyNeedsDeveloperMode(def, dev) : null;
   // Read-only or the AI at work holds the copy: the form stays, with why under it.
   const hold = useProjectBlock('make it unique');
   // Read-only lasts while the dialog is open: said in place of the form, with Close, as the other authoring dialogs do.
   const locked = hold?.kind === 'read-only' ? hold : null;
-  const ready = !!def && !!name.trim() && !busy && !hold;
+  const ready = !!def && !!name.trim() && !busy && !hold && !needs;
   const nameError = name.trim() ? undefined : 'Enter a name for the copy.';
   const make = async () => {
     if (!ready) return;
@@ -576,6 +604,8 @@ export function MakeUniqueModal({ owner, nodeId, definitionId }: { owner: OwnerR
     // once the editor shows it, and only while this placement still shows that copy, the view is the one the dialog
     // was opened from, and the design can be changed here. Otherwise the dialog just closes.
     const copyId = typeof r.results?.[0]?.definitionId === 'string' ? r.results[0].definitionId : null;
+    // A code copy has no design to open on the page: its source opens in the code workspace instead.
+    if (await openCodeCopy(copyId ?? undefined, r, { modal: from.modal, workspaceKey: from.snapshot?.workspaceKey })) return;
     await shownAt(r.revision, r.workspaceKey);
     const now = getState();
     const shown = now.snapshot?.state;
@@ -611,9 +641,11 @@ export function MakeUniqueModal({ owner, nodeId, definitionId }: { owner: OwnerR
       icon={<Badge icon={<Split />} tone={def ? 'neutral' : 'caution'} />}
       onClose={close}
       busy={busy}
-      describedBy={def && !locked ? `make-unique-desc make-unique-subject make-unique-details${hold ? ' make-unique-held' : ''}` : GONE_ID}
+      describedBy={def && !locked ? `make-unique-desc make-unique-subject make-unique-details${hold ? ' make-unique-held' : ''}${needs ? ' make-unique-needs' : ''}` : GONE_ID}
       footer={
-        def && !locked ? (
+        def && !locked && needs ? (
+          <NeedsDeveloperModeFooter onClose={close} />
+        ) : def && !locked ? (
           <>
             <button className="btn" onClick={close} disabled={busy}>
               Cancel
@@ -632,7 +664,7 @@ export function MakeUniqueModal({ owner, nodeId, definitionId }: { owner: OwnerR
         <div className="authoring-form">
           <FormStatus text={busy ? 'Making a unique copy' : (nameError ?? limitSaid(name.length, NAME_MAX, 'Names'))} />
           <p id="make-unique-desc" className="confirm-lead">
-            This placement switches to its own copy and stops following {def.name}.
+            This placement switches to its own copy and stops following {def.name}.{def.kind === 'code' ? ' The copy’s Svelte source opens in the code workspace.' : ''}
           </p>
           <Subject id="make-unique-subject" icon={<Component />} name={def.name} note={st ? `${placeOf(st, owner)}${whereItShows(st, owner)} · ${reach && reach.placements > 1 ? `1 of ${reach.placements} placements` : 'its only placement'}` : undefined} />
           <Details
@@ -646,8 +678,9 @@ export function MakeUniqueModal({ owner, nodeId, definitionId }: { owner: OwnerR
             ]}
           />
           <Field label="Name for the copy" hint={nameHint(name, WHERE_NAMES_SHOW)} error={nameError} extra={<Count length={name.length} max={NAME_MAX} />}>
-            <input ref={input} className="input" autoFocus readOnly={busy} aria-required="true" maxLength={NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !isImeComposing(e) && void make()} />
+            <input ref={input} className="input" autoFocus readOnly={busy || !!needs} aria-required="true" maxLength={NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !isImeComposing(e) && void make()} />
           </Field>
+          {needs && <DeveloperModeNote id="make-unique-needs" text={needs} />}
           {hold && !locked && <BlockedNote block={hold} id="make-unique-held" live={false} />}
         </div>
       ) : locked ? (
@@ -1163,8 +1196,13 @@ export function SwapComponentModal({ owner, nodeId, definitionId }: { owner: Own
 export function DuplicateComponentModal({ definitionId, openedIn }: { definitionId: string; openedIn?: string }) {
   const st = useStore((s) => s.snapshot?.state);
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
-  // Bound to the project it was asked for in: another made from the same theme can hold the same component ID.
-  const def = st && workspaceKey === openedIn && Object.hasOwn(st.components, definitionId) ? st.components[definitionId] : undefined;
+  const dev = useStore((s) => !!s.settings?.developerMode);
+  // Bound to the project it was asked for in: another made from the same theme can hold the same component ID. One of
+  // the theme's the project hasn't placed yet (from the library) is installed with its copy, as one step.
+  const def = st && workspaceKey === openedIn ? copySource(st, definitionId) : undefined;
+  // A theme's code component is copied to edit its source: named for that, and opened in the code workspace (#3463).
+  const editable = !!def && isThemeCode(def);
+  const needs = def ? copyNeedsDeveloperMode(def, dev) : null;
   // Suggested once, as the dialog opens, so the field never changes under the author.
   const [suggested] = useState(() => (st && def ? duplicateName(st, def.name) : ''));
   const [opened] = useState(() => def?.name);
@@ -1173,16 +1211,18 @@ export function DuplicateComponentModal({ definitionId, openedIn }: { definition
   const count = st && def ? placesOf(st, definitionId).reduce((n, p) => n + p.nodeIds.length, 0) : 0;
   const input = useSelectedOnOpen();
   const close = useCloseOwn();
+  const [own] = useState(() => getState().modal);
   // Read-only or the AI at work holds the copy: the form stays, with why under it.
-  const hold = useProjectBlock('duplicate it');
+  const hold = useProjectBlock(editable ? 'make a copy' : 'duplicate it');
   // Read-only lasts while the dialog is open: said in place of the form, with Close, as the other authoring dialogs do.
   const locked = hold?.kind === 'read-only' ? hold : null;
-  const ready = !!def && !!name.trim() && !busy && !hold;
+  const ready = !!def && !!name.trim() && !busy && !hold && !needs;
   const nameError = name.trim() ? undefined : 'Enter a name for the copy.';
   const duplicate = async () => {
     const snap = getState().snapshot;
-    if (!ready || !snap || snap.workspaceKey !== openedIn || !Object.hasOwn(snap.state.components, definitionId)) return;
-    const op = duplicateOperation(snap.state, snap.state.components[definitionId], name.trim(), suggested);
+    const source = snap && snap.workspaceKey === openedIn ? copySource(snap.state, definitionId) : undefined;
+    if (!ready || !snap || !source) return;
+    const op = duplicateOperation(snap.state, source, name.trim(), suggested);
     setBusy(true);
     // The name was checked against this revision, so it goes with the change.
     let r: Awaited<ReturnType<typeof commitOps>> = null;
@@ -1192,8 +1232,10 @@ export function DuplicateComponentModal({ definitionId, openedIn }: { definition
       if (!r) setBusy(false);
     }
     if (!r) return;
-    close();
     const made = r.results?.[0]?.definitionId as string | undefined;
+    // A code copy is made to edit its source: it opens in the code workspace.
+    if (await openCodeCopy(made, r, { modal: own, workspaceKey: openedIn })) return;
+    close();
     if (!made || getState().snapshot?.workspaceKey !== openedIn || op.type !== 'component.duplicate') return;
     toast(`Duplicated ${def.name} as ${op.name}`, 'info', {
       label: 'Open in Component Studio',
@@ -1205,19 +1247,21 @@ export function DuplicateComponentModal({ definitionId, openedIn }: { definition
   };
   return (
     <Modal
-      title="Duplicate component"
-      icon={<Badge icon={<Copy />} tone={def ? 'neutral' : 'caution'} />}
+      title={editable ? 'Make an editable copy' : 'Duplicate component'}
+      icon={<Badge icon={editable ? <FileCode2 /> : <Copy />} tone={def ? 'neutral' : 'caution'} />}
       onClose={close}
       busy={busy}
-      describedBy={def && !locked ? `duplicate-component-desc duplicate-component-subject duplicate-component-details${hold ? ' duplicate-component-held' : ''}` : GONE_ID}
+      describedBy={def && !locked ? `duplicate-component-desc duplicate-component-subject duplicate-component-details${hold ? ' duplicate-component-held' : ''}${needs ? ' duplicate-component-needs' : ''}` : GONE_ID}
       footer={
-        def && !locked ? (
+        def && !locked && needs ? (
+          <NeedsDeveloperModeFooter onClose={close} />
+        ) : def && !locked ? (
           <>
             <button className="btn" onClick={close} disabled={busy}>
               Cancel
             </button>
             <button className="btn btn-primary" disabled={!ready} aria-describedby={hold ? 'duplicate-component-held' : undefined} onClick={() => void duplicate()}>
-              {busy ? 'Duplicating…' : 'Duplicate'}
+              {busy ? (editable ? 'Making a copy…' : 'Duplicating…') : editable ? 'Make a copy' : 'Duplicate'}
             </button>
           </>
         ) : (
@@ -1228,17 +1272,21 @@ export function DuplicateComponentModal({ definitionId, openedIn }: { definition
       <BlockedStatus block={hold} lifted="You can duplicate it now." />
       {def && !locked ? (
         <div className="authoring-form">
-          <FormStatus text={busy ? 'Duplicating component' : (nameError ?? limitSaid(name.length, NAME_MAX, 'Names'))} />
+          <FormStatus text={busy ? (editable ? 'Making a copy' : 'Duplicating component') : (nameError ?? limitSaid(name.length, NAME_MAX, 'Names'))} />
           <p id="duplicate-component-desc" className="confirm-lead">
-            Makes a new component with the same design, which you can change on its own.
+            {editable ? `Makes a code component of your own from ${def.name}’s Svelte source, and opens it in the code workspace.` : 'Makes a new component with the same design, which you can change on its own.'}
           </p>
           <Subject id="duplicate-component-subject" icon={<Component />} name={def.name} note={st ? reachOf(st, placesOf(st, definitionId)).text : undefined} />
           <Details
             id="duplicate-component-details"
-            items={[{ kind: 'keep', icon: <ShieldCheck />, text: count ? `${count === 1 ? 'Its placement keeps' : `All ${count} placements keep`} following ${def.name}.` : `${def.name} stays as it is.` }]}
+            items={[
+              { kind: 'keep', icon: <ShieldCheck />, text: count ? `${count === 1 ? 'Its placement keeps' : `All ${count} placements keep`} following ${def.name}.` : `${def.name} stays as it is.` },
+              ...(editable ? [{ kind: 'keep' as const, icon: <Package />, text: `The original ${def.name} stays in Insert, as it came with the theme.` }] : [])
+            ]}
           />
+          {needs && <DeveloperModeNote id="duplicate-component-needs" text={needs} />}
           <Field label="Name for the copy" hint={nameHint(name, WHERE_NAMES_SHOW)} error={nameError} extra={<Count length={name.length} max={NAME_MAX} />}>
-            <input ref={input} className="input" autoFocus readOnly={busy} aria-required="true" maxLength={NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !isImeComposing(e) && void duplicate()} />
+            <input ref={input} className="input" autoFocus readOnly={busy || !!needs} aria-required="true" maxLength={NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !isImeComposing(e) && void duplicate()} />
           </Field>
           {hold && !locked && <BlockedNote block={hold} id="duplicate-component-held" live={false} />}
         </div>
@@ -2063,6 +2111,8 @@ export function EditDefinitionModal({ target }: { target: ElementRef }) {
   const close = () => setState({ modal: null });
   // Opening a design writes nothing, so only the theme copy waits on read-only or the AI.
   const copyHold = useProjectBlock('make a copy');
+  const dev = useStore((s) => !!s.settings?.developerMode);
+  const [own] = useState(() => getState().modal);
   if (!def || !node)
     return (
       <Modal title="Edit component" icon={<Badge icon={<Component />} tone="caution" />} onClose={close} describedBy={GONE_ID} footer={<GoneClose onClose={close} />}>
@@ -2080,6 +2130,9 @@ export function EditDefinitionModal({ target }: { target: ElementRef }) {
       </Modal>
     );
   const isTheme = def.owner === 'theme';
+  // A code component has no design to open on a page: its copy's Svelte source opens in the code workspace (#3463).
+  const code = def.kind === 'code';
+  const needs = isTheme ? copyNeedsDeveloperMode(def, dev) : null;
   const hold = isTheme ? copyHold : null;
   // Uses inside a theme's own components stay on the original when it is copied, so they are not counted as changing.
   const { places, count, staying, reach, wide } = editReach(st, def);
@@ -2100,7 +2153,7 @@ export function EditDefinitionModal({ target }: { target: ElementRef }) {
     return nested.everyPage ? 'shows on every page' : nested.pages ? `shows on ${listAll(nested.titles)}${times > 1 ? `, ${times} times` : ''}` : 'not on a page yet';
   };
   const go = async () => {
-    if (busy || hold) return;
+    if (busy || hold || needs) return;
     let defId = def.id;
     if (isTheme) {
       setBusy(true);
@@ -2114,6 +2167,11 @@ export function EditDefinitionModal({ target }: { target: ElementRef }) {
       if (!res) return;
       defId = res[0].definitionId as string;
     }
+    if (code) {
+      // Only while this dialog is still the one open: one the author moved on from opens nothing.
+      if (getState().modal === own) setState({ modal: { kind: 'source', definitionId: defId } });
+      return;
+    }
     setState({
       modal: null,
       definitionMode: { definitionId: defId, returnPageId: getState().pageId! },
@@ -2121,9 +2179,23 @@ export function EditDefinitionModal({ target }: { target: ElementRef }) {
       rightTab: 'inspect'
     });
   };
-  const title = isTheme ? (wide ? `Edit a copy of ${def.name} everywhere?` : `Edit a copy of ${def.name}?`) : wide ? `Edit ${def.name} everywhere?` : `Edit the ${def.name} design?`;
+  const title = isTheme
+    ? code && count > 1
+      ? `Switch all ${count} placements to a copy of ${def.name}?`
+      : wide
+        ? `Edit a copy of ${def.name} everywhere?`
+        : `Edit a copy of ${def.name}?`
+    : wide
+      ? `Edit ${def.name} everywhere?`
+      : `Edit the ${def.name} design?`;
   // Says what the button does (opens the design for editing) and where those edits land.
-  const lead = isTheme
+  const lead = isTheme && code
+    ? count > 1
+      ? `You edit a copy of its Svelte source, added to Your components. ${staying ? `These ${count} placements` : `All ${count} placements`} switch to it.`
+      : wide
+        ? 'You edit a copy of its Svelte source, added to Your components. This placement switches to it, so the copy shows everywhere it shows, below.'
+        : 'You edit a copy of its Svelte source, added to Your components. This placement switches to it.'
+    : isTheme
     ? count > 1
       ? `You edit a copy, added to Your components. ${staying ? `These ${count} placements` : `All ${count} placements`} switch to it and follow its layout, styles and starting content.`
       : wide
@@ -2145,16 +2217,20 @@ export function EditDefinitionModal({ target }: { target: ElementRef }) {
       icon={<Badge icon={<Component />} tone="definition" />}
       onClose={close}
       busy={busy}
-      describedBy={`edit-definition-desc edit-definition-subject edit-definition-details${hold ? ' edit-definition-held' : ''}`}
+      describedBy={`edit-definition-desc edit-definition-subject edit-definition-details${hold ? ' edit-definition-held' : ''}${needs ? ' edit-definition-needs' : ''}`}
       footer={
+        needs ? (
+          <NeedsDeveloperModeFooter onClose={close} />
+        ) : (
         <>
           <SafeButton onClick={close} disabled={busy}>
             Cancel
           </SafeButton>
           <button className="btn btn-primary" disabled={busy || !!hold} aria-describedby={hold ? 'edit-definition-held' : undefined} onClick={() => void go()}>
-            {busy ? 'Making a copy…' : isTheme ? 'Make a copy and edit' : wide ? 'Edit everywhere' : 'Edit design'}
+            {busy ? 'Making a copy…' : isTheme ? (code && count > 1 ? `Switch all ${count} and edit` : 'Make a copy and edit') : wide ? 'Edit everywhere' : 'Edit design'}
           </button>
         </>
+        )
       }
     >
       <div className="authoring-form">
@@ -2185,6 +2261,7 @@ export function EditDefinitionModal({ target }: { target: ElementRef }) {
           </div>
         )}
         <Details id="edit-definition-details" items={details} />
+        {needs && <DeveloperModeNote id="edit-definition-needs" text={needs} />}
         {hold && <BlockedNote block={hold} id="edit-definition-held" live={false} />}
         <BlockedStatus block={hold} lifted="You can make a copy now." />
       </div>
