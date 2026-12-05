@@ -69,7 +69,7 @@ describe('opening a room', () => {
     const page = await relay.fetch(`/s/${'b'.repeat(24)}`);
     expect(page.status).toBe(200);
     expect(page.headers.get('content-type')).toContain('text/html');
-    expect(page.headers.get('cache-control')).toBe('no-store');
+    expect(page.headers.get('cache-control')).toBe('no-store, no-transform');
     expect(page.headers.get('content-security-policy')).toContain("default-src 'none'");
     expect(await page.text()).toContain(`data-room-id="${'b'.repeat(24)}"`);
   });

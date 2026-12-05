@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { LIVE_CLOSE_CODES } from '../../src/shared/live/close-codes';
 import { DISPLAY_NAME_MAX, MAX_ID_LENGTH, MAX_SELECTION_DEPTH } from '../../src/shared/live/limits';
 import { normalizeDisplayName, parseFrame } from '../../src/shared/live/messages';
+import { PREVIEW_CACHE_CONTROL } from '../../src/shared/live/preview';
 import { PREVIEW_ADMISSION_PATH, roomPreviewOrigin } from '../../src/shared/live/relay-url';
 import { VIEWPORT_PRESETS } from '../../src/shared/styles';
 import * as viewerShared from '../../relay/viewer/shared.js';
@@ -44,7 +45,7 @@ describe('the invite link’s page', () => {
       "form-action 'none'",
       "frame-ancestors 'none'"
     ]);
-    expect(page.headers.get('cache-control')).toBe('no-store');
+    expect(page.headers.get('cache-control')).toBe('no-store, no-transform');
     expect(page.headers.get('referrer-policy')).toBe('no-referrer');
 
     const head = await relay.fetch(`/s/${ROOM}`, { method: 'HEAD' });
@@ -142,6 +143,8 @@ describe('the reload bridge in the preview', () => {
     const framed = await ask('/', 'iframe', { headers: [['content-type', 'text/html; charset=utf-8'], ['content-length', String(page.length)], ['etag', '"v1"'], ['last-modified', 'Wed, 25 Nov 2026 09:00:00 GMT'], ['accept-ranges', 'bytes']], body: page }, { 'if-none-match': '"v0"', 'if-modified-since': 'Wed, 25 Nov 2026 08:00:00 GMT', range: 'bytes=0-10', 'if-range': '"v0"', accept: 'text/html' });
     expect(framed.answer.status).toBe(200);
     expect(framed.body).toBe(`<!doctype html><html><head>${tag}<title>Home</title></head><body><h1>Hello</h1></body></html>`);
+    // The page with the bridge added is HTML the edge must leave alone too.
+    expect(framed.answer.headers.get('cache-control')).toBe(`${PREVIEW_CACHE_CONTROL}, no-transform`);
     // A framed page is always asked for whole, so it always comes back with the bridge in it.
     expect(Object.fromEntries(framed.request.headers)).toEqual({ accept: 'text/html' });
     // The host's validators and length describe its own bytes, not these.
