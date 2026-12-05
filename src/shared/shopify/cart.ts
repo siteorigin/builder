@@ -66,10 +66,15 @@ export interface CartView {
   complete: boolean;
 }
 
-/** What Shopify said of a change, safe to show: never a field path, a target or a cart's ID. */
+/** What Shopify said of a change, safe to show: never a field path or a cart's ID. */
 export interface CartMessage {
   code: string | null;
   message: string;
+  /**
+   * The line a warning is about, when Shopify names one (a line it could sell none or only some of): a line's ID, as
+   * CartLineView's. Absent for anything else it targets, the cart above all.
+   */
+  target?: string;
 }
 
 /** What the service answers a command with. */
@@ -179,8 +184,11 @@ const CART_GID = /gid(?::|%3A)(?:\/|%2F){2}shopify(?:\/|%2F)Cart(?:\/|%2F)[^\s"'
 /** Shopify's words, without a cart ID in them, cut to a length a buyer reads. */
 const safeText = (text: unknown): string => (typeof text === 'string' ? text.replace(CART_GID, '').replace(/\s+/g, ' ').trim().slice(0, 300) : '');
 
-function messages(list: ReadonlyArray<{ code?: string | null; message?: unknown }>): CartMessage[] {
-  return list.map((m) => ({ code: typeof m.code === 'string' ? m.code : null, message: safeText(m.message) })).filter((m) => m.message);
+/** What Shopify said, safe to show, each naming the line it targets when that is one of `lines` (the answer's own). */
+function messages(list: ReadonlyArray<{ code?: string | null; message?: unknown; target?: unknown }>, lines: CartLineView[] = []): CartMessage[] {
+  return list
+    .map((m) => ({ code: typeof m.code === 'string' ? m.code : null, message: safeText(m.message), ...(isShopifyGid(m.target, 'CartLine') && lines.some((l) => l.id === m.target) ? { target: m.target } : {}) }))
+    .filter((m) => m.message);
 }
 
 function lineView(line: CartLine): CartLineView {
@@ -300,7 +308,8 @@ export function cartService(client: StorefrontClient, ids: CartIdStore, opts: Ca
 
   async function answer(r: CartMutationResult, expired: boolean, signal?: AbortSignal): Promise<CartResponse> {
     if (r.cart) ids.set(r.cart.id);
-    return { cart: r.cart ? await whole(r.cart, signal) : null, expired, userErrors: messages(r.userErrors), warnings: messages(r.warnings) };
+    const cart = r.cart ? await whole(r.cart, signal) : null;
+    return { cart, expired, userErrors: messages(r.userErrors), warnings: messages(r.warnings, cart?.lines) };
   }
 
   /**
@@ -403,6 +412,11 @@ export interface CartState {
   /** The buyer is being sent to checkout. */
   checkingOut: boolean;
   notice: CartNotice | null;
+  /**
+   * The lines a move to another market left at none (Shopify keeps a line it can't sell at quantity 0), by ID, with the
+   * country they aren't sold in: each is kept while its line is still at none in a cart in that country.
+   */
+  unsold: Record<string, string>;
   /** Counts each new state, so a notice repeated is still news. */
   revision: number;
 }
@@ -441,6 +455,19 @@ export const isUnconfirmed = (e: unknown): boolean => e instanceof StorefrontErr
 /** How many of a variant the cart holds, over every line of it. */
 const held = (cart: CartView | null, merchandiseId: string) => (cart ? cart.lines.filter((l) => l.merchandiseId === merchandiseId).reduce((n, l) => n + l.quantity, 0) : 0);
 const lineOf = (cart: CartView | null, id: string) => cart?.lines.find((l) => l.id === id) ?? null;
+
+/**
+ * Whether the cart as answered says what a warning of Shopify's does, so the buyer isn't told it twice, or after it
+ * stopped being so: the line it is about is there at none, which the cart shows as a line that can't be bought, or the
+ * warning says it is sold out of a line the same answer has some of again.
+ */
+const shownInCart = (w: CartMessage, cart: CartView | null): boolean => {
+  const line = w.target ? lineOf(cart, w.target) : null;
+  return !!line && (line.quantity === 0 || w.code === 'MERCHANDISE_OUT_OF_STOCK');
+};
+
+/** Whether a cart holds something to buy: a line Shopify kept at none is not one. */
+const buyable = (cart: CartView | null): boolean => !!cart && cart.lines.some((l) => l.quantity > 0);
 const sameCodes = (a: string[], b: string[]) => a.length === b.length && a.every((c) => b.some((d) => d.toLowerCase() === c.toLowerCase()));
 
 /** Discount codes as the buyer gave them, each once and trimmed; null when there are too many, or one is too long. */
@@ -460,7 +487,7 @@ const CHECKING_OUT: CartOutcome = Object.freeze({ ok: false, reason: 'checking-o
  * it twice cannot add twice. Once checkout starts, no change is taken until the buyer is back.
  */
 export function cartController(opts: CartControllerOptions) {
-  let state: CartState = { ready: false, cart: null, pending: 0, stale: false, checkingOut: false, notice: null, revision: 0 };
+  let state: CartState = { ready: false, cart: null, pending: 0, stale: false, checkingOut: false, notice: null, unsold: {}, revision: 0 };
   const listeners = new Set<(s: CartState) => void>();
   let tail: Promise<unknown> = Promise.resolve();
   let disposed = false;
@@ -492,10 +519,20 @@ export function cartController(opts: CartControllerOptions) {
   /** The notice a fresh reading keeps: the last one, unless it said the cart was not wholly read. */
   const kept = () => (state.notice?.kind === 'incomplete' ? null : state.notice);
 
-  /** Takes in the service's answer: the cart, and that a cart which expired was replaced or forgotten. */
+  /**
+   * Takes in the service's answer: the cart, and that a cart which expired was replaced or forgotten. A line kept as not
+   * sold in a country stays so while the cart is in it and the line is there at none, or may be, on a page not read.
+   */
   function take(r: CartResponse, notice: CartNotice | null): CartNotice | null {
     const told = r.expired ? { kind: 'expired' as const } : r.cart && !r.cart.complete ? { kind: 'incomplete' as const } : notice;
-    set({ cart: r.cart, ready: true, stale: false, notice: told });
+    const cart = r.cart;
+    const unsold = Object.fromEntries(
+      Object.entries(state.unsold).filter(([id, country]) => {
+        const line = lineOf(cart, id);
+        return !!cart && cart.countryCode === country && (line ? line.quantity === 0 : !cart.complete);
+      })
+    );
+    set({ cart, ready: true, stale: false, notice: told, unsold });
     return told;
   }
 
@@ -567,7 +604,7 @@ export function cartController(opts: CartControllerOptions) {
         take(r, null);
         return { ok: false, reason: 'expired', messages: [] };
       }
-      const warnings = r.warnings.map((w) => w.message);
+      const warnings = r.warnings.filter((w) => !shownInCart(w, r.cart)).map((w) => w.message);
       if (r.userErrors.length) {
         const refused = r.userErrors.map((u) => u.message);
         take(r, { kind: 'refused', messages: refused });
@@ -757,7 +794,8 @@ export function cartController(opts: CartControllerOptions) {
         // An answer that leaves the cart in its country did not move it, whatever else it says.
         if (state.cart?.countryCode !== countryCode) return failed('failed');
         moved?.();
-        set({ notice: { kind: 'market', ...marketCartChanges(before, state.cart), messages: outcome.warnings } });
+        const { zeroed, ...changes } = marketCartChanges(before, state.cart);
+        set({ notice: { kind: 'market', ...changes, messages: outcome.warnings }, unsold: { ...state.unsold, ...Object.fromEntries(zeroed.map((id) => [id, countryCode])) } });
         return outcome;
       });
     },
@@ -792,7 +830,7 @@ export function cartController(opts: CartControllerOptions) {
           giveBack();
           return { ok: false, reason: 'expired', messages: [] };
         }
-        if (!r.cart || !r.cart.lines.length || !r.cart.complete || !r.checkoutUrl || !opts.navigate) {
+        if (!r.cart || !buyable(r.cart) || !r.cart.complete || !r.checkoutUrl || !opts.navigate) {
           giveBack();
           return failed('failed', r.cart && !r.cart.complete ? 'incomplete' : 'checkout-failed');
         }
@@ -834,9 +872,9 @@ export function cartController(opts: CartControllerOptions) {
       return refresh();
     },
 
-    /** Whether checkout can be asked for now: a whole cart with lines, nothing waiting, not on the way already. */
+    /** Whether checkout can be asked for now: a whole cart with something to buy, nothing waiting, not on the way already. */
     canCheckout(s: CartState = state): boolean {
-      return s.ready && !s.stale && s.pending === 0 && !s.checkingOut && !!s.cart && s.cart.lines.length > 0 && s.cart.complete;
+      return s.ready && !s.stale && s.pending === 0 && !s.checkingOut && buyable(s.cart) && !!s.cart && s.cart.complete;
     },
 
     /** Stops telling anyone of new states. */

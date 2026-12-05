@@ -37,8 +37,11 @@ function memoryIds(initial: string | null = null): CartIdStore & { value: string
 }
 
 type Fault = { kind: 'timeout' | 'network' | 'throttled'; commit: boolean };
-/** A country's market in the store: the currency it is priced in, the prices that differ from PRICES, and what is not sold there. */
-type Market = { currency: string; prices?: Record<string, string>; unavailable?: string[] };
+/**
+ * A country's market in the store: the currency it is priced in, the prices that differ from PRICES, what is not sold
+ * there, and what it has none of, which Shopify keeps in a cart at quantity 0 with a warning (#3556).
+ */
+type Market = { currency: string; prices?: Record<string, string>; unavailable?: string[]; soldOut?: string[] };
 
 /**
  * A Shopify store in memory, with what a test needs to break: a request can wait for `release()`, fail before or after
@@ -101,7 +104,18 @@ function memoryShop(opts: { checkoutUrl?: string; primaryDomain?: string | null;
   }
 
   const missing = (): CartMutationResult => ({ cart: null, userErrors: [{ code: 'INVALID', field: ['cartId'], message: 'The specified cart does not exist.' }], warnings: [] });
-  const result = (id: string, userErrors: CartMutationResult['userErrors'] = []): CartMutationResult => ({ cart: view(id), userErrors, warnings: [] });
+  /** A cart's lines it has none of in its market, set to none, each with Shopify's warning, as every answer to a change repeats it. */
+  function soldOut(id: string): CartMutationResult['warnings'] {
+    const c = carts.get(id);
+    if (!c) return [];
+    const none = c.lines.filter((l) => marketOf(c.country).soldOut?.includes(l.merchandiseId));
+    for (const l of none) l.quantity = 0;
+    return none.map((l) => ({ code: 'MERCHANDISE_OUT_OF_STOCK', message: `The product 'Candle - Variant ${l.merchandiseId.slice(-4)}' is already sold out.`, target: l.id }));
+  }
+  const result = (id: string, userErrors: CartMutationResult['userErrors'] = []): CartMutationResult => {
+    const warnings = soldOut(id);
+    return { cart: view(id), userErrors, warnings };
+  };
 
   const client: StorefrontClient = {
     getCart: (id, o = {}) =>
@@ -551,6 +565,57 @@ describe('the buyer’s market (#3223)', () => {
     expect((await cart.changeCountry('MX')).ok).toBe(true);
     expect(cart.state.cart?.countryCode).toBe('MX');
     expect(cart.state.notice).toEqual({ kind: 'market', currency: null, unavailable: [], repriced: [], messages: [] });
+  });
+
+  it('keeps a line Shopify can no longer sell in the new country at none apart, as not sold there, until it is gone or back, and says no stale warning of it (#3556)', async () => {
+    const markets: Record<string, Market> = { US: { currency: 'USD' }, CA: { currency: 'CAD', soldOut: [A, B] } };
+    const { cart, run } = setup({ markets, country: () => 'US' });
+    await cart.restore();
+    await cart.add(A);
+    await cart.add(B);
+    await cart.add(C);
+    expect((await cart.changeCountry('CA')).ok).toBe(true);
+    const [a, b] = [A, B].map((v) => cart.state.cart!.lines.find((l) => l.merchandiseId === v)!.id);
+    expect(quantities(cart.state)).toEqual({ [A]: 0, [B]: 0, [C]: 1 });
+    // The move names both lines as not sold there, in the site's words; Shopify's own sentences about them are not repeated.
+    expect(cart.state.notice).toEqual({ kind: 'market', currency: 'CAD', unavailable: [name(A), name(B)], repriced: [], messages: [] });
+    expect(cart.state.unsold).toEqual({ [a]: 'CA', [b]: 'CA' });
+    expect(cart.canCheckout()).toBe(true);
+    // The service keeps a warning's line, as the line's own ID, and never a cart's.
+    expect((await run({ type: 'buyer', buyerIdentity: { countryCode: 'CA' } })).warnings).toEqual([
+      { code: 'MERCHANDISE_OUT_OF_STOCK', message: "The product 'Candle - Variant 1001' is already sold out.", target: a },
+      { code: 'MERCHANDISE_OUT_OF_STOCK', message: "The product 'Candle - Variant 1002' is already sold out.", target: b }
+    ]);
+    // Taking one out leaves the other as it was, and Shopify's warning about the other, repeated, is not said.
+    expect((await cart.remove(a)).ok).toBe(true);
+    expect(cart.state.notice).toEqual({ kind: 'removed' });
+    expect(cart.state.unsold).toEqual({ [b]: 'CA' });
+    await cart.refresh();
+    expect(cart.state.unsold).toEqual({ [b]: 'CA' });
+    // Once the store can sell it there again, + brings it back as a line to buy.
+    markets.CA.soldOut = [];
+    expect((await cart.changeQuantity(b, 1)).ok).toBe(true);
+    expect(quantities(cart.state)).toEqual({ [B]: 1, [C]: 1 });
+    expect(cart.state.notice).toEqual({ kind: 'updated' });
+    expect(cart.state.unsold).toEqual({});
+  });
+
+  it('never checks out a cart holding only lines at none, and keeps no line as not sold in a country the cart left (#3556)', async () => {
+    const markets: Record<string, Market> = { US: { currency: 'USD' }, CA: { currency: 'CAD', soldOut: [A] } };
+    const { cart, navigate } = setup({ markets, country: () => 'US' });
+    await cart.restore();
+    await cart.add(A);
+    await cart.changeCountry('CA');
+    const a = cart.state.cart!.lines[0].id;
+    expect(cart.state.unsold).toEqual({ [a]: 'CA' });
+    expect(cart.canCheckout()).toBe(false);
+    expect((await cart.checkout()).ok).toBe(false);
+    expect(navigate).not.toHaveBeenCalled();
+    // Sold out of it in the US too: the move back keeps it at none, now as sold out rather than not sold in Canada.
+    markets.US.soldOut = [A];
+    await cart.changeCountry('US');
+    expect(quantities(cart.state)).toEqual({ [A]: 0 });
+    expect(cart.state.unsold).toEqual({});
   });
 
   it('keeps nothing when Shopify answers without moving the cart', async () => {

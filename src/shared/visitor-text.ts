@@ -221,7 +221,10 @@ export const VISITOR_TEXT_KEYS = [
   'cartRetry',
   'cartMarketCurrency',
   'cartMarketUnavailable',
-  'cartMarketRepriced'
+  'cartMarketRepriced',
+  'cartUnavailableNote',
+  'cartSoldOut',
+  'cartNotSoldIn'
 ] as const;
 
 export type VisitorTextKey = (typeof VISITOR_TEXT_KEYS)[number];
@@ -484,7 +487,10 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'cartRetry', label: 'Try again', hint: 'The button that loads the cart again after it could not load.' },
       { key: 'cartMarketCurrency', label: 'Cart in a new currency', hint: 'Said when the buyer’s new country prices the cart in another currency.', fills: ['currency'] },
       { key: 'cartMarketUnavailable', label: 'Not sold in the new country', hint: 'Said of each item in the cart that can’t be bought in the buyer’s new country.', fills: ['item'] },
-      { key: 'cartMarketRepriced', label: 'Price changed in the new country', hint: 'Said of each item in the cart whose price changed in the buyer’s new country.', fills: ['item'] }
+      { key: 'cartMarketRepriced', label: 'Price changed in the new country', hint: 'Said of each item in the cart whose price changed in the buyer’s new country.', fills: ['item'] },
+      { key: 'cartUnavailableNote', label: 'Items that can’t be bought', hint: 'Shown above the items in the cart the store can no longer sell (sold out, or not sold in the buyer’s country), while there are any.' },
+      { key: 'cartSoldOut', label: 'Sold out', hint: 'Said of an item in the cart the store has sold out of.' },
+      { key: 'cartNotSoldIn', label: 'Not sold in the buyer’s country', hint: 'Said of an item in the cart the store doesn’t sell in the country the buyer moved their cart to.', fills: ['country'] }
     ]
   },
   {
@@ -726,7 +732,10 @@ const EN: VisitorText = {
   cartRetry: 'Try again',
   cartMarketCurrency: 'Your cart is now priced in {currency}.',
   cartMarketUnavailable: '{item} can’t be bought in your new country.',
-  cartMarketRepriced: 'The price of {item} changed.'
+  cartMarketRepriced: 'The price of {item} changed.',
+  cartUnavailableNote: 'Some items in your cart can’t be bought right now. Remove them, or check out without them.',
+  cartSoldOut: 'Sold out',
+  cartNotSoldIn: 'Not sold in {country}'
 };
 
 const AR: VisitorText = {
@@ -927,7 +936,10 @@ const AR: VisitorText = {
   cartRetry: 'إعادة المحاولة',
   cartMarketCurrency: 'أصبحت أسعار سلتك الآن بعملة {currency}.',
   cartMarketUnavailable: 'لا يمكن شراء {item} في بلدك الجديد.',
-  cartMarketRepriced: 'تغيّر سعر {item}.'
+  cartMarketRepriced: 'تغيّر سعر {item}.',
+  cartUnavailableNote: 'بعض المنتجات في سلتك غير متاحة للشراء حاليًا. أزلها، أو أكمل الدفع بدونها.',
+  cartSoldOut: 'نفدت الكمية',
+  cartNotSoldIn: 'غير متاح في {country}'
 };
 
 const HE: VisitorText = {
@@ -1128,7 +1140,10 @@ const HE: VisitorText = {
   cartRetry: 'ניסיון חוזר',
   cartMarketCurrency: 'המחירים בעגלה שלך מוצגים עכשיו ב-{currency}.',
   cartMarketUnavailable: 'לא ניתן לקנות את {item} במדינה החדשה שלך.',
-  cartMarketRepriced: 'המחיר של {item} השתנה.'
+  cartMarketRepriced: 'המחיר של {item} השתנה.',
+  cartUnavailableNote: 'חלק מהפריטים בעגלה שלך אינם זמינים לרכישה כרגע. הסר אותם, או המשך לתשלום בלעדיהם.',
+  cartSoldOut: 'אזל מהמלאי',
+  cartNotSoldIn: 'לא נמכר ב{country}'
 };
 
 /** Built-in wording by language (built-in-language.ts says which a code reads). Hebrew is also known by its old code. */

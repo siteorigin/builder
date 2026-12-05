@@ -205,7 +205,10 @@ export const ES: VisitorText = {
   cartRetry: 'Reintentar',
   cartMarketCurrency: 'Los precios de tu carrito ahora están en {currency}.',
   cartMarketUnavailable: '{item} no se puede comprar en tu nuevo país.',
-  cartMarketRepriced: 'El precio de {item} cambió.'
+  cartMarketRepriced: 'El precio de {item} cambió.',
+  cartUnavailableNote: 'Algunos artículos de tu carrito no se pueden comprar ahora. Quítalos o finaliza la compra sin ellos.',
+  cartSoldOut: 'Agotado',
+  cartNotSoldIn: 'No se vende en {country}'
 };
 
 // French puts a no-break space inside « » and before a colon, so the quotes and the colon never wrap apart.
@@ -407,7 +410,10 @@ export const FR: VisitorText = {
   cartRetry: 'Réessayer',
   cartMarketCurrency: 'Les prix de votre panier sont désormais en {currency}.',
   cartMarketUnavailable: '{item} ne peut pas être acheté dans votre nouveau pays.',
-  cartMarketRepriced: 'Le prix de {item} a changé.'
+  cartMarketRepriced: 'Le prix de {item} a changé.',
+  cartUnavailableNote: 'Certains articles de votre panier ne peuvent pas être achetés pour le moment. Retirez-les ou passez commande sans eux.',
+  cartSoldOut: 'Épuisé',
+  cartNotSoldIn: 'Non vendu dans ce pays : {country}'
 };
 
 export const DE: VisitorText = {
@@ -608,7 +614,10 @@ export const DE: VisitorText = {
   cartRetry: 'Erneut versuchen',
   cartMarketCurrency: 'Die Preise in Ihrem Warenkorb sind jetzt in {currency}.',
   cartMarketUnavailable: '{item} kann in Ihrem neuen Land nicht gekauft werden.',
-  cartMarketRepriced: 'Der Preis von {item} hat sich geändert.'
+  cartMarketRepriced: 'Der Preis von {item} hat sich geändert.',
+  cartUnavailableNote: 'Einige Artikel in Ihrem Warenkorb können derzeit nicht gekauft werden. Entfernen Sie sie oder gehen Sie ohne sie zur Kasse.',
+  cartSoldOut: 'Ausverkauft',
+  cartNotSoldIn: 'Nicht erhältlich in: {country}'
 };
 
 export const PT: VisitorText = {
@@ -809,7 +818,10 @@ export const PT: VisitorText = {
   cartRetry: 'Tentar novamente',
   cartMarketCurrency: 'Os preços do seu carrinho agora estão em {currency}.',
   cartMarketUnavailable: '{item} não pode ser comprado no seu novo país.',
-  cartMarketRepriced: 'O preço de {item} mudou.'
+  cartMarketRepriced: 'O preço de {item} mudou.',
+  cartUnavailableNote: 'Alguns itens do seu carrinho não podem ser comprados agora. Remova-os ou finalize a compra sem eles.',
+  cartSoldOut: 'Esgotado',
+  cartNotSoldIn: 'Não vendido em: {country}'
 };
 
 export const IT: VisitorText = {
@@ -1010,7 +1022,10 @@ export const IT: VisitorText = {
   cartRetry: 'Riprova',
   cartMarketCurrency: 'I prezzi del carrello ora sono in {currency}.',
   cartMarketUnavailable: '{item} non può essere acquistato nel nuovo paese.',
-  cartMarketRepriced: 'Il prezzo di {item} è cambiato.'
+  cartMarketRepriced: 'Il prezzo di {item} è cambiato.',
+  cartUnavailableNote: 'Alcuni articoli nel carrello non possono essere acquistati al momento. Rimuovili o completa l’acquisto senza di essi.',
+  cartSoldOut: 'Esaurito',
+  cartNotSoldIn: 'Non venduto in: {country}'
 };
 
 export const NL: VisitorText = {
@@ -1211,7 +1226,10 @@ export const NL: VisitorText = {
   cartRetry: 'Opnieuw proberen',
   cartMarketCurrency: 'De prijzen in je winkelwagen zijn nu in {currency}.',
   cartMarketUnavailable: '{item} kan niet worden gekocht in je nieuwe land.',
-  cartMarketRepriced: 'De prijs van {item} is gewijzigd.'
+  cartMarketRepriced: 'De prijs van {item} is gewijzigd.',
+  cartUnavailableNote: 'Sommige artikelen in je winkelwagen kunnen nu niet worden gekocht. Verwijder ze of reken af zonder ze.',
+  cartSoldOut: 'Uitverkocht',
+  cartNotSoldIn: 'Niet verkocht in {country}'
 };
 
 export const JA: VisitorText = {
@@ -1412,7 +1430,10 @@ export const JA: VisitorText = {
   cartRetry: '再試行',
   cartMarketCurrency: 'カートの価格は{currency}で表示されるようになりました。',
   cartMarketUnavailable: '{item}は新しい国では購入できません。',
-  cartMarketRepriced: '{item}の価格が変更されました。'
+  cartMarketRepriced: '{item}の価格が変更されました。',
+  cartUnavailableNote: 'カート内の一部の商品は現在購入できません。削除するか、それらを除いて購入手続きに進んでください。',
+  cartSoldOut: '売り切れ',
+  cartNotSoldIn: '{country}では販売されていません'
 };
 
 /** Simplified Chinese: every "zh" that is not Traditional. */
@@ -1614,7 +1635,10 @@ export const ZH: VisitorText = {
   cartRetry: '重试',
   cartMarketCurrency: '您的购物车现以{currency}计价。',
   cartMarketUnavailable: '{item}无法在您的新国家/地区购买。',
-  cartMarketRepriced: '{item}的价格已变更。'
+  cartMarketRepriced: '{item}的价格已变更。',
+  cartUnavailableNote: '购物车中的部分商品目前无法购买。请移除它们，或不含这些商品继续结账。',
+  cartSoldOut: '已售罄',
+  cartNotSoldIn: '不在{country}销售'
 };
 
 /** Traditional Chinese, in Taiwan's wording: "zh-Hant", and "zh-TW", "zh-HK" and "zh-MO" without a script. */
@@ -1816,7 +1840,10 @@ export const ZH_HANT: VisitorText = {
   cartRetry: '重試',
   cartMarketCurrency: '您的購物車現以{currency}計價。',
   cartMarketUnavailable: '{item}無法在您的新國家/地區購買。',
-  cartMarketRepriced: '{item}的價格已變更。'
+  cartMarketRepriced: '{item}的價格已變更。',
+  cartUnavailableNote: '購物車中的部分商品目前無法購買。請移除它們，或不含這些商品繼續結帳。',
+  cartSoldOut: '已售完',
+  cartNotSoldIn: '不在{country}販售'
 };
 
 export const KO: VisitorText = {
@@ -2017,5 +2044,8 @@ export const KO: VisitorText = {
   cartRetry: '다시 시도',
   cartMarketCurrency: '장바구니 가격이 이제 {currency}(으)로 표시됩니다.',
   cartMarketUnavailable: '{item}은(는) 새 국가에서 구매할 수 없습니다.',
-  cartMarketRepriced: '{item}의 가격이 변경되었습니다.'
+  cartMarketRepriced: '{item}의 가격이 변경되었습니다.',
+  cartUnavailableNote: '장바구니의 일부 상품은 지금 구매할 수 없습니다. 삭제하거나 해당 상품 없이 결제하세요.',
+  cartSoldOut: '품절',
+  cartNotSoldIn: '{country}에서 판매하지 않음'
 };
