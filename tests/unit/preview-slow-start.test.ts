@@ -28,7 +28,8 @@ vi.mock('electron', () => ({
   }
 }));
 const traced: string[] = [];
-vi.mock('../../src/main/trace', () => ({ trace: (area: string, ...args: unknown[]) => traced.push(`${area}: ${args.join(' ')}`) }));
+let tracingOn = true;
+vi.mock('../../src/main/trace', () => ({ trace: (area: string, ...args: unknown[]) => traced.push(`${area}: ${args.join(' ')}`), tracing: () => tracingOn }));
 
 const { DevServer, SLOW_START_MS, setSlowStartLog, viteDebugNamespaces } = await import('../../src/main/runtime/manager');
 
@@ -39,10 +40,11 @@ afterEach(() => {
   workers.length = 0;
   forked.length = 0;
   traced.length = 0;
+  tracingOn = true;
 });
 
 const PARTS = [
-  { part: 'config file', ms: 412 },
+  { part: 'config load', ms: 412 },
   { part: 'config hooks', ms: 26_140 },
   { part: 'resolving config', ms: 30 },
   { part: 'server setup', ms: 480 },
@@ -75,7 +77,7 @@ describe('a slow preview start that works (#3416)', () => {
   it('writes one line to the log with how long each step took, and the parts of creating the server', async () => {
     const logged = await startTaking([200, 1_600, 27_160, 100, 4_000]);
     expect(logged).toEqual([
-      'A preview start took 33.1 s: Starting the preview process 200 ms, Loading Vite 1.6 s, Creating the dev server 27.2 s (config file 412 ms, config hooks 26.1 s, resolving config 30 ms, server setup 480 ms, configureServer hooks 95 ms, finishing 3 ms), Starting the dev server 100 ms, Waiting for the home page 4.0 s.'
+      'A preview start took 33.1 s: Starting the preview process 200 ms, Loading Vite 1.6 s, Creating the dev server 27.2 s (config load 412 ms, config hooks 26.1 s, resolving config 30 ms, server setup 480 ms, configureServer hooks 95 ms, finishing 3 ms), Starting the dev server 100 ms, Waiting for the home page 4.0 s.'
     ]);
     expect(traced).toContain(`preview: ${logged[0]}`);
   });
@@ -122,12 +124,25 @@ describe('Vite’s own debug output, opted into (#3416)', () => {
     expect(viteDebugNamespaces('')).toBeNull();
     expect(viteDebugNamespaces('0')).toBeNull();
     expect(viteDebugNamespaces('false')).toBeNull();
-    expect(viteDebugNamespaces('1')).toBe('vite:*');
-    expect(viteDebugNamespaces('true')).toBe('vite:*');
+    expect(viteDebugNamespaces(' FALSE ')).toBeNull();
+    // Everything but the namespaces that print the project's environment and config, unless they are named.
+    expect(viteDebugNamespaces('1')).toBe('vite:*,-vite:env,-vite:config');
+    expect(viteDebugNamespaces(' True ')).toBe('vite:*,-vite:env,-vite:config');
     expect(viteDebugNamespaces('vite:config,vite:deps')).toBe('vite:config,vite:deps');
   });
 
   it('is off unless asked for: the preview gets no DEBUG', async () => {
+    vi.stubEnv('SITEORIGIN_VITE_DEBUG', '');
+    const dev = new DevServer('/project');
+    void dev.start();
+    expect(forked[0].env?.DEBUG).toBeUndefined();
+    expect(forked[0].env?.DEBUG_COLORS).toBeUndefined();
+    await dev.stop();
+  });
+
+  it('asks for nothing while no trace is being written, as it would have nowhere to go', async () => {
+    vi.stubEnv('SITEORIGIN_VITE_DEBUG', '1');
+    tracingOn = false;
     const dev = new DevServer('/project');
     void dev.start();
     expect(forked[0].env?.DEBUG).toBeUndefined();
@@ -139,7 +154,7 @@ describe('Vite’s own debug output, opted into (#3416)', () => {
     const dev = new DevServer('/project');
     void dev.start();
     const w = workers[0];
-    expect(forked[0].env).toMatchObject({ DEBUG: 'vite:*', DEBUG_COLORS: '0' });
+    expect(forked[0].env).toMatchObject({ DEBUG: 'vite:*,-vite:env,-vite:config', DEBUG_COLORS: '0' });
     w.emit('message', { type: 'vite-debug', message: '2026-12-05T10:00:00.000Z vite:config {\n  define: { KEY: "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789" }\n}' });
     const records = traced.filter((l) => l.startsWith('vite debug:'));
     expect(records).toHaveLength(1);

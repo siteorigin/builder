@@ -8,12 +8,13 @@ import type { Plugin } from 'vite';
  * which Vite runs one after another (`order: 'pre'` first, `'post'` last), mark where one part ends and the next
  * begins, and the worker marks the config resolved where `resolveConfig` returns: Vite calls the configResolved hooks
  * all at once, so no hook of them marks their end. Timed here in the worker, so a slow start is named by what it was
- * doing. A project's own plugin placed as early can run before the first marker, and is counted with the part before.
+ * doing. Vite runs the config file's own plugins ahead of these, so a config hook of theirs marked to run first
+ * (SvelteKit's and the Svelte plugin's are) is counted with loading the config file: that part is named for both.
  */
 
 /** The parts, in the order createServer goes through them, each as the trace and the log name it. */
 export const CREATE_PARTS = {
-  'config file': 'loading the config file',
+  'config load': 'loading the config file and running the plugins’ earliest config hooks',
   'config hooks': 'running the plugins’ config hooks',
   'resolving config': 'resolving the config and running its configResolved hooks',
   'server setup': 'setting up the watcher and environments',
@@ -74,7 +75,7 @@ export function createTimer(said: (message: string) => void, now: () => number =
     config: { order: 'post', handler: () => reach('resolving config') },
     configureServer: { order: 'post', handler: () => reach('finishing') }
   };
-  said(`creating the server: ${CREATE_PARTS['config file']}`);
+  said(`creating the server: ${CREATE_PARTS['config load']}`);
   return {
     plugins: [first, last],
     resolved: () => reach('server setup'),
@@ -93,7 +94,7 @@ export function formatMs(ms: number): string {
   return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
 }
 
-/** The parts as one list: `config file 412 ms, config hooks 26.1 s, …`. */
+/** The parts as one list: `config load 412 ms, config hooks 26.1 s, …`. */
 export function formatParts(parts: readonly CreatePartTime[]): string {
   return parts.map((p) => `${p.part} ${formatMs(p.ms)}`).join(', ');
 }

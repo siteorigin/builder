@@ -26,10 +26,10 @@ describe('where creating the preview server spends its time (#3416)', () => {
       name: 'slow',
       config: async () => {
         configs++;
-        await sleep(150);
+        await sleep(300);
       },
       configResolved: async () => {
-        await sleep(120);
+        await sleep(400);
       },
       configureServer: async () => {
         await sleep(60);
@@ -45,19 +45,19 @@ describe('where creating the preview server spends its time (#3416)', () => {
     const parts = timer.done();
     try {
       expect(configs).toBe(1);
-      expect(parts.map((p) => p.part)).toEqual(['config file', 'config hooks', 'resolving config', 'server setup', 'configureServer hooks', 'finishing']);
+      expect(parts.map((p) => p.part)).toEqual(['config load', 'config hooks', 'resolving config', 'server setup', 'configureServer hooks', 'finishing']);
       const ms = Object.fromEntries(parts.map((p) => [p.part, p.ms]));
-      expect(ms['config hooks']).toBeGreaterThanOrEqual(140);
+      expect(ms['config hooks']).toBeGreaterThanOrEqual(290);
       // The configResolved wait is the config's resolution, not the server's setup after it.
-      expect(ms['resolving config']).toBeGreaterThanOrEqual(110);
-      expect(ms['server setup']).toBeLessThan(110);
+      expect(ms['resolving config']).toBeGreaterThanOrEqual(390);
+      expect(ms['server setup']).toBeLessThan(ms['resolving config'] - 100);
       expect(ms['configureServer hooks']).toBeGreaterThanOrEqual(50);
       expect(ms.finishing).toBeGreaterThanOrEqual(35);
-      expect(ms['config file']).toBeLessThan(110);
+      expect(ms['config load']).toBeLessThan(ms['config hooks'] - 100);
       // Each part is said as it begins, with how long the one before took: a part that never ends is the last said.
-      expect(said[0]).toBe('creating the server: loading the config file');
-      expect(said[1]).toMatch(/^creating the server: running the plugins’ config hooks \(config file took \d+ ms\)$/);
-      expect(said[2]).toMatch(/^creating the server: resolving the config and running its configResolved hooks \(config hooks took (1[4-9]\d|[2-9]\d\d|\d{4,}) ms\)$/);
+      expect(said[0]).toBe('creating the server: loading the config file and running the plugins’ earliest config hooks');
+      expect(said[1]).toMatch(/^creating the server: running the plugins’ config hooks \(config load took \d+ ms\)$/);
+      expect(said[2]).toMatch(/^creating the server: resolving the config and running its configResolved hooks \(config hooks took (29\d|[3-9]\d\d|\d{4,}) ms\)$/);
       expect(said.slice(3).map((m) => m.split(' (')[0])).toEqual([
         'creating the server: setting up the watcher and environments',
         'creating the server: running the plugins’ configureServer hooks',
@@ -90,7 +90,7 @@ describe('where creating the preview server spends its time (#3416)', () => {
     last.configureServer.handler();
     t = 410;
     expect(timer.done()).toEqual([
-      { part: 'config file', ms: 100 },
+      { part: 'config load', ms: 100 },
       { part: 'config hooks', ms: 200 },
       { part: 'server setup', ms: 100 },
       { part: 'finishing', ms: 10 }
@@ -104,17 +104,18 @@ describe('where creating the preview server spends its time (#3416)', () => {
     const timer = createTimer((m) => said.push(m), () => t);
     const [first] = timer.plugins as Array<{ config: { handler: () => void } }>;
     t = 50;
-    expect(timer.done()).toEqual([{ part: 'config file', ms: 50 }]);
+    expect(timer.done()).toEqual([{ part: 'config load', ms: 50 }]);
     t = 80;
     first.config.handler();
     timer.resolved();
-    expect(said).toEqual(['creating the server: loading the config file']);
-    expect(timer.done()).toEqual([{ part: 'config file', ms: 50 }]);
+    expect(said).toEqual(['creating the server: loading the config file and running the plugins’ earliest config hooks']);
+    expect(timer.done()).toEqual([{ part: 'config load', ms: 50 }]);
   });
 
   it('formats the parts for a log line', () => {
-    expect(formatMs(412.4)).toBe('412 ms');
+    expect(formatMs(412.6)).toBe('413 ms');
+    expect(formatMs(999)).toBe('999 ms');
     expect(formatMs(26_140)).toBe('26.1 s');
-    expect(formatParts([{ part: 'config file', ms: 412 }, { part: 'config hooks', ms: 26_140 }])).toBe('config file 412 ms, config hooks 26.1 s');
+    expect(formatParts([{ part: 'config load', ms: 412 }, { part: 'config hooks', ms: 26_140 }])).toBe('config load 412 ms, config hooks 26.1 s');
   });
 });

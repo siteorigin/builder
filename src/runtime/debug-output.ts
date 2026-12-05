@@ -5,8 +5,11 @@
  * server's log or a stopped preview's cause; every other write goes to stderr as before.
  */
 
-/** A debug record as the debug package writes it when stderr is not a terminal: the time, then the namespace. */
-const RECORD = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z \S+ /;
+/**
+ * A debug record as the debug package writes it when stderr is not a terminal: the time, then the namespace, which has
+ * a colon in it (`vite:deps`), so a project's own timestamped line (`… ERROR …`) still reaches stderr.
+ */
+const RECORD = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z [\w@./-]+:[\w:@./-]+ /;
 
 type Write = (chunk: unknown, ...rest: unknown[]) => boolean;
 
@@ -14,9 +17,15 @@ type Write = (chunk: unknown, ...rest: unknown[]) => boolean;
 export function routeDebugOutput(stream: { write: Write }, send: (record: string) => void): () => void {
   const write = stream.write;
   stream.write = function (chunk: unknown, ...rest: unknown[]) {
-    const text = typeof chunk === 'string' ? chunk : chunk instanceof Uint8Array ? Buffer.from(chunk).toString('utf8') : null;
+    // Only text as the debug package writes it: a string or bytes, with no encoding but UTF-8 named.
+    const encoding = typeof rest[0] === 'string' ? rest[0].toLowerCase() : 'utf8';
+    const text = encoding !== 'utf8' && encoding !== 'utf-8' ? null : typeof chunk === 'string' ? chunk : chunk instanceof Uint8Array ? Buffer.from(chunk).toString('utf8') : null;
     if (text === null || !RECORD.test(text)) return write.call(stream, chunk, ...rest);
-    send(text.trimEnd());
+    try {
+      send(text.trimEnd());
+    } catch {
+      // A record that cannot be sent is dropped: debug output never stops what wrote it.
+    }
     // Taken, as a write that went through: whoever asked to hear when it was written still hears.
     const done = rest.find((r): r is () => void => typeof r === 'function');
     if (done) queueMicrotask(done);
