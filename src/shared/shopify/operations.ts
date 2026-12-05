@@ -129,6 +129,8 @@ export interface Filter {
 
 /** A collection with a page of its products and the filters Shopify offers for them. */
 export interface Collection extends CollectionSummary {
+  /** The merchant's HTML: untrusted, to be sanitized before it is shown. */
+  descriptionHtml: string;
   seo: Seo;
   products: Page<ProductSummary> & { filters: Filter[] };
 }
@@ -602,6 +604,7 @@ export const DOCUMENTS = Object.freeze({
     `query GetCollection($handle: String, $id: ID, $first: Int!, $after: String, $sortKey: ProductCollectionSortKeys, $reverse: Boolean, $filters: [ProductFilter!], ${MARKET_VARIABLES}) ${IN_CONTEXT} {
   collection(handle: $handle, id: $id) {
     ...CollectionSummaryFields
+    descriptionHtml
     seo {
       title
       description
