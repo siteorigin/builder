@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { AssetRecord, ComponentDefinition, ElementRef, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
+import type { AssetRecord, ComponentDefinition, ElementRef, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { CHOICE_DESCRIPTION_MAX, CHOICE_LABEL_MAX, EDITOR_VIEWS, type ChatGeneratedFile, type ChatImageRef, type ChatTextFile, type EditorOpening, type EditorView, type FieldLocation, type InspectLayoutOptions, type LocatedDestination, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult } from '@shared/api';
 import { findCollectionToOpen, findComponentToOpen, findEntryToOpen, findLayoutToOpen, findSectionToOpen, GO_TO, namedIn } from './editor-nav';
 import type { EditOperation, ToolError } from '@shared/ops';
@@ -27,7 +27,7 @@ import { collectionIndexAt, publishedEntryAt } from '@shared/inspect-target';
 import { AUDIT_SEO_ARGS, seoReport } from './seo-report';
 import { AUDIT_PERFORMANCE_ARGS, performanceReport } from './performance-report';
 import type { PerformanceStatus } from '@shared/performance';
-import { getTree, findParent, displayName, instancesOf, subtreeIds } from '@engine/tree';
+import { allTrees, getTree, findParent, displayName, instancesOf, subtreeIds } from '@engine/tree';
 import { lockableOwner, lockedAt } from '@engine/locks';
 import { newMacroMemory, runUpsert, slotBlockNames, supersedeDraft, UPSERT_ARGS, UPSERT_BLOCKS_BRIEF, UPSERT_BLOCKS_DESCRIPTION, UPSERT_BRIEF, UPSERT_DESCRIPTION, upsertToolSchema, type MacroMemory } from './macros';
 import { addLibraryFontsFor, BRAND_ARGS, BRAND_BRIEF, BRAND_DESCRIPTION, BRAND_FOCUSED_DESCRIPTION, brandToolSchema, runBrand } from './brand';
@@ -193,10 +193,10 @@ export const TOOL_ARGS = {
   read_component: z.object({
     componentId: z.string().optional(),
     definitionId: z.string().optional(),
-    structure: z.boolean().optional().describe("Its design too: a managed design's nodes, or a theme code section's markup, CSS and the token values it uses."),
-    section: z.enum(['markup', 'css']).optional().describe("With structure, for a theme code section: read on in its markup or CSS from offset."),
+    structure: z.boolean().optional().describe('Its design too.'),
+    section: z.enum(['markup', 'css']).optional(),
     offset: z.number().int().min(0).optional().describe('With structure: next, from the last read.'),
-    placement: z.object({ owner, nodeId: z.string() }).optional().describe("With structure: a placement of it, whose variants and style overrides come with the design.")
+    placement: z.string().optional().describe('With structure: a node ID placing it, for its overrides.')
   }),
   search_assets: z.object({ query: z.string().optional(), limit: z.number().int().min(1).max(50).optional(), unusedOnly: z.boolean().optional() }),
   import_remote_image: z.object({
@@ -426,7 +426,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'Inspect one node: full props, the component property schema, public parts with allowed style controls, variants, slots and its position in the tree. With prop, read one content field whole instead (long rich text as Markdown), a part at a time: call again with the offset each part returns until next is null.',
   search_components:
     "Search the theme catalog, project components and the author's personal library (components they saved to reuse in every project) by keywords. Returns componentIds or definitionIds you can insert with node.insert; a saved component (savedComponent: true) has a savedId and digest instead, and goes in with insert_saved_component, which brings it into this project.",
-  read_component: `${CONTRACT_READ} structure adds how its design is built: a managed design's nodes, or a theme code section's markup and CSS (read-only, a page at a time) with the site token values they use; placement adds one placement's variants and style overrides.`,
+  read_component: `${CONTRACT_READ} structure adds how its design is built.`,
   search_assets: 'List images, documents to download, recordings and font files by name, file name and description, with kind, assetId (names can repeat) and uses across the project (unusedOnly: only 0). Link to a document with { type: "document", target: assetId }. You cannot see image contents.',
   import_remote_image:
     "Bring a JPEG, PNG, WebP, GIF, AVIF or SVG image from the public web (25 MB at most) into the library, by its address, one per call. Returns its assetId, file, mime, width and height (null for an SVG that gives none), to place like any library image. One the library already has comes back as it is (existing: true). Use only addresses the author gave or a page they asked you to work from shows, exactly as written: never one you made up or added anything to. The app asks the author about each address they did not write in this conversation.",
@@ -531,7 +531,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   read_page: 'Its sections with props (and list item IDs), variants, styles and nested content.',
   inspect_element: 'One node: props, property schema, parts with their style controls, variants, slots and place in the tree. With prop, one content field whole (rich text as Markdown), a part at a time: call again with each offset returned until next is null.',
   search_components: "Theme, project and the author's saved components by keywords, with their IDs (a saved one's savedId and digest, for insert_saved_component).",
-  read_component: "A component's property schema, parts, variants, slots and examples. Read it before using an unfamiliar component. structure: how its design is built (a theme code section's markup and CSS, read-only, a page at a time); placement: one placement's variants and style overrides.",
+  read_component: "A component's property schema, parts, variants, slots and examples. Read it before using an unfamiliar component. structure: how its design is built (theme code: markup and CSS, read-only).",
   import_remote_image: 'Bring an image from the web into the library by its exact address, as the author or their page gives it; returns its assetId.',
   search_assets: 'Images, documents (link one as document:<assetId>), videos and fonts by name, each with its kind, assetId and uses (names can repeat). You cannot see images.',
   search_site_content: SEARCH_CONTENT_BRIEF,
@@ -2682,21 +2682,17 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const def = a.definitionId ? (Object.hasOwn(state.components, a.definitionId) ? state.components[a.definitionId] : undefined) : (installed ?? themed);
       if (!def) return toolError('INVALID_ARGUMENT', 'Component not found. Use search_components.');
       if ((a.section !== undefined || a.placement !== undefined) && !a.structure) return toolError('INVALID_ARGUMENT', 'section and placement go with structure: true.');
-      // A placement named with the design: one of this component, wherever the run may read.
+      // A placement named with the design, by its node ID: one of this component, wherever the run may read.
       let placed: InstanceNode | undefined;
-      if (a.placement) {
+      if (a.placement !== undefined) {
+        // A run limited to a collection's layout reads that layout alone, never the page behind it.
         const layout = host.layoutLimit?.() ?? null;
-        if (layout && (a.placement.owner.kind !== layout.owner.kind || a.placement.owner.id !== layout.owner.id)) return toolError('SCOPE_MISMATCH', `This request is about ${layout.label}: name a placement with owner { "kind": "${layout.owner.kind}", "id": "${layout.owner.id}" }.`);
-        let n: GraphNode | undefined;
-        try {
-          const tree = getTree(state, a.placement.owner);
-          n = Object.hasOwn(tree.nodes, a.placement.nodeId) ? tree.nodes[a.placement.nodeId] : undefined;
-        } catch (e) {
-          return toolError('INVALID_ARGUMENT', (e as Error).message);
-        }
-        if (n?.kind !== 'instance') return toolError('INVALID_ARGUMENT', `No placement "${a.placement.nodeId}" there: name a placed component's node ID and its owner.`);
-        if (n.definitionId !== def.id) return toolError('INVALID_ARGUMENT', `"${a.placement.nodeId}" places ${state.components[n.definitionId]?.name ?? n.definitionId}, not ${def.name}.`);
-        placed = n;
+        const trees = allTrees(state).filter((t) => !layout || (t.owner.kind === layout.owner.kind && t.owner.id === layout.owner.id));
+        const found = trees.flatMap(({ tree }) => (Object.hasOwn(tree.nodes, a.placement!) && tree.nodes[a.placement!]?.kind === 'instance' ? [tree.nodes[a.placement!] as InstanceNode] : []));
+        if (!found.length) return toolError('INVALID_ARGUMENT', `No placement "${a.placement}"${layout ? ` in ${layout.label}` : ''}: name a placed component's node ID.`);
+        const own = found.filter((n) => n.definitionId === def.id);
+        if (!own.length) return toolError('INVALID_ARGUMENT', `"${a.placement}" places ${state.components[found[0].definitionId]?.name ?? found[0].definitionId}, not ${def.name}.`);
+        placed = own[0];
       }
       // A theme's code section is read as a design reference (#3447): its markup and CSS, each a page at a time, without
       // Developer mode. A project's own code is not: its source is read_source's, in Developer mode alone.

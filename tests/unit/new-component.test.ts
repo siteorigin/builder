@@ -464,7 +464,7 @@ describe('read_component with structure on a theme code section: a read-only des
 
   it("includes a named placement's variants and style overrides, and refuses one of another component or none", async () => {
     const { s, owner, node } = placedGrid();
-    const out = await read(s, { componentId: 'features.grid', structure: true, placement: { owner, nodeId: node.id } });
+    const out = await read(s, { componentId: 'features.grid', structure: true, placement: node.id });
     whole(out);
     expect(out.structure.placement).toMatchObject({
       nodeId: node.id,
@@ -473,19 +473,18 @@ describe('read_component with structure on a theme code section: a read-only des
       itemStyleOverrides: { card: { items: { i_first: { base: { background: { token: 'color.surface-alt' } } } } } }
     });
     // Named by its definition ID too.
-    expect((await read(s, { definitionId: 'foundation.features.grid', structure: true, placement: { owner, nodeId: node.id } })).structure.placement.nodeId).toBe(node.id);
+    expect((await read(s, { definitionId: 'foundation.features.grid', structure: true, placement: node.id })).structure.placement.nodeId).toBe(node.id);
     // The header's placement in the shell.
     const header = Object.values(s.site.shell.header.nodes).find((n): n is InstanceNode => n.kind === 'instance' && n.definitionId === 'foundation.shell.header')!;
-    expect((await read(s, { componentId: 'shell.header', structure: true, placement: { owner: { kind: 'shell', id: 'header' }, nodeId: header.id } })).structure.placement.nodeId).toBe(header.id);
+    expect((await read(s, { componentId: 'shell.header', structure: true, placement: header.id })).structure.placement.nodeId).toBe(header.id);
     const refused = async (args: Record<string, unknown>, message: RegExp) => {
       const r = await run(s, args);
       expect(r.ok).toBe(false);
       expect((r.content as { error: { message: string } }).error.message).toMatch(message);
     };
-    await refused({ componentId: 'shell.header', structure: true, placement: { owner, nodeId: node.id } }, /places Services grid, not Header/);
-    await refused({ componentId: 'features.grid', structure: true, placement: { owner, nodeId: 'n_gone' } }, /No placement "n_gone"/);
-    await refused({ componentId: 'features.grid', structure: true, placement: { owner: { kind: 'page', id: 'p_gone' }, nodeId: node.id } }, /does not exist/);
-    await refused({ componentId: 'features.grid', placement: { owner, nodeId: node.id } }, /go with structure/);
+    await refused({ componentId: 'shell.header', structure: true, placement: node.id }, /places Services grid, not Header/);
+    await refused({ componentId: 'features.grid', structure: true, placement: 'n_gone' }, /No placement "n_gone"/);
+    await refused({ componentId: 'features.grid', placement: node.id }, /go with structure/);
     await refused({ componentId: 'features.grid', structure: true, offset: 40 }, /offset goes with section/);
   });
 
@@ -495,13 +494,13 @@ describe('read_component with structure on a theme code section: a read-only des
     const fork = { ...structuredClone(s.components['foundation.features.grid']), id: 'proj.grid-abcde', owner: 'project', source: source(s, 'foundation.features.grid').replace('features__inner', `${marker} features__inner`) } as ComponentDefinition;
     s.components[fork.id] = fork;
     node.definitionId = fork.id;
-    for (const args of [{ definitionId: fork.id, structure: true }, { definitionId: fork.id, structure: true, placement: { owner, nodeId: node.id } }]) {
+    for (const args of [{ definitionId: fork.id, structure: true }, { definitionId: fork.id, structure: true, placement: node.id }]) {
       const out = await read(s, args);
       expect(JSON.stringify(out)).not.toContain(marker);
       expect(out.structure).toMatchObject({ kind: 'code', note: expect.stringContaining('Developer mode') });
       expect(out.structure.markup).toBeUndefined();
     }
-    expect((await read(s, { definitionId: fork.id, structure: true, placement: { owner, nodeId: node.id } })).structure.placement.styleOverrides).toEqual(node.overrides);
+    expect((await read(s, { definitionId: fork.id, structure: true, placement: node.id })).structure.placement.styleOverrides).toEqual(node.overrides);
     const r = await run(s, { definitionId: fork.id, structure: true, section: 'markup' });
     expect(r.ok).toBe(false);
     expect(JSON.stringify(r)).not.toContain(marker);

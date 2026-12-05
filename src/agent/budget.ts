@@ -123,7 +123,7 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
     const id = args.definitionId ?? args.componentId ?? body?.definitionId;
     // A design read part by part: each part is its own read, and a contract alone never stands in for the design.
     // A theme code section's markup and CSS go on separately (#3447), and a placement's choices come with its first part.
-    const placement = args.placement && typeof args.placement === 'object' ? `:placement:${JSON.stringify(args.placement)}` : '';
+    const placement = typeof args.placement === 'string' ? `:placement:${args.placement}` : '';
     const design = args.structure ? `:structure:${typeof args.section === 'string' ? `${args.section}:` : ''}${Number(args.offset ?? 0)}${placement}` : '';
     return id ? { ...base, target: `component:${id}${design}` } : null;
   }

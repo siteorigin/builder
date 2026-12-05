@@ -4863,7 +4863,7 @@ describe('tool definitions', () => {
                 return [
                   calls(
                     ['r1', 'read_component', { componentId: 'features.grid', structure: true }],
-                    ['r2', 'read_component', { componentId: 'shell.header', structure: true, placement: { owner: { kind: 'shell', id: 'header' }, nodeId: header.id } }],
+                    ['r2', 'read_component', { componentId: 'shell.header', structure: true, placement: header.id }],
                     ['r3', 'read_component', { definitionId: 'proj.grid-abcde', structure: true }]
                   )
                 ];
