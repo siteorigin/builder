@@ -76,11 +76,12 @@ export function moveDraft(drafts: ChatDrafts, from: string, to: string): ChatDra
  * Drafts written in a new conversation that was left before anything was sent. Such a conversation is never saved,
  * so these are listed with the earlier conversations, where the draft can be picked up again.
  */
-export function unsentDrafts(drafts: ChatDrafts, savedIds: string[], openId: string | null | undefined, images: ChatImages = {}, files: ChatTextFiles = {}): Array<{ id: string; text: string; images?: number }> {
+export function unsentDrafts(drafts: ChatDrafts, savedIds: string[], openId: string | null | undefined, images: ChatImages = {}, files: ChatTextFiles = {}, copies: Record<string, unknown> = {}): Array<{ id: string; text: string; images?: number }> {
   const saved = new Set(savedIds);
-  // A message with only images or text files attached so far is a draft too; `images` counts every attachment.
-  const ids = [...new Set([...Object.keys(drafts), ...Object.keys(images), ...Object.keys(files)])];
-  const attached = (id: string) => imagesFor(images, id).length + textFilesFor(files, id).length;
+  // A message with only images, text files or a copied component (#3476) attached so far is a draft too; `images`
+  // counts every attachment.
+  const ids = [...new Set([...Object.keys(drafts), ...Object.keys(images), ...Object.keys(files), ...Object.keys(copies)])];
+  const attached = (id: string) => imagesFor(images, id).length + textFilesFor(files, id).length + (Object.hasOwn(copies, id) ? 1 : 0);
   return ids
     .filter((id) => id !== openId && !saved.has(id) && (draftFor(drafts, id).trim() || attached(id)))
     .map((id) => ({ id, text: draftFor(drafts, id), ...(attached(id) ? { images: attached(id) } : {}) }));

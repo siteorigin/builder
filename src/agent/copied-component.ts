@@ -8,6 +8,7 @@ import type { ChatCopiedComponent } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { definitionRole } from '@engine/insert-role';
+import { shownSlots } from '@engine/slots';
 import { insertOps, placeFor, slotRefusal, type InsertAt } from '../renderer/src/lib/insert-at';
 import { stableHash } from '@shared/ids';
 
@@ -44,8 +45,8 @@ export type AttachedPlace = { pageId: string; nodeId?: string; slot?: string; in
  * with `nodeId`, where Insert puts it with that node selected (a section after the top-level section holding it; an
  * element into a container or slot it names, else just after it); with `index`, at that position among the page's
  * sections; with neither, where Insert puts it with nothing selected. An element put among the sections goes into a
- * new Section of its own. `nodeId` names the placement made. `key` (the tool call's) names the new nodes, so the same
- * call made again asks for the same change, which the project answers once.
+ * new Section of its own. `nodeId` names the placement made. `key` (the tool call and its arguments) names the new
+ * nodes, so the same call made again asks for the same change, which the project answers once.
  */
 export function attachedPlacement(state: ProjectState, attached: ChatCopiedComponent, place: AttachedPlace, key: string): { ok: true; ops: EditOperation[]; nodeId: string; name: string } | { ok: false; message: string } {
   const def = own(state.components, attached.definitionId);
@@ -62,8 +63,8 @@ export function attachedPlacement(state: ProjectState, attached: ChatCopiedCompo
   if (place.slot !== undefined) {
     const holder = near?.kind === 'instance' ? own(state.components, near.definitionId) : undefined;
     const slots = holder?.slots;
-    // Only a slot its design shows: what goes in one it leaves out is never seen (a code design shows each it declares).
-    const shown = holder?.kind !== 'managed' || Object.values(holder.tree?.nodes ?? {}).some((n) => n.kind === 'slot' && n.slot === place.slot);
+    // Only a slot its design shows, through any component it passes it to: what goes in one left out is never seen.
+    const shown = !!holder && shownSlots(state, holder.id).includes(place.slot);
     if (!slots || !Object.hasOwn(slots, place.slot) || !shown) return { ok: false, message: `slot "${place.slot}" is not one of ${near?.kind === 'instance' ? `that component's slots (${Object.keys(slots ?? {}).join(', ') || 'none'})` : 'a placed component’s slots: give the nodeId of the component that has it'}.` };
   }
   const role = definitionRole(state, def.id);
@@ -90,4 +91,4 @@ export function attachedPlacement(state: ProjectState, attached: ChatCopiedCompo
 /** What the placement is called until it is named from the call: never a node's ID. */
 const PLACED = 'placed:attached';
 /** A node ID made from `seed`, in the form newId gives one (longer, so two calls' IDs never meet). */
-const keyedId = (seed: string): string => `n_${[`${seed}`, `${seed}#`, `${seed}##`].map((x) => stableHash(x).padStart(7, '0')).join('')}`;
+const keyedId = (seed: string): string => `n_${['a', 'b', 'c'].map((p) => stableHash(`${p}:${seed}`).padStart(7, '0')).join('')}`;

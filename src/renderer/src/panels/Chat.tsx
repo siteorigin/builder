@@ -1691,6 +1691,7 @@ export function Chat() {
     // project while their records are saved (#679). Continue and Try again wait for them too.
     // A question asked now would go without them too; only one put back with its own images (Try again) need not wait.
     if (dropping && !(context && context.mode === 'ask')) return (toast('The dropped files are still being added. Send once they show under your message.', 'info'), false);
+    if (!context && attachingCopy) return (toast(ATTACHING_COPY, 'info'), false);
     // A code component open in Component Studio is edited through its source, which only Developer mode lets the AI
     // change (#1410): without it the draft stays, and says how. A question changes nothing, so it is still asked.
     // Continue and Try again send the context they were written with, which is checked the same way.
@@ -1776,6 +1777,7 @@ export function Chat() {
     if (!conversation || !runHere || !activeRunId || sending || !draft.trim()) return;
     if (queued) return void toast('A follow-up is already queued. Edit or cancel it to queue another.', 'info');
     if (dropping) return void toast('The dropped files are still being added. Queue your message once they show under it.', 'info');
+    if (attachingCopy) return void toast(ATTACHING_COPY, 'info');
     // Checked now as a send would be, so what is queued can be sent as it is.
     const about = askMode ? undefined : scope.component;
     const code = about ? codeDesign(st, about.id) : null;
@@ -1981,7 +1983,7 @@ export function Chat() {
     if (!listed || !stillOpen()) return;
     const { list } = listed;
     // A new conversation left before anything was sent is not saved, so its draft is offered here instead.
-    const unsent = unsentDrafts(getState().chatDrafts, list.map((c) => c.id), getState().conversation?.id, getState().chatImages, getState().chatTextFiles);
+    const unsent = unsentDrafts(getState().chatDrafts, list.map((c) => c.id), getState().conversation?.id, getState().chatImages, getState().chatTextFiles, getState().chatCopiedComponent);
     if (!list.length && !unsent.length) return toast('No earlier conversations yet.', 'info');
     const now = new Date();
     historyRun.current = `${getState().runStatus ?? ''}:${getState().runConversationId ?? ''}`;
@@ -2966,15 +2968,17 @@ export function Chat() {
                     onAttach={() => {
                       const offered = offerCopyId;
                       const opening = getState().snapshot?.workspaceKey;
-                      const draftNow = draftFor(getState().chatDrafts, conversation.id);
                       // Only a copy the app has taken is attached, and only the one offered: a Copy refused meanwhile, or
                       // replaced by another, attaches nothing.
-                      void confirmedComponentCopy().then((copy) => {
-                        // Nor into a message sent, or a conversation left, while the Copy was being taken.
-                        if (!copy || copy.definitionId !== offered || getState().snapshot?.workspaceKey !== opening || getState().conversation?.id !== conversation.id || draftFor(getState().chatDrafts, conversation.id) !== draftNow) return;
+                      attachingCopy++;
+                      void confirmedComponentCopy()
+                        .finally(() => attachingCopy--)
+                        .then((copy) => {
+                        // Nor into a conversation left while the Copy was being taken (a message waits for it to settle).
+                        if (!copy || copy.definitionId !== offered || getState().snapshot?.workspaceKey !== opening || getState().conversation?.id !== conversation.id) return;
                         setState({ chatCopiedComponent: withAttachedCopy(getState().chatCopiedComponent, conversation.id, copy) });
                         setAnnounce(`${copy.label} is attached to your message.`);
-                      });
+                      }, () => undefined);
                       focusComposer();
                     }}
                   />
@@ -3725,7 +3729,12 @@ export function openChange(c: ChatChange) {
  * says what comes back). `asEdit` puts it back as an edit whatever it was sent as: a question whose answer said the
  * request needs Developer mode is asked again as an edit once it is on (#2049). True once it is back.
  */
+/** Attaches of a copied component waiting on the app to take its Copy (#3476): the message they are for waits too. */
+let attachingCopy = 0;
+const ATTACHING_COPY = 'The copied component is still being attached. Try again once it shows under your message.';
+
 async function putBackRequest(conversationId: string, request: Pick<ChatMessage, 'text' | 'context'> | undefined, confirmBody: string, asEdit = false): Promise<boolean> {
+  if (attachingCopy) return (toast(ATTACHING_COPY, 'info'), false);
   const conv = getState().conversation;
   if (!conv || conv.id !== conversationId) return false;
   const typed = draftFor(getState().chatDrafts, conv.id).trim();

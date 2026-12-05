@@ -188,6 +188,13 @@ export function shownOnceSlots(state: ProjectState, definitionId: string): strin
   return Object.keys(own(state.components, definitionId)?.slots ?? {}).filter((name) => counts.get(name) === 1);
 }
 
+/** The slots `definitionId`'s design shows at all, through any component it places them in: what goes in another is
+ *  never seen. */
+export function shownSlots(state: ProjectState, definitionId: string): string[] {
+  const counts = slotCounts(state, definitionId, new Map(), new Set());
+  return Object.keys(own(state.components, definitionId)?.slots ?? {}).filter((name) => (counts.get(name) ?? 0) > 0);
+}
+
 /**
  * How often `definitionId`'s design shows each of its slots (0, 1 or MANY). Each definition is worked out once per
  * question (`done`), so a design that places another twice, which places another twice, costs no more than its parts;

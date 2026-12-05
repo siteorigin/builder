@@ -3244,7 +3244,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       if (a.slot !== undefined && a.nodeId === undefined) return toolError('INVALID_ARGUMENT', 'slot goes with the nodeId of the placed component that has it.');
       const pageId = pageIdFor(state, a.pageId);
       if (!pageId) return toolError('INVALID_ARGUMENT', `No page "${a.pageId}". Pages: ${state.site.pageOrder.join(', ')}`);
-      const plan = attachedPlacement(state, attached, { pageId, ...(a.nodeId !== undefined ? { nodeId: a.nodeId } : {}), ...(a.slot !== undefined ? { slot: a.slot } : {}), ...(a.index !== undefined ? { index: a.index } : {}) }, `${callId}@${a.expectedRevision}`);
+      const plan = attachedPlacement(state, attached, { pageId, ...(a.nodeId !== undefined ? { nodeId: a.nodeId } : {}), ...(a.slot !== undefined ? { slot: a.slot } : {}), ...(a.index !== undefined ? { index: a.index } : {}) }, `${callId}@${a.expectedRevision}:${JSON.stringify([pageId, a.nodeId ?? null, a.slot ?? null, a.index ?? null, attached.definitionId])}`);
       if (!plan.ok) return toolError('INVALID_ARGUMENT', `${plan.message} Nothing was placed.`, { recoverable: Object.hasOwn(state.components, attached.definitionId) });
       // Made already by this same call: what it placed, with nothing changed again.
       if (!plan.ops.length) return { ok: true, content: { ok: true, revision: host.revision(), nodeId: plan.nodeId, name: plan.name, definitionId: attached.definitionId, pageId, placedAlready: true } };
@@ -3252,6 +3252,9 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       if (locked) return toolError('SCOPE_MISMATCH', locked.message, { recoverable: false, details: CONTENT_MODE_DETAILS });
       const res = await host.apply(plan.ops, a.expectedRevision, `Place ${plan.name}`, callId);
       if (!res.ok) return applyFailure(res);
+      // The same call answered again once what it placed has been removed: nothing is there to report.
+      const after = host.state().pages[pageId];
+      if (!after || !Object.hasOwn(after.nodes, plan.nodeId)) return toolError('CONFLICT', `The ${plan.name} this call placed has been removed since. Nothing was placed: read the page and place it again with a new call.`, { revision: host.revision() });
       return { ok: true, mutated: true, ops: plan.ops, results: res.results ?? [], content: { ok: true, revision: res.revision, nodeId: plan.nodeId, name: plan.name, definitionId: attached.definitionId, pageId } };
     }
     case 'request_clarification': {

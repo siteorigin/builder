@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { chatContextFor, composerScope } from '../../src/renderer/src/lib/chatTarget';
+import { unsentDrafts } from '../../src/renderer/src/lib/chatDrafts';
 import { afterSendCopy, attachedCopyFor, moveAttachedCopy, withAttachedCopy } from '../../src/renderer/src/lib/chatCopiedComponent';
 
 describe('a copied component attached to an unsent message', () => {
@@ -26,6 +27,11 @@ describe('a copied component attached to an unsent message', () => {
     expect(moveAttachedCopy(one, 'c1', 'c2')).toEqual({ c2: card });
     expect(moveAttachedCopy(one, 'c3', 'c2')).toBe(one);
     expect(moveAttachedCopy(one, 'c1', 'c1')).toBe(one);
+  });
+
+  it('lists a draft with only a copied component as one not sent yet', () => {
+    expect(unsentDrafts({}, [], 'c2', {}, {}, withAttachedCopy({}, 'c1', card))).toEqual([{ id: 'c1', text: '', images: 1 }]);
+    expect(unsentDrafts({}, ['c1'], 'c2', {}, {}, withAttachedCopy({}, 'c1', card))).toEqual([]);
   });
 
   it('leaves the message once it is sent, unless another was attached meanwhile', () => {
