@@ -13,7 +13,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import type { AssetRecord, LinkValue, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
-import { countable, countsLinks, linkCount, linkEventProblem, withCount, LINK_EVENT_MAX } from '@shared/link-count';
+import { countable, countsLinks, linkCount, linkEventProblem, sameCount, withCount, LINK_EVENT_MAX } from '@shared/link-count';
 import { linkTitle } from '@shared/link-rel';
 import { linkFromTarget, linkTokens, parseRichText, richTextToMarkdown } from '@shared/richtext';
 import { blocksFromDom } from '@shared/richtext-tree';
@@ -60,24 +60,46 @@ describe('a link’s count as an edit sends it', () => {
     expect(normalizeLink({ type: 'none', target: '', count: {} }, s, 'Link')).toEqual({ type: 'none', target: '' });
   });
 
-  it('reads what a hand edit left for what it can say, and never refuses the edit over it, as a rel', () => {
-    // A stored link goes back through here with every edit of what holds it (the other words of its text, another cell
-    // of its table), which may be about something else entirely.
-    const cases: Array<[unknown, object | undefined]> = [
-      ['yes', undefined],
-      [1, undefined],
-      [[], undefined],
-      [{ name: 'Book' }, {}],
-      [{ event: 5 }, {}],
-      [{ event: 'Book', extra: true }, { event: 'Book' }],
-      [{ event: 'x'.repeat(LINK_EVENT_MAX + 1) }, {}],
-      [{ event: 'Book\u0007' }, {}]
-    ];
-    for (const [count, want] of cases) expect(normalizeLink({ type: 'url', target: SHOP, count }, s, 'Link'), JSON.stringify(count)).toEqual(want ? { type: 'url', target: SHOP, count: want } : { type: 'url', target: SHOP });
-    const text = [{ type: 'p', spans: [{ text: 'Shop', link: { type: 'url', target: SHOP, count: { event: 7 } } }, { text: ' now' }] }];
-    expect(normalizeRichText(text, s, 'Body')).toEqual([{ type: 'p', spans: [{ text: 'Shop', link: { type: 'url', target: SHOP, count: {} } }, { text: ' now' }] }]);
+  it('refuses a count it cannot read, and a name no report could show, saying why', () => {
+    for (const count of ['yes', 1, [], { name: 'Book' }, { event: 5 }, { event: 'Book', extra: true }]) expect(() => normalizeLink({ type: 'url', target: SHOP, count }, s, 'Link'), JSON.stringify(count)).toThrow(/count is \{ event\?/);
+    expect(() => normalizeLink({ type: 'url', target: SHOP, count: { event: 'x'.repeat(LINK_EVENT_MAX + 1) } }, s, 'Link')).toThrow(/at most 50 characters/);
+    expect(() => normalizeLink({ type: 'url', target: SHOP, count: { event: 'Book\u0007' } }, s, 'Link')).toThrow(/control characters/);
     // Fifty is fine, however it was spaced.
     expect(normalizeLink({ type: 'url', target: SHOP, count: { event: ` ${'x'.repeat(LINK_EVENT_MAX)} ` } }, s, 'Link')).toEqual({ type: 'url', target: SHOP, count: { event: 'x'.repeat(LINK_EVENT_MAX) } });
+  });
+
+  it('never refuses an edit over a count a hand edit left on a link it sends back as it was', () => {
+    // Rich text sends every link back with each edit of its words: what a count says is read, as a rel is.
+    const text = [{ type: 'p', spans: [{ text: 'Shop', link: { type: 'url', target: SHOP, count: { event: 7 } } }, { text: ' now' }] }];
+    expect(normalizeRichText(text, s, 'Body')).toEqual([{ type: 'p', spans: [{ text: 'Shop', link: { type: 'url', target: SHOP, count: {} } }, { text: ' now' }] }]);
+    expect(normalizeRichText([{ type: 'p', spans: [{ text: 'Shop', link: { type: 'url', target: SHOP, count: 'yes' } }] }], s, 'Body')).toEqual([{ type: 'p', spans: [{ text: 'Shop', link: { type: 'url', target: SHOP } }] }]);
+    // An item's other field is edited around a link kept as it is stored.
+    let state = fresh();
+    const page = Object.values(state.pages).find((pg) => Object.values(pg.nodes).some((n) => n.kind === 'instance' && n.definitionId === 'foundation.features.grid'))!;
+    const node = Object.values(page.nodes).find((n) => n.kind === 'instance' && n.definitionId === 'foundation.features.grid') as { id: string; props: { items: Array<{ id: string; link: LinkValue; title: string }> } };
+    const item = node.props.items[0];
+    const owner = { kind: 'page' as const, id: page.id };
+    const long = { type: 'url' as const, target: SHOP, count: { event: 'x'.repeat(LINK_EVENT_MAX + 1) } };
+    (state.pages[page.id].nodes[node.id] as typeof node).props.items[0].link = long;
+    state = run(state, { type: 'instance.setProp', owner, nodeId: node.id, prop: 'items', itemId: item.id, field: 'title', value: 'Kitchens' } as EditOperation);
+    expect((state.pages[page.id].nodes[node.id] as typeof node).props.items[0]).toMatchObject({ title: 'Kitchens', link: long });
+    // Written, it is checked.
+    expect(() => run(state, { type: 'instance.setProp', owner, nodeId: node.id, prop: 'items', itemId: item.id, field: 'link', value: { ...long, count: { event: 'y'.repeat(LINK_EVENT_MAX + 1) } } } as EditOperation)).toThrow(/at most 50 characters/);
+  });
+
+  it('is refused on a link the component draws itself, which carries no name to count, until it does', () => {
+    let state = fresh();
+    const owner = { kind: 'shell' as const, id: 'header' };
+    const header = Object.values(state.site.shell.header.nodes).find((n) => n.kind === 'instance')!;
+    expect(header).toMatchObject({ definitionId: 'foundation.shell.header' });
+    const set = (prop: string, value: unknown, extra: object = {}) => applyOperations(state, [{ type: 'instance.setProp', owner, nodeId: header.id, prop, value, ...extra } as EditOperation]);
+    expect(() => set('ctaLink', { type: 'url', target: SHOP, count: {} })).toThrow(/draws its own links, so a click on one cannot be counted yet/);
+    const links = (header.props as { links: Array<{ id: string }> }).links;
+    expect(() => set('links', { type: 'url', target: SHOP, count: { event: 'Menu' } }, { itemId: links[0].id, field: 'link' })).toThrow(/cannot be counted yet/);
+    expect(() => applyOperations(state, [{ type: 'instance.listInsert', owner, nodeId: header.id, prop: 'links', item: { label: 'Shop', link: { type: 'url', target: SHOP, count: {} } } } as EditOperation])).toThrow(/cannot be counted yet/);
+    // The same link without a count is fine, and so is a count on a section that draws its links with the site's Link.
+    state = set('ctaLink', { type: 'url', target: SHOP }).state;
+    expect((Object.values(state.site.shell.header.nodes).find((n) => n.id === header.id)!.props as { ctaLink: unknown }).ctaLink).toEqual({ type: 'url', target: SHOP });
   });
 
   it('survives an operation’s own validation, which keeps only the fields it declares, and is checked there', () => {
@@ -118,6 +140,11 @@ describe('a link’s count as an edit sends it', () => {
 });
 
 describe('the stored count', () => {
+  it('is the same as another while both are off, or on under one name however it is spaced', () => {
+    expect([sameCount(undefined, null), sameCount({}, {}), sameCount({ event: 'Book  now' }, { event: ' Book now' })]).toEqual([true, true, true]);
+    expect([sameCount({}, undefined), sameCount({ event: 'Book' }, {}), sameCount({ event: 'Book' }, { event: 'book' })]).toEqual([false, false, false]);
+  });
+
   it('is read for what the site can use, whatever a hand edit left', () => {
     expect(linkCount({ type: 'url', target: SHOP, count: { event: ' A  b ' } })).toEqual({ event: 'A b' });
     expect(linkCount({ type: 'url', target: SHOP, count: {} })).toEqual({});
@@ -196,7 +223,7 @@ describe('a count in the text form', () => {
     expect(pasted && text.slice(0, pasted.edit.from) + pasted.edit.insert + text.slice(pasted.edit.to)).toBe(`[Shop](${SHOP} "count=Shop") and **bold**`);
   });
 
-  it('keeps a name’s quote marks, backslashes, asterisks and pipes inside bold words and a table’s cell, and any other backslash as written', () => {
+  it('keeps a name’s quote marks, backslashes, asterisks, pipes and backticks inside bold words, a table’s cell and beside code, and any other backslash as written', () => {
     const link = { type: 'url' as const, target: SHOP, count: { event: 'Plan**B | "C" \\ D' } };
     const written = richTextToMarkdown([p({ text: 'shop', link })] as never, s.pages);
     expect(written).toBe(`[shop](${SHOP} "count=Plan\\*\\*B \\| \\"C\\" \\\\ D")`);
@@ -207,6 +234,11 @@ describe('a count in the text form', () => {
     const articles = (v: string) => parseRichText(v, { markdown: true, articles: true, link: (t, n, r) => linkFromTarget(t, s.pages, n, r) });
     const table = [{ type: 'table', head: true, rows: [[[{ text: 'Where' }], [{ text: 'Go' }]], [[{ text: 'North' }], [{ text: 'shop', link }]]] }];
     expect(articles(richTextToMarkdown(table as never, s.pages))).toEqual(table);
+    // Nor does a backtick in it start code that hides the end of the bold words around it.
+    const ticked = { type: 'url' as const, target: SHOP, count: { event: 'Plan`B' } };
+    const ticks = [p({ text: 'See', strong: true }, { text: ' ' }, { text: 'Shop', strong: true, link: ticked }, { text: ' and ' }, { text: 'code', code: true })];
+    expect(articles(`**See [Shop](${SHOP} "count=Plan\\\`B")** and \`code\``)).toEqual(ticks);
+    expect(articles(richTextToMarkdown(ticks as never, s.pages))).toEqual(ticks);
     // A backslash before anything else is the name's own.
     expect(norm(`[x](${SHOP} "count=C:\\menu")`)).toEqual([p({ text: 'x', link: { type: 'url', target: SHOP, count: { event: 'C:\\menu' } } })]);
   });

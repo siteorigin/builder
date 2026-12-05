@@ -69,11 +69,11 @@ function collectionTerm(c: Collection, raw: unknown, label: string): { taxonomy:
 }
 
 /**
- * Whether a link written in text is counted, and under what name, as the text form says it (`"count"`, `"count=Name"`):
- * text is what an author or the assistant just wrote, so a name that cannot be used is refused, never cut short. A
- * link given as a value reads its count as it reads its rel, never refusing it (readCount): the operation's schema
- * checks one the assistant sends, and the editor's fields check what an author types. Whether the link can be counted
- * at all is its kind's to say (withCount).
+ * Whether a link is counted, and under what name: `count` as a value, or as the text form says it (`"count"`,
+ * `"count=Name"`). What an edit writes is checked, so a name that cannot be used is refused, saying why, never cut
+ * short or swapped for the link's words. A link an edit leaves as it was is not written again (normalizeScalar keeps an
+ * unchanged one); the links of rich text, which every edit of its words sends back, are read as a rel is, for what they
+ * can say (readCount). Whether the link can be counted at all is its kind's to say (withCount).
  */
 function linkCountOf(raw: unknown, label: string): LinkCount | undefined {
   if (raw === undefined || raw === null || raw === false) return undefined;
@@ -127,8 +127,7 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
   }
   if (typeof v !== 'object') fail(`${label}: expected a link object.`);
   const l = v as Partial<LinkValue>;
-  // Read, never refused, as its rel is: a stored link goes back through here with every edit of what holds it.
-  const count = readCount(l.count);
+  const count = linkCountOf(l.count, label);
   const type = l.type ?? 'none';
   const target = String(l.target ?? '').trim();
   // A page or web link whose target is really an internal address (`pg_x#team`, `/about/#team`, `/#team`, `#team`) is
@@ -383,7 +382,9 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
     if (s.em) out.em = true;
     if (s.code) out.code = true;
     if (s.link) {
-      const l = normalizeLink(s.link, state, label, scope);
+      // Every edit of the words sends their links back as they are: a count a hand edit left is read, never refused.
+      const given = typeof s.link === 'object' && Object.hasOwn(s.link, 'count') ? { ...s.link, count: readCount(s.link.count) } : s.link;
+      const l = normalizeLink(given, state, label, scope);
       // Text is edited on the page, where a link is only its address: a download could not survive that edit.
       if (l.type === 'document' && !scope.documents) fail(`${label}: a link in text cannot go to a document yet. Use a button for the download.`);
       if (l.type !== 'none') out.link = l;

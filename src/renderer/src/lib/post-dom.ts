@@ -58,7 +58,7 @@ export function linkParts(a: HTMLElement): [HTMLElement, HTMLElement] {
     }
     return [...kinds].sort().join();
   };
-  const said = (x: Element) => ['href', 'target', 'rel', LINK_EVENT_ATTR, 'data-link', 'data-href'].map((k) => x.getAttribute(k)).join('\n');
+  const said = (x: Element) => JSON.stringify(['href', 'target', 'rel', LINK_EVENT_ATTR, 'data-link', 'data-href'].map((k) => x.getAttribute(k)));
   const next = (n: HTMLElement, back: boolean): HTMLElement | null => {
     let m = back ? n.previousSibling : n.nextSibling;
     while (m && (m.nodeType === Node.COMMENT_NODE || (m.nodeType === Node.TEXT_NODE && !m.nodeValue?.trim()))) m = back ? m.previousSibling : m.nextSibling;
@@ -69,6 +69,64 @@ export function linkParts(a: HTMLElement): [HTMLElement, HTMLElement] {
   for (let m = next(first, true); m; m = next(first, true)) first = m;
   for (let m = next(last, false); m; m = next(last, false)) last = m;
   return [first, last];
+}
+
+/**
+ * The anchors the browser's createLink left on the words `range` holds, going to `href`, each cut to those words: a new
+ * link it joined to a neighbour going to the same place gives the neighbour's words back to an anchor of their own,
+ * as they were, so what the link dialog sets on the link (its count) is set on the chosen words only.
+ */
+export function linkedWords(root: HTMLElement, range: Range, href: string): HTMLAnchorElement[] {
+  const out: HTMLAnchorElement[] = [];
+  for (const a of root.querySelectorAll<HTMLAnchorElement>('a[href]')) {
+    if (a.getAttribute('href') !== href || !range.intersectsNode(a)) continue;
+    const away = (from: [Node, number], to: [Node, number], before: boolean) => {
+      const part = document.createRange();
+      part.setStart(...from);
+      part.setEnd(...to);
+      if (!part.toString()) return;
+      const b = a.cloneNode(false) as HTMLAnchorElement;
+      b.append(part.extractContents());
+      if (before) a.before(b);
+      else a.after(b);
+    };
+    if (a !== range.endContainer && a.contains(range.endContainer)) away([range.endContainer, range.endOffset], [a, a.childNodes.length], false);
+    if (a !== range.startContainer && a.contains(range.startContainer)) away([a, 0], [range.startContainer, range.startOffset], true);
+    out.push(a);
+  }
+  return out;
+}
+
+/**
+ * The link the Link command edits: the one holding the caret, or all of the chosen words. Words reaching past a link,
+ * whichever way they were chosen, get a link of their own instead.
+ */
+export function heldLink(root: HTMLElement, range: Range | null): HTMLAnchorElement | null {
+  // Only spaces chosen: no words to say which link, so they take a link of their own.
+  if (!range || (!range.collapsed && !range.toString().trim())) return null;
+  const holder = range.collapsed ? range.startContainer : range.commonAncestorContainer;
+  const a = (holder instanceof Element ? holder : holder.parentElement)?.closest<HTMLAnchorElement>('a[href]');
+  if (a) return root.contains(a) ? a : null;
+  if (range.collapsed) return null;
+  // Words chosen from just outside a link's edge: every word they cover is in that one link.
+  let only: HTMLAnchorElement | null = null;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+    if (!coveredText(range, t).trim()) continue;
+    const at = t.parentElement?.closest<HTMLAnchorElement>('a[href]') ?? null;
+    // The parts of one link split by bold or italic are that one link.
+    const first = at && (linkParts(at)[0] as HTMLAnchorElement);
+    if (!first || (only && first !== only)) return null;
+    only = first;
+  }
+  return only && root.contains(only) ? only : null;
+}
+
+/** The part of a text node's words a range covers: a range that only reaches an element's edge covers none of it. */
+export function coveredText(range: Range, t: Node): string {
+  if (!range.intersectsNode(t)) return '';
+  const text = t.nodeValue ?? '';
+  return text.slice(t === range.startContainer ? range.startOffset : 0, t === range.endContainer ? range.endOffset : text.length);
 }
 
 function keepLink(a: HTMLElement, link: LinkValue, href: string) {

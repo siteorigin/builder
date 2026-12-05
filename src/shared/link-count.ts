@@ -25,6 +25,9 @@ export const countable = (type: unknown): boolean => (COUNTED_LINK_TYPES as read
 /** An event name as kept: its words with one space between them, and nothing around them. */
 export const eventText = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
 
+/** Whether two counts say the same: both off, or both on under one name as a report shows it, however it was spaced. */
+export const sameCount = (a: LinkCount | null | undefined, b: LinkCount | null | undefined): boolean => !a === !b && eventText(a?.event) === eventText(b?.event);
+
 /** Why an event name (as eventText keeps it) cannot be used, or null when it can: empty means the link's own words. */
 export function linkEventProblem(name: string): string | null {
   if (name.length > LINK_EVENT_MAX) return `An event name is at most ${LINK_EVENT_MAX} characters.`;

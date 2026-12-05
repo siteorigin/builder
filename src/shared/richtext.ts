@@ -495,8 +495,8 @@ const MAX_MARK_DEPTH = 4;
 // An address in <…> may hold spaces (a phone number written with them) or brackets. After it, a link's options, in
 // this order, each one or more of them: "new tab", "rel=nofollow,sponsored" (any of nofollow, sponsored and ugc), and
 // "count" (clicks counted under the link's words) or "count=Book a call" (under that name, with a backslash before
-// each quote mark, backslash, asterisk or pipe in it, so it never ends the options, a bold or italic run around the
-// link, or a table's cell), as linkTitle writes them. Any other backslash in a name is the name's own.
+// each quote mark, backslash, asterisk, pipe or backtick in it, so it never ends the options, a bold or italic run
+// around the link, a table's cell, or code after it), as linkTitle writes them. Any other backslash in a name is the name's own.
 const REL_LIST = '(?:nofollow|sponsored|ugc)(?:,(?:nofollow|sponsored|ugc))*';
 const COUNT = '(count)(?:=((?:\\\\.|[^"\\\\\\n])+))?';
 const LINK_OPTIONS = `(?:(new tab)(?: rel=(${REL_LIST}))?(?: ${COUNT})?|rel=(${REL_LIST})(?: ${COUNT})?|${COUNT})`;
@@ -505,7 +505,7 @@ const LINK_RE = new RegExp(`\\[((?:\\\\.|[^[\\]\\\\])+)\\]\\(\\s*(?:<([^<>\\n]+)
 /** The options written after a link's destination: whether it opens a new tab, its relationships, and its count. */
 function linkOptions(m: RegExpExecArray): { newTab: boolean; rel: LinkRel[]; count?: LinkCount } {
   const counted = m[6] ?? m[9] ?? m[11];
-  const event = (m[7] ?? m[10] ?? m[12] ?? '').replace(/\\(["\\*|])/g, '$1');
+  const event = (m[7] ?? m[10] ?? m[12] ?? '').replace(/\\(["\\*|`])/g, '$1');
   return { newTab: !!m[4], rel: canonicalRels((m[5] ?? m[8] ?? '').split(',')), ...(counted ? { count: event ? { event } : {} } : {}) };
 }
 

@@ -47,6 +47,7 @@ const LINKS = `<p><a id="named" href="${AWAY}/book" data-siteorigin-event="Book 
 <a id="host" href="${AWAY}/x" data-siteorigin-event=""><img alt="" src="${PIXEL}" width="20" height="20"></a>
 <a id="aria" href="${AWAY}/y" data-siteorigin-event="" aria-label="Instagram"><svg width="20" height="20"><rect width="20" height="20"/></svg></a></p>
 <p><a id="two-a" href="${AWAY}/two" data-siteorigin-event="">Book</a> <a id="two-b" href="${AWAY}/two" target="_blank" data-siteorigin-event="">Shop</a></p>
+<p><a id="btn-a" class="btn" href="${AWAY}/btn" data-siteorigin-event="">Call</a> <a id="btn-b" class="btn" href="${AWAY}/btn" data-siteorigin-event="">Visit</a></p>
 <p>${['2024 report', 'click', '€ €', 'view complete', 'Café menu', 'A very long name for an event that runs past forty'].map((name, i) => `<a id="ga-${i}" href="${AWAY}/ga" data-siteorigin-event="${name}">${i}</a>`).join(' ')}</p>
 <p><a id="plain" href="${AWAY}/plain">Plain</a> <a id="tab" href="${AWAY}/tab" target="_blank" data-siteorigin-event="New tab">Tab</a></p>
 <div onclick="event.stopPropagation()"><a id="stopped" href="${AWAY}/stopped" data-siteorigin-event="Stopped">Stopped</a></div>
@@ -148,11 +149,14 @@ describe.skipIf(!browserInstalled)('counted links on the published website', { t
     expect(named('ga')).toEqual(['Read_the_guide', 'Big_deal', 'Big_deal', 'Lunch_menu', 'Other', 'Instagram', 'Our_menu', 'menu_pdf', 'away_test']);
   });
 
-  it('keeps a link beside another to the same address that opens elsewhere apart, and gives Google Analytics a name it takes', async () => {
+  it('keeps a link or button beside another to the same address apart, and gives Google Analytics a name it takes', async () => {
     await open(site());
     await ready();
     expect(await clicked('#two-b')).toEqual(['Shop']);
     expect(await clicked('#two-a')).toEqual(['Book']);
+    // Two buttons side by side, set alike, going to one place, are two links.
+    expect(await clicked('#btn-b')).toEqual(['Visit']);
+    expect(await clicked('#btn-a')).toEqual(['Call']);
     const before = named('ga').length;
     for (let i = 0; i < 6; i++) await clicked(`#ga-${i}`);
     expect(named('ga').slice(before)).toEqual(['link_2024_report', 'link_click', 'link_click', 'link_view_complete', 'Café_menu', 'A_very_long_name_for_an_event_that_runs']);
@@ -256,12 +260,55 @@ describe.skipIf(!browserInstalled)('counted links in the Posts writer', { timeou
     await tab.setContent(`<!doctype html><div id="body"><p>
       <a id="p1" href="https://shop.example/" data-siteorigin-event=""><strong>Big</strong></a> <a id="p2" href="https://shop.example/" data-siteorigin-event=""><em>deal</em></a><a id="p3" href="https://shop.example/" data-siteorigin-event="">now</a>
       <a id="o1" href="https://shop.example/" data-siteorigin-event="Other"><em>other</em></a>
+      <a id="n1" href="https://shop.example/"><strong>No</strong></a><a id="n2" href="https://shop.example/" data-siteorigin-event=""><em>count</em></a>
     </p></div><script>${script}</script>`);
     const parts = (id: string) => tab.evaluate<string[]>(`postDom.linkParts(document.getElementById('${id}')).map((a) => a.id)`);
     expect(await parts('p2')).toEqual(['p1', 'p3']);
     expect(await parts('p1')).toEqual(['p1', 'p3']);
     // Counted under another name, it is another link.
     expect(await parts('o1')).toEqual(['o1', 'o1']);
+    // Not counted is not counted under its words.
+    expect(await parts('n1')).toEqual(['n1', 'n1']);
+    // Words chosen across two parts of one link are in that link; across a link and its neighbour, in neither.
+    const held = (from: string, to: string) =>
+      tab.evaluate<string | null>(`(() => {
+        const r = document.createRange();
+        r.setStart(document.getElementById('${from}').firstChild.firstChild, 1);
+        r.setEnd(document.getElementById('${to}').firstChild.firstChild, 2);
+        return postDom.heldLink(document.getElementById('body'), r)?.id ?? null;
+      })()`);
+    expect(await held('p1', 'p2')).toBe('p1');
+    expect(await held('p2', 'o1')).toBe(null);
+  });
+
+  it('gives a neighbour the browser joined to a new link its words back, as they were, before the count goes on', async () => {
+    const run = (html: string, from: [string, number], to: [string, number]) =>
+      tab.evaluate<Array<[string, string | null]>>(`(() => {
+        const body = document.getElementById('body');
+        body.innerHTML = ${JSON.stringify(html)};
+        body.focus();
+        const at = ([path, offset]) => [path.split('/').reduce((n, i) => n.childNodes[+i], body.firstChild), offset];
+        const r = document.createRange();
+        r.setStart(...at(${JSON.stringify(from)}));
+        r.setEnd(...at(${JSON.stringify(to)}));
+        const sel = document.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(r);
+        document.execCommand('createLink', false, 'https://shop.example/');
+        for (const a of postDom.linkedWords(body, sel.getRangeAt(0), 'https://shop.example/')) a.setAttribute('data-siteorigin-event', 'New');
+        return [...body.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('data-siteorigin-event')]);
+      })()`);
+    await tab.setContent(`<!doctype html><div id="body" contenteditable="true"></div><script>${script}</script>`);
+    // Words chosen just after a link going to the same place.
+    expect(await run('<p><a href="https://shop.example/">Shop</a> now today</p>', ['1', 0], ['1', 4])).toEqual([
+      ['Shop', null],
+      [' now', 'New']
+    ]);
+    // Words chosen from inside that link to past its end.
+    expect(await run('<p><a href="https://shop.example/">Shop now</a> today</p>', ['0/0', 5], ['1', 6])).toEqual([
+      ['Shop ', null],
+      ['now today', 'New']
+    ]);
   });
 
   it('shows the mark on each anchor, reads it back, and reads whatever the link dialog leaves on the anchor', async () => {
