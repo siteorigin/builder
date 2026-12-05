@@ -553,6 +553,20 @@ describe('what keeps a page’s scripts', () => {
     const entering = structuredClone(s);
     (entering.pages[LANDING].nodes[placed.id] as InstanceNode).appear = 'fade';
     expect(blocked(entering)).toMatchObject({ blocker: 'appear', name: 'Note' });
+    // A placement's entrance turned off (`none`) turns off the design's root entrance, and only the root's (#3489).
+    const rootEntering = design((d) => (el(d, 'root').appear = 'fade'));
+    expect(blocked(rootEntering)).toMatchObject({ blocker: 'appear', name: 'Note' });
+    const off = (st: ProjectState) => {
+      const c = structuredClone(st);
+      (c.pages[LANDING].nodes[placed.id] as InstanceNode).appear = 'none';
+      return c;
+    };
+    expect(blocked(off(rootEntering))).toBeNull();
+    const innerEntering = design((d) => {
+      el(d, 'root').appear = 'fade';
+      el(d, 'inner').appear = 'fade';
+    });
+    expect(blocked(off(innerEntering))).toMatchObject({ blocker: 'appear', name: 'Note' });
 
     // A design inside another: the inner one's state keeps the page's scripts, named as the inner one.
     const inner = projectDesign(s, { componentId: 'project.toggle', name: 'Toggle', properties: {}, parts: { root: { nodeId: 'root', label: 'Toggle' } }, build: (b) => b.el('root', 'div', {}, []) });
