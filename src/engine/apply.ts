@@ -3544,7 +3544,9 @@ function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): OpResul
     }
     case 'link': {
       if (node.kind !== 'link' && node.kind !== 'element') fail('Only buttons, links and containers have a destination.');
-      const val = normalizeLink(v, state, label, { was: node.link });
+      // A count sent back as it was, from the node or the property default it is bound to, is read rather than checked.
+      const was = isBinding(node.link) && def && '$prop' in node.link ? (propBindingSchema(def.properties, node.link) as { default?: unknown } | undefined)?.default : node.link;
+      const val = normalizeLink(v, state, label, { was });
       if (setBound(node.link, () => val)) return {};
       // A container with no destination is no longer a card.
       if (node.kind === 'element' && val.type === 'none') delete node.link;
@@ -3827,12 +3829,18 @@ function followItemLinks(state: ProjectState, def: ComponentDefinition, op: Op<'
   return moved;
 }
 
-/** The counted links in a property's value, each by where it is (a list's item by its ID), as they are stored. */
-function countedLinks(v: unknown, at = '', out = new Map<string, string>()): Map<string, string> {
-  if (Array.isArray(v)) v.forEach((x, i) => countedLinks(x, `${at}/${typeof (x as { id?: unknown })?.id === 'string' ? (x as { id: string }).id : i}`, out));
+/**
+ * The counted links in a property's value, as they are stored, each by where it is (a list's item by its ID), marked
+ * `T` for a link on words of rich text and `L` for a link field.
+ */
+function countedLinks(v: unknown, at = '', out = new Map<string, string>(), inText = false): Map<string, string> {
+  if (Array.isArray(v)) v.forEach((x, i) => countedLinks(x, `${at}/${typeof (x as { id?: unknown })?.id === 'string' ? (x as { id: string }).id : i}`, out, inText));
   else if (v && typeof v === 'object') {
-    if (linkCount(v)) out.set(at, JSON.stringify(v));
-    else for (const [k, x] of Object.entries(v)) countedLinks(x, `${at}.${k}`, out);
+    if (linkCount(v)) out.set(`${inText ? 'T' : 'L'}${at}`, JSON.stringify(v));
+    else {
+      const words = inText || typeof (v as { text?: unknown }).text === 'string';
+      for (const [k, x] of Object.entries(v)) countedLinks(x, `${at}.${k}`, out, words);
+    }
   }
   return out;
 }
@@ -3842,9 +3850,11 @@ function countedLinks(v: unknown, at = '', out = new Map<string, string>()): Map
  * count: a count an edit brings to one of its links is refused, saying so, rather than stored to do nothing (#3614).
  */
 function refuseUncounted(def: ComponentDefinition, before: unknown, after: unknown, label: string): void {
-  if (countsLinks(def)) return;
+  const fields = countsLinks(def);
+  const text = countsLinks(def, true);
+  if (fields && text) return;
   const had = countedLinks(before);
-  if ([...countedLinks(after)].some(([at, l]) => had.get(at) !== l)) fail(`${label}: ${def.name} draws its own links, so a click on one cannot be counted yet. Send the link without count.`);
+  if ([...countedLinks(after)].some(([at, l]) => had.get(at) !== l && !(at.startsWith('T') ? text : fields))) fail(`${label}: ${def.name} draws its own links, so a click on one cannot be counted yet. Send the link without count.`);
 }
 
 function instanceSetProp(state: ProjectState, op: Op<'instance.setProp'>, ctx: ApplyContext = {}): OpResult {

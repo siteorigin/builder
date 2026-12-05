@@ -85,7 +85,8 @@ export function linkedWords(root: HTMLElement, range: Range, href: string): HTML
       const part = document.createRange();
       part.setStart(...from);
       part.setEnd(...to);
-      if (!part.toString()) return;
+      // Nothing but the empty halves of marks the range cut through: no words, no break or picture.
+      if (!part.toString() && !part.cloneContents().querySelector('br, img, picture, svg, video')) return;
       const b = a.cloneNode(false) as HTMLAnchorElement;
       b.append(part.extractContents());
       if (before) a.before(b);

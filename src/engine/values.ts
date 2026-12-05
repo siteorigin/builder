@@ -130,7 +130,8 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
   }
   if (typeof v !== 'object') fail(`${label}: expected a link object.`);
   const l = v as Partial<LinkValue>;
-  const kept = !!scope.was && typeof scope.was === 'object' && l.count !== undefined && JSON.stringify(l.count) === JSON.stringify((scope.was as LinkValue).count);
+  const old = scope.was && typeof scope.was === 'object' ? (scope.was as LinkValue).count : undefined;
+  const kept = l.count !== undefined && old !== undefined && (JSON.stringify(l.count) === JSON.stringify(old) || (!!l.count && typeof l.count === 'object' && !!old && typeof old === 'object' && eventText((l.count as LinkCount).event) === eventText(old.event)));
   const count = kept ? readCount(l.count) : linkCountOf(l.count, label);
   const type = l.type ?? 'none';
   const target = String(l.target ?? '').trim();
