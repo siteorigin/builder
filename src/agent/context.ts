@@ -743,7 +743,7 @@ export const withoutSlotInfo = (_key: string, value: unknown) => (value && typeo
  * own choice (`appear`, "none" included), its design's or the site's motion style. With `staggeredList`, a list in its
  * design starts its items' entrances one after another.
  */
-function entranceSummary(state: ProjectState, owner: OwnerRef, n: GraphNode): Record<string, unknown> {
+export function entranceSummary(state: ProjectState, owner: OwnerRef, n: GraphNode): Record<string, unknown> {
   if (n.kind !== 'element' && n.kind !== 'instance') return {};
   const r = resolveEntrance(state, owner, n.id);
   const def = n.kind === 'instance' && Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;

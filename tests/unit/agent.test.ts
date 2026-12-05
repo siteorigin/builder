@@ -10723,6 +10723,7 @@ describe('the site motion style and each section\'s entrance (#3499)', () => {
     let after: Record<string, unknown> = {};
     let site: Record<string, unknown> = {};
     let pageRead: Array<Record<string, unknown>> = [];
+    let inspected: Record<string, unknown> = {};
     const owner = (s: ProjectState) => ({ kind: 'page' as const, id: s.site.homePageId });
     const env = await setup(
       [
@@ -10738,6 +10739,10 @@ describe('the site motion style and each section\'s entrance (#3499)', () => {
         (req) => {
           pageRead = lastResult(req).sections;
           after = pageRead.find((s) => s.id === gallery(env.session.state))!;
+          return [call('g4', 'inspect_element', { owner: owner(env.session.state), nodeId: homeOf(env.session.state).rootIds[0] })];
+        },
+        (req) => {
+          inspected = lastResult(req);
           return finish('The gallery no longer animates; the rest of the site still lifts in.');
         }
       ],
@@ -10751,8 +10756,9 @@ describe('the site motion style and each section\'s entrance (#3499)', () => {
     expect(before).toMatchObject({ entrance: { preset: 'lift', source: 'site' } });
     expect(before.appear).toBeUndefined();
     expect(after).toMatchObject({ appear: 'none', entrance: { preset: 'none', source: 'own' } });
-    // The other sections keep the site's entrance, and the shared header never takes one.
+    // The other sections keep the site's entrance, and inspect_element reads it as read_page does.
     expect(pageRead.find((s) => s.id === sibling().id)).toMatchObject({ entrance: { preset: 'lift', source: 'site' } });
+    expect(inspected).toMatchObject({ entrance: { preset: 'lift', source: 'site' } });
     expect(env.session.state.tokens.motion).toEqual({ entrance: 'lift', speed: 'standard' });
     expect((sibling() as InstanceNode).appear).toBeUndefined();
     expect((homeOf(env.session.state).nodes[gallery(env.session.state)] as InstanceNode).appear).toBe('none');
@@ -10763,23 +10769,40 @@ describe('the site motion style and each section\'s entrance (#3499)', () => {
 
   it('changes only what the brand call sends: a speed keeps the entrance, "" removes the style, and the same style is no change', async () => {
     const replies: Array<Record<string, unknown>> = [];
-    const env = await setup(
+    const states: unknown[] = [];
+    let env: Awaited<ReturnType<typeof setup>>;
+    const next = (id: string, args: Record<string, unknown>) => (req: { items: unknown[] }) => {
+      replies.push(lastResult(req));
+      states.push(env.session.state.tokens.motion);
+      return [call(id, 'update_site_brand', args)];
+    };
+    env = await setup(
       [
         () => [call('s1', 'update_site_brand', { motionSpeed: 'brisk' })],
-        (req) => (replies.push(lastResult(req)), [call('s2', 'update_site_brand', { motionEntrance: 'lift', motionSpeed: 'brisk' })]),
-        (req) => (replies.push(lastResult(req)), [call('s3', 'update_site_brand', { motionEntrance: '', motionSpeed: 'brisk' })]),
-        (req) => (replies.push(lastResult(req)), [call('s4', 'update_site_brand', { motionEntrance: '' })]),
-        (req) => (replies.push(lastResult(req)), finish('Removed the motion style.'))
+        next('s2', { motionEntrance: 'lift', motionSpeed: 'brisk' }),
+        next('s3', { motionEntrance: '', motionSpeed: 'brisk', siteName: 'Kept out' }),
+        next('s4', { motionEntrance: 'lift', motionSpeed: 'brisk' }),
+        next('s5', { motionEntrance: '' }),
+        (req) => (replies.push(lastResult(req)), states.push(env.session.state.tokens.motion), finish('Removed the motion style.'))
       ],
       { prepare: (s) => void (s.tokens.motion = { entrance: 'fade', speed: 'leisurely' }) }
     );
     const { result } = await env.run('Make the animation livelier, then remove it');
     expect(result?.status).toBe('completed');
+    // A speed alone keeps the entrance the site had.
     expect(replies[0]).toMatchObject({ ok: true, changed: 1 });
+    expect(states[0]).toEqual({ entrance: 'fade', speed: 'brisk' });
     expect(replies[1]).toMatchObject({ ok: true, changed: 1 });
+    expect(states[1]).toEqual({ entrance: 'lift', speed: 'brisk' });
+    // Removing the style while giving it a speed is refused whole: nothing in the call lands.
+    expect(replies[2]).toMatchObject({ ok: false });
     expect(JSON.stringify(replies[2])).toMatch(/motionSpeed/);
-    expect(replies[3]).toMatchObject({ ok: true, changed: 1 });
-    expect(env.session.state.tokens.motion).toBeUndefined();
+    expect(states[2]).toEqual({ entrance: 'lift', speed: 'brisk' });
+    expect(env.session.state.site.name).not.toBe('Kept out');
+    // The style the site already has is no change.
+    expect(replies[3]).toMatchObject({ ok: true, note: 'The brand already matches.' });
+    expect(replies[4]).toMatchObject({ ok: true, changed: 1 });
+    expect(states[4]).toBeUndefined();
     expect(result?.changes.map((c) => c.label)).toEqual([
       "Set the site's default section entrance to fade-in, at a brisk speed",
       "Set the site's default section entrance to lift-in, at a brisk speed",

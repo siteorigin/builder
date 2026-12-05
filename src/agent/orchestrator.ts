@@ -55,7 +55,6 @@ import { checkTextFiles } from '@shared/chat-text-files';
 import { compactProjectSummary, describeSelection, layoutGlance, diagnosticRank, diagnosticsChars, diagnosticsContext, pageGlance, pageGlanceChars, projectSummary, withoutSlotInfo, withThemeUpdates } from './context';
 import { outsideOffer, themeUpdateNote } from './theme-update';
 import { mentionedNow, MENTION_GUIDANCE } from './mentions';
-import { siteMotion } from '@shared/motion';
 import { maskMentions, plainMentions, readMentions } from '@shared/chat-mentions';
 import { assetUseLoss, type AssetRemovalChoice } from './asset-removal';
 import { authorityCheck, authorityLabel, canEditContracts, checkAuthority, layoutLabel, liveEntry, liveLayout, pageLabel, requestAuthority, requestedAuthority, selectionGroupProblem, selectionRoots, singlePageChoice, widenChoices, type Authority } from './scope';
@@ -1419,17 +1418,16 @@ function editorGuidance(run: RunTools): string {
 /** The instructions for a run, by what it may do and the model it goes to. */
 function instructions(state: ProjectState, run: RunTools, constrained: boolean, destination: string): string {
   const offered = (name: string) => run.tools.some((t) => t.name === name);
-  return modeInstructions(state, run, constrained, destination) + (run.mode !== 'ask' && projectHasLocks(state) ? LOCK_GUIDANCE : '') + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? openEditorGuidance(opensSourceViews(run)) : '') + (offered('connect_external_source') ? CONNECT_SOURCE_GUIDANCE : '') + (run.importAsked ? IMPORT_AGAIN_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('list_versions') ? VERSION_READ_GUIDANCE : '') + (offered('restore_version') ? RESTORE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '') + (offered('replace_site_text') ? CONTENT_REPLACE_GUIDANCE : offered('search_site_content') ? CONTENT_SEARCH_GUIDANCE : '') + (offered('list_notes') ? noteGuidance(offered('resolve_notes') || offered('pin_note')) : '') + (run.webPageAsked && !offered('fetch_web_page') ? WEB_PAGE_ADDRESS_GUIDANCE : '') + (run.mode !== 'ask' && (offered('update_site_brand') || siteMotion(state.tokens)) ? motionGuidance(offered('update_site_brand')) : '');
+  return modeInstructions(state, run, constrained, destination) + (run.mode !== 'ask' && projectHasLocks(state) ? LOCK_GUIDANCE : '') + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? openEditorGuidance(opensSourceViews(run)) : '') + (offered('connect_external_source') ? CONNECT_SOURCE_GUIDANCE : '') + (run.importAsked ? IMPORT_AGAIN_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('list_versions') ? VERSION_READ_GUIDANCE : '') + (offered('restore_version') ? RESTORE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '') + (offered('replace_site_text') ? CONTENT_REPLACE_GUIDANCE : offered('search_site_content') ? CONTENT_SEARCH_GUIDANCE : '') + (offered('list_notes') ? noteGuidance(offered('resolve_notes') || offered('pin_note')) : '') + (run.webPageAsked && !offered('fetch_web_page') ? WEB_PAGE_ADDRESS_GUIDANCE : '') + (run.mode !== 'ask' && offered('update_site_brand') ? MOTION_GUIDANCE : '');
 }
 
 /**
  * The motion rulebook (#3499): how requests about animation map onto entrances and the site's motion style. Told to a
- * run that can set the style, or that edits a site which has one.
+ * run that can set the style; it depends on the tools alone, so the instructions stay the same on every turn. A run
+ * without it learns "none" from the appear field's own description.
  */
-function motionGuidance(siteWide: boolean): string {
-  const site = siteWide ? ' Motion for the whole site is one update_site_brand call (motionEntrance, motionSpeed).' : '';
-  return `\n\nMotion: entrances are fade, lift, scale-subtle or none.${site} Subtle or calmer: fade, or leisurely speed. Livelier: lift, brisk speed. To stop one section animating, set its appear to "none" and keep the site style. Never animate the header, footer, navigation or long-form text. Stagger only short lists. Keep each section's own entrance.`;
-}
+const MOTION_GUIDANCE =
+  '\n\nMotion: entrances are fade, lift, scale-subtle or none. Motion for the whole site is one update_site_brand call (motionEntrance, motionSpeed). Subtle or calmer: fade, or leisurely speed. Livelier: lift, brisk speed. To stop one section animating, set its appear to "none" and keep the site style. Never animate the header, footer, navigation or long-form text. Stagger only short lists. Keep each section\'s own entrance.';
 
 /** Sections and elements the author locked (#2404): only told to a run that can change the site while the project has one. */
 const LOCK_GUIDANCE =

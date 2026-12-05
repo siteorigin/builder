@@ -22,7 +22,7 @@ import { colorSchemeMode, hasDarkPalette, type PaletteScheme } from '@shared/col
 import { isLanguageCode } from '@shared/languages';
 import { VISITOR_TEXT_KEYS, type VisitorTextKey } from '@shared/visitor-text';
 import { placementChoices, releasedSource, themeDesignReference } from './theme-design-reference';
-import { agentProps, inheritedProps, catalogueIndex, compactNode, componentDetail, componentStructure, layoutDetail, layoutGlance, layoutTree, pageDetail, pageIdFor, projectSummary, readField, redirectsRead, selectionAbridged, tokensSummary, visitorTextRead } from './context';
+import { agentProps, inheritedProps, catalogueIndex, compactNode, componentDetail, componentStructure, layoutDetail, layoutGlance, layoutTree, pageDetail, pageIdFor, projectSummary, readField, redirectsRead, selectionAbridged, tokensSummary, visitorTextRead, entranceSummary } from './context';
 import { collectionIndexAt, publishedEntryAt } from '@shared/inspect-target';
 import { AUDIT_SEO_ARGS, seoReport } from './seo-report';
 import { AUDIT_PERFORMANCE_ARGS, performanceReport } from './performance-report';
@@ -2646,6 +2646,8 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
           // Props shown from the component's default, which follow it when it changes (instance.resetProp restores that).
           ...(n.kind === 'instance' && inheritedProps(state.components[n.definitionId], n.props).length ? { inheritsDefault: inheritedProps(state.components[n.definitionId], n.props) } : {}),
           displayName: displayName(state, n),
+          // The entrance it gets as the website shows it, and from where (its own, its design's or the site's).
+          ...entranceSummary(state, a.owner, n),
           parent: parent ? { parentId: parent.parentId, slot: parent.slot, index: parent.index, siblings: parent.list.length } : null,
           ...insideLock(state, lockableOwner(a.owner) ? tree : undefined, a.nodeId)
         };
