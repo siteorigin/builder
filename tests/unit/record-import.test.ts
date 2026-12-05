@@ -297,6 +297,15 @@ describe('planning an import into a structured collection', () => {
     expect(toEntry.collections.courses.entries.en_summer01.values.site).toEqual({ type: 'entry', target: 'en_summer01', newTab: true });
   });
 
+  it('keeps a link counted when only its address changes, while it is still a link that can be (#3614)', () => {
+    const s = applyOperations(courses(), [{ type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', values: { site: { type: 'url', target: 'https://old.example/', count: { event: 'Course site' } } } }] as EditOperation[]).state;
+    const moved = apply(s, plan(s, [['slug', 'site'], ['summer', 'https://new.example/']], 'update'));
+    expect(moved.collections.courses.entries.en_summer01.values.site).toEqual({ type: 'url', target: 'https://new.example/', count: { event: 'Course site' } });
+    // A post of the site is never counted.
+    const toEntry = apply(s, plan(s, [['slug', 'site'], ['summer', 'entry:en_summer01']], 'update'));
+    expect(toEntry.collections.courses.entries.en_summer01.values.site).toEqual({ type: 'entry', target: 'en_summer01' });
+  });
+
   it('names an entry by a slug written as text alone, exactly as the file has it', () => {
     const s = applyOperations(courses(), [
       { type: 'entry.create', collectionId: 'courses', entryId: 'en_one00001', title: 'One', slug: '1' },
