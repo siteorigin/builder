@@ -1,6 +1,7 @@
-import type { LinkRel, LinkValue } from './types';
+import type { LinkCount, LinkRel, LinkValue } from './types';
 import { readablePath } from './routes';
 import { canonicalRels, linkRels, linkTitle } from './link-rel';
+import { linkCount } from './link-count';
 import { COLLECTION_ID_RE, TERM_ID_RE } from './collections';
 import { RSS_HREF } from './rss-files';
 import { storefrontPath, storefrontTarget } from './storefront/routes';
@@ -470,8 +471,11 @@ export const DOCUMENT_LINK_PREFIX = 'document:';
 export interface ParseOptions {
   /** Read list, heading and quote markers, links and backslash escapes. Without it only ** and * are read. */
   markdown?: boolean;
-  /** Resolves a [label](target "new tab rel=nofollow"); null leaves the text as written. */
-  link?: (target: string, newTab: boolean, rel: LinkRel[]) => LinkValue | null;
+  /**
+   * Resolves a [label](target "new tab rel=nofollow count=Name"); null leaves the text as written. `count` is how the
+   * link's clicks are counted, when they are (withCount keeps it only on a link that can be).
+   */
+  link?: (target: string, newTab: boolean, rel: LinkRel[], count?: LinkCount) => LinkValue | null;
   /** Lines without a block marker become items of this kind of list. */
   plainAs?: RichListType;
   /**
@@ -488,13 +492,21 @@ const ESCAPABLE = '\\*[]#>+-.)`';
 /** `\|` reads as nothing: it separates two marked runs that touch, and at a line's start means "a plain paragraph". */
 const SEPARATOR = '\\|';
 const MAX_MARK_DEPTH = 4;
-// An address in <…> may hold spaces (a phone number written with them) or brackets. After it, a link's options:
-// "new tab", "rel=nofollow,sponsored" (any of nofollow, sponsored and ugc) or both, "new tab rel=…".
+// An address in <…> may hold spaces (a phone number written with them) or brackets. After it, a link's options, in
+// this order, each one or more of them: "new tab", "rel=nofollow,sponsored" (any of nofollow, sponsored and ugc), and
+// "count" (clicks counted under the link's words) or "count=Book a call" (under that name, `\"` and `\\` in it a
+// quote mark and a backslash), as linkTitle writes them.
 const REL_LIST = '(?:nofollow|sponsored|ugc)(?:,(?:nofollow|sponsored|ugc))*';
-const LINK_RE = new RegExp(`\\[((?:\\\\.|[^[\\]\\\\])+)\\]\\(\\s*(?:<([^<>\\n]+)>|((?:[^\\s()]|\\([^\\s()]*\\))+))(?:\\s+"(?:(new tab)(?: rel=(${REL_LIST}))?|rel=(${REL_LIST}))")?\\s*\\)`, 'y');
+const COUNT = '(count)(?:=((?:\\\\.|[^"\\\\\\n])+))?';
+const LINK_OPTIONS = `(?:(new tab)(?: rel=(${REL_LIST}))?(?: ${COUNT})?|rel=(${REL_LIST})(?: ${COUNT})?|${COUNT})`;
+const LINK_RE = new RegExp(`\\[((?:\\\\.|[^[\\]\\\\])+)\\]\\(\\s*(?:<([^<>\\n]+)>|((?:[^\\s()]|\\([^\\s()]*\\))+))(?:\\s+"${LINK_OPTIONS}")?\\s*\\)`, 'y');
 
-/** The options written after a link's destination: whether it opens a new tab, and its relationships. */
-const linkOptions = (m: RegExpExecArray): { newTab: boolean; rel: LinkRel[] } => ({ newTab: !!m[4], rel: canonicalRels((m[5] ?? m[6] ?? '').split(',')) });
+/** The options written after a link's destination: whether it opens a new tab, its relationships, and its count. */
+function linkOptions(m: RegExpExecArray): { newTab: boolean; rel: LinkRel[]; count?: LinkCount } {
+  const counted = m[6] ?? m[9] ?? m[11];
+  const event = (m[7] ?? m[10] ?? m[12] ?? '').replace(/\\(.)/g, '$1');
+  return { newTab: !!m[4], rel: canonicalRels((m[5] ?? m[8] ?? '').split(',')), ...(counted ? { count: event ? { event } : {} } : {}) };
+}
 
 /** Where the run of exactly `n` backticks that closes code within a line starts, or -1. */
 function codeClose(text: string, from: number, n: number): number {
@@ -624,7 +636,7 @@ function parseInline(text: string, marks: Partial<RichSpan>, opts: ParseOptions,
       LINK_RE.lastIndex = i;
       const m = LINK_RE.exec(text);
       const options = m ? linkOptions(m) : null;
-      const link = m && options ? opts.link(m[2] ?? m[3], options.newTab, options.rel) : null;
+      const link = m && options ? opts.link(m[2] ?? m[3], options.newTab, options.rel, options.count) : null;
       if (m && link) {
         flush();
         const end = i + m[0].length;
@@ -693,13 +705,15 @@ export interface LinkToken {
   target: string;
   newTab: boolean;
   rel: LinkRel[];
+  /** How its clicks are counted, when they are. */
+  count?: LinkCount;
 }
 
 /**
  * The links in one line of the text form, read as parseRichText reads them: escaped characters are skipped, and
  * `[label](target)` is a link only when `resolve` accepts its target (anything else stays text as written).
  */
-export function linkTokens(line: string, resolve: (target: string, newTab: boolean, rel: LinkRel[]) => LinkValue | null): LinkToken[] {
+export function linkTokens(line: string, resolve: (target: string, newTab: boolean, rel: LinkRel[], count?: LinkCount) => LinkValue | null): LinkToken[] {
   const out: LinkToken[] = [];
   for (let i = 0; i < line.length; ) {
     if (line[i] === '\\' && i + 1 < line.length && (ESCAPABLE.includes(line[i + 1]) || line[i + 1] === '|')) {
@@ -711,7 +725,7 @@ export function linkTokens(line: string, resolve: (target: string, newTab: boole
       const m = LINK_RE.exec(line);
       const target = m ? (m[2] ?? m[3]) : '';
       const options = m ? linkOptions(m) : null;
-      if (m && options && resolve(target, options.newTab, options.rel)) {
+      if (m && options && resolve(target, options.newTab, options.rel, options.count)) {
         out.push({ start: i, end: i + m[0].length, labelStart: i + 1, labelEnd: i + 1 + m[1].length, target, ...options });
         i += m[0].length;
         continue;
@@ -972,7 +986,7 @@ function spansToMarkdown(spans: RichSpan[], pages: RichPages, cell = false): str
       const gap = !cell && marked(s) && marked(spans[i - 1]) ? SEPARATOR : '';
       if (!s.link) return gap + body;
       const target = linkToTarget(s.link, pages);
-      return `[${body}](${targetToMarkdown(target)}${linkTitle(s.link.newTab, linkRels(s.link))})`;
+      return `[${body}](${targetToMarkdown(target)}${linkTitle(s.link.newTab, linkRels(s.link), linkCount(s.link))})`;
     })
     .join('');
 }

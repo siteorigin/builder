@@ -388,6 +388,12 @@ export function usableIntegrations(site: Pick<SiteDoc, 'integrations'>): Array<{
   });
 }
 
+/** The names of the added services that record events (Integration.event), such as clicks on counted links (#3614). */
+export const eventServices = (site: Pick<SiteDoc, 'integrations'>): string[] => usableIntegrations(site).flatMap(({ integration: i }) => (i.event ? [i.name] : []));
+
+/** The services Builder offers that record events, by name, in the order Site settings lists them. */
+export const EVENT_SERVICES: readonly string[] = INTEGRATIONS.filter((i) => i.event).map((i) => i.name);
+
 /** Where Cloudflare Turnstile's widget loads from, for a form that asks for its check (generator/turnstile.ts). */
 export const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
 

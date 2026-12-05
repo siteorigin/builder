@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Bold, Heading3, Heading4, Italic, Link, List, ListOrdered, Minus, Plus, Quote, Unlink } from 'lucide-react';
 import type { RichListType, RichPages } from '@shared/richtext';
-import type { LinkRel, LinkValue } from '@shared/types';
+import type { LinkCount, LinkRel, LinkValue } from '@shared/types';
+import { countable } from '@shared/link-count';
 import { linkFromTarget, parseRichText, sameRichText } from '@shared/richtext';
 import { addItem, applyTextEdit, blockState, linkAt, listState, moveItem, pasteEdit, removeItem, removeLink, setLink, toggleBlock, toggleList, typedLink, type LinkAt, type TextAt, type TextEdit, type BlockKind } from '../lib/richtext-commands';
 import { pastedRichText } from '../lib/post-dom';
@@ -11,7 +12,8 @@ import { appliesLanded, isSettling, reportRefused } from '../lib/pending';
 import { Tooltip } from './Tooltip';
 import { DraftInput, SwitchRow, useLockedFields, type DraftHandle } from './ui';
 import { LinkRelControls } from './LinkRelControls';
-import { getState, markDraft, type PendingEdit } from '../store';
+import { LinkCountControls } from './LinkCountControls';
+import { getState, markDraft, useStore, type PendingEdit } from '../store';
 import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
 import './RichTextField.css';
 
@@ -235,6 +237,11 @@ interface LinkDraft {
   /** Whether the link opens a new tab when the field opened, and as switched since. */
   fromNewTab: boolean;
   newTab: boolean;
+  /** How the link's clicks are counted when the field opened, and as set since (none: they are not). */
+  fromCount?: LinkCount;
+  count?: LinkCount;
+  /** The words the link is on, as they are: what a counted click is named while it has no name of its own. */
+  label: string;
   /** What is wrong with the destination: the field is marked invalid. */
   error?: string;
   /** Something to know that is not wrong with the destination (not applied yet, the words moved): said plainly. */
@@ -270,7 +277,7 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
   valueNow.current = value;
   // A destination typed but not applied is an edit still to be made: Save and Close say so, rather than drop it.
   const draftKey = useId();
-  const linkDirty = !!link && (link.target.trim() !== link.from || link.rel.join() !== link.fromRel.join() || link.newTab !== link.fromNewTab);
+  const linkDirty = !!link && (link.target.trim() !== link.from || link.rel.join() !== link.fromRel.join() || link.newTab !== link.fromNewTab || JSON.stringify(link.count ?? null) !== JSON.stringify(link.fromCount ?? null));
   useEffect(() => void markDraft(draftKey, linkDirty), [draftKey, linkDirty]);
   useEffect(() => () => markDraft(draftKey, false), [draftKey]);
 
@@ -425,8 +432,9 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
       const target = f.kind === 'link' ? f.tokens[0].target : '';
       const rel = f.kind === 'link' ? f.tokens[0].rel : [];
       const newTab = f.kind === 'link' && f.tokens[0].newTab;
+      const count = f.kind === 'link' ? f.tokens[0].count : undefined;
       const said = f.kind === 'link' ? linkWords(before.text, before.start, f.tokens) : before.text.slice(f.from, f.to);
-      setLinkDraft({ at: before, existing: f.kind === 'link', key: linkKey(f, before), words: quoted(said), from: target, target, fromRel: rel, rel, fromNewTab: newTab, newTab });
+      setLinkDraft({ at: before, existing: f.kind === 'link', key: linkKey(f, before), words: quoted(said), label: said, from: target, target, fromRel: rel, rel, fromNewTab: newTab, newTab, fromCount: count, count });
       return;
     }
     const edit =
@@ -504,7 +512,7 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
       return setLinkDraft({ ...link, notice: undefined, error: 'Try /about/, a web address, an email address or a phone number.' });
     }
     // A link that can't open a new tab (an email or phone link) has none; a section on the page keeps what it had.
-    const edit = setLink(link.at, pages, to, link.rel, tabbed(to) ? link.newTab : to.type === 'anchor' ? undefined : false);
+    const edit = setLink(link.at, pages, to, link.rel, tabbed(to) ? link.newTab : to.type === 'anchor' ? undefined : false, link.count ?? null);
     // Refused for the words, not the destination (it cuts through formatting): the address stays as typed, unmarked.
     // Refused for the words chosen (a recovery from the start: Cancel, choose again, Link), or for the link itself (as said).
     if (typeof edit === 'string') return setLinkDraft({ ...link, error: undefined, notice: edit.startsWith('Select') ? 'Cancel, select words on one line that don’t cut through bold or italic, then press Link.' : edit });
@@ -560,6 +568,7 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
   const live = getState().snapshot?.state;
   const pageChoices = live ? live.site.pageOrder.filter((p) => Object.hasOwn(live.pages, p)).map((p) => live.pages[p]) : [];
   const typed = link ? typedLink(link.target, pages) : null;
+  const site = useStore((s) => s.snapshot?.state.site);
   // Pages to choose from while the destination could be one.
   const listed = pageChoices.length > 0 && (!typed || typed.type === 'page');
   // Where the link would go if applied now, as Apply reads it: offered a new tab only when that is a page.
@@ -682,6 +691,8 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
           {/* Only a web address says anything about the site it goes to. */}
           {opensTab && <SwitchRow checked={link.newTab} onChange={(newTab) => setLinkDraft({ ...link, newTab, error: undefined, notice: undefined })} label="Open in a new tab" />}
           {typed?.type === 'url' && <LinkRelControls value={link.rel} onChange={(rel) => setLinkDraft({ ...link, rel, error: undefined, notice: undefined })} />}
+          {/* A web address's clicks can be counted in the site's analytics (text links to no document yet). */}
+          {typed && countable(typed.type) && site && <LinkCountControls value={link.count} live site={site} words={link.label} onChange={(count) => setLinkDraft({ ...link, count, error: undefined, notice: undefined })} />}
           <div className="rich-link-actions">
             {link.existing && (
               <button type="button" className="btn btn-sm btn-ghost btn-danger rich-link-remove" onClick={unlink}>
