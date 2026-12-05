@@ -77,7 +77,13 @@ export function linkSvelte(instrument = false): string {
 /** The Link helper as visitors get it. */
 export const LINK_SVELTE = linkSvelte();
 
-export function imageSvelte(settle = false): string {
+/**
+ * The Image helper, with a frame where some image needs one: one that settles in (`settle`, a site with entrances) or
+ * one whose picture drifts as the page scrolls (`parallax`, a site where some image has parallax, see
+ * generator/parallax.ts). A site that needs neither gets the plain helper.
+ */
+export function imageSvelte(settle = false, parallax = false): string {
+  const framing = settle || parallax;
   return `<script>
 	/**
 	 * Renders a resolved image, or a neutral placeholder when no image is chosen.
@@ -93,15 +99,30 @@ export function imageSvelte(settle = false): string {
 	 * <picture> that is the image to the page (\`so-img\`, its classes and its attributes) and clips it, while the
 	 * <img> fills it, so the picture eases to its size inside a box that never moves. Its placeholder shows at once.`
        : ''
+   }${
+     parallax
+       ? `
+	 * An image whose picture drifts as the page scrolls (\`frame\`, see generator/parallax.ts) sits in the same frame,
+	 * marked \`so-px-frame\`, which the site's parallax rules move the picture inside.${
+     settle
+       ? ` One that also settles in gives
+	 * its entrance to the frame, which fades in, so the picture inside drifts all the while and never jumps.`
+       : ''
+   }`
+       : ''
    }
 	 */
 	import { asset } from '$app/paths';
-	let { image = null, class: className = '', eager = false, sizes = '100vw', fallbackAlt = '', ${settle ? "'data-appear': appear = undefined, 'data-appear-stagger': stagger = undefined, 'data-appear-delay': delay = undefined, " : ''}...rest } = $props();${
+	let { image = null, class: className = '', eager = false, sizes = '100vw', fallbackAlt = '', ${parallax ? 'frame = false, ' : ''}${settle ? "'data-appear': appear = undefined, 'data-appear-stagger': stagger = undefined, 'data-appear-delay': delay = undefined, " : ''}...rest } = $props();${
+     framing
+       ? `
+	const framed = $derived(${settle && parallax ? "(appear === 'settle' || frame)" : settle ? "appear === 'settle'" : 'frame'} && !!image?.src);${
      settle
        ? `
-	const framed = $derived(appear === 'settle' && !!image?.src);
 	// The placeholder has nothing to settle: it shows at once. Any other entrance is the image's own, as ever.
-	const entrance = $derived(appear === 'settle' && !image?.src ? {} : { 'data-appear': appear, 'data-appear-stagger': stagger, 'data-appear-delay': delay });
+	const entrance = $derived(appear === 'settle' && !image?.src ? {} : { 'data-appear': appear, 'data-appear-stagger': stagger, 'data-appear-delay': delay });`
+       : ''
+   }
 	// In a frame, what only an <img> understands (how it loads, its load and error handlers, its words) stays on it;
 	// the frame takes the rest (classes, styles, IDs, focus, roles and other handlers, which the picture's events
 	// bubble to).
@@ -129,7 +150,7 @@ export function imageSvelte(settle = false): string {
 	);
 </script>
 
-{#snippet picture(${settle ? 'cls, attrs' : ''})}
+{#snippet picture(${framing ? 'cls, attrs' : ''})}
 	<img
 		src={url(image.src)}
 		{srcset}
@@ -140,15 +161,15 @@ export function imageSvelte(settle = false): string {
 		loading={eager ? 'eager' : 'lazy'}
 		fetchpriority={eager ? 'high' : undefined}
 		decoding={eager ? undefined : 'async'}
-		${settle ? 'class={cls}\n\t\t{...entrance}\n\t\t{...attrs}' : "class={['so-img', className]}\n\t\t{...rest}"}
+		${framing ? `class={cls}${settle ? (parallax ? '\n\t\t{...(frame ? {} : entrance)}' : '\n\t\t{...entrance}') : ''}\n\t\t{...attrs}` : "class={['so-img', className]}\n\t\t{...rest}"}
 	/>
 {/snippet}
 
 {#if image?.src}${
-    settle
+    framing
       ? `
 	{#if framed}
-		<picture class={['so-img', 'so-img-frame', className]} {...frameAttrs}>
+		<picture class={['so-img', 'so-img-frame', ${parallax ? "frame && 'so-px-frame', " : ''}className]} {...frameAttrs}${settle && parallax ? ' {...(frame ? entrance : {})}' : ''}>
 			{#each sources as source (source.type)}
 				<source type={source.type} srcset={source.srcset} {sizes} />
 			{/each}
@@ -162,10 +183,10 @@ export function imageSvelte(settle = false): string {
 			{#each sources as source (source.type)}
 				<source type={source.type} srcset={source.srcset} {sizes} />
 			{/each}
-			{@render picture(${settle ? "['so-img', className], rest" : ''})}
+			{@render picture(${framing ? "['so-img', className], rest" : ''})}
 		</picture>
 	{:else}
-		{@render picture(${settle ? "['so-img', className], rest" : ''})}
+		{@render picture(${framing ? "['so-img', className], rest" : ''})}
 	{/if}
 	{#if image.decorative && fallback}<span class="so-visually-hidden">{fallback}</span>{/if}
 {:else}
@@ -186,7 +207,7 @@ export function imageSvelte(settle = false): string {
 {/if}
 
 <style>
-	picture${settle ? ':not(.so-img-frame)' : ''} {
+	picture${framing ? ':not(.so-img-frame)' : ''} {
 		display: contents;
 	}
 	/* With the <picture> laid out as its contents, its <source> elements would each be an item of a flex or grid
@@ -194,9 +215,9 @@ export function imageSvelte(settle = false): string {
 	source {
 		display: none;
 	}${
-    settle
+    framing
       ? `
-	/* A picture settling in sits in its frame, which is the image to the page: it takes the image's place, size and
+	/* A picture ${settle ? 'settling in' : 'drifting as the page scrolls'} sits in its frame, which is the image to the page: it takes the image's place, size and
 	   styles, and clips the picture, which fills it (stretched to a frame whose height is capped too) and keeps its
 	   fit and focus. Any style of the image's beats these. */
 	:global(:where(.so-img-frame)) {

@@ -4860,6 +4860,22 @@ function findingList(kind, worse, within = null) {
 }
 
 /**
+ * A box whose background picture drifts as the page scrolls (parallax, generator/parallax.ts) paints neither the picture
+ * nor its scrim itself while they move: a layer, its first child, paints the picture (::before) under the scrim
+ * (::after). What that layer paints, read as the box's own background, or null where the box paints its own.
+ */
+function movingPicture(el) {
+  // Through Element's own methods: a form's controls can shadow its properties (a field named classList).
+  if (!Element.prototype.matches.call(el, '.so-px')) return null;
+  const layer = Element.prototype.querySelector.call(el, ':scope > .so-px-layer:first-child');
+  if (!layer || getComputedStyle(layer).display === 'none') return null;
+  const picture = getComputedStyle(layer, '::before');
+  const scrim = getComputedStyle(layer, '::after');
+  const image = [scrim.backgroundImage, picture.backgroundImage].filter((v) => v && v !== 'none').join(', ');
+  return image ? { image, s: scrim } : null;
+}
+
+/**
  * Each element's part in what is painted behind text: its background colour and image, its opacity, and the boxes
  * of the layers its ::before and ::after paint out of the flow (a tint over a hero photo), which can lie under text
  * or over it. Cached for one inspection.
@@ -4873,7 +4889,8 @@ function layerCache(read) {
     const s = getComputedStyle(el);
     if (s.display === 'contents') layer = { bg: NONE, image: { kind: 'none' }, opacity: 1, overlays: [] };
     else {
-      layer = { bg: read(s.backgroundColor) || NONE, image: backgroundOf(s.backgroundImage, read, s), opacity: clamp(Number(s.opacity), 0, 1), overlays: [] };
+      const moving = movingPicture(el);
+      layer = { bg: read(s.backgroundColor) || NONE, image: moving ? backgroundOf(moving.image, read, moving.s) : backgroundOf(s.backgroundImage, read, s), opacity: clamp(Number(s.opacity), 0, 1), overlays: [] };
       // A background painted only inside the content box (or only on the glyphs) does not cover what is under the box.
       // A picture under a scrim stands for any colour at all (see textContrast), so nothing under it matters either.
       // The colour is painted with the last layer's clip; a scrim (checked by scrimCovers) with the first's.

@@ -95,8 +95,8 @@ describe('copy style', () => {
     const own = fresh();
     const banner = placeOwn(own, pictureBand(own));
     const band = styleSelection(own, { owner: owner(own), instancePath: [], nodeId: banner.id })!;
-    expect(band.targets.find((t) => t.part === 'root')!.offered).toEqual(['paddingBlock', 'background', 'backgroundImage', 'color', 'minHeight', 'hidden']);
-    expect(band.targets.find((t) => t.part === 'media')!.offered).toEqual(['aspectRatio', 'objectPosition', 'radius', 'shadow']);
+    expect(band.targets.find((t) => t.part === 'root')!.offered).toEqual(['paddingBlock', 'background', 'backgroundImage', 'parallax', 'color', 'minHeight', 'hidden']);
+    expect(band.targets.find((t) => t.part === 'media')!.offered).toEqual(['aspectRatio', 'objectPosition', 'parallax', 'radius', 'shadow']);
     const heading = styleSelection(s, part(s, 'content.media', 'heading'))!;
     expect(heading).toMatchObject({ kind: 'single', label: 'Heading in Content with image' });
     expect(heading.targets).toHaveLength(1);
@@ -139,7 +139,7 @@ describe('copy style', () => {
     const s = fresh();
     // A section built in the editor: Hidden on its root beside its own list, a part's own list elsewhere.
     const band = pictureBand(s);
-    expect(placementStyleControls(band, 'root', false)).toEqual(['paddingBlock', 'background', 'backgroundImage', 'color', 'minHeight', 'hidden']);
+    expect(placementStyleControls(band, 'root', false)).toEqual(['paddingBlock', 'background', 'backgroundImage', 'parallax', 'color', 'minHeight', 'hidden']);
     expect(placementStyleControls(band, 'heading', false)).toEqual(['textStyle', 'color']);
     expect(placementStyleControls(band, 'nope', false)).toBeNull();
     // Foundation's Content with image is code that places the classes it is given: Hidden on every part it names.
