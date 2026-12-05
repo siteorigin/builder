@@ -135,7 +135,7 @@ export function brandToolSchema(state: ProjectState, focused = false): JsonSchem
         description: 'How page sections enter unless they or their design choose. "" removes site motion.'
       },
       motionSpeed: { type: 'string', enum: [...MOTION_SPEEDS], description: 'Of every entrance.' },
-      pageTransition: { type: 'string', enum: [...PAGE_TRANSITIONS], description: 'How one page gives way to the next when a visitor follows a link: none (at once) or cross-fade (about 250ms).' },
+      pageTransition: { type: 'string', enum: [...PAGE_TRANSITIONS], description: 'Between pages.' },
       contactEmail: { type: 'string', maxLength: 120 },
       contactPhone: { type: 'string', maxLength: 30 },
       copyright: { type: 'string', maxLength: 200, description: 'Footer copyright line; {year} is this year. Follows the site name if omitted.' },
