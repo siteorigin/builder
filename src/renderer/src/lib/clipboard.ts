@@ -47,7 +47,7 @@ function latest(): Copied | null {
 /** What the menus are told of `kept`. */
 function noteOf(kept: Copied | null): State['copyNote'] {
   if (!kept) return null;
-  return kept.kind === 'element' ? { kind: 'element', opening: kept.opening, label: kept.label, count: kept.count } : { kind: 'component', dir: kept.dir, projectId: kept.projectId, label: kept.label, count: 1 };
+  return kept.kind === 'element' ? { kind: 'element', opening: kept.opening, label: kept.label, count: kept.count } : { kind: 'component', dir: kept.dir, projectId: kept.projectId, definitionId: kept.definitionId, label: kept.label, count: 1 };
 }
 
 /** Tell the menus that offer Paste (and say what it pastes) whether there is something to paste now. */

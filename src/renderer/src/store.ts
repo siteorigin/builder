@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import { create, useStore as useStoreOf, type StoreApi } from 'zustand';
 import type { RecordTable } from '@shared/record-table';
-import type { AiEvent, AppSettings, SiteSettingsGroup, EditorOpening, BuilderApi, DamagedProject, ChatContext, ChatEditScope, ChatMessage, ChatMode, Conversation, FormRoutingPrompt, ImportReviewRow, LiveHostState, LivePresence, LocalWorkspaceState, PostImportPreview, PackRefusal, ProjectSnapshot, ProviderId, ProviderStatus, SavedLayout, SettingsPatch, RemoteAi, RemotePresence, RemoteState, RunStatus, RuntimeState, SavedAltReview, SourceSettingsDraft } from '@shared/api';
+import type { AiEvent, AppSettings, SiteSettingsGroup, EditorOpening, BuilderApi, DamagedProject, ChatContext, ChatCopiedComponent, ChatEditScope, ChatMessage, ChatMode, Conversation, FormRoutingPrompt, ImportReviewRow, LiveHostState, LivePresence, LocalWorkspaceState, PostImportPreview, PackRefusal, ProjectSnapshot, ProviderId, ProviderStatus, SavedLayout, SettingsPatch, RemoteAi, RemotePresence, RemoteState, RunStatus, RuntimeState, SavedAltReview, SourceSettingsDraft } from '@shared/api';
 import type { LiveNotes } from '@shared/live/notes';
 import type { LiveAiContext } from '@shared/live/ai';
 import type { ApplyResult, EditOperation } from '@shared/ops';
@@ -575,6 +575,8 @@ export interface State {
   chatImages: ChatImages;
   /** Text files attached to those unsent messages as source copy (#1925), kept whole (see lib/chatDrafts). */
   chatTextFiles: ChatTextFiles;
+  /** The copied component attached to each conversation's unsent message (#3476), by conversation ID. Never saved. */
+  chatCopiedComponent: Record<string, ChatCopiedComponent>;
   /** The answer being typed to the waiting question (by its run and question), so leaving the project can keep it. */
   chatAnswer: { key: string; text: string };
   /**
@@ -660,7 +662,7 @@ export interface State {
    * (`element`) pastes in the opening it was copied in (`opening`); a component (#3467) in the project it was copied in
    * (`dir` and `projectId`, as the app's clipboard names it), opened again or not.
    */
-  copyNote: { kind: 'element'; opening: string; label: string; count: number } | { kind: 'component'; dir: string; projectId: string; label: string; count: 1 } | null;
+  copyNote: { kind: 'element'; opening: string; label: string; count: number } | { kind: 'component'; dir: string; projectId: string; definitionId: string; label: string; count: 1 } | null;
   setState: (p: Partial<State>) => void;
 }
 
@@ -817,6 +819,7 @@ const live = create<State>((set) => ({
   chatDrafts: {},
   chatImages: {},
   chatTextFiles: {},
+  chatCopiedComponent: {},
   chatAnswer: { key: '', text: '' },
   chatRequest: null,
   chatQueue: {},

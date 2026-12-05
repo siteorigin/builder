@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { AssetRecord, ComponentDefinition, ElementRef, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
-import { CHOICE_DESCRIPTION_MAX, CHOICE_LABEL_MAX, EDITOR_VIEWS, type ChatGeneratedFile, type ChatImageRef, type ChatTextFile, type EditorOpening, type EditorView, type FieldLocation, type InspectLayoutOptions, type LocatedDestination, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult } from '@shared/api';
+import { CHOICE_DESCRIPTION_MAX, CHOICE_LABEL_MAX, EDITOR_VIEWS, type ChatCopiedComponent, type ChatGeneratedFile, type ChatImageRef, type ChatTextFile, type EditorOpening, type EditorView, type FieldLocation, type InspectLayoutOptions, type LocatedDestination, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult } from '@shared/api';
 import { findCollectionToOpen, findComponentToOpen, findEntryToOpen, findLayoutToOpen, findSectionToOpen, GO_TO, namedIn } from './editor-nav';
 import type { EditOperation, ToolError } from '@shared/ops';
 import { CODE_PROPERTIES_HELP, EditOperationSchema, LAYOUT_BINDING, MODEL_BINDING, OPERATION_SCHEMAS, propertiesHash, type OperationType } from '@shared/ops';
@@ -22,6 +22,7 @@ import { colorSchemeMode, hasDarkPalette, type PaletteScheme } from '@shared/col
 import { isLanguageCode } from '@shared/languages';
 import { VISITOR_TEXT_KEYS, type VisitorTextKey } from '@shared/visitor-text';
 import { placementChoices, releasedSource, themeDesignReference } from './theme-design-reference';
+import { attachedPlacement } from './copied-component';
 import { agentProps, inheritedProps, catalogueIndex, compactNode, componentDetail, componentStructure, layoutDetail, layoutGlance, layoutTree, pageDetail, pageIdFor, projectSummary, readField, redirectsRead, selectionAbridged, tokensSummary, visitorTextRead, entranceSummary } from './context';
 import { collectionIndexAt, publishedEntryAt } from '@shared/inspect-target';
 import { AUDIT_SEO_ARGS, seoReport } from './seo-report';
@@ -319,6 +320,17 @@ export const TOOL_ARGS = {
     slot: z.string().min(1).max(100).optional().describe("The parent's slot, when it has more than one."),
     index: z.number().int().min(0).optional().describe("Its position among the parent's children; omitted, last.")
   }),
+  place_attached_component: z.object({
+    expectedRevision: z.number().int().describe('The revision you last read. Mismatches are rejected; read again and retry.'),
+    pageId: z.string().min(1).max(600).describe('The page to place it on: its ID or route.'),
+    nodeId: z
+      .string()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe('A node on the page to place it by, as Insert does with that node selected: a section goes just after the top-level section holding the node; an element goes into the container or component slot the node is, else just after it.'),
+    index: z.number().int().min(0).optional().describe("Instead of nodeId: its position among the page's sections (0 is first). An element goes in a new section of its own there.")
+  }),
   upsert_page_with_sections: UPSERT_ARGS,
   update_site_brand: BRAND_ARGS,
   update_page_seo: PAGE_SEO_ARGS,
@@ -457,6 +469,8 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     "Save one of the project's own components to the author's personal library, when they ask, so Insert offers it in every project on this computer. Saving it again replaces the earlier saved copy (replaced: true). notes say what the saved copy leaves out, such as links to this site's pages or its own fonts: tell the author. It changes nothing in the site and adds no Undo step. Say it was saved only after this succeeds.",
   insert_saved_component:
     "Insert a component from the author's personal library (savedId and digest from search_components) into this project, placed on a page: among its sections, or inside parentId (slot, index). Its design, the components it needs, its site styles and images come with it, as one change of this request's. One with code needs Developer mode and the author's say-so, which the app asks for: when they decline, nothing is inserted. Returns the definitionId and the nodeId placed.",
+  place_attached_component:
+    'Place a fresh copy of the component the user attached to this message (attachedComponent in <editor_context>), with its starting content, on a page, the way Insert and Paste place it: by nodeId (after the section holding it, or into it for an element), at index among the sections, or with neither where Insert would put it. It is always the attached component, whatever names the message uses. One change of this request\'s. Returns the nodeId placed.',
   save_version:
     'Save a named version of the site (History, Versions), when the author asks to save a version or snapshot. name is the name they gave; ask for one if they gave none. when "now" saves the site as it is before this request changes anything: for a version asked for first ("save a backup, then redesign…") or with no changes; it is refused once the request has changed the site. when "after_changes" saves the site as this request\'s changes leave it, once they are checked and kept after your reply: for a version asked for after the changes ("…, then save a version called v2"); it is not saved if the request does not finish. It changes nothing in the site and adds no Undo step. Say a "now" version was saved only after this succeeds, and an "after_changes" one only that it will be saved once your changes are kept.',
   list_versions: LIST_VERSIONS_DESCRIPTION,
@@ -558,6 +572,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   capture_review_edition: 'Capture a client review edition of routes at widths (default Desktop 1440, Phone 390), when the author asks. Captured after your reply, once your changes are kept; never say it was captured. Once per request.',
   save_component_to_library: "Save a project component to the author's library for every project, when they ask; replaced and notes say what to tell them. No Undo step.",
   insert_saved_component: 'Place a saved component (savedId, digest) on a page, among its sections or inside parentId (slot, index). Code asks the author first.',
+  place_attached_component: 'Place the attached component on a page: by nodeId (as Insert with it selected), at index among sections, or where Insert would.',
   upsert_page_with_sections: UPSERT_BRIEF,
   update_site_brand: BRAND_BRIEF,
   update_page_seo: PAGE_SEO_BRIEF,
@@ -884,7 +899,7 @@ export function wireOrder(tools: ToolDefinition[]): { tools: ToolDefinition[]; s
 }
 
 /** Tools that take a revision or hash the model read earlier: only one of these can run per turn. */
-export const REVISION_BOUND_TOOLS = new Set<ToolName>(['apply_operations', 'apply_source_patch', 'edit_collection_layout', 'insert_saved_component', 'replace_site_text']);
+export const REVISION_BOUND_TOOLS = new Set<ToolName>(['apply_operations', 'apply_source_patch', 'edit_collection_layout', 'insert_saved_component', 'place_attached_component', 'replace_site_text']);
 const MACRO_TOOLS: ToolName[] = ['upsert_page_with_sections', 'update_site_brand', 'update_page_seo', 'update_site_seo', 'update_archive_seo', 'delete_page', 'manage_pages', 'manage_redirects', 'upsert_managed_component', 'upsert_collection_entry', 'reorder_collection_entries', 'update_collection_term', 'define_collection', 'connect_collection_list'];
 /** Reads of a collection's entries, offered with the tools of a run that has collections to read. */
 const ENTRY_READS: ToolName[] = ['list_collection_entries', 'read_collection_entry'];
@@ -933,7 +948,7 @@ export const asksToFindText = (text: string): boolean =>
 const DOWNLOAD_TOOLS: ToolName[] = ['create_download'];
 /** A public website's design (#3273): offered by toolsForRun when the author's own message names a page, never to a guest. */
 const WEBSITE_TOOLS: ToolName[] = ['inspect_website'];
-const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...CONTENT_TOOLS, ...SOURCE_TOOLS, ...SOURCE_CHANGE_TOOLS, ...ENDPOINT_TOOLS, ...SHOPIFY_TOOLS, ...SELECTION_TOOLS, ...DEFINITION_TOOLS, ...EDITOR_TOOLS, ...ATTACHED_FILE_TOOLS, ...WEB_PAGE_TOOLS, ...DOWNLOAD_TOOLS, ...WEBSITE_TOOLS, 'locate_field', 'open_page', 'request_tools', 'open_in_editor', 'save_version', 'list_versions', 'review_version', 'restore_version', 'list_review_editions', 'capture_review_edition', ...NOTE_TOOLS, 'save_component_to_library', 'insert_saved_component', 'import_remote_image', 'update_theme_component', 'read_layout', 'edit_collection_layout', 'update_project_brief', 'update_project_tasks']);
+const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...CONTENT_TOOLS, ...SOURCE_TOOLS, ...SOURCE_CHANGE_TOOLS, ...ENDPOINT_TOOLS, ...SHOPIFY_TOOLS, ...SELECTION_TOOLS, ...DEFINITION_TOOLS, ...EDITOR_TOOLS, ...ATTACHED_FILE_TOOLS, ...WEB_PAGE_TOOLS, ...DOWNLOAD_TOOLS, ...WEBSITE_TOOLS, 'locate_field', 'open_page', 'request_tools', 'open_in_editor', 'save_version', 'list_versions', 'review_version', 'restore_version', 'list_review_editions', 'capture_review_edition', ...NOTE_TOOLS, 'save_component_to_library', 'insert_saved_component', 'place_attached_component', 'import_remote_image', 'update_theme_component', 'read_layout', 'edit_collection_layout', 'update_project_brief', 'update_project_tasks']);
 /**
  * Everything a read-only question may use: reads of the project, the catalogue and images, its SEO audit, its Project
  * health diagnostics and a build of its components in memory (validate_project), measurements of its pages in the
@@ -1281,6 +1296,7 @@ const CONTENT_MODE_WITHHELD: ReadonlySet<string> = new Set<string>([
   'edit_collection_layout',
   'update_theme_component',
   'insert_saved_component',
+  'place_attached_component',
   'restore_version',
   'style_selected_element',
   'edit_selected_list',
@@ -1844,6 +1860,9 @@ function plainTool(name: ToolName): ToolDefinition {
   return { name, ...describe(name), parameters: schema };
 }
 
+/** The tool that places the copied component attached to a request (#3476), offered only to a request that has one. */
+export const attachedComponentTool = (): ToolDefinition => plainTool('place_attached_component');
+
 /** The personal library's tools (#1970), offered by the orchestrator as the author's message asks: saving to it, using it. */
 export function libraryTools(wanted: { save: boolean; use: boolean }): ToolDefinition[] {
   return [...(wanted.save ? [plainTool('save_component_to_library')] : []), ...(wanted.use ? [plainTool('insert_saved_component')] : [])];
@@ -2094,6 +2113,8 @@ export interface ToolHost {
   insertSaved?(saved: { id: string; digest: string }, place: SavedInsertPlace, revision: number, key: string): Promise<(SavedInsertResult & { stale?: boolean; rejected?: boolean; ops?: EditOperation[]; results?: unknown[]; revision?: number }) | { ok: false; error: ToolError }>;
   /** The page the editor showed when the request was sent, for a section open_in_editor looks for (#1406). */
   shownPageId?(): string;
+  /** The copied component the author attached to the request (#3476), which place_attached_component places; absent without one. */
+  attachedComponent?(): ChatCopiedComponent | null;
   /** The pinned notes (list_notes, pin_note, resolve_notes, #2000), only for the author's own request that asks about them. */
   notes?: NoteToolHost;
   /** Whether the request asks for a section on that page alone ("on this page"), never one elsewhere. */
@@ -3213,6 +3234,21 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
         results: done.results ?? [],
         content: { ok: true, revision: done.revision ?? host.revision(), name: done.name, definitionId: done.definitionId, ...(done.nodeId ? { nodeId: done.nodeId } : {}), pageId, ...(done.notes?.length ? { notes: done.notes } : {}) }
       };
+    }
+    case 'place_attached_component': {
+      const a = args as z.infer<(typeof TOOL_ARGS)['place_attached_component']>;
+      const attached = host.attachedComponent?.() ?? null;
+      if (!attached) return toolError('SCOPE_MISMATCH', 'No component is attached to this message. A component is placed from the clipboard only when the author attaches it; otherwise use search_components and node.insert.', { recoverable: false });
+      if (a.nodeId !== undefined && a.index !== undefined) return toolError('INVALID_ARGUMENT', 'Give nodeId or index, not both.');
+      const pageId = pageIdFor(state, a.pageId);
+      if (!pageId) return toolError('INVALID_ARGUMENT', `No page "${a.pageId}". Pages: ${state.site.pageOrder.join(', ')}`);
+      const plan = attachedPlacement(state, attached, { pageId, ...(a.nodeId !== undefined ? { nodeId: a.nodeId } : {}), ...(a.index !== undefined ? { index: a.index } : {}) });
+      if (!plan.ok) return toolError('INVALID_ARGUMENT', `${plan.message} Nothing was placed.`, { recoverable: Object.hasOwn(state.components, attached.definitionId) });
+      const locked = contentModeRefusal(state, plan.ops);
+      if (locked) return toolError('SCOPE_MISMATCH', locked.message, { recoverable: false, details: CONTENT_MODE_DETAILS });
+      const res = await host.apply(plan.ops, a.expectedRevision, `Place ${plan.name}`, callId);
+      if (!res.ok) return applyFailure(res);
+      return { ok: true, mutated: true, ops: plan.ops, results: res.results ?? [], content: { ok: true, revision: res.revision, nodeId: plan.nodeId, name: plan.name, definitionId: attached.definitionId, pageId } };
     }
     case 'request_clarification': {
       const a = args as z.infer<(typeof TOOL_ARGS)['request_clarification']>;

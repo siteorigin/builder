@@ -40,6 +40,7 @@ import { SAYS_DEVELOPER_MODE } from '@engine/developer-mode';
 import { chatBusy, clearRefusal, composerAction, imageLabels, isClearCommand, isPaused, offeredImages, questionHint, shownQuestions, waitingQuestion, type WaitingQuestion } from '../lib/chatQuestions';
 import { isImeComposing } from '../lib/ime';
 import { composerKeyHint } from '../lib/shortcut-keys';
+import { afterSendCopy, attachedCopyFor, copyToAttach, withAttachedCopy } from '../lib/chatCopiedComponent';
 import { insertMention, mentionMenuShows, mentionOptions, mentionQuery, type MentionOption, type MentionQuery } from '../lib/chatMentions';
 import { MAX_MENTIONS, mentionSpans, messageMentions, plainMentions } from '@shared/chat-mentions';
 import { requestRoutingReview } from '../lib/formRoutingReview';
@@ -50,7 +51,7 @@ import { confirmOpenExternal } from '../lib/open-external';
 import { DisclosureMark, openMenus, Spinner, useMenu, type MenuItem } from '../components/ui';
 import { TurnPictures } from '../components/TurnPictures';
 import { Tooltip } from '../components/Tooltip';
-import { ImageChips, ImageChoices, MissingImageChoices, TextFileChips } from '../components/ChatImages';
+import { AttachCopyOffer, CopiedComponentChip, ImageChips, ImageChoices, MissingImageChoices, TextFileChips } from '../components/ChatImages';
 import { QuestionChoice } from '../components/QuestionChoice';
 import { CopyText } from '../components/CopyText';
 import { attachTextFilesToChat, readDroppedTextFiles, splitDrop } from '../lib/chat-text-attach';
@@ -517,6 +518,10 @@ export function Chat() {
   const images = useStore(selectChatImages);
   // ...and the text files attached to it as source copy (#1925), whole.
   const textFiles = useStore((s) => textFilesFor(s.chatTextFiles, s.conversation?.id));
+  // The copied component attached to the message (#3476), and the one Copy component holds, which the composer offers.
+  const attachedCopy = useStore((s) => attachedCopyFor(s.chatCopiedComponent, s.conversation?.id));
+  const offerCopyId = useStore((s) => copyToAttach(s)?.definitionId ?? null);
+  const offerCopyLabel = useStore((s) => copyToAttach(s)?.label ?? '');
   const selection = useStore((s) => s.selection);
   // The layers selected together with it in Layers (#2064): the next message limited to the selection is about them all.
   const layerSet = useStore((s) => s.layerSet);
@@ -1699,7 +1704,7 @@ export function Chat() {
     const conversationId = conversation.id;
     const opening = snap.workspaceKey;
     // Freeze the exact context at send time.
-    const ctx: ChatContext = context ?? chatContextFor(st, scope, { enabled: ctxOn, viewport, assetIds: images, textFiles, mentions: named, ask: askMode, wide });
+    const ctx: ChatContext = context ?? chatContextFor(st, scope, { enabled: ctxOn, viewport, assetIds: images, textFiles, mentions: named, copiedComponent: attachedCopy, ask: askMode, wide });
     // Keep focus in the composer: the Send button is about to be disabled. A queued message sent by itself leaves focus
     // where the author has it.
     if (!opts?.keepFocus) taRef.current?.focus();
@@ -1743,8 +1748,9 @@ export function Chat() {
     if (s.snapshot?.workspaceKey !== opening) return true;
     const after = afterSendMessage(s.chatDrafts, s.chatImages, conversationId, text, ctx.assetIds ?? []);
     const files = afterSendTextFiles(s.chatTextFiles, conversationId, (ctx.textFiles ?? []).map((f) => f.id));
-    if (after.drafts === s.chatDrafts && after.images === s.chatImages && files === s.chatTextFiles) return true;
-    setState({ chatDrafts: after.drafts, chatImages: after.images, chatTextFiles: files });
+    const copies = afterSendCopy(s.chatCopiedComponent, conversationId, ctx.copiedComponent);
+    if (after.drafts === s.chatDrafts && after.images === s.chatImages && files === s.chatTextFiles && copies === s.chatCopiedComponent) return true;
+    setState({ chatDrafts: after.drafts, chatImages: after.images, chatTextFiles: files, chatCopiedComponent: copies });
     if (after.drafts !== s.chatDrafts && taRef.current && s.conversation?.id === conversationId) taRef.current.style.height = '';
     return true;
   };
@@ -1776,7 +1782,7 @@ export function Chat() {
     // The items it names with `@` go with it as a sent message's do (#1999), within the same limit.
     const named = messageMentions(draft);
     if (named.length > MAX_MENTIONS) return void toast(`A message can name up to ${MAX_MENTIONS} pages, sections, components, entries or assets with @. Remove some and queue it again.`, 'info');
-    const ctx = chatContextFor(st, scope, { enabled: ctxOn, viewport, assetIds: images, textFiles, mentions: named, ask: askMode, wide });
+    const ctx = chatContextFor(st, scope, { enabled: ctxOn, viewport, assetIds: images, textFiles, mentions: named, copiedComponent: attachedCopy, ask: askMode, wide });
     const s = getState();
     // Questions the request asked before this was written were already seen: only a later one holds it.
     const asked = working ? turnQuestions(working).length : 0;
@@ -1786,7 +1792,7 @@ export function Chat() {
     // The message, its images and its files leave the box together, as a sent one does.
     const after = afterSendMessage(s.chatDrafts, s.chatImages, conversation.id, draft, ctx.assetIds ?? []);
     const files = afterSendTextFiles(s.chatTextFiles, conversation.id, (ctx.textFiles ?? []).map((f) => f.id));
-    setState({ chatQueue: withQueued(s.chatQueue, conversation.id, item), chatDrafts: after.drafts, chatImages: after.images, chatTextFiles: files });
+    setState({ chatQueue: withQueued(s.chatQueue, conversation.id, item), chatDrafts: after.drafts, chatImages: after.images, chatTextFiles: files, chatCopiedComponent: afterSendCopy(s.chatCopiedComponent, conversation.id, ctx.copiedComponent) });
     if (taRef.current) taRef.current.style.height = '';
     setAnnounce(stopping ? 'Queued. It waits for you, as the request before it is stopping.' : 'Queued. It is sent if the current request finishes without a problem.');
   };
@@ -2917,7 +2923,7 @@ export function Chat() {
           {/* What goes with the message, under it: what it applies to, then its images. While a question waits, the
               composer only answers it, and both come back afterwards. */}
           {/* What goes with the message, under its text: its images and documents, then its text files. */}
-          {!asking && (images.length > 0 || textFiles.length > 0) && (
+          {!asking && (images.length > 0 || textFiles.length > 0 || !!attachedCopy || (!!offerCopyId && !!conversation)) && (
             <div className="composer-attachments">
               <ImageChips
                 images={images.map((id) => {
@@ -2940,6 +2946,30 @@ export function Chat() {
                   focusComposer();
                 }}
               />
+              {/* The copied component, attached (#3476), or offered while Copy component holds one of this project's. */}
+              {attachedCopy ? (
+                <CopiedComponentChip
+                  copy={attachedCopy}
+                  onRemove={() => {
+                    if (!conversation) return;
+                    setState({ chatCopiedComponent: withAttachedCopy(getState().chatCopiedComponent, conversation.id, null) });
+                    focusComposer();
+                  }}
+                />
+              ) : (
+                offerCopyId &&
+                conversation && (
+                  <AttachCopyOffer
+                    label={offerCopyLabel}
+                    onAttach={() => {
+                      const copy = copyToAttach(getState());
+                      if (!copy) return;
+                      setState({ chatCopiedComponent: withAttachedCopy(getState().chatCopiedComponent, conversation.id, copy) });
+                      focusComposer();
+                    }}
+                  />
+                )
+              )}
             </div>
           )}
           <div className="composer-foot">
@@ -3173,6 +3203,7 @@ const UserMessage = memo(function UserMessage({ m, previous }: { m: ChatMessage;
       {typeof m.text === 'string' ? <MentionedText text={m.text} /> : ''}
       {images.length > 0 && <ImageChips images={images} label="Attached images and documents" />}
       {files.length > 0 && <TextFileChips files={files} label="Attached text files" />}
+      {m.context?.copiedComponent && typeof m.context.copiedComponent.label === 'string' && <CopiedComponentChip copy={m.context.copiedComponent} />}
       {caption && <span className={repeated ? 'sr-only' : 'ctx'}>{repeated ? ` (${caption})` : caption}</span>}
     </div>
   );

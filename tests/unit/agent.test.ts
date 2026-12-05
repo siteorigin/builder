@@ -10822,3 +10822,124 @@ describe('the site motion style and each section\'s entrance (#3499)', () => {
     expect(env.session.state.tokens.motion).toBeUndefined();
   });
 });
+
+describe('a copied component attached to a message (#3476)', () => {
+  const homeOf = (st: ProjectState) => st.pages[st.site.homePageId];
+  const sectionOf = (st: ProjectState, componentId: string) => homeOf(st).rootIds.find((id) => st.components[(homeOf(st).nodes[id] as InstanceNode).definitionId]?.componentId === componentId)!;
+  const defOf = (st: ProjectState, componentId: string) => (homeOf(st).nodes[sectionOf(st, componentId)] as InstanceNode).definitionId;
+  const editorContext = (req: CanonicalModelRequest) => JSON.parse(/<editor_context>\n([\s\S]*)\n<\/editor_context>/.exec((req.items.at(-1) as { text: string }).text)![1]);
+  const lastResult = (req: CanonicalModelRequest) => JSON.parse((req.items.at(-1) as { content: string }).content);
+  /** A project component named as the testimonials are, and a card that goes inside a section: names that could mislead. */
+  const prepare = (s: ProjectState) => {
+    const testimonials = s.components[defOf(s, 'testimonials.grid')];
+    s.components.def_twin = { schemaVersion: 1, id: 'def_twin', componentId: 'def_twin', contractVersion: 1, kind: 'managed', owner: 'project', name: testimonials.name, description: '', category: 'content', tags: [], properties: {}, parts: {}, tree: { rootIds: ['n_root'], nodes: { n_root: { id: 'n_root', kind: 'element', tag: 'section', children: [] } } } } as never;
+    s.components.def_card = { schemaVersion: 1, id: 'def_card', componentId: 'def_card', contractVersion: 1, kind: 'managed', owner: 'project', name: 'Promo Card', insertAs: 'element', description: '', category: 'content', tags: [], properties: {}, parts: {}, tree: { rootIds: ['n_root'], nodes: { n_root: { id: 'n_root', kind: 'element', tag: 'div', children: [] } } } } as never;
+  };
+
+  it('tells the run the exact component, places a fresh copy of it under the hero, and undoes it in one step', async () => {
+    let request: CanonicalModelRequest | null = null;
+    let placed: { ok?: boolean; nodeId?: string } = {};
+    const env = await setup(
+      [
+        (req) => {
+          request = req;
+          return [call('p1', 'place_attached_component', { expectedRevision: env.session.revision, pageId: env.session.state.site.homePageId, nodeId: sectionOf(env.session.state, 'hero.split') })];
+        },
+        (req) => {
+          placed = lastResult(req);
+          return finish('Placed the testimonials under the hero.');
+        }
+      ],
+      { prepare }
+    );
+    const before = structuredClone(env.session.state);
+    const copied = defOf(before, 'testimonials.grid');
+    const entries = env.session.historyInfo().entries.length;
+    const { runId, result } = await env.run(`Put this ${before.components[copied].name} under the hero`, { scope: 'page', copiedComponent: { definitionId: copied, label: before.components[copied].name } });
+    expect(result?.status).toBe('completed');
+    // The run hears the attached component by its ID, is told how to read "this", and has the tool that places it.
+    expect(editorContext(request!).attachedComponent).toEqual({ definitionId: copied, name: before.components[copied].name, placesAs: 'section', theme: true });
+    expect(request!.system).toContain('The user attached the component they copied');
+    expect(request!.tools.map((t) => t.name)).toContain('place_attached_component');
+    // A fresh placement of that definition, never the project component that shares its name, just after the hero.
+    expect(placed.ok).toBe(true);
+    const home = homeOf(env.session.state);
+    const hero = home.rootIds.indexOf(sectionOf(before, 'hero.split'));
+    expect(home.rootIds).toHaveLength(homeOf(before).rootIds.length + 1);
+    expect(home.rootIds[hero + 1]).toBe(placed.nodeId);
+    expect((home.nodes[placed.nodeId!] as InstanceNode).definitionId).toBe(copied);
+    expect(Object.values(home.nodes).some((n) => n.kind === 'instance' && n.definitionId === 'def_twin')).toBe(false);
+    // One History entry, which Undo takes back whole.
+    expect(env.session.historyInfo().entries.length).toBe(entries + 1);
+    expect((await env.session.undoGroup(runId)).ok).toBe(true);
+    expect(homeOf(env.session.state).rootIds).toEqual(homeOf(before).rootIds);
+    expect(homeOf(env.session.state).nodes[placed.nodeId!]).toBeUndefined();
+  });
+
+  it('places a copied element among the sections in a section of its own, as Insert does', async () => {
+    let placed: { ok?: boolean; nodeId?: string } = {};
+    const env = await setup(
+      [
+        () => [call('p1', 'place_attached_component', { expectedRevision: env.session.revision, pageId: env.session.state.site.homePageId, index: 1 })],
+        (req) => {
+          placed = lastResult(req);
+          return finish('Placed the card.');
+        }
+      ],
+      { prepare }
+    );
+    const before = structuredClone(env.session.state);
+    await env.run('Add this as the second section', { scope: 'page', copiedComponent: { definitionId: 'def_card', label: 'Promo Card' } });
+    expect(placed.ok).toBe(true);
+    const home = homeOf(env.session.state);
+    expect(home.rootIds).toHaveLength(homeOf(before).rootIds.length + 1);
+    const section = home.nodes[home.rootIds[1]] as InstanceNode;
+    expect(env.session.state.components[section.definitionId].componentId).toBe('layout.section');
+    expect(section.slots?.content).toEqual([placed.nodeId]);
+    expect((home.nodes[placed.nodeId!] as InstanceNode).definitionId).toBe('def_card');
+  });
+
+  it('says nothing of the clipboard to a message with nothing attached, and places nothing', async () => {
+    let request: CanonicalModelRequest | null = null;
+    let forced: { ok?: boolean; error?: { message?: string } } = {};
+    const env = await setup(
+      [
+        (req) => {
+          request = req;
+          return [call('p1', 'place_attached_component', { expectedRevision: env.session.revision, pageId: env.session.state.site.homePageId })];
+        },
+        (req) => {
+          forced = lastResult(req);
+          return finish('Nothing to place.');
+        }
+      ],
+      { prepare }
+    );
+    const before = structuredClone(env.session.state);
+    await env.run('Put this under the hero', { scope: 'page' });
+    expect(editorContext(request!).attachedComponent).toBeUndefined();
+    expect(request!.system).not.toContain('The user attached the component they copied');
+    expect(request!.tools.map((t) => t.name)).not.toContain('place_attached_component');
+    expect(forced.ok).not.toBe(true);
+    expect(env.session.state.pages).toEqual(before.pages);
+  });
+
+  it('tells a question about it without offering to place it, and says when it has been deleted since', async () => {
+    let asked: CanonicalModelRequest | null = null;
+    const env = await setup([(req) => ((asked = req), finish('It is a card.'))], { prepare });
+    await env.run('What is this?', { mode: 'ask', copiedComponent: { definitionId: 'def_card', label: 'Promo Card' } });
+    expect(editorContext(asked!).attachedComponent).toMatchObject({ definitionId: 'def_card', name: 'Promo Card', placesAs: 'element' });
+    expect(asked!.tools.map((t) => t.name)).not.toContain('place_attached_component');
+    let gone: CanonicalModelRequest | null = null;
+    const env2 = await setup([(req) => ((gone = req), finish('It was deleted.'))], { prepare });
+    await env2.run('Put this under the hero', { scope: 'page', copiedComponent: { definitionId: 'def_deleted', label: 'Old banner' } });
+    expect(editorContext(gone!).attachedComponent).toEqual({ definitionId: 'def_deleted', name: 'Old banner', removed: true });
+  });
+
+  it('refuses an attachment that cannot be read before it joins the conversation', async () => {
+    const env = await setup([]);
+    const ctx: ChatContext = { pageId: env.session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
+    expect((await env.orch.send('Put this under the hero', { ...ctx, copiedComponent: { definitionId: 5 } as never })).ok).toBe(false);
+    expect((await env.orch.send('Put this under the hero', { ...ctx, copiedComponent: 'def_card' as never })).ok).toBe(false);
+  });
+});
