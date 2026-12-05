@@ -546,6 +546,11 @@ describe('failures', () => {
     // A request with the public token is never turned away for the password page: a 400 then is the plain failure.
     const signed = client([json(LOCKED, 400)], { ...LIVE, publicToken: '0123456789abcdef0123456789abcdef' }, { retries: 0 });
     expect((await failure(signed.c.listProducts())).kind).toBe('http');
+    // Known however finely Shopify's answer comes in.
+    const bytes = new TextEncoder().encode(JSON.stringify(LOCKED));
+    let at = 0;
+    const fragmented = new Response(new ReadableStream({ pull: (c) => (at < bytes.length ? c.enqueue(bytes.slice(at, ++at)) : c.close()) }), { status: 400 });
+    expect((await failure(client([fragmented], LIVE, { retries: 0 }).c.listProducts())).kind).toBe('storefront-locked');
     // A body of empty chunks is read a bounded number of times, then let go.
     const empty = new Response(new ReadableStream({ pull: (c) => c.enqueue(new Uint8Array(0)) }), { status: 400 });
     expect((await failure(client([empty], LIVE, { retries: 0 }).c.listProducts())).kind).toBe('http');

@@ -112,7 +112,7 @@ const MAX_TEXT = 300;
 /** How much of a failure's answer is read to tell what it is, and for how long: past either, its status alone says it. */
 const MAX_FAILURE_BODY = 4096;
 const FAILURE_BODY_MS = 1000;
-const MAX_FAILURE_READS = 64;
+const MAX_FAILURE_READS = 512;
 /** Shopify's whole message for a password-protected store's storefront asked without a token. */
 const LOCKED = /^online store channel is locked\.?$/i;
 

@@ -778,6 +778,9 @@ export function ShopifySettings(): ReactNode {
   const connection = isShopifyConnection(raw) ? raw : null;
   const connectionId = connection?.connectionId ?? null;
   const key = connection ? connectionKey(connection) : '';
+  // The connection shown now, for a test that ends after it changed.
+  const shownKey = useRef(key);
+  shownKey.current = key;
   const server = !!state && runsOnNode(state.site);
 
   useEffect(() => {
@@ -824,6 +827,8 @@ export function ShopifySettings(): ReactNode {
     if (r.ok) {
       remember(tested, r.check);
       // A failure is said by its report's alert; anything else here, once.
+      // A test of a connection no longer shown is kept for it, and never announced over the one that is.
+      if (shownKey.current !== tested) return setSaid('');
       setSaid(passes(r.check) ? [`${savedLabel(r.check)}: ${storeName(connection.mode, connection.shopDomain, r.check.shop ?? (known?.key === tested ? known.shop : null))}.`, r.check.checkoutNotice].filter(Boolean).join(' ') : '');
     } else if (!r.canceled) {
       setSaid('');
