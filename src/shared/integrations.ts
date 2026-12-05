@@ -19,6 +19,9 @@
  *   https://developers.cloudflare.com/web-analytics/get-started/ describes.
  * - Google Analytics: gtag.js with the measurement ID, as https://developers.google.com/tag-platform/gtagjs/install
  *   describes. It sets cookies, so it is the one that waits for the visitor's consent while the site asks for it.
+ *
+ * Every one but Cloudflare's also counts the forms the website sends (#3613): `formEvent` is its call for one, which
+ * the published head's listener makes (generator/form-events.ts).
  */
 import type { SiteDoc, SiteIntegrations } from './types';
 
@@ -64,7 +67,20 @@ export interface Integration {
   origins: readonly string[];
   /** Its script's and reports' addresses at the author's own address (a self-hosted one), without their queries. */
   ownRequests?(settings: Readonly<Record<string, string>>): string[];
+  /**
+   * How it records a form the website sent, when the service takes events (#3613): `ready`, a script expression that
+   * is its call's function once its script has run, and `send`, a script function of the form's name that records it
+   * and may return a promise of the report leaving. Absent: the service has no events, and sent forms are not counted.
+   */
+  formEvent?(settings: Readonly<Record<string, string>>): { ready: string; send: string };
 }
+
+/** What a sent form is called in the services that name events in words (#3613): one name, with the form's name beside it. */
+export const FORM_EVENT_NAME = 'Form submitted';
+/** Its name in Google Analytics, whose event names are words joined by underscores, apart from its own form_submit. */
+export const GA_FORM_EVENT_NAME = 'form_submitted';
+/** What a sent form says once its service took the message, on the document, with the form's name (generator/form-events.ts). */
+export const FORM_SUBMITTED_EVENT = 'siteorigin:form-submitted';
 
 /** Text typed for a setting, without the space around it. */
 const trimmed = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
@@ -154,7 +170,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     id: 'fathom',
     name: 'Fathom Analytics',
     summary: 'Privacy-first visit counts, without cookies.',
-    working: 'Added. Counts visits to the published website, never the editor’s preview.',
+    working: `Added. Counts visits to the published website, never the editor’s preview, and each form sent as a “${FORM_EVENT_NAME}: <form name>” event.`,
     fields: [
       {
         key: 'siteId',
@@ -169,13 +185,15 @@ export const INTEGRATIONS: readonly Integration[] = [
     ],
     // The ID is letters and digits alone, so it needs no escaping.
     tags: (s) => `<script src="${FATHOM_SCRIPT}" data-site="${s.siteId}" data-spa="auto" defer></script>`,
-    origins: [new URL(FATHOM_SCRIPT).origin]
+    origins: [new URL(FATHOM_SCRIPT).origin],
+    // An event of Fathom's has a name and nothing else (bar a value in cents), so the form's name goes in it.
+    formEvent: () => ({ ready: 'window.fathom?.trackEvent', send: `(form) => window.fathom.trackEvent(${JSON.stringify(`${FORM_EVENT_NAME}: `)} + form)` })
   },
   {
     id: 'plausible',
     name: 'Plausible Analytics',
     summary: 'Simple, open-source visit counts, without cookies.',
-    working: 'Added. Counts visits to the published website, never the editor’s preview.',
+    working: `Added. Counts visits to the published website, never the editor’s preview, and each form sent as a “${FORM_EVENT_NAME}” event with the form’s name.`,
     fields: [
       {
         key: 'site',
@@ -208,13 +226,15 @@ export const INTEGRATIONS: readonly Integration[] = [
       return `<script async src="${host}/js/${s.site}.js"></script>\n<script>window.plausible = window.plausible || function () { (plausible.q = plausible.q || []).push(arguments); };\nplausible.init = plausible.init || function (i) { plausible.o = i || {}; };\nplausible.init(${options});</script>`;
     },
     origins: [PLAUSIBLE_HOST],
-    ownRequests: (s) => (s.host ? [`${s.host}/js/${PLAUSIBLE_ID.test(s.site) ? s.site : 'script'}.js`, `${s.host}/api/event`] : [])
+    ownRequests: (s) => (s.host ? [`${s.host}/js/${PLAUSIBLE_ID.test(s.site) ? s.site : 'script'}.js`, `${s.host}/api/event`] : []),
+    // Its callback runs once the event has been sent (or ignored, or failed): https://plausible.io/docs/custom-event-goals
+    formEvent: () => ({ ready: 'window.plausible', send: `(form) => new Promise((done) => window.plausible(${JSON.stringify(FORM_EVENT_NAME)}, { props: { form }, callback: () => done() }))` })
   },
   {
     id: 'umami',
     name: 'Umami',
     summary: 'Open-source visit counts and events, without cookies.',
-    working: 'Added. Counts visits to the published website, never the editor’s preview.',
+    working: `Added. Counts visits to the published website, never the editor’s preview, and each form sent as a “${FORM_EVENT_NAME}” event with the form’s name.`,
     fields: [
       {
         key: 'websiteId',
@@ -239,13 +259,15 @@ export const INTEGRATIONS: readonly Integration[] = [
     ],
     tags: (s) => `<script defer src="${s.host || UMAMI_HOST}/script.js" data-website-id="${s.websiteId}"></script>`,
     origins: [UMAMI_HOST, ...UMAMI_REPORTS],
-    ownRequests: (s) => (s.host ? [`${s.host}/script.js`, `${s.host}/api/send`] : [])
+    ownRequests: (s) => (s.host ? [`${s.host}/script.js`, `${s.host}/api/send`] : []),
+    // umami.track returns the promise of its report: https://docs.umami.is/docs/tracker-functions
+    formEvent: () => ({ ready: 'window.umami?.track', send: `(form) => window.umami.track(${JSON.stringify(FORM_EVENT_NAME)}, { form })` })
   },
   {
     id: 'cloudflare',
     name: 'Cloudflare Web Analytics',
     summary: 'Free, privacy-first visit counts and page speed, without cookies.',
-    working: 'Added. Counts visits to the published website, never the editor’s preview.',
+    working: 'Added. Counts visits to the published website, never the editor’s preview. Cloudflare Web Analytics has no events, so it cannot count the forms sent.',
     fields: [
       {
         key: 'token',
@@ -266,7 +288,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     id: 'googleAnalytics',
     name: 'Google Analytics',
     summary: 'Visits and how they use the site, in Google Analytics 4. Sets cookies.',
-    working: 'Added. Counts visits to the published website, never the editor’s preview.',
+    working: `Added. Counts visits to the published website, never the editor’s preview, and each form sent as a ${GA_FORM_EVENT_NAME} event with the form’s name as form_id.`,
     cookies: true,
     fields: [
       {
@@ -283,7 +305,13 @@ export const INTEGRATIONS: readonly Integration[] = [
     // The ID is G- and letters and digits alone, so it needs no escaping, in the address or the script.
     tags: (s) =>
       `<script async src="${GTAG_SCRIPT}?id=${s.measurementId}"></script>\n<script>window.dataLayer = window.dataLayer || [];\nfunction gtag() { dataLayer.push(arguments); }\ngtag('js', new Date());\ngtag('config', '${s.measurementId}');</script>`,
-    origins: [new URL(GTAG_SCRIPT).origin, ...GOOGLE_ANALYTICS_REPORTS]
+    origins: [new URL(GTAG_SCRIPT).origin, ...GOOGLE_ANALYTICS_REPORTS],
+    // To this measurement ID alone (never another tag the head code configures), with a callback once it has been sent:
+    // https://developers.google.com/tag-platform/gtagjs/routing
+    formEvent: (s) => ({
+      ready: 'window.gtag',
+      send: `(form) => new Promise((done) => window.gtag('event', ${JSON.stringify(GA_FORM_EVENT_NAME)}, { form_id: form, send_to: ${JSON.stringify(s.measurementId)}, event_callback: () => done(), event_timeout: 1000 }))`
+    })
   }
 ];
 
