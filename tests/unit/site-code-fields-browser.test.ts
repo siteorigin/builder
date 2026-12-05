@@ -36,7 +36,7 @@ const ENTRY = [
 const BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
-    apply: () => (path === 'on' ? () => {} : Promise.resolve(undefined))
+    apply: (_, __, args) => (path === 'on' ? () => {} : ((window.calls = window.calls || []).push([path, ...args]), Promise.resolve(undefined)))
   });
   window.builder = any('');
 `;
@@ -133,7 +133,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
 
   it('changes an added integration’s ID as it is left, and removes it with Remove', async () => {
     await mount('integrations', site({ integrations: { fathom: { siteId: 'ABCDEFGH' } } }));
-    expect(await page.getByText('Added. Counts visits to the published website').count()).toBe(1);
+    expect(await page.locator('#integration-fathom-summary').textContent()).toBe('Set up. Its code is on every page of the published website, never in the editor’s preview.');
     const id = page.getByRole('textbox', { name: 'Site ID' });
     await id.fill('HGFEDCBA');
     await page.locator('#elsewhere').click();
@@ -144,8 +144,36 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
 
   it('says an added integration whose saved ID cannot be used counts nothing yet', async () => {
     await mount('integrations', site({ integrations: { fathom: { siteId: '???' } } }));
-    expect(await page.getByText('Added, but not counting visits until its site ID is corrected.').count()).toBe(1);
+    expect(await page.getByText('Added, but left out of the website until its site ID is corrected.').count()).toBe(1);
     expect(await page.getByText('A Fathom site ID is a short code of letters and digits').count()).toBe(1);
+    // The setting named is the one that cannot be used.
+    await mount('integrations', site({ integrations: { plausible: { site: 'riverside.example', host: 'http://stats.riverside.example' } } }));
+    expect(await page.locator('#integration-plausible-summary').textContent()).toBe('Added, but left out of the website until its custom domain is corrected.');
+  });
+
+  it('says an added service is set up, not counting, links to the service, and says what it needs set there (#3616)', async () => {
+    await mount('integrations', site({ privacyConsent: true, integrations: { googleAnalytics: { measurementId: 'G-ABC123' } } }));
+    expect(await page.locator('#integration-googleAnalytics-summary').textContent()).toBe('Set up. Its code is on every page of the published website, run once a visitor accepts, never in the editor’s preview.');
+    expect(await page.getByText(/counts? visits/i).count()).toBe(0);
+    expect(await page.getByText(/Page changes based on browser history events/).count()).toBe(1);
+    await page.getByRole('button', { name: 'Open Google Analytics' }).click();
+    await page.getByRole('button', { name: 'Where to find the measurement ID for Google Analytics' }).click();
+    expect(await page.evaluate('window.calls.filter((c) => c[0] === "app.openExternal")')).toEqual([
+      ['app.openExternal', 'https://analytics.google.com/'],
+      ['app.openExternal', 'https://support.google.com/analytics/answer/9539598']
+    ]);
+    // A service not added links to its own site too, for an author yet to sign up, and says what it needs once it is being added.
+    await page.getByRole('button', { name: 'Open Fathom Analytics' }).click();
+    await page.getByRole('button', { name: 'Where to find the site ID for Fathom Analytics' }).click();
+    expect(await page.evaluate('window.calls.filter((c) => c[0] === "app.openExternal").slice(-2)')).toEqual([
+      ['app.openExternal', 'https://app.usefathom.com/'],
+      ['app.openExternal', 'https://usefathom.com/docs/script/embed']
+    ]);
+    expect(await page.getByText('Add the site’s domain in Plausible too').count()).toBe(0);
+    await page.getByRole('button', { name: 'Add Plausible Analytics' }).click();
+    expect(await page.getByText('Add the site’s domain in Plausible too').count()).toBe(1);
+    // The field the form focuses is described by it, so a screen reader reaches it too.
+    expect(await page.getByRole('textbox', { name: 'Domain or script ID' }).getAttribute('aria-describedby')).toMatch(/^integration-plausible-setup /);
   });
 
   it('adds Plausible from its two settings, sends each later change alone, and says what a bad address needs', async () => {

@@ -88,7 +88,7 @@ describe('Integrations', () => {
     const after = render(IntegrationFields, { site: site({ integrations: { fathom: { siteId: 'ABCDEFGH' } } }) });
     expect(after).toMatch(/>Remove<span class="sr-only"> Fathom Analytics<\/span>/);
     expect(after).toContain('value="ABCDEFGH"');
-    expect(after).toContain('never the editor’s preview');
+    expect(after).toContain('Set up. Its code is on every page of the published website, never in the editor’s preview.');
   });
 });
 

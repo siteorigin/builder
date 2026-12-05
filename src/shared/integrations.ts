@@ -53,8 +53,10 @@ export interface Integration {
   name: string;
   /** What it does, as the list says before it is added. */
   summary: string;
-  /** What it does once added and working. */
-  working: string;
+  /** The service's own pages: where an account is made and its sites are managed, and where its docs say its setting is found. */
+  links: { service: string; setting: string };
+  /** What must be set on the service's own side for it to count the website's visits properly, said once it is added. */
+  setup?: string;
   fields: readonly IntegrationField[];
   /** It sets cookies: while the site asks visitors for consent, it waits for theirs. */
   cookies?: true;
@@ -154,7 +156,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     id: 'fathom',
     name: 'Fathom Analytics',
     summary: 'Privacy-first visit counts, without cookies.',
-    working: 'Added. Counts visits to the published website, never the editor’s preview.',
+    links: { service: 'https://app.usefathom.com/', setting: 'https://usefathom.com/docs/script/embed' },
     fields: [
       {
         key: 'siteId',
@@ -175,7 +177,8 @@ export const INTEGRATIONS: readonly Integration[] = [
     id: 'plausible',
     name: 'Plausible Analytics',
     summary: 'Simple, open-source visit counts, without cookies.',
-    working: 'Added. Counts visits to the published website, never the editor’s preview.',
+    links: { service: 'https://plausible.io/sites', setting: 'https://plausible.io/docs/plausible-script' },
+    setup: 'Add the site’s domain in Plausible too: it counts visits only to a site added there.',
     fields: [
       {
         key: 'site',
@@ -214,7 +217,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     id: 'umami',
     name: 'Umami',
     summary: 'Open-source visit counts and events, without cookies.',
-    working: 'Added. Counts visits to the published website, never the editor’s preview.',
+    links: { service: 'https://cloud.umami.is/', setting: 'https://docs.umami.is/docs/collect-data' },
     fields: [
       {
         key: 'websiteId',
@@ -245,7 +248,8 @@ export const INTEGRATIONS: readonly Integration[] = [
     id: 'cloudflare',
     name: 'Cloudflare Web Analytics',
     summary: 'Free, privacy-first visit counts and page speed, without cookies.',
-    working: 'Added. Counts visits to the published website, never the editor’s preview.',
+    links: { service: 'https://dash.cloudflare.com/?to=/:account/web-analytics', setting: 'https://developers.cloudflare.com/web-analytics/get-started/' },
+    setup: 'If the site is proxied through Cloudflare, set its Web Analytics up with the JS snippet, not automatic setup: Cloudflare’s own beacon would load before visitors are asked.',
     fields: [
       {
         key: 'token',
@@ -266,7 +270,8 @@ export const INTEGRATIONS: readonly Integration[] = [
     id: 'googleAnalytics',
     name: 'Google Analytics',
     summary: 'Visits and how they use the site, in Google Analytics 4. Sets cookies.',
-    working: 'Added. Counts visits to the published website, never the editor’s preview.',
+    links: { service: 'https://analytics.google.com/', setting: 'https://support.google.com/analytics/answer/9539598' },
+    setup: 'Keep Page changes based on browser history events on in the data stream’s Enhanced measurement settings, or pages opened without a reload go uncounted.',
     cookies: true,
     fields: [
       {
@@ -309,6 +314,14 @@ export const unknownIntegrations = (site: Pick<SiteDoc, 'integrations'>): string
  * hand edit left there but off, so a typo never loads trackers unasked.
  */
 export const asksConsent = (site: Pick<SiteDoc, 'privacyConsent'>): boolean => site.privacyConsent !== undefined && (site.privacyConsent as unknown) !== false;
+
+/**
+ * What an added integration with usable settings says (#3616): only what Builder knows, that its code is in the
+ * published website (run once a visitor accepts, while the site asks), never that it loads or that visits are counted. Whether they are
+ * (the site published, the ID its own, the domain known to the service) only the service's dashboard can tell.
+ */
+export const integrationStatus = (site: Pick<SiteDoc, 'privacyConsent'>): string =>
+  asksConsent(site) ? 'Set up. Its code is on every page of the published website, run once a visitor accepts, never in the editor’s preview.' : 'Set up. Its code is on every page of the published website, never in the editor’s preview.';
 
 /** Why a setting's value (as typed) cannot be used, or null when it can, empty included for an optional one. */
 export function integrationFieldProblem(field: IntegrationField, value: unknown): string | null {

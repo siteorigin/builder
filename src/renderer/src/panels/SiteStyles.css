@@ -273,7 +273,7 @@
   .ss-schemes .field-hint, .ss-harmony .field-hint { line-height: 1.4; color: var(--text-2); text-wrap: pretty; }
   /* The view switch is the panel's, not the site's: its own block under a rule, apart from the two site settings. */
   .ss-palette-editing { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
-  .ss-palette-contrast { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; }
+  .ss-palette-contrast { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 0; padding: 0; list-style: none; }
   .ss-palette-contrast .ss-verdict { grid-column: auto; grid-row: auto; flex-wrap: nowrap; align-items: flex-start; }
   .ss-palette-contrast .ss-verdict > svg { margin-top: 2px; }
   .ss-palette-contrast .link-btn { min-height: 24px; font-size: 12px; }
@@ -609,6 +609,11 @@
   .site-integration-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
   .site-integration-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 13px; font-weight: 500; color: var(--text); }
   .site-integration-summary { font-size: 12px; font-weight: 400; line-height: 1.4; color: var(--text-2); }
+  .site-integration-links { display: flex; flex-direction: column; gap: 4px; }
+  .site-integration-setup { margin: 0; font-size: 12px; line-height: 1.4; color: var(--text-2); }
+  .site-integration-link-row { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  .site-integration-link { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+  .site-integration-link > svg { flex: none; }
   .site-integration-add { display: flex; flex-direction: column; gap: 8px; }
   .site-integration-actions { display: flex; justify-content: flex-end; gap: 6px; }
 
