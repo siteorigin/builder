@@ -39,9 +39,13 @@ export const TABLE_SVELTE = String.raw`<script>
 	let { table = null, caption = '', label = '', rowHeaders = false, class: className = '', ...rest } = $props();
 
 	const uid = $props.id();
-	// Other attributes (an id, data-*) go on the region; its role, its place in the tab order and its name are its own,
-	// however a caller spells them.
-	const attrs = $derived(Object.fromEntries(Object.entries(rest).filter(([k]) => !/^(role|tabindex|aria-label|aria-labelledby)$/i.test(k))));
+	// Other attributes (an id, data-*) and attachments ({@attach}) go on the region; its role, its place in the tab order
+	// and its name are its own, however a caller spells them.
+	const attrs = $derived.by(() => {
+		const out = { ...rest };
+		for (const key of Object.keys(out)) if (/^(role|tabindex|aria-label|aria-labelledby)$/i.test(key)) delete out[key];
+		return out;
+	});
 	const isEntry = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 	const text = (v) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
 	const columns = $derived((Array.isArray(table?.columns) ? table.columns : []).filter((c) => isEntry(c) && typeof c.id === 'string'));

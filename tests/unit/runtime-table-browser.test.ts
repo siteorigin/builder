@@ -39,12 +39,13 @@ const PAGE_SVELTE = `<script>
 	import SoTable from '../runtime/Table.svelte';
 	let { hours, prices } = $props();
 	let more = $state(false);
+	const mark = (region) => region.setAttribute('data-attached', region.getAttribute('role'));
 	const shown = $derived(more ? { ...prices, rows: [...prices.rows, { id: 'row_c', cells: { col_item: [{ text: 'Follow-up' }], col_2026: [{ text: '$90' }] } }] } : prices);
 </script>
 
 <SoTable table={hours} caption="Opening hours" rowHeaders />
 <SoTable table={hours} caption="Opening hours" rowHeaders class="second" />
-<SoTable table={shown} label="Prices" class="prices" tabIndex={-1} ROLE="presentation" Aria-Label="Elsewhere" data-kind="prices" />
+<SoTable table={shown} label="Prices" class="prices" tabIndex={-1} ROLE="presentation" Aria-Label="Elsewhere" data-kind="prices" {@attach mark} />
 <SoTable table={prices} />
 <button type="button" onclick={() => (more = true)}>More</button>
 `;
@@ -318,6 +319,8 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
       // Hydration adopted the server's elements rather than drawing new ones, and drew them as the server did.
       expect(await link.evaluate((a: any) => (a as { kept?: boolean }).kept)).toBe(true);
       expect(await page.locator('table').first().evaluate((t: any) => t.outerHTML)).toBe(first);
+      // An attachment the caller gives the table runs on its region once the script does.
+      expect(await page.locator('.prices').getAttribute('data-attached')).toBe('region');
       // The hydrated table follows what it is given.
       await page.getByRole('button', { name: 'More' }).click();
       await expect.poll(() => page.locator('.prices tbody tr').allTextContents()).toEqual(['Consultation$350', 'Booking$4,800', 'Follow-up$90']);
