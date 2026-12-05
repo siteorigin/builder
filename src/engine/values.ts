@@ -131,7 +131,9 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
   if (typeof v !== 'object') fail(`${label}: expected a link object.`);
   const l = v as Partial<LinkValue>;
   const old = scope.was && typeof scope.was === 'object' ? (scope.was as LinkValue).count : undefined;
-  const kept = l.count !== undefined && old !== undefined && (JSON.stringify(l.count) === JSON.stringify(old) || (!!l.count && typeof l.count === 'object' && !!old && typeof old === 'object' && eventText((l.count as LinkCount).event) === eventText(old.event)));
+  // The same as stored, or a plain { event? } whose name only had its spacing made tidy, as the link field sends it.
+  const plain = (c: unknown) => !!c && typeof c === 'object' && !Array.isArray(c) && Object.keys(c).every((k) => k === 'event') && ['string', 'undefined'].includes(typeof (c as LinkCount).event);
+  const kept = l.count !== undefined && old !== undefined && (JSON.stringify(l.count) === JSON.stringify(old) || (plain(l.count) && plain(old) && eventText((l.count as LinkCount).event) === eventText((old as LinkCount).event)));
   const count = kept ? readCount(l.count) : linkCountOf(l.count, label);
   const type = l.type ?? 'none';
   const target = String(l.target ?? '').trim();
