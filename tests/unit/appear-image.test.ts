@@ -16,7 +16,7 @@ import { P, item, prop } from '@catalogue/dsl';
 import { applyOperations } from '@engine/apply';
 import { entranceCapable } from '@engine/tree';
 import { RUNTIME_DIR, STYLES_DIR, defFile, generateProject, naturalDisplay, pageFile } from '@generator/index';
-import { APPEAR_CSS, APPEAR_FILE, appearJs, usesAppear } from '@generator/appear';
+import { APPEAR_FILE, appearCss, appearJs, usesAppear } from '@generator/appear';
 import { IMAGE_SVELTE, imageSvelte } from '@generator/runtime-files';
 import { staticHtmlVerdict } from '@generator/static-pages';
 import { placementFields } from '@agent/placement-fields';
@@ -168,12 +168,13 @@ describe('an image’s entrance in the generated site', () => {
       expect(helper).toContain("<picture class={['so-img', 'so-img-frame', className]} {...frameAttrs}>");
       expect(helper).toContain("const framed = $derived(appear === 'settle' && !!image?.src);");
       expect(files.get(runtime)).toBe(appearJs(instrument));
-      expect(files.get(`${STYLES_DIR}/site.css`)).toContain(APPEAR_CSS);
+      expect(files.get(`${STYLES_DIR}/site.css`)).toContain(appearCss());
       compiles(files);
     }
   });
 
   it('moves only the image, inside its frame, and only on a screen where motion is welcome', () => {
+    const APPEAR_CSS = appearCss();
     expect(APPEAR_CSS).toContain('@keyframes so-appear-settle { from { transform: scale(1.03); } }');
     const motion = APPEAR_CSS.match(/@media screen and \(prefers-reduced-motion: no-preference\) \{[\s\S]*?\n\}\n/)![0];
     expect(motion).toContain('.so-img-frame > [data-appear="settle"][data-appear-state="running"] { animation-name: so-appear-fade, so-appear-settle; }');
