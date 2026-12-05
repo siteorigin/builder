@@ -202,6 +202,7 @@ async function renderRoute(files: Map<string, string>, route: string): Promise<s
 let body = '';
 let listsBody = '';
 let css = '';
+let listsCss = '';
 
 beforeAll(async () => {
   const s = site();
@@ -209,7 +210,9 @@ beforeAll(async () => {
   css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
   body = await renderRoute(files, pageFile(s.pages[s.site.homePageId]));
   const lists = listsSite();
-  listsBody = await renderRoute(generateProject(lists), pageFile(lists.pages[lists.site.homePageId]));
+  const listFiles = generateProject(lists);
+  listsCss = ['tokens', 'theme', 'components', 'site'].map((n) => listFiles.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
+  listsBody = await renderRoute(listFiles, pageFile(lists.pages[lists.site.homePageId]));
 }, 60_000);
 
 describe('a theme section’s entrance, prerendered (#1790)', () => {
@@ -254,12 +257,12 @@ describe.each(ENGINES)('entrances in %s', { timeout: 20_000 }, (name, engine) =>
   });
 
   /** The page with the observer started as the generated layout starts it, or without it (`script: false`). */
-  async function open(options: BrowserContextOptions & { instrument?: boolean; before?: string; extraCss?: string; script?: boolean; html?: string } = {}): Promise<{ page: Page; close: () => Promise<void> }> {
-    const { instrument, before = '', extraCss = '', script: run = true, html = body, ...contextOptions } = options;
+  async function open(options: BrowserContextOptions & { instrument?: boolean; before?: string; extraCss?: string; script?: boolean; html?: string; styles?: string } = {}): Promise<{ page: Page; close: () => Promise<void> }> {
+    const { instrument, before = '', extraCss = '', script: run = true, html = body, styles = css, ...contextOptions } = options;
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...contextOptions });
     const page = await context.newPage();
     const script = run ? `<script type="module">${before}\n${appearJs(instrument)}\nwindow.__stop = observeAppear();\nwindow.__ready = true;</script>` : '';
-    await page.setContent(`<!doctype html><html><head><meta charset="utf-8"><style>${css}\n${extraCss}</style></head><body><main id="main">${html}</main>${script}</body></html>`, { waitUntil: 'domcontentloaded' });
+    await page.setContent(`<!doctype html><html><head><meta charset="utf-8"><style>${styles}\n${extraCss}</style></head><body><main id="main">${html}</main>${script}</body></html>`, { waitUntil: 'domcontentloaded' });
     if (run) await page.waitForFunction('window.__ready === true');
     return { page, close: () => context.close() };
   }
@@ -331,6 +334,7 @@ describe.each(ENGINES)('entrances in %s', { timeout: 20_000 }, (name, engine) =>
     // Two lists in one section and two placements of one design, all below the screen, then all in view at once.
     const { page, close } = await open({
       html: `<div style="height: 1600px"></div>${listsBody}`,
+      styles: listsCss,
       viewport: { width: 1280, height: 1400 },
       extraCss: '[data-appear-state="running"] { animation-duration: 20s !important; }'
     });
@@ -344,6 +348,44 @@ describe.each(ENGINES)('entrances in %s', { timeout: 20_000 }, (name, engine) =>
       const lists = await page.evaluate<Array<Array<[string | null, string | null]>>>(STEPS);
       // Each list's first item starts at once, and the rest follow it, whatever the other lists do.
       expect(lists.map((l) => l.map(([, step]) => step))).toEqual(lists.map(() => [null, '1', '2']));
+    } finally {
+      await close();
+    }
+  });
+
+  it('ranks items by their own list within one callback, and afresh in each callback (#3488)', async () => {
+    // The observer is driven by hand, so which items enter together is certain. Each key is its list, a space, then its item.
+    const keys = [
+      ['a1', 's1.cards one'],
+      ['a2', 's1.cards two'],
+      // The second placement of the same design, with the same items in the other order.
+      ['b1', 's2.cards two'],
+      ['b2', 's2.cards one'],
+      // An item of two elements, and an item whose ID holds a space.
+      ['c1', 's3.tags red'],
+      ['c2', 's3.tags red'],
+      ['c3', 's3.tags blue sky'],
+      ['c4', 's3.tags green'],
+      // Later items that enter together start with the last of them.
+      ...[1, 2, 3, 4, 5, 6].map((n) => [`d${n}`, `s4.rows ${n}`]),
+      // A key with no item is a list of its own.
+      ['e1', 's5'],
+      ['f1', 's6.later one'],
+      ['f2', 's6.later two']
+    ];
+    const html = `<div style="height: 2000px"></div>${keys.map(([id, key]) => `<div id="${id}" data-appear="fade" data-appear-stagger="${key}">${id}</div>`).join('')}`;
+    const fake = `window.__io = []; window.IntersectionObserver = class { constructor(cb) { this.cb = cb; window.__io.push(this); } observe() {} unobserve() {} disconnect() {} };`;
+    const { page, close } = await open({ html, styles: '', before: fake });
+    try {
+      const enter = (ids: string[]) => page.evaluate(`window.__io[0].cb(${JSON.stringify(ids)}.map((id) => ({ isIntersecting: true, target: document.getElementById(id) })))`);
+      const steps = (ids: string[]) => page.evaluate<Array<string | null>>(`${JSON.stringify(ids)}.map((id) => document.getElementById(id).getAttribute('data-appear-step'))`);
+      const together = keys.map(([id]) => id).filter((id) => !id.startsWith('f'));
+      await enter(together);
+      expect(await steps(together)).toEqual([null, '1', null, '1', null, null, '1', '2', null, '1', '2', '3', '4', '4', null]);
+      // Items of one list that enter in separate callbacks each start at once.
+      await enter(['f1']);
+      await enter(['f2']);
+      expect(await steps(['f1', 'f2'])).toEqual([null, null]);
     } finally {
       await close();
     }

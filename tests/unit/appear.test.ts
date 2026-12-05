@@ -444,7 +444,7 @@ describe('entrances in the generated site', () => {
     const marked = [...files].filter(([path, source]) => path.endsWith('.svelte') && source.includes('data-appear-stagger={`'));
     expect(marked.length).toBeGreaterThan(0);
     for (const [path, source] of marked) {
-      expect(source, path).toContain('data-appear-stagger={`loop ${item.id}`}');
+      expect(source, path).toContain('data-appear-stagger={`.loop ${item.id}`}');
       expect(source, path).not.toContain('uid');
     }
     compiles(files);
