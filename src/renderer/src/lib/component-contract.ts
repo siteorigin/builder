@@ -3,7 +3,7 @@
  * properties, and the design's fields bound to them), which inner elements each placement may style (its parts), and
  * the looks a placement chooses between (its variants). Every helper plans operations; the engine checks them.
  */
-import type { ComponentDefinition, GraphNode, PartDef, ProjectState, PropSchema, ScalarPropSchema, StyleValue, TokenGroup, VariantAxis } from '@shared/types';
+import type { ComponentDefinition, GraphNode, PartDef, ProjectState, PropSchema, ScalarPropSchema, StyleValue, TableProp, TokenGroup, VariantAxis } from '@shared/types';
 import { isBinding } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { acceptedTypes, bindingProblem, bindingSites, isProtoKey, styleBindingSites, type BindField } from '@engine/schema';
@@ -132,6 +132,48 @@ export function bindNewProperty(state: ProjectState, def: ComponentDefinition, n
     operations: [
       { type: 'component.setPropSchema', definitionId: def.id, prop, schema: newPropSchema(node, field, value, text) },
       { type: 'node.setBinding', owner: owner(def), nodeId: node.id, field, binding: { $prop: prop } }
+    ]
+  };
+}
+
+/**
+ * The table property of a component placed in the design that can become one of the design's own (#3455): a whole
+ * table the placement holds itself, in a managed design. Null otherwise.
+ */
+export function exposableTable(state: ProjectState, def: ComponentDefinition, node: GraphNode, prop: string): TableProp | null {
+  if (def.kind !== 'managed' || !def.tree || node.kind !== 'instance') return null;
+  const placed = state.components[node.definitionId];
+  const schema = placed && Object.hasOwn(placed.properties, prop) ? placed.properties[prop] : undefined;
+  return schema?.type === 'table' && !isBinding(node.props[prop]) ? schema : null;
+}
+
+/** What a new property for a placed component's table is called at first: the placement's name, or the table's. */
+export function suggestedTableLabel(def: ComponentDefinition, node: GraphNode, schema: TableProp): string {
+  const base = node.name?.trim() || schema.label;
+  const labels = new Set(Object.values(def.properties).map((p) => p.label.trim().toLowerCase()));
+  if (!labels.has(base.toLowerCase())) return base;
+  for (let n = 2; ; n++) if (!labels.has(`${base} ${n}`.toLowerCase())) return `${base} ${n}`;
+}
+
+/**
+ * Make the table a component placed in the design holds a property of the design each placement fills in (#3455):
+ * a new table property starting from what the placement shows now, then the placement bound to it, in one change (one
+ * Undo). It is shown to visitors in full when the placed component's table is, and is sample content only while the
+ * placement still shows the placed component's own default. Null when the table cannot be exposed (exposableTable),
+ * or the design has no room for another property.
+ */
+export function exposeTableProperty(state: ProjectState, def: ComponentDefinition, node: GraphNode, prop: string, label: string): { prop: string; operations: EditOperation[] } | null {
+  const schema = exposableTable(state, def, node, prop);
+  if (!schema || node.kind !== 'instance' || Object.keys(def.properties).length >= MAX_PROPERTIES) return null;
+  const text = label.trim() || suggestedTableLabel(def, node, schema);
+  const name = freeName(toCodeName(text) ?? 'table', takenPropNames(state, def), validPropName);
+  const own = node.props[prop];
+  const value = structuredClone(own === undefined ? schema.default : own);
+  return {
+    prop: name,
+    operations: [
+      { type: 'component.setPropSchema', definitionId: def.id, prop: name, schema: { type: 'table', label: text, default: value, ...(schema.published ? { published: true } : {}), ...(own === undefined && schema.sampleDefault ? { sampleDefault: true } : {}) } },
+      { type: 'node.setBinding', owner: owner(def), nodeId: node.id, field: 'prop', prop, binding: { $prop: name } }
     ]
   };
 }

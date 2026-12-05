@@ -49,6 +49,9 @@ import {
   bindExistingOp,
   bindNewProperty,
   canExposePart,
+  exposableTable,
+  exposeTableProperty,
+  suggestedTableLabel,
   canRequire,
   isRequired,
   placementsMissing,
@@ -217,6 +220,71 @@ export function BindingControl({ def, node, content }: { def: ComponentDefinitio
         </button>
       </div>
       {chooser}
+    </div>
+  );
+}
+
+/**
+ * Under the table a component placed in the design holds (Foundation's Table block, #3455): make it a table property
+ * of the design each placement fills in, starting from the table shown now. Afterwards the table field edits that
+ * property's default.
+ */
+export function TableExposeControl({ def, node, prop }: { def: ComponentDefinition; node: GraphNode; prop: string }) {
+  const [open, setOpen] = useState(false);
+  const [label, setLabel] = useState('');
+  const id = useId();
+  const state = useStore((s) => s.snapshot?.state);
+  const readOnly = useStore((s) => !!s.snapshot?.readOnly);
+  const schema = state ? exposableTable(state, def, node, prop) : null;
+  if (!state || readOnly || !schema) return null;
+  const full = Object.keys(def.properties).length >= MAX_PROPERTIES;
+  const what = `${nodeName(node)} ${schema.label.toLowerCase()}`;
+  const create = async () => {
+    const now = current(def.id, node.id);
+    // Planned only while the placement still holds the table itself, as the form said.
+    if (!now?.node) return;
+    const plan = exposeTableProperty(now.snap.state, now.def, now.node, prop, label);
+    if (!plan) return;
+    if (await apply(plan.operations, `Fill in ${what} on each placement`, now.snap)) setOpen(false);
+  };
+  if (!open)
+    return (
+      <div className="contract-bind" data-contract="table" data-expose-table={prop}>
+        <button
+          className="insp-mini"
+          onClick={() => {
+            setLabel(suggestedTableLabel(def, node, schema));
+            setOpen(true);
+          }}
+        >
+          <Plus aria-hidden="true" /> Expose as property…
+        </button>
+      </div>
+    );
+  return (
+    <div className="contract-box" role="group" aria-labelledby={`${id}-title`} data-contract="table" data-expose-table={prop}>
+      <p className="insp-note" id={`${id}-title`}>
+        <strong>Fill in {what} on each placement.</strong> Every placement starts with the table shown now, and can then change it in its Content.
+      </p>
+      {full ? (
+        <p className="insp-note muted">
+          {def.name} has {MAX_PROPERTIES} properties, the most it can have. Remove one first.
+        </p>
+      ) : (
+        <Field label="Property name">
+          <input className="input" value={label} maxLength={PROPERTY_MAX} onChange={(e) => setLabel(e.target.value)} onKeyDown={keys({ enter: () => void create(), escape: () => setOpen(false) })} autoFocus />
+        </Field>
+      )}
+      <div className="contract-actions">
+        {!full && (
+          <button className="btn btn-sm btn-primary" onClick={() => void create()}>
+            Add property
+          </button>
+        )}
+        <button className="btn btn-sm" onClick={() => setOpen(false)}>
+          Cancel
+        </button>
+      </div>
     </div>
   );
 }
