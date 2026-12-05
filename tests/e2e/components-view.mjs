@@ -1,7 +1,9 @@
 // The Components tab in the left rail, against the real app (#3469): in a Business starter it lists the theme's
 // components the site uses and the author's own, each found by search, with how far it reaches; selecting a card
-// selects it there and leaves the page and the editor's mode alone. The command menu opens the tab too, and locking
-// the design (Content mode) while it is open takes it away with Insert, back to Pages.
+// selects it there and leaves the page and the editor's mode alone. Edit with AI on a card of the author's own opens it
+// in Component Studio with the composer focused and its reach on the chip, and the studio's band does the same, keeping
+// what is written (#3471), with no provider call. The command menu opens the tab too, and locking the design (Content
+// mode) while it is open takes it away with Insert, back to Pages.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { MOD, createProject, eventually, launch, scratch, step } from './harness.mjs';
@@ -57,6 +59,33 @@ await mine.click();
 await eventually(async () => assert.equal(await mine.getAttribute('aria-pressed'), 'true', 'the card is selected'));
 assert.deepEqual(await win.evaluate(() => ({ mode: document.querySelector('.editor')?.className })), before, 'the editor stays as it was');
 assert.equal(await win.locator('.mode-band').count(), 0, 'nothing opens for editing');
+
+step('Edit with AI on the card opens the component in Component Studio, the composer focused and its reach on the chip');
+const composer = win.getByRole('textbox', { name: 'Message' });
+const chip = win.locator('.composer .composer-target .scope-chip');
+await mine.hover();
+await panel.getByRole('button', { name: 'Edit Harbour band with AI', exact: true }).click();
+const band = win.getByRole('region', { name: 'Harbour band in Component Studio' });
+await band.waitFor();
+await composer.waitFor();
+await eventually(async () => assert.equal(await composer.evaluate((el) => el === document.activeElement), true, 'the composer has focus'));
+await eventually(async () => assert.match(await chip.getAttribute('aria-label'), /: Harbour band · 1 placement on 1 page$/, 'the chip says how far a change reaches'));
+const mode = win.locator('.composer .composer-mode');
+assert.equal(await mode.getAttribute('aria-label'), 'What your next message does: Edit', 'the chat is in Edit');
+
+step('Edit with AI in the studio’s band, from Ask, goes back to Edit on the whole component, keeping the draft');
+await composer.fill('Make it warmer');
+await mode.click();
+await win.getByRole('menuitemradio', { name: /^Ask/ }).click();
+await eventually(async () => assert.equal(await mode.getAttribute('aria-label'), 'What your next message does: Ask, a read-only question'));
+await band.getByRole('button', { name: 'Edit with AI', exact: true }).click();
+await eventually(async () => assert.equal(await composer.evaluate((el) => el === document.activeElement), true, 'the composer has focus'));
+assert.equal(await composer.inputValue(), 'Make it warmer', 'the draft is kept');
+assert.equal(await mode.getAttribute('aria-label'), 'What your next message does: Edit', 'back in Edit');
+assert.match(await chip.getAttribute('aria-label'), /: Harbour band · 1 placement on 1 page$/, 'about the whole component');
+await composer.fill('');
+await band.getByRole('button', { name: 'Done editing', exact: true }).click();
+await eventually(async () => assert.equal(await win.locator('.mode-band').count(), 0, 'the studio is closed'));
 
 step('the command menu shows the Components panel');
 await rail('Pages').click();
