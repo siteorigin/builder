@@ -941,7 +941,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'layers',
     intent: 'Copy a section to another page',
     start: 'Business site Home, Gallery selected',
-    routes: ['key:c', 'key:v', 'item:CopyPaste:Copy', 'item:CopyPaste:Paste', 'command:copy', 'command:paste', 'canvas:Paste'],
+    routes: ['key:c', 'key:v', 'item:CopyPaste:Copy', 'item:CopyPaste:<data>', 'command:copy', 'command:paste', 'canvas:Paste'],
     outcome: 'Gallery copied on Home is pasted on Contact after the section named; Cmd/Ctrl+V works the moment a page switcher has picked the page; Paste is unavailable until something is copied; a text field keeps its own paste; an empty page offers Paste in place of its first section',
     scenario: 'Business starter · none',
     proof: [
@@ -1481,6 +1481,21 @@ export const INTERACTIONS: Interaction[] = [
     proof: [
       { test: 'tests/e2e/component-library.mjs', kind: 'e2e', step: 'Duplicate copies a component under a new name, leaves every placement on it, and one Undo takes it back (#746)' },
       { test: 'tests/unit/duplicate-component.test.ts', kind: 'unit' }
+    ]
+  },
+  {
+    id: 'components.copy-paste',
+    area: 'components',
+    intent: 'Copy a component itself and paste a fresh placement of it on another page',
+    start: 'Business site with a project component, Insert › Your components or the Inspector of a placed one',
+    routes: ['item:Insert:Copy component', 'inspector:Component › Copy component', 'key:v', 'item:CopyPaste:<data>'],
+    outcome: 'Paste adds one placement of the same definition where Insert would put it, the menus name it ("Paste Services grid"), the definition count stays the same, a theme component pastes as the installed original, and one Undo takes it back',
+    scenario: 'Business starter · none',
+    proof: [
+      { test: 'tests/e2e/copy-paste.mjs', kind: 'e2e', step: 'Copy component in Insert’s Manage menu, then ⌘V on another page' },
+      { test: 'tests/e2e/copy-paste.mjs', kind: 'e2e', step: 'Copy component in the Inspector pastes a theme component as the installed original' },
+      { test: 'tests/unit/component-clipboard.test.ts', kind: 'unit' },
+      { test: 'tests/unit/app-clipboard.test.ts', kind: 'unit' }
     ]
   },
   {

@@ -63,7 +63,7 @@ import { DuplicateProjectModal, NewProjectModal, TrustProjectModal } from './com
 import { REDESIGN_EVENT } from './lib/redesign';
 import { askAiAbout, deleteLayers, duplicateLayers, leaveLayout, leaveStudioToEdit, moveLayers, openComponentStudio, planLayers, setMode, setStudioView, ungroupLayers, wrapLayers } from './lib/actions';
 import { StudioControls } from './panels/StudioControls';
-import { copySelection, pasteCopy } from './lib/clipboard';
+import { copySelection, pasteCopy, restoreHeldCopy } from './lib/clipboard';
 import { clipKeyIsEditors, deleteKeyIsEditors } from './lib/clip-keys';
 import { focusedSurface } from './lib/history';
 import { visitorStepKey } from '@shared/preview-keys';
@@ -553,6 +553,8 @@ export function Editor() {
   const contentHeld = useStore((s) => !!s.snapshot?.readOnly || !!s.snapshot?.aiBusy);
   const leftTabs = offeredTabs(remoteShell ? remoteLeft : null, contentOn);
   const rightTabs = remoteShell ? RIGHT_TABS.filter((t) => remoteTabs.has(t)) : contentOn ? RIGHT_TABS.filter((t) => t !== 'styles') : RIGHT_TABS;
+  // A component copied before the editor last loaded is still the app's to paste (#3467).
+  useEffect(() => restoreHeldCopy(), []);
   // A view or dialog of the host's alone, asked for some other way (a command, a shortcut), gives way at once.
   useEffect(() => {
     if (!remoteShell) return;

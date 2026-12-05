@@ -680,6 +680,19 @@ export interface DuplicateProjectOptions {
  * already there, which another name or folder answers), beside the folder (one that cannot be used, which only
  * another folder answers), or for the whole form.
  */
+/**
+ * The copy the app holds for the editor's Paste (#3467; main/app-clipboard.ts): the latest Copy, of either kind. Each
+ * names the project it was copied in by its folder and its manifest's projectId, together: reopening the project keeps
+ * both, Duplicate gives the copy a new projectId, and a copy of the folder made outside the app has another folder.
+ * `element`: sections or elements copied from a page; the project that took them holds their content, for that
+ * opening only. `component`: a component's design, by its definition ID, pasted as a fresh placement of that same
+ * definition; `theme` is set for one installed from a theme, unchanged (owner 'theme'), with where it came from.
+ */
+export type HeldCopy =
+  | { kind: 'element'; dir: string; projectId: string }
+  | { kind: 'component'; dir: string; projectId: string; definitionId: string; label: string; theme?: { packId: string; componentId: string } };
+export type ComponentCopy = Extract<HeldCopy, { kind: 'component' }>;
+
 export type DuplicateProjectResult = { ok: true; dir: string; name: string } | { ok: false; field: 'name' | 'location' | 'form'; message: string };
 
 /**
@@ -2295,6 +2308,8 @@ export interface BuilderApi {
   zoomFactor(): number;
   app: {
     info(): Promise<{ version: string; platform: string; dev: boolean }>;
+    /** What the app's clipboard holds for the editor's Paste (#3467): the latest Copy, made in any project. */
+    heldCopy(): Promise<HeldCopy | null>;
     /** The theme packs loaded at startup. The editor registers them before it first renders. */
     catalogue(): Promise<PackCatalogue>;
     /** A pack's preview image as a data URL, or null when it has none. */
@@ -2444,6 +2459,12 @@ export interface BuilderApi {
      * there only, and refused once another project (or another opening of it) is open.
      */
     copy(pageId: string, nodeId: string | string[], expectedRevision: number, opening: string): Promise<{ ok: boolean; clipboardId?: string; message?: string }>;
+    /**
+     * Copy the component `definitionId` itself (its design, not one placement's content) onto the app's clipboard, in
+     * place of whatever was copied before (#3467). `opening` as for copy. Refused, leaving the clipboard as it was, once
+     * that project is no longer open or the component is not in it.
+     */
+    copyComponent(definitionId: string, opening: string): Promise<{ ok: true; copy: ComponentCopy } | { ok: false; message: string }>;
     /**
      * Undo the latest History step. A live-session guest's step is taken back only with `confirmed`: the opening it
      * was confirmed in, and that step's id and revision as History showed it (#2192). Without it, or once History has

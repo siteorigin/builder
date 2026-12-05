@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Ban, Search, Code, CornerDownRight, Check, Plus, SearchX, X, ChevronsDown, Ellipsis, Pencil, Trash2, FileText, PanelTop, PanelBottom, Component, SwatchBook, Undo2, ChevronDown, FileCode2, Download, Upload, LayoutTemplate, SquareDashed, Library, BookmarkPlus, Copy, RefreshCw } from 'lucide-react';
+import { Ban, Search, Code, CornerDownRight, Check, Plus, SearchX, X, ChevronsDown, Ellipsis, Pencil, Trash2, FileText, PanelTop, PanelBottom, Component, SwatchBook, Undo2, ChevronDown, FileCode2, Download, Upload, LayoutTemplate, SquareDashed, Library, BookmarkPlus, Copy, RefreshCw, ClipboardCopy } from 'lucide-react';
 import { LucideIcon } from '../components/InsertIcon';
 import type { ComponentDefinition, GraphNode, OwnerRef, ProjectState } from '@shared/types';
 import type { ComponentPreviewSpec } from '@shared/component-preview';
@@ -11,6 +11,8 @@ import { catalogueComponent, catalogueEntries, CATEGORY_LABELS, getTheme } from 
 import { api, commitOps, getState, setState, toast, undoAction, useStore } from '../store';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '../lib/bridge';
 import { perfMark, perfOn, picturesOf } from '../lib/perf';
+import { copyComponent } from '../lib/clipboard';
+import { isRemoteShell } from '../lib/remote-session';
 import { insert, insertionPoint, insertPattern, insertPlan, openComponentStudio, openLayout, selectPage, type InsertSpec, type Where } from '../lib/actions';
 import { patternsOffered } from '../lib/theme-content';
 import { canDuplicate } from '../lib/duplicate-component';
@@ -1778,6 +1780,8 @@ export function InsertPanel() {
       ...(source ? [{ heading: source }] : []),
       { label: 'Rename', icon: <Pencil />, onSelect: () => setState({ modal: { kind: 'rename-component', definitionId: def.id } }) },
       ...(canDuplicate(def, dev) ? [{ label: 'Duplicate…', icon: <Copy />, onSelect: () => setState({ modal: { kind: 'duplicate-component', definitionId: def.id, workspaceKey: getState().snapshot?.workspaceKey } }) }] : []),
+      // The component itself, for a Paste to add another placement of it where Insert would put one (#3467).
+      ...(isRemoteShell(getState()) ? [] : [{ label: 'Copy component', icon: <ClipboardCopy />, hint: 'Then paste it', onSelect: () => void copyComponent(def.id) }]),
       ...edit,
       { label: 'Save to personal library', icon: <BookmarkPlus />, hint: 'For every project', onSelect: () => void saveToLibrary(def) },
       { label: 'Export component…', icon: <Download />, hint: 'As a file', onSelect: () => void exportComponentFile(def) },

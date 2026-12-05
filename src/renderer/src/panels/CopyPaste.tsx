@@ -2,7 +2,7 @@ import { ClipboardCopy, ClipboardPaste } from 'lucide-react';
 import type { MenuItem } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { api, getState, useStore, type State } from '../store';
-import { pasteFromMenu } from '../lib/clipboard';
+import { copiedHere, pasteFromMenu } from '../lib/clipboard';
 import { shortcutLabel } from '../lib/shortcut-keys';
 
 /** A shortcut as this computer writes it: ⌘C on a Mac, Ctrl+C elsewhere (see shortcutLabel). */
@@ -15,30 +15,30 @@ export interface CopyPasteActions {
   paste: (() => void) | null;
 }
 
-function itemsFor(actions: CopyPasteActions, copied: State['copyNote'], opening: string | undefined, readOnly: boolean, editing: boolean): MenuItem[] {
-  // A copy belongs to the opening of the project it was taken in: a menu opened in another one has nothing to paste.
-  const available = !!copied && copied.opening === opening;
+function itemsFor(actions: CopyPasteActions, here: State['copyNote'], readOnly: boolean, editing: boolean): MenuItem[] {
+  // Content pastes in the opening of the project it was copied in, a component in that project (see copiedHere): a
+  // menu opened anywhere else has nothing to paste. A component says which, as its paste adds another of it (#3467).
+  const label = here?.kind === 'component' ? `Paste ${here.label}` : 'Paste';
   return [
     ...(actions.copy ? [{ label: 'Copy', icon: <ClipboardCopy />, shortcut: platformKeys('⌘C'), onSelect: actions.copy }] : []),
     // Stays in the menu, unavailable, until something is copied (and while the page is only being previewed): the way to
     // paste is then there to be found.
-    ...(actions.paste ? [{ label: 'Paste', icon: <ClipboardPaste />, shortcut: platformKeys('⌘V'), disabled: !available || readOnly || !editing, onSelect: actions.paste }] : [])
+    ...(actions.paste ? [{ label, icon: <ClipboardPaste />, shortcut: platformKeys('⌘V'), disabled: !here || readOnly || !editing, onSelect: actions.paste }] : [])
   ];
 }
 
 /** Copy and Paste for a menu opened now (Canvas, Layers). */
 export function copyPasteItems(actions: CopyPasteActions): MenuItem[] {
   const s = getState();
-  return itemsFor(actions, s.copyNote, s.snapshot?.workspaceKey, !!s.snapshot?.readOnly, s.mode === 'edit');
+  return itemsFor(actions, copiedHere(s), !!s.snapshot?.readOnly, s.mode === 'edit');
 }
 
 /** The same items for the Inspector's actions menu, kept current as a copy is taken. */
 export function useCopyPasteItems(actions: CopyPasteActions): MenuItem[] {
-  const copied = useStore((s) => s.copyNote);
-  const opening = useStore((s) => s.snapshot?.workspaceKey);
+  const here = useStore((s) => copiedHere(s));
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
   const editing = useStore((s) => s.mode === 'edit');
-  return itemsFor(actions, copied, opening, readOnly, editing);
+  return itemsFor(actions, here, readOnly, editing);
 }
 
 /**
@@ -46,10 +46,9 @@ export function useCopyPasteItems(actions: CopyPasteActions): MenuItem[] {
  * Nothing is drawn until something is copied here.
  */
 export function PasteHere({ className, follow = false }: { className?: string; follow?: boolean }) {
-  const copied = useStore((s) => s.copyNote);
-  const opening = useStore((s) => s.snapshot?.workspaceKey);
+  const copied = useStore((s) => copiedHere(s));
   const available = useStore((s) => s.mode === 'edit' && !s.snapshot?.readOnly);
-  if (!copied || copied.opening !== opening || !available) return null;
+  if (!copied || !available) return null;
   return (
     <Tooltip shortcut="paste">
       <button className={className} onClick={() => pasteFromMenu(follow)}>
