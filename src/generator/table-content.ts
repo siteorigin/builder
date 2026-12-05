@@ -152,59 +152,6 @@ function editAddress(state: ProjectState, owner: OwnerRef, tree: NodeTree, n: Gr
   return at;
 }
 
-/**
- * Whether a walk leaves a node out, with everything inside it (slots included), because a code component's
- * placement hides its root at every size.
- */
-export function codeRootHidden(state: ProjectState, n: GraphNode): boolean {
-  const placed = n.kind === 'instance' && Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
-  return n.kind === 'instance' && placed?.kind === 'code' && codePartsHidden(placed, n, ['root']);
-}
-
-/** One render of a marked table in one tree: the drawing component's node within it, by the placements entered. */
-export const tableSiteKey = (n: GraphNode, scope: Scope, inDef: boolean, prop: string) => JSON.stringify([inDef ? (scope.instances ?? []) : [], n.id, prop]);
-
-/** A marked table a walk of one tree reaches (shownTablesInEveryState). */
-export interface ReachedTable {
-  /** The tree's node that shows it (walkRendered's reportId). */
-  layer: string;
-  key: string;
-  def: ComponentDefinition;
-  prop: string;
-  value: unknown;
-  n: GraphNode & { kind: 'instance' };
-  scope: Scope;
-  inDef: boolean;
-}
-
-/** Whether any code component of the project shows a table in full. */
-const anyPublishedTable = (state: ProjectState) => Object.values(state.components).some((d) => d?.kind === 'code' && Object.keys(d.properties ?? {}).some((k) => publishesTable(d, k)));
-
-/**
- * Each marked table one tree shows in any UI state a visitor can reach, once per render site, in the tree's order:
- * for an export that walks what the page ships (`kept`), the tables only a change of state shows (a code table behind
- * a closed disclosure that is not kept in the page), which the projection counts as seen. `prune` is the export's own.
- */
-export function shownTablesInEveryState(state: ProjectState, tree: NodeTree, prune: (n: GraphNode, scope: Scope, reportId: string, def: ComponentDefinition | undefined) => boolean): ReachedTable[] {
-  if (!anyPublishedTable(state)) return [];
-  const out: ReachedTable[] = [];
-  const seen = new Set<string>();
-  walkRendered(state, tree, {
-    everyState: true,
-    prune: (n, scope, reportId, def) => prune(n, scope, reportId, def) || codeRootHidden(state, n),
-    code: (def, props, reportId, _placement, n, scope, inDef) => {
-      for (const prop of Object.keys(def.properties)) {
-        if (!publishesTable(def, prop)) continue;
-        const key = tableSiteKey(n, scope, inDef, prop);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        out.push({ layer: reportId, key, def, prop, value: props[prop], n, scope, inDef });
-      }
-    }
-  });
-  return out;
-}
-
 const addressKey = (a: Pick<TableOccurrence, 'owner' | 'nodeId' | 'prop'>) => JSON.stringify([a.owner.kind, a.owner.id, a.nodeId, a.prop]);
 const siteKey = (s: TableRenderSite) => JSON.stringify([s.at.owner.kind, s.at.owner.id, s.at.instancePath, s.at.nodeId, s.definitionId, s.prop]);
 
@@ -226,7 +173,8 @@ function collect(state: ProjectState, owner: OwnerRef, stored: NodeTree, place: 
       // component's placement, by its styles for its root (and so is what its slots show).
       if (hiddenInTree(tree, reportId, parents)) return true;
       if (def?.tree && def.tree.nodes[n.id] === n && hiddenInDesignEverywhere(def, n.id, scope)) return true;
-      return codeRootHidden(state, n);
+      const placed = n.kind === 'instance' && Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
+      return n.kind === 'instance' && placed?.kind === 'code' && codePartsHidden(placed, n, ['root']);
     },
     code: (def, props, _reportId, _placement, n, scope, inDef) => {
       for (const key of Object.keys(def.properties)) {

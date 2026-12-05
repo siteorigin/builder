@@ -8,9 +8,8 @@
  * component's parts its design or placement hides); and the panels a component keeps in the page while its state hides
  * them (a tab not chosen yet) kept, since the page ships their words. Code components are read only where the site
  * knows what they show: Foundation's sections, exactly as the app ships them, through the designs that stand for their
- * markup (shipped-outlines.ts), and its table, plan comparison, forms and video here; and every table a component
- * shows in full (#3443), as the table projection counts them (table-content.ts), a table only a change of UI state
- * shows included. Any other code's output is unknown, so nothing else of it is written.
+ * markup (shipped-outlines.ts), and its table, plan comparison, forms and video here. Any other code's output is
+ * unknown, so nothing of it is written.
  *
  * Nothing about a document agents are not told of reaches the Markdown of another: the rows of news and post lists
  * and the cards of page lists that lead to one are left out where the list is filled, before any design hands them
@@ -32,7 +31,7 @@ import { isFormContract } from '@shared/form-contract';
 import { selectedVariants } from '@shared/variants';
 import { rendersAsShipped } from '@engine/shipped-copy';
 import { itemHeadingTag, shippedOutline } from './shipped-outlines';
-import { codeRootHidden, publishesTable, shownTablesInEveryState, tableSiteKey, type ReachedTable } from './table-content';
+import { publishesTable } from './table-content';
 import { mapDirectionsUrl, readMap } from '@shared/map';
 import { visitorTextFor } from '@shared/visitor-text';
 import { pageLanguage } from '@shared/languages';
@@ -348,16 +347,8 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
     paragraphs(text).forEach((lines, i) => add(i === 0 ? linked(brokenLines(lines), cardLink()) : brokenLines(lines)));
   };
 
-  /**
-   * What is hidden at every size: the page's own layers, a component's parts its design, options or placement hide,
-   * and a code component its placement hides whole, with what its slots show.
-   */
-  const pruned = (n: GraphNode, scope: Scope, reportId: string, def: ComponentDefinition | undefined) => hidden.has(reportId) || (!!def?.tree && def.tree.nodes[n.id] === n && hiddenInDesignEverywhere(def, n.id, scope)) || codeRootHidden(state, n);
-  // Each marked table written where the page shows it, by its render site (tableSiteKey); and those only a change of
-  // UI state shows (not kept in the page), seen by visitors too, written after the rest of the page's layer they are in.
-  const written = new Set<string>();
-  const stateOnly = new Map<string, ReachedTable[]>();
-  for (const t of shownTablesInEveryState(state, page, pruned)) stateOnly.set(t.layer, [...(stateOnly.get(t.layer) ?? []), t]);
+  /** What is hidden at every size: the page's own layers, and a component's parts its design, options or placement hide. */
+  const pruned = (n: GraphNode, scope: Scope, reportId: string, def: ComponentDefinition | undefined) => hidden.has(reportId) || (!!def?.tree && def.tree.nodes[n.id] === n && hiddenInDesignEverywhere(def, n.id, scope));
 
   let broken: Set<string> | undefined;
   /** Whether the website renders an element as a card: one with a destination, and nothing interactive inside it. */
@@ -518,17 +509,12 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
   };
 
   /** What the theme's own code components show: their words around the table, form, video or recording, and a table's cells. */
-  const code = (def: ComponentDefinition, props: Record<string, unknown>, n: InstanceNode, scope: Scope, inDef: boolean) => {
-    const which = shippedCode(state, def);
-    // Every table a component shows in full (#3443), whatever draws it: the theme's Data table is written below with
-    // its heading and caption.
-    for (const key of Object.keys(def.properties)) {
-      if (!publishesTable(def, key)) continue;
-      written.add(tableSiteKey(n, scope, inDef, key));
-      if (which !== 'data.table') add(tableMarkdown(ctx, props[key]));
-    }
+  const code = (def: ComponentDefinition, props: Record<string, unknown>, n: InstanceNode, scope: Scope) => {
+    // Hidden whole by its placement inside a design (a page's own placements are left out before they are walked).
+    if (codePartsHidden(def, n, ['root'])) return;
     if (def.componentId === 'pricing.compare' && rendersAsShipped(def)) return compare(def, props, n, scope);
     if (isMenuSection(def)) return menu(def, props, n);
+    const which = shippedCode(state, def);
     // The compact video's only words are its caption.
     if (which === 'block.video') return void addPlain(props.caption);
     // A map's place: its address and a link to directions, which work without the map. An embed's content is
@@ -548,6 +534,11 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
       if (!codePartsHidden(def, n, ['root', 'heading'])) addPlain(props.heading, (rendersAsShipped(def) && TAG_LEVEL[String(props.headingLevel)]) || 2);
       if (!codePartsHidden(def, n, ['root', 'lead'])) addPlain(props.lead);
       return;
+    }
+    // Every table a component shows in full (#3443), whatever draws it: the theme's Data table is written below with
+    // its heading and caption.
+    if (which !== 'data.table') {
+      for (const key of Object.keys(def.properties)) if (publishesTable(def, key)) add(tableMarkdown(ctx, props[key]));
     }
     const audio = which === 'media.audio' || which === 'block.audio';
     if (which !== 'data.table' && !isFormContract(which) && which !== 'media.video' && which !== 'media.map' && which !== 'media.embed' && !audio) return;
@@ -605,14 +596,7 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
       // A button that changes the component's state (a tab, a toggle) or goes nowhere says nothing of the page's content.
       addLink(typeof label === 'string' || typeof label === 'number' ? inline(String(label)) : '', evaluate(n.link, scope) as LinkValue | undefined);
     },
-    code: (def, props, _reportId, _placement, n, scope, inDef) => code(def, props, n, scope, inDef),
-    leave: (n) => {
-      for (const t of stateOnly.get(n.id) ?? []) {
-        if (written.has(t.key)) continue;
-        written.add(t.key);
-        add(tableMarkdown(ctx, t.value));
-      }
-    }
+    code: (def, props, _reportId, _placement, n, scope) => code(def, props, n, scope)
   });
   return root.blocks.join('\n\n');
 }

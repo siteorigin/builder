@@ -14,18 +14,18 @@
  * or hidden, by its own settings. Old addresses kept for renamed pages and posts
  * only send visitors on, so they are never results; a page found always links to where it is now.
  */
-import type { Collection, ComponentDefinition, EntryDoc, GraphNode, InstanceNode, LinkValue, NodeTree, PageDoc, ProjectState, ResponsiveStyles, TableValue } from '@shared/types';
+import type { Collection, ComponentDefinition, EntryDoc, InstanceNode, LinkValue, NodeTree, PageDoc, ProjectState, ResponsiveStyles, TableValue } from '@shared/types';
 import { isBinding, isEntryBinding, slotChildren } from '@shared/types';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { cellWords } from '@shared/table-cells';
-import { archiveLayout, codePartsHidden, entryArticle, evaluate, fromRow, placementField, hiddenInDesignEverywhere, renderedContent, shippedCode, walkRendered, type RenderedContent, type Scope } from './checks';
+import { archiveLayout, codePartsHidden, entryArticle, evaluate, fromRow, placementField, hiddenInDesignEverywhere, renderedContent, shippedCode, walkRendered, type RenderedContent } from './checks';
 import { showsBody } from './entry-template';
 import { isMenuSection, menuSection } from './menu-section';
 import { siteEntries } from '@shared/collections';
 import { archiveWords, collectionIndexRoutes } from '@shared/archives';
 import { isDraftPage, publishedState, resolveLink } from './index';
 import { shippedOutline } from './shipped-outlines';
-import { codeRootHidden, publishesTable, shownTablesInEveryState, tableSiteKey } from './table-content';
+import { publishesTable } from './table-content';
 import { rendersAsShipped } from '@engine/shipped-copy';
 import { siteMount } from '@shared/crawler-policy';
 import { publicUrl } from '@shared/public-url';
@@ -173,11 +173,10 @@ function textOf(value: unknown, rich: boolean | undefined): string {
 /**
  * The words of Foundation's sections as the Markdown copies read them (generator/markdown.ts): through the designs
  * that stand for their markup (shipped-outlines.ts), which know the words the canvas cannot type over (a featured
- * card, both prices of a billing switch, a tab's name), the cells of the theme's plan comparison, and every table a
- * component shows in full (#3443), as the table projection (table-content.ts) counts them. Like the Markdown, it reads
- * the panels a page ships while its state hides them (a tab not chosen yet), which visitors reach, and a marked table
- * only a change of state shows; and it leaves out what is hidden at every size: the page's own layers (`hidden`), a
- * section's parts its placement hides, and a code component hidden whole with what its slots show.
+ * card, both prices of a billing switch, a tab's name), and the cells of the theme's table and plan comparison. Like
+ * the Markdown, it reads the panels a page ships while its state hides them (a tab not chosen yet), which visitors
+ * reach, and leaves out what is hidden at every size: the page's own layers (`hidden`), and a section's parts its
+ * placement hides.
  */
 function shownWords(state: ProjectState, tree: NodeTree, hidden: Set<string>, leave: Leave): { order: string[]; outline: (layer: string) => string[]; extra: (layer: string) => string[] } {
   const order: string[] = [];
@@ -197,15 +196,6 @@ function shownWords(state: ProjectState, tree: NodeTree, hidden: Set<string>, le
   // Only the words are dropped: every value stays as the website has it, so conditions and lists read the same.
   const left = (binding: unknown, scope: Parameters<typeof fromRow>[1], layer: string, prop: string | undefined) =>
     (!!leave.rows && fromRow(binding, scope)) || (prop !== undefined && foundOtherwise(entryProp(leave.template, layer, prop)));
-  // Whether a table property's words are left out, as `left` decides for any other value.
-  const tableLeft = (n: InstanceNode, key: string, scope: Scope, reportId: string, inDef: boolean) => {
-    const binding = Object.hasOwn(n.props, key) ? n.props[key] : undefined;
-    return left(binding, scope, reportId, inDef ? placementField(binding, scope)?.prop : key);
-  };
-  // What is hidden at every size: the page's own layers, a design's, and a code component's root with its slots.
-  const prune = (n: GraphNode, scope: Scope, reportId: string, def: ComponentDefinition | undefined) => hidden.has(reportId) || (!!def?.tree && def.tree.nodes[n.id] === n && hiddenInDesignEverywhere(def, n.id, scope)) || codeRootHidden(state, n);
-  // Each marked table read where the page shows it, by its render site (tableSiteKey).
-  const read = new Set<string>();
   walkRendered(state, tree, {
     kept: true,
     // Every layer of the page in its order, for the words of one that shows nothing else.
@@ -215,7 +205,7 @@ function shownWords(state: ProjectState, tree: NodeTree, hidden: Set<string>, le
       if (o) outlines.add(o);
       return o;
     },
-    prune,
+    prune: (n, scope, reportId, def) => hidden.has(reportId) || (!!def?.tree && def.tree.nodes[n.id] === n && hiddenInDesignEverywhere(def, n.id, scope)),
     text: (n, scope, reportId, _inDef, def) => {
       if (def && outlines.has(def) && !left(n.text, scope, reportId, placementField(n.text, scope)?.prop)) add(outlined, reportId, [textOf(evaluate(n.text, scope), n.rich)]);
     },
@@ -226,13 +216,16 @@ function shownWords(state: ProjectState, tree: NodeTree, hidden: Set<string>, le
       if (appearance === 'plain' || appearance === 'link' || resolveLink(evaluate(n.link, scope) as LinkValue | undefined, { state })) add(outlined, reportId, [evaluate(n.label, scope)]);
     },
     code: (def, values, reportId, _placement, n, scope, inDef) => {
+      if (codePartsHidden(def, n, ['root'])) return;
       const shipped = rendersAsShipped(def);
       const dataTable = shipped && shippedCode(state, def) === 'data.table';
       // Every table a component shows in full (#3443), whatever draws it; the theme's Data table is read below.
-      for (const key of Object.keys(def.properties)) {
-        if (!publishesTable(def, key)) continue;
-        read.add(tableSiteKey(n, scope, inDef, key));
-        if (!dataTable && !tableLeft(n, key, scope, reportId, inDef)) add(extras, reportId, tableWords(values[key]));
+      if (!dataTable) {
+        for (const key of Object.keys(def.properties)) {
+          if (!publishesTable(def, key)) continue;
+          const binding = Object.hasOwn(n.props, key) ? n.props[key] : undefined;
+          if (!left(binding, scope, reportId, inDef ? placementField(binding, scope)?.prop : key)) add(extras, reportId, tableWords(values[key]));
+        }
       }
       // The theme's own table and comparison, as the app ships them: any other code's markup decides what it shows.
       if (!shipped) return;
@@ -252,8 +245,6 @@ function shownWords(state: ProjectState, tree: NodeTree, hidden: Set<string>, le
       } else if (dataTable) add(extras, reportId, tableWords(props.table));
     }
   });
-  // A marked table only a change of UI state shows (not kept in the page): seen by visitors, so found too.
-  for (const t of shownTablesInEveryState(state, tree, prune)) if (!read.has(t.key) && !tableLeft(t.n, t.prop, t.scope, t.layer, t.inDef)) add(extras, t.layer, tableWords(t.value));
   return { order, outline: (layer) => outlined.get(layer) ?? [], extra: (layer) => extras.get(layer) ?? [] };
 }
 

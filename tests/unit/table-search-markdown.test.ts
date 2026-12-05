@@ -29,7 +29,7 @@ const TABLE_MD = '| Kiln day | Firing fee |\n| --- | ---: |\n| Stoneware Tuesday
 const run = (s: ProjectState, ...ops: EditOperation[]): ProjectState => applyOperations(s, ops).state;
 const table = (published: boolean, label = 'Table'): PropSchema => ({ type: 'table', label, default: TABLE, ...(published ? { published: true as const } : {}) });
 
-function def(s: ProjectState, id: string, kind: 'code' | 'managed', properties: Record<string, PropSchema>, nodes: GraphNode[] = [], extra: Partial<ComponentDefinition> = {}): ComponentDefinition {
+function def(s: ProjectState, id: string, kind: 'code' | 'managed', properties: Record<string, PropSchema>, nodes: GraphNode[] = []): ComponentDefinition {
   const d: ComponentDefinition = {
     schemaVersion: 1,
     id,
@@ -43,8 +43,7 @@ function def(s: ProjectState, id: string, kind: 'code' | 'managed', properties: 
     tags: [],
     properties,
     parts: kind === 'managed' ? {} : { root: { nodeId: 'root', label: 'Root' } },
-    ...(kind === 'code' ? { source: '<script>\n  let { table } = $props();\n</script>\n\n<table></table>\n' } : { tree: { rootIds: [nodes[0].id], nodes: Object.fromEntries(nodes.map((n) => [n.id, n])) } }),
-    ...extra
+    ...(kind === 'code' ? { source: '<script>\n  let { table } = $props();\n</script>\n\n<table></table>\n' } : { tree: { rootIds: [nodes[0].id], nodes: Object.fromEntries(nodes.map((n) => [n.id, n])) } })
   };
   s.components[id] = d;
   return d;
@@ -128,34 +127,6 @@ describe('tables shown in full in search and the Markdown copies (#3450)', () =>
     (s.pages[s.site.homePageId].nodes.n_root_hidden as InstanceNode).overrides = { root: { desktop: { hidden: true } } };
     expect(searchText(s, '/')).toContain('Stoneware Tuesday');
     expect(markdown(s, '/')).toContain(TABLE_MD);
-  });
-
-  it('reads a table a visitor opens by changing the page’s state, after the words around it', () => {
-    const s = site();
-    const opener: GraphNode = { id: 'p_open', kind: 'link', link: { type: 'none', target: '' }, label: 'Show glazes', appearance: 'primary', stateAction: { state: 'open', op: 'toggle' } };
-    def(s, 'm_panel', 'managed', { intro: { type: 'string', label: 'Intro', default: '' } }, [{ id: 'p_root', kind: 'element', tag: 'div', children: ['p_intro', 'p_open', 'p_table'] }, { id: 'p_intro', kind: 'text', tag: 'p', text: { $prop: 'intro' } }, opener, inst('p_table', 'c_marked', { table: OTHER }, { when: { $state: 'open' } })], {
-      state: { open: { type: 'boolean', label: 'Open', initial: false } }
-    });
-    def(s, 'm_after', 'managed', { words: { type: 'string', label: 'Words', default: '' } }, [{ id: 'a_root', kind: 'text', tag: 'p', text: { $prop: 'words' } }]);
-    fill(s, s.site.homePageId, [inst('n_panel', 'm_panel', { intro: 'Our glaze range.' }), inst('n_after', 'm_after', { words: 'Book a firing.' })]);
-    expect(searchText(s, '/')).toContain('Celadon green');
-    const md = markdown(s, '/')!;
-    expect(count(md, '| Celadon green |')).toBe(1);
-    expect(md.indexOf('Our glaze range.')).toBeLessThan(md.indexOf('| Glaze |'));
-    expect(md.indexOf('| Glaze |')).toBeLessThan(md.indexOf('Book a firing.'));
-  });
-
-  it('leaves out what a design shows in the slot of a code component its placement hides whole', () => {
-    const s = site();
-    const wrap = def(s, 'c_wrap', 'code', {});
-    wrap.slots = { body: { label: 'Body' } };
-    def(s, 'm_outer', 'managed', {}, [{ id: 'o_root', kind: 'element', tag: 'div', children: ['o_wrap'] }, inst('o_wrap', 'c_wrap', {}, { overrides: { root: { base: { hidden: true } } }, slots: { body: ['o_table'] } }), inst('o_table', 'c_marked', { table: OTHER })]);
-    fill(s, s.site.homePageId, [inst('n_outer', 'm_outer')]);
-    expect(searchText(s, '/') ?? '').not.toContain('Celadon green');
-    expect(markdown(s, '/') ?? '').not.toContain('Celadon green');
-    (s.components.m_outer.tree!.nodes.o_wrap as InstanceNode).overrides = {};
-    expect(searchText(s, '/')).toContain('Celadon green');
-    expect(markdown(s, '/')).toContain('| Celadon green |');
   });
 
   it('leaves out a draft page’s table', () => {
