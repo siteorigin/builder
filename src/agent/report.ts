@@ -10,6 +10,7 @@ import { entryFieldLabel } from '@shared/entry-fields';
 import { normalizeCollectionQuery } from '@shared/collection-query';
 import { listEmptyMessage, normalizeConnection } from '@shared/collection-rows';
 import { STYLE_PROPS } from '@shared/styles';
+import { HOVER_PRESET_LABELS } from '@shared/hover-presets';
 import { catalogueComponent, findTheme, getTheme } from '@catalogue/index';
 import { declaredTokens, styleSection } from '@engine/tokens';
 import { displayName, getTree, instancesOf } from '@engine/tree';
@@ -514,6 +515,8 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       }
       case 'node.resetStyles':
         return styleEdit(op, 'styles (reset)');
+      case 'node.setHoverPreset':
+        return styleEdit(op, `${inSentence(HOVER_PRESET_LABELS[op.preset])} hover (${op.on ? 'applied' : 'removed'})`);
       case 'instance.resetProp': {
         const schema = propSchema(op.owner, op.nodeId, op.prop);
         return contentEdit(op, `${inSentence(schema?.label ?? op.prop)} (back to the component's default)`);

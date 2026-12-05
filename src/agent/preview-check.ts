@@ -109,6 +109,7 @@ const LOOK: Record<OperationType, Look> = {
   'node.setLocked': 'none',
   'node.setStyle': 'owner',
   'node.resetStyles': 'owner',
+  'node.setHoverPreset': 'owner',
   'node.setContent': 'owner',
   'node.setBinding': 'owner',
   'node.setStateAction': 'owner',

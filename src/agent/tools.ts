@@ -752,10 +752,10 @@ export const FOCUSED_PAGE_OPERATIONS = new Set<OperationType>(['node.remove', 'n
  */
 export const LAYOUT_OPERATIONS = new Set<OperationType>([...[...PAGE_OPERATIONS].filter((t) => t !== 'page.update' && t !== 'node.copy' && t !== 'component.detachInstance'), 'node.setBinding']);
 /** A small model's layout run: the few that build and bind it one element at a time. */
-export const FOCUSED_LAYOUT_OPERATIONS = new Set<OperationType>(['node.insert', 'node.remove', 'node.move', 'node.setContent', 'node.setBinding', 'node.setStyle', 'instance.setProp']);
+export const FOCUSED_LAYOUT_OPERATIONS = new Set<OperationType>(['node.insert', 'node.remove', 'node.move', 'node.setContent', 'node.setBinding', 'node.setStyle', 'node.setHoverPreset', 'instance.setProp']);
 /** What a layout run reads and asks with, beside its own operations and tools. */
 /** A small model's run about layers selected together (#2064): their content, styles, placements and lists, each named by its ID. */
-const FOCUSED_GROUP_OPERATIONS = new Set<OperationType>(['node.setContent', 'node.setStyle', 'node.rename', 'node.insert', 'node.remove', 'node.move', 'instance.setProp', 'instance.setVariant', 'instance.listInsert', 'instance.listRemove', 'instance.listMove']);
+const FOCUSED_GROUP_OPERATIONS = new Set<OperationType>(['node.setContent', 'node.setStyle', 'node.setHoverPreset', 'node.rename', 'node.insert', 'node.remove', 'node.move', 'instance.setProp', 'instance.setVariant', 'instance.listInsert', 'instance.listRemove', 'instance.listMove']);
 /** What a small model's run about layers selected together reads and asks with, beside its operations. */
 const FOCUSED_GROUP_TOOLS = new Set<ToolName>(['read_project', 'inspect_element', 'read_component', 'search_assets', 'apply_operations', 'request_clarification']);
 const LAYOUT_READS = new Set<ToolName>(['read_project', 'inspect_element', 'search_components', 'read_component', 'search_assets', 'validate_project', 'apply_operations']);
@@ -787,6 +787,7 @@ const COMPONENT_BUILD_OPERATIONS = new Set<OperationType>([
   'node.rename',
   'node.setStyle',
   'node.resetStyles',
+  'node.setHoverPreset',
   'node.setContent',
   'node.setBinding'
 ]);

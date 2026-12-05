@@ -103,6 +103,8 @@ import { batchTagProblem, insertsInline, tagKindProblem } from './semantic-tags'
 import { dropHeaderLinks, dropOwnMenuLinks, dropPageHeaderLinks, pageHeaderMenu, followingSlot, followsPageOrder, keepHeaderOrder, menuBefore } from './header-order';
 import { collectionSourceProblems, instanceSetChoiceSource, instanceSetListSource, loopMembers, loopNode, nodeSetRepeatSource, pruneChoiceSources, showsCollection } from './collection-sources';
 import { takesChoiceSources } from '@shared/form-choice-sources';
+import { HOVER_PRESET_LABELS, hoverPresetProblem, hoverPresetRules, presetRuleHolds } from '@shared/hover-presets';
+import { hoverPresetTarget } from './hover-presets';
 import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenuSlot, instancesOf, isSubItem, shellFor, shellMenu, shellMenuRoom, shellMenus, shellRootOf, itemLinkPairs, settledRoot, subtreeIds, allTrees, type MenuRoom, type ParentInfo } from './tree';
 import { lockableOwner, lockedAt, lockedViews, refuseLocked, refuseLockedDrift } from './locks';
 import { definitionRole } from './insert-role';
@@ -386,6 +388,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return nodeSetStyle(state, op);
     case 'node.resetStyles':
       return nodeResetStyles(state, op);
+    case 'node.setHoverPreset':
+      return nodeSetHoverPreset(state, op);
     case 'node.setContent':
       return nodeSetContent(state, op);
     case 'node.setBinding':
@@ -3366,6 +3370,44 @@ function nodeSetStyle(state: ProjectState, op: Op<'node.setStyle'>): OpResult {
     if (!Object.keys(node.styles).length) delete node.styles;
   }
   return {};
+}
+
+/**
+ * A hover preset (#3492) on or off: its recipe written as ordinary styles through node.setStyle, all or nothing in the
+ * batch, or those of its rules that still hold its values cleared. Every other style stays as it was.
+ */
+function nodeSetHoverPreset(state: ProjectState, op: Op<'node.setHoverPreset'>): OpResult {
+  const scope = op.scope ?? 'base';
+  if (isContainerScope(scope)) fail('A hover preset is written for all sizes or one screen size, not a container width.');
+  const tree = editableTree(state, op.owner);
+  const node = getNode(tree, op.nodeId);
+  if (node.kind !== 'instance' && op.partId !== undefined) fail('partId only applies to component instances.');
+  const at = { owner: op.owner, nodeId: op.nodeId, ...(op.partId !== undefined ? { partId: op.partId } : {}), ...(op.itemId !== undefined ? { itemId: op.itemId } : {}), scope };
+  const rules = hoverPresetRules(op.preset);
+  if (op.on) {
+    const target = hoverPresetTarget(state.components, tree, node, op.partId);
+    if (!target) fail(`This placement has no part "${op.partId ?? 'root'}" to apply ${HOVER_PRESET_LABELS[op.preset]} to.`);
+    const problem = hoverPresetProblem(op.preset, target!);
+    if (problem) fail(problem);
+    for (const r of rules) nodeSetStyle(state, { type: 'node.setStyle', ...at, ...(r.state ? { state: r.state } : {}), property: r.property, value: r.value });
+    return {};
+  }
+  // Only what still holds the preset's values: a rule changed since keeps its new value.
+  const styles = presetStylesOf(state, op, node);
+  const held = rules.filter((r) => presetRuleHolds(styles, scope, r));
+  for (const r of held) nodeSetStyle(state, { type: 'node.setStyle', ...at, ...(r.state ? { state: r.state } : {}), property: r.property, value: null });
+  return {};
+}
+
+/** The styles a hover preset's rules are stored in: one item's own, a placement part's, or the element's. */
+function presetStylesOf(state: ProjectState, op: Op<'node.setHoverPreset'>, node: GraphNode): ResponsiveStyles | undefined {
+  if (op.itemId !== undefined) {
+    const { node: inst, partId, list, itemId } = itemStyleTarget(state, op.owner, node, op.partId, op.itemId);
+    const entry = inst.itemOverrides && Object.hasOwn(inst.itemOverrides, partId) ? inst.itemOverrides[partId] : undefined;
+    return entry?.list === list && entry.items && Object.hasOwn(entry.items, itemId) ? entry.items[itemId] : undefined;
+  }
+  if (node.kind === 'instance') return node.overrides && Object.hasOwn(node.overrides, op.partId ?? 'root') ? node.overrides[op.partId ?? 'root'] : undefined;
+  return 'styles' in node ? node.styles : undefined;
 }
 
 function setStyle(styles: Record<string, Record<string, StyleValue>>, scope: string, prop: string, value: StyleValue | null) {
