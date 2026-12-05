@@ -3529,8 +3529,10 @@ function NestedInputs({ state, def, node, placedDef }: { state: ProjectState; de
   const hidden = contentHiddenProps(state, placedDef, node.props, node.variants);
   const fields = groupFields(contentEntries(placedDef.properties, Object.keys(placedDef.properties).filter((key) => !hidden.includes(key))));
   if (!fields.length) return null;
+  // An input the design passes one of its own properties to is filled in on each placement (a table exposed, #3455).
+  const forwards = Object.keys(placedDef.properties).some((key) => !hidden.includes(key) && forwardedBinding(node.props[key]));
   return (
-    <Section title="Content" id="content" level={LEVEL} scope="Same in every placement">
+    <Section title="Content" id="content" level={LEVEL} scope={forwards ? undefined : 'Same in every placement'}>
       <FieldHome root={`${owner.kind}:${owner.id}:${node.id}`} alive={nodeAlive(owner, node.id)}>
         <FieldGroups
           groups={fields}

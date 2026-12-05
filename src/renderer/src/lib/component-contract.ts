@@ -13,6 +13,7 @@ import { richTextToPlain, toRichText } from '@shared/richtext';
 import { fieldsOf, optionalSchema } from '@shared/required';
 import { PAGE_TEASER_VALUES } from '@shared/page-teasers';
 import { requiredValueProblems } from '@engine/required';
+import { cellWords } from '@shared/table-cells';
 import { axesOf } from '@shared/variants';
 import { toCodeName } from './prop-schema';
 import type { ContentField } from './design-content';
@@ -138,13 +139,28 @@ export function bindNewProperty(state: ProjectState, def: ComponentDefinition, n
 
 /**
  * The table property of a component placed in the design that can become one of the design's own (#3455): a whole
- * table the placement holds itself, in a managed design. Null otherwise.
+ * table the placement holds itself, in a managed design. Null otherwise, and for a required table the placement leaves
+ * empty, which no required property could start from.
  */
 export function exposableTable(state: ProjectState, def: ComponentDefinition, node: GraphNode, prop: string): TableProp | null {
   if (def.kind !== 'managed' || !def.tree || node.kind !== 'instance') return null;
   const placed = state.components[node.definitionId];
   const schema = placed && Object.hasOwn(placed.properties, prop) ? placed.properties[prop] : undefined;
-  return schema?.type === 'table' && !isBinding(node.props[prop]) ? schema : null;
+  if (schema?.type !== 'table' || isBinding(node.props[prop])) return null;
+  if (schema.required && requiredValueProblems(schema, shownTable(node, prop, schema), '').length) return null;
+  return schema;
+}
+
+/** The table a placement shows for one of its table properties: its own, or the placed component's default. */
+const shownTable = (node: GraphNode & { kind: 'instance' }, prop: string, schema: TableProp): unknown => (Object.hasOwn(node.props, prop) ? node.props[prop] : schema.default);
+
+/** A table's column names and cell words, in order, as sample review compares them (engine/sample-content.ts). */
+function tableWords(v: unknown): string {
+  const t = (v && typeof v === 'object' ? v : {}) as { columns?: Array<{ id?: unknown; label?: unknown }>; rows?: Array<{ cells?: Record<string, unknown> }> };
+  const columns = (Array.isArray(t.columns) ? t.columns : []).filter((c) => !!c && typeof c.id === 'string');
+  const rows = (Array.isArray(t.rows) ? t.rows : []).filter((r) => !!r && !!r.cells && typeof r.cells === 'object');
+  const head = columns.map((c) => (typeof c.label === 'string' || typeof c.label === 'number' ? String(c.label) : ''));
+  return JSON.stringify([head, rows.map((r) => columns.map((c) => cellWords(Object.hasOwn(r.cells!, c.id as string) ? r.cells![c.id as string] : undefined)))]);
 }
 
 /** What a new property for a placed component's table is called at first: the placement's name, or the table's. */
@@ -159,8 +175,8 @@ export function suggestedTableLabel(def: ComponentDefinition, node: GraphNode, s
  * Make the table a component placed in the design holds a property of the design each placement fills in (#3455):
  * a new table property starting from what the placement shows now, then the placement bound to it, in one change (one
  * Undo). It is required and shown to visitors in full when the placed component's table is (a required table refuses
- * a property that could be empty), and is sample content only while the
- * placement still shows the placed component's own default. Null when the table cannot be exposed (exposableTable),
+ * a property that could be empty), and is sample content while the placement still shows the placed component's own
+ * sample table, word for word. Null when the table cannot be exposed (exposableTable),
  * or the design has no room for another property.
  */
 export function exposeTableProperty(state: ProjectState, def: ComponentDefinition, node: GraphNode, prop: string, label: string): { prop: string; operations: EditOperation[] } | null {
@@ -168,12 +184,13 @@ export function exposeTableProperty(state: ProjectState, def: ComponentDefinitio
   if (!schema || node.kind !== 'instance' || Object.keys(def.properties).length >= MAX_PROPERTIES) return null;
   const text = label.trim() || suggestedTableLabel(def, node, schema);
   const name = freeName(toCodeName(text) ?? 'table', takenPropNames(state, def), validPropName);
-  const own = node.props[prop];
-  const value = structuredClone(own === undefined ? schema.default : own);
+  const value = structuredClone(shownTable(node, prop, schema));
+  // A new placement holds the block's own table: still its sample rows until the author changes them.
+  const sample = schema.sampleDefault === true && tableWords(value) === tableWords(schema.default);
   return {
     prop: name,
     operations: [
-      { type: 'component.setPropSchema', definitionId: def.id, prop: name, schema: { type: 'table', label: text, default: value, ...(schema.required ? { required: true } : {}), ...(schema.published ? { published: true } : {}), ...(own === undefined && schema.sampleDefault ? { sampleDefault: true } : {}) } },
+      { type: 'component.setPropSchema', definitionId: def.id, prop: name, schema: { type: 'table', label: text, default: value, ...(schema.required ? { required: true } : {}), ...(schema.published ? { published: true } : {}), ...(sample ? { sampleDefault: true } : {}) } },
       { type: 'node.setBinding', owner: owner(def), nodeId: node.id, field: 'prop', prop, binding: { $prop: name } }
     ]
   };

@@ -450,6 +450,7 @@ await eventually(async () => {
 }, 30000);
 const expose = inspector.locator('[data-expose-table="table"]');
 await expose.getByRole('button', { name: /Expose as property/ }).click();
+assert.equal(await expose.getByLabel('Property name').inputValue(), 'Table', 'the form suggests a name');
 await expose.getByLabel('Property name').fill('Rates');
 const exposedFrom = await snapshot();
 await expose.getByRole('button', { name: 'Add property', exact: true }).click();
@@ -463,6 +464,8 @@ assert.deepEqual((await snapshot()).state.pages, exposedFrom.state.pages, 'no pa
 // The same selection now edits the owning property's default.
 const ratesEd = inspector.locator('[data-default-table="rates"] [data-table="rates"]');
 await ratesEd.waitFor();
+assert.equal(await inspector.locator('[data-expose-table="table"]').count(), 0, 'a bound table is not offered again');
+await eventually(async () => assert.equal(await inspector.locator('.section-head', { hasText: /^Content/ }).first().innerText().then((t) => t.includes('Same in every placement')), false, 'Content no longer says it is the same everywhere'), 15000);
 await ratesEd.getByRole('button', { name: 'Consultation · $350', exact: true }).click();
 await ratesEd.getByLabel('Fee', { exact: true }).fill('$400');
 await win.keyboard.press('Enter');
@@ -473,7 +476,14 @@ await win.screenshot({ path: join(SHOTS, 'component-studio-expose-table.png') })
 // Undo takes back the cell, then the exposure, in one step: the placement holds its own table again.
 await win.locator('.canvas').focus();
 await win.keyboard.press(`${MOD}+z`);
-await eventually(async () => assert.equal(cellWordsOf((await cardDef()).properties.rates.default, 0, 1), '$350', 'Undo restores the cell'), 15000);
+await eventually(async () => {
+  const d = await cardDef();
+  assert.deepEqual(d.properties.rates.default, placedTable, 'Undo restores the cell');
+  assert.deepEqual(d.tree.nodes[blockNode].props.table, { $prop: 'rates' }, 'and the placement stays bound');
+}, 15000);
+// The editor shows the restored cell before the next Undo, so that shortcut is never taken while the first settles.
+await ratesEd.getByRole('button', { name: 'Consultation · $350', exact: true }).waitFor();
+await win.locator('.canvas').focus();
 await win.keyboard.press(`${MOD}+z`);
 await eventually(async () => {
   const d = await cardDef();
