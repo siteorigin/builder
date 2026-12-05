@@ -162,7 +162,7 @@ describe.skipIf(!browserInstalled)('a theme component opened from the Components
     await expect.poll(prepared).toEqual([{ key: 'k1', spec: { definitionId: installed.id } }]);
     // The frame is drawn at the editor's width, scaled to the room there is.
     await expect.poll(() => pane().locator('iframe').getAttribute('src')).toBe(`${SITE}/isolated/k1/`);
-    expect(await pane().locator('iframe').evaluate((f) => (f as HTMLIFrameElement).style.width)).toBe('1280px');
+    expect(await pane().locator('iframe').getAttribute('style')).toContain('width: 1280px');
 
     // Another card: the first preview is let go of, and the catalogue's is prepared by its component ID.
     await card(`theme:${catalogue.id}`).click();
@@ -189,7 +189,7 @@ describe.skipIf(!browserInstalled)('a theme component opened from the Components
     await pane().getByRole('button', { name: 'Close the preview' }).click();
     await expect.poll(() => pane().count()).toBe(0);
     await expect.poll(released).toContain(last);
-    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-key'))).toBe(`theme:${catalogue.id}`);
+    await expect.poll(() => page.evaluate<string | null>("document.activeElement?.getAttribute('data-key') ?? null")).toBe(`theme:${catalogue.id}`);
   });
 
   it('says a code component’s editable copy needs Developer mode, and opens the copy’s dialog either way', async () => {

@@ -61,7 +61,7 @@ const done = win.locator('.mode-band-done');
 await done.waitFor();
 await eventually(async () => assert.equal(await mine.getAttribute('aria-pressed'), 'true', 'its card stays chosen beside the studio'));
 assert.equal(await rail('Components').getAttribute('aria-pressed'), 'true', 'the Components tab stays open');
-await eventually(async () => assert.match((await win.locator('.frame-wrap iframe').first().getAttribute('src')) ?? '', /\/isolated\//, 'the canvas shows the component on its own'));
+await eventually(async () => assert.match((await win.locator('.frame-wrap iframe').first().getAttribute('src')) ?? '', /\/__siteorigin\/component\//, 'the canvas shows the component on its own'));
 await done.click();
 await eventually(async () => assert.equal(await win.locator('.mode-band-done').count(), 0, 'the studio is left'));
 await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.closest('.cmp-card')?.querySelector('strong')?.textContent ?? null), 'Harbour band', 'focus is back on its card'));
@@ -79,7 +79,7 @@ assert.equal(await preview.getByRole('heading', { level: 2 }).textContent(), cat
 assert.equal(await preview.locator('.cmp-preview-kind').textContent(), 'Theme component · read-only');
 assert.equal(await preview.locator('.cmp-preview-where').textContent(), 'Not on this site yet');
 // Live: its isolated preview loads at the editor's width, and the page under it is out of reach.
-await eventually(async () => assert.match((await preview.locator('iframe').getAttribute('src')) ?? '', /\/isolated\//, 'its live preview loads'), 30000);
+await eventually(async () => assert.match((await preview.locator('iframe').getAttribute('src')) ?? '', /\/__siteorigin\/component\//, 'its live preview loads'), 30000);
 await eventually(async () => assert.equal(await preview.locator('.cmp-preview-state').count(), 0, 'and shows'), 30000);
 assert.equal(await win.locator('.canvas-scroll').getAttribute('inert'), '', 'the canvas under it is out of reach');
 const homeNodes = async () => {
