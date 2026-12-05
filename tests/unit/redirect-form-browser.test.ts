@@ -116,6 +116,8 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
   it('leaves a redirect’s own form open when the add that made it is answered after it opened', async () => {
     await page.getByRole('button', { name: 'Add redirect' }).click();
     await page.getByRole('textbox', { name: 'Old address' }).fill('/old-services/');
+    // No page is chosen for a new redirect until the author chooses one.
+    await page.getByRole('combobox', { name: 'Page' }).selectOption(ADD.pageId);
     await page.getByRole('button', { name: 'Add redirect' }).click();
     await expect.poll(saves).toBe(1);
     expect(await page.evaluate('window.saves[0].batch.operations')).toEqual([ADD]);
@@ -148,7 +150,7 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     }, state);
     const row = page.locator('[data-from="/old-studio/"]');
     await row.waitFor();
-    expect(await row.locator('.so-redirect-main').innerText()).toMatch(/About \(\/about\/\)\s+Added by you · Permanent \(301\)\s+Draft “Studio rewrite” takes it over once published$/);
+    expect(await row.locator('.so-redirect-main').innerText()).toMatch(/About \/about\/\s+Added by you · Permanent \(301\)\s+Draft “Studio rewrite” takes it over once published$/);
   });
 
   it('says an old address to a term archive only a draft is filed under waits for a published post there (#2784)', async () => {
@@ -203,7 +205,7 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
       w.after = s;
       w.take();
     }, state);
-    expect(await page.locator('[data-from="/latest/"] .so-redirect-meta').first().innerText()).toBe('Added by you · Temporary (302)');
+    expect(await page.locator('[data-from="/latest/"] .so-redirect-meta').first().innerText()).toBe('Added by you Temporary (302)');
     await page.getByRole('button', { name: 'Edit the redirect from /latest/' }).click();
     expect(await page.getByRole('radio', { name: 'Temporary (302)' }).isChecked()).toBe(true);
     await page.getByRole('button', { name: 'Save' }).click();
@@ -214,6 +216,8 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
   it('closes once its own add is answered', async () => {
     await page.getByRole('button', { name: 'Add redirect' }).click();
     await page.getByRole('textbox', { name: 'Old address' }).fill('/old-services/');
+    // No page is chosen for a new redirect until the author chooses one.
+    await page.getByRole('combobox', { name: 'Page' }).selectOption(ADD.pageId);
     await page.getByRole('button', { name: 'Add redirect' }).click();
     await expect.poll(saves).toBe(1);
     await page.evaluate('window.take()');
