@@ -182,41 +182,51 @@ export interface EmptyShopifyChoice {
 
 type ShopChoice = { prop: string; kind: 'product' | 'collection' } | null;
 
-/** A product chosen in a section's `product`, as a card or the product details keep one. */
-const productChosen = (value: (prop: string) => unknown): ShopChoice => (isShopifyBinding(value('product')) ? null : { prop: 'product', kind: 'product' });
-
 /**
- * What each of Foundation's shop sections shows nothing without, by component ID, read from its values: the Product grid
- * a collection (or, set to "Products I choose", one chosen product), and a Product card or Product details a product. Each
- * reads a product or collection from the address only on the storefront's own product and collection pages, which are
- * component templates, never a page or the header and footer. The Collection grid lists the store's collections while
- * none is chosen, so it always shows something. Its schema alone can't say this: a grid's unchosen collection is fine
- * while it shows chosen products.
+ * What each of Foundation's shop sections shows nothing without, by component ID, read from its values with `chosen`
+ * (a binding of the connected store: the runtime drops another store's): the Product grid a collection (or, set to
+ * "Products I choose", one chosen product), and a Product card or Product details a product. The Collection grid lists
+ * the store's collections while none is chosen, so it always shows something. Its schema alone can't say this: a grid's
+ * unchosen collection is fine while it shows chosen products.
  */
-const SHOP_CHOICES: Readonly<Record<string, (value: (prop: string) => unknown) => ShopChoice>> = {
-  'shop.product-grid': (value) => {
-    if (value('source') !== 'manual') return isShopifyBinding(value('collection')) ? null : { prop: 'collection', kind: 'collection' };
+const SHOP_CHOICES: Readonly<Record<string, (value: (prop: string) => unknown, chosen: (v: unknown, kind: 'product' | 'collection') => boolean) => ShopChoice>> = {
+  'shop.product-grid': (value, chosen) => {
+    if (value('source') !== 'manual') return chosen(value('collection'), 'collection') ? null : { prop: 'collection', kind: 'collection' };
     const items = value('products');
-    return Array.isArray(items) && items.some((i) => !!i && typeof i === 'object' && isShopifyBinding((i as Record<string, unknown>).product)) ? null : { prop: 'products', kind: 'product' };
+    return Array.isArray(items) && items.some((i) => !!i && typeof i === 'object' && chosen((i as Record<string, unknown>).product, 'product')) ? null : { prop: 'products', kind: 'product' };
   },
-  'shop.product-card': productChosen,
-  'shop.product-details': productChosen
+  'shop.product-card': (value, chosen) => (chosen(value('product'), 'product') ? null : { prop: 'product', kind: 'product' }),
+  'shop.product-details': (value, chosen) => (chosen(value('product'), 'product') ? null : { prop: 'product', kind: 'product' })
 };
 
-/** The choice a placement of a shop section is waiting for, or null when it has one (or is no shop section). */
-function emptyChoice(state: ProjectState, node: GraphNode | undefined): ShopChoice {
+/**
+ * Whether a page's address names a product or collection, as a section left unchosen there reads it (routeHandle in
+ * generator/commerce): /products/candle/ or /collections/footwear/, at the site's root or under a language's.
+ */
+const routeNames = (route: string, kind: 'product' | 'collection') => new RegExp(`^(?:/[a-z]{2,3}(?:-[a-z0-9]+)?)?/${kind === 'product' ? 'products' : 'collections'}/[^/]+/?$`, 'i').test(route);
+
+/** The choice a placement of a shop section on `owner` is waiting for, or null when it has one (or is no shop section). */
+function emptyChoice(state: ProjectState, owner: OwnerRef, node: GraphNode | undefined): ShopChoice {
   if (node?.kind !== 'instance') return null;
   const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
   const rule = def && Object.hasOwn(SHOP_CHOICES, def.componentId) ? SHOP_CHOICES[def.componentId] : undefined;
   if (!def || !rule) return null;
+  const connection = currentConnectionId(state);
   // Its own value, or the starting value it follows.
-  return rule((prop) => (Object.hasOwn(node.props ?? {}, prop) ? node.props[prop] : def.properties[prop]?.default));
+  const empty = rule(
+    (prop) => (Object.hasOwn(node.props ?? {}, prop) ? node.props[prop] : def.properties[prop]?.default),
+    (v, kind) => isShopifyBinding(v) && v.kind === kind && v.connectionId === connection
+  );
+  if (!empty || empty.prop === 'products' || owner.kind !== 'page') return empty;
+  const page = Object.hasOwn(state.pages, owner.id) ? state.pages[owner.id] : undefined;
+  return page && typeof page.route === 'string' && routeNames(page.route, empty.kind) ? null : empty;
 }
 
 /**
  * The shop sections on the site's pages and in its header and footer that show nothing for want of a product or
  * collection (#3604), which a run placed or left that way: each one new since `before`, given another component, or
  * emptied of what it showed. One already waiting before the run, and still the same component, is the author's own.
+ * One on a page whose address names its product or collection shows that one.
  */
 export function emptyShopifyChoices(before: ProjectState, after: ProjectState): EmptyShopifyChoice[] {
   const out: EmptyShopifyChoice[] = [];
@@ -229,10 +239,10 @@ export function emptyShopifyChoices(before: ProjectState, after: ProjectState): 
       prior = {};
     }
     for (const n of Object.values(tree.nodes)) {
-      const empty = emptyChoice(after, n);
+      const empty = emptyChoice(after, owner, n);
       if (!empty || n.kind !== 'instance') continue;
       const was = Object.hasOwn(prior, n.id) ? prior[n.id] : undefined;
-      if (was?.kind === 'instance' && was.definitionId === n.definitionId && emptyChoice(before, was)) continue;
+      if (was?.kind === 'instance' && was.definitionId === n.definitionId && emptyChoice(before, owner, was)) continue;
       out.push({ owner, nodeId: n.id, ...empty, name: n.name || (after.components[n.definitionId]?.name ?? 'Shop section'), label });
     }
   }

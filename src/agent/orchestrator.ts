@@ -4412,6 +4412,8 @@ export class Orchestrator {
           ...buildChecks(diags, unresolved),
           ...links.missing.map((r): ChatCheck => ({ status: 'issue', text: `Links to ${r} do not go anywhere yet.` })),
           ...missing().map((w): ChatCheck => ({ status: 'issue', text: notCreated(w) })),
+          // A shop section it placed with nothing chosen yet (#3604).
+          ...emptyShopifyChoices(session.runStartState?.() ?? startState, session.state).map((e): ChatCheck => ({ status: 'issue', text: emptyShopifyIssue(e) })),
           { status: 'issue', text: `Stopped at ${what} before the request was finished.` }
         ],
         canUndo: committed,
@@ -4895,11 +4897,12 @@ export class Orchestrator {
               ...absent.map(notCreated)
             ];
             // A shop section the run placed or emptied that shows visitors nothing for want of a product or collection
-            // (#3604) is sent back once, while the run can read the store and choose one; what it leaves is listed on the
-            // result, never refused, as the reusability findings below are.
+            // (#3604) is sent back once, while the run can read the store and choose one. One it still leaves, though it
+            // could choose, leaves the request unfinished (its work kept, Continue offered); one it had no way to choose
+            // (no store connected, no bind tool) is listed on the result for the author.
             const unchosen = emptyShopifyChoices(session.runStartState?.() ?? startState, session.state);
             const canChoose = !!session.state.site.shopify && current.tools.some((t) => t.name === 'bind_shopify_product' || t.name === 'bind_shopify_collection');
-            if (unchosen.length && !unfinished.length && !shopNudged && canChoose && roomToFix()) {
+            if (unchosen.length && !shopNudged && canChoose && roomToFix()) {
               shopNudged = true;
               finalText = '';
               msg.text = '';
@@ -4908,6 +4911,7 @@ export class Orchestrator {
               items.push({ kind: 'user', text: emptyShopifyNudge(unchosen) });
               continue outer;
             }
+            if (shopNudged && canChoose) unfinished.push(...unchosen.map(emptyShopifyIssue));
             // A finished request whose new or changed components would show the same sample in every placement is sent
             // back once to bind their content, link site styles and expose their parts. What it leaves is listed on the
             // result, never refused.
@@ -4938,7 +4942,7 @@ export class Orchestrator {
               msg.text = '';
               continue outer;
             }
-            const checks: ChatCheck[] = [...buildChecks(diags, unresolved), ...unchosen.map((e): ChatCheck => ({ status: 'issue', text: emptyShopifyIssue(e) })), ...unfinished.map((text): ChatCheck => ({ status: 'issue', text }))];
+            const checks: ChatCheck[] = [...buildChecks(diags, unresolved), ...(shopNudged && canChoose ? [] : unchosen.map((e): ChatCheck => ({ status: 'issue', text: emptyShopifyIssue(e) }))), ...unfinished.map((text): ChatCheck => ({ status: 'issue', text }))];
             // What it did to the site's endpoints and variables (#1974) is listed with its document changes.
             const changes = [...describeOps(executedOps, startState, session.state, opResults), ...(endpointHost?.changes() ?? []).map((label) => ({ label })), ...(shopifyHost?.changes() ?? []).map((label) => ({ label })), ...noteChangeLabels(noteStage.changes()).map((label) => ({ label }))];
             const label = turnName(finalText, userMsg.text);

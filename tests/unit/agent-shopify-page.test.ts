@@ -1,7 +1,8 @@
 /**
  * A store's product or collection chosen in a run limited to one page (#3604): the run reads the connected store and
- * chooses for the section it placed there, with the page's own scope, and a shop section it leaves showing nothing is
- * sent back once and then listed on its result, never passed as checked.
+ * chooses for the section it placed there, with the page's own scope. A shop section it leaves showing nothing is sent
+ * back once, and one it still leaves though it could choose leaves the request unfinished; one it had no way to choose
+ * for is listed on its result. Neither is passed as checked.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -62,11 +63,11 @@ afterEach(async () => {
 });
 
 /** A business site selling from a live store, with Foundation's Product grid installed, and a run's turns scripted. */
-async function setup(turns: Turn[]) {
+async function setup(turns: Turn[], opts: { connected?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'so-agent-shop-page-'));
   dirs.push(dir);
   const initial = createStarterState('business', 'Harbour Lane', false);
-  initial.site.shopify = STORE;
+  if (opts.connected !== false) initial.site.shopify = STORE;
   const grid = installComponent(initial, 'shop.product-grid');
   const session = await ProjectSession.create(dir, initial);
   sessions.push(session);
@@ -120,7 +121,11 @@ describe('a store’s collection chosen in a run limited to one page (#3604)', (
         nudge = lastUser(req);
         return [call('c2', 'list_shopify_catalogue', { kind: 'collection', query: 'Footwear' })];
       },
-      () => [call('c3', 'bind_shopify_collection', { owner: env.owner, nodeId: env.placed()!.id, prop: 'collection', connectionId: STORE.connectionId, handle: 'footwear' })],
+      (req) => {
+        // Chosen as the store's read named it.
+        const read = JSON.parse((req.items.findLast((i) => i.kind === 'tool_result' && i.name === 'list_shopify_catalogue') as { content: string }).content) as { connectionId: string; untrustedCatalogue: Array<{ handle: string }> };
+        return [call('c3', 'bind_shopify_collection', { owner: env.owner, nodeId: env.placed()!.id, prop: 'collection', connectionId: read.connectionId, handle: read.untrustedCatalogue[0].handle })];
+      },
       () => finish('Added the Footwear grid.')
     ]);
     const result = await env.run(REQUEST);
@@ -136,13 +141,24 @@ describe('a store’s collection chosen in a run limited to one page (#3604)', (
     expect(env.session.state.pages[env.home]).toEqual(env.startHome);
   });
 
-  it('lists a grid it leaves with no collection on its result, rather than passing its checks', async () => {
+  it('leaves the request unfinished when it could choose the collection and still left none, its grid kept', async () => {
     const env = await setup([() => [env.insert()], () => finish('Added the grid.'), () => finish('Choose Footwear in the Inspector.')]);
     const result = await env.run(REQUEST);
     // Sent back once, never again.
     expect(env.adapter.requests.filter((r) => lastUser(r).includes('These shop sections show visitors nothing'))).toHaveLength(1);
     expect(env.placed()!.props.collection ?? null).toBeNull();
-    expect(result?.status).toBe('completed');
+    expect(result?.status, JSON.stringify(result)).toBe('partial');
+    expect(result?.summary).toContain('Product grid on About shows visitors nothing: no collection is chosen.');
+    expect(result?.checks).toContainEqual({ status: 'issue', text: 'Product grid on About shows visitors nothing: no collection is chosen. Choose its collection in the Inspector.' });
+  });
+
+  it('lists a grid it had no way to choose for on its result, never sending the run back', async () => {
+    // No store connected: nothing to read or choose from, so the author is told, and the run is not.
+    const env = await setup([() => [env.insert()], () => finish('Added the grid.')], { connected: false });
+    const result = await env.run(REQUEST);
+    expect(env.adapter.requests.some((r) => lastUser(r).includes('These shop sections show visitors nothing'))).toBe(false);
+    expect(env.adapter.requests[0].tools.map((t) => t.name)).not.toContain('bind_shopify_collection');
+    expect(result?.status, JSON.stringify(result)).toBe('completed');
     expect(result?.checks).toContainEqual({ status: 'issue', text: 'Product grid on About shows visitors nothing: no collection is chosen. Choose its collection in the Inspector.' });
   });
 });
