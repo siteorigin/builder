@@ -808,7 +808,9 @@ await eventually(async () => assert.equal(await frame.locator('section.so-form--
 step('a contact form shows only the setting its service needs, and keeps the others');
 const inspector = win.locator('#dock-panel-inspect');
 const setting = (label) => inspector.getByLabel(label, { exact: true });
-const SETTINGS = ['Form endpoint URL', 'Web3Forms access key', 'Netlify form name'];
+const SETTINGS = ['Form endpoint URL', 'Web3Forms access key', 'Form name'];
+// The form's name shows for every service: it names the form in the site's analytics too (#3613).
+const ALWAYS = 'Form name';
 const noteOf = (control) =>
   control.evaluate((el) => {
     const note = document.getElementById(el.getAttribute('aria-describedby') ?? '');
@@ -833,7 +835,7 @@ const formState = () =>
 // once a value has been entered, the note beside it gives that warning too.
 const showsOnly = (label, setup, warning) =>
   eventually(async () => {
-    for (const other of SETTINGS) assert.equal(await setting(other).count(), other === label ? 1 : 0, `${other} is ${other === label ? 'shown' : 'hidden'} for this service`);
+    for (const other of SETTINGS) assert.equal(await setting(other).count(), other === label || other === ALWAYS ? 1 : 0, `${other} is ${other === label || other === ALWAYS ? 'shown' : 'hidden'} for this service`);
     const note = await noteOf(setting(label));
     assert.ok(note.visible, `the note under ${label} is visible in its field`);
     for (const text of setup) assert.ok(note.text.includes(text), `the note under ${label} says “${text}”: ${note.text}`);
@@ -858,13 +860,13 @@ await setting('Web3Forms access key').fill('e2e-test-key');
 await setting('Web3Forms access key').press('Enter');
 await showsOnly('Web3Forms access key', WEB3_SETUP, null);
 await service.selectOption('netlify');
-await showsOnly('Netlify form name', NETLIFY_SETUP, null);
-assert.equal(await setting('Netlify form name').inputValue(), 'contact', 'Netlify starts with a form name');
-await setting('Netlify form name').fill('');
-await setting('Netlify form name').press('Enter');
-await showsOnly('Netlify form name', NETLIFY_SETUP, 'Add a form name for Netlify Forms.');
+await showsOnly('Form name', NETLIFY_SETUP, null);
+assert.equal(await setting('Form name').inputValue(), 'contact', 'Netlify starts with a form name');
+await setting('Form name').fill('');
+await setting('Form name').press('Enter');
+await showsOnly('Form name', NETLIFY_SETUP, 'Add a form name for Netlify Forms.');
 // A name typed and not yet committed is still a draft when the author moves to the service list.
-await setting('Netlify form name').fill('enquiries');
+await setting('Form name').fill('enquiries');
 assert.equal((await formState()).formName, '', 'the typed name is still a draft');
 await service.focus();
 await service.selectOption('endpoint');
@@ -880,8 +882,8 @@ await setting('Form endpoint URL').fill('https://formspree.io/f/e2etest');
 await setting('Form endpoint URL').press('Enter');
 await showsOnly('Form endpoint URL', ENDPOINT_SETUP, null);
 await service.selectOption('netlify');
-await showsOnly('Netlify form name', NETLIFY_SETUP, null);
-assert.equal(await setting('Netlify form name').inputValue(), 'enquiries', 'the Netlify form name typed before the switch is kept, and connects the form');
+await showsOnly('Form name', NETLIFY_SETUP, null);
+assert.equal(await setting('Form name').inputValue(), 'enquiries', 'the Netlify form name typed before the switch is kept, and connects the form');
 await service.selectOption('endpoint');
 await showsOnly('Form endpoint URL', ENDPOINT_SETUP, null);
 assert.equal(await setting('Form endpoint URL').inputValue(), 'https://formspree.io/f/e2etest', 'switching back shows the endpoint entered before');

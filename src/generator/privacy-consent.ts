@@ -4,6 +4,7 @@ import { siteMount } from '@shared/crawler-policy';
 import { CONSENT_SLOT_ATTR, CONSENT_SLOT_NAME, headCodeByConsent, headCodeWithoutComments, siteHeadCode } from '@shared/site-code';
 import { sha256Hex } from '@shared/sha256';
 import { CONSENT_CHOICE_ATTR, CONSENT_CHOICE_EVENT, TURNSTILE_BOX_ATTR, showsTurnstile } from './turnstile';
+import { formEventsScript } from './form-events';
 
 /**
  * Asking visitors before analytics and marketing load (#1946), for a site that asks (SiteDoc.privacyConsent). The
@@ -54,7 +55,8 @@ export const consentStorageKey = (state: ProjectState): string => `so-consent:${
  * cannot be used, is in neither.
  */
 export function publishedHeadParts(site: SiteDoc): { now: string; waits: string } {
-  const integrations = integrationHead(site);
+  // The services' tags, then what tells them of each form sent, which needs them (./form-events).
+  const integrations = [integrationHead(site), formEventsScript(site)].filter(Boolean).join('\n');
   if (!asksConsent(site)) return { now: [integrations, headCodeWithoutComments(siteHeadCode(site))].filter(Boolean).join('\n'), waits: '' };
   const code = headCodeByConsent(siteHeadCode(site));
   return { now: code.now, waits: [integrations, code.waits].filter(Boolean).join('\n') };
@@ -139,7 +141,8 @@ export function consentScript(key: string, policy: string): string {
 	const tell = () => {
 		if (root.getAttribute(${scriptString(CONSENT_CHOICE_ATTR)}) === choice) return;
 		choice ? root.setAttribute(${scriptString(CONSENT_CHOICE_ATTR)}, choice) : root.removeAttribute(${scriptString(CONSENT_CHOICE_ATTR)});
-		d.dispatchEvent(new Event(${scriptString(CONSENT_CHOICE_EVENT)}));
+		// The prototype method: a form named "dispatchEvent" on the page would outweigh the document's own.
+		EventTarget.prototype.dispatchEvent.call(d, new Event(${scriptString(CONSENT_CHOICE_EVENT)}));
 	};
 	// Where focus goes back to: the form that opened the banner while it is there, else the Privacy settings button.
 	const back = () => (opener?.isConnected ? opener : d.querySelector('[data-so-consent="settings"]'));

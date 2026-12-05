@@ -15,6 +15,7 @@ import { validateState } from '@engine/validate';
 import { generateProject, publishedHead } from '@generator/index';
 import { CONSENT_TEMPLATE_ID, showsConsent } from '@generator/privacy-consent';
 import { GenerationCache } from '@generator/cache';
+import { formEventsScript } from '@generator/form-events';
 import { readVerification, verificationCode, verificationHead, VERIFICATION_INPUT_MAX, VERIFICATION_SERVICES } from '@shared/site-verification';
 import { locate } from '@engine/locate';
 import { siteSeoToolSchema } from '../../src/agent/seo-tools';
@@ -136,7 +137,7 @@ describe('the website', () => {
   it('writes each tag into the published layout’s head, first, and never into the editor’s preview', () => {
     const clean = generateProject(verified()).get(LAYOUT)!;
     const tags = /\{#if !dev\}\{@html ("(?:[^"\\]|\\.)*")\}\{\/if\}/.exec(clean);
-    expect(JSON.parse(tags![1])).toBe(`<meta name="google-site-verification" content="${GOOGLE}">\n<meta name="msvalidate.01" content="${BING}">\n<script src="https://cdn.usefathom.com/script.js" data-site="ABCDEFGH" data-spa="auto" defer></script>`);
+    expect(JSON.parse(tags![1])).toBe(`<meta name="google-site-verification" content="${GOOGLE}">\n<meta name="msvalidate.01" content="${BING}">\n<script src="https://cdn.usefathom.com/script.js" data-site="ABCDEFGH" data-spa="auto" defer></script>\n${formEventsScript(verified().site)}`);
     for (const generate of ['server', 'client'] as const) expect(() => compile(clean, { generate, filename: '+layout.svelte' })).not.toThrow();
     const preview = generateProject(verified(), { instrument: true }).get(LAYOUT)!;
     expect(preview).not.toContain('google-site-verification');
@@ -146,7 +147,7 @@ describe('the website', () => {
     const layout = generateProject(coded).get(LAYOUT)!;
     const head = layout.slice(layout.indexOf('<svelte:head>'), layout.indexOf('</svelte:head>'));
     const payload = JSON.parse(/\{#if !dev\}\{@html ("(?:[^"\\]|\\.)*")\}\{\/if\}/.exec(head)![1]);
-    expect(payload.split('\n')).toEqual([`<meta name="google-site-verification" content="${GOOGLE}">`, `<meta name="msvalidate.01" content="${BING}">`, expect.stringContaining('usefathom'), '<meta name="theme-x" content="y">']);
+    expect(payload.replace(`\n${formEventsScript(coded.site)}`, '').split('\n')).toEqual([`<meta name="google-site-verification" content="${GOOGLE}">`, `<meta name="msvalidate.01" content="${BING}">`, expect.stringContaining('usefathom'), '<meta name="theme-x" content="y">']);
     expect(verificationHead(fresh().site)).toBe('');
   });
 

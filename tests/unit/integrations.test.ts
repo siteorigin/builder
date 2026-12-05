@@ -14,7 +14,7 @@ import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { generateProject, publishedHead, STYLES_DIR } from '@generator/index';
 import { CONSENT_CSS, CONSENT_KEYS, CONSENT_TEMPLATE_ID, consentStorageKey, publishedHeadParts, showsConsent } from '@generator/privacy-consent';
-import { addedIntegrations, forgetOwnIntegrations, integrationHead, integrationProblem, integrationSettings, quietRequest, rememberOwnIntegrations } from '@shared/integrations';
+import { addedIntegrations, forgetOwnIntegrations, INTEGRATIONS, integrationHead, integrationProblem, integrationSettings, quietRequest, rememberOwnIntegrations } from '@shared/integrations';
 import { headCodeChange } from '@engine/head-code-review';
 import { headCodeByConsent } from '@shared/site-code';
 import { projectSummary } from '../../src/agent/context';
@@ -90,6 +90,22 @@ describe('the analytics services', () => {
     expect(own({ site: 'pa-AbC123xyz', host: 'https://stats.example.com' })).toContain('plausible.init({ endpoint: "https://stats.example.com/api/event" });');
     expect(own({ site: 'example.com', host: 'https://stats.example.com' })).toBe('<script defer data-domain="example.com" src="https://stats.example.com/js/script.js"></script>');
     expect(integrationHead(run(fresh(), integrations({ umami: { websiteId: UUID, host: 'https://umami.example.com:8443' } })).site)).toBe(`<script defer src="https://umami.example.com:8443/script.js" data-website-id="${UUID}"></script>`);
+  });
+
+  it('says in Site settings which services count the forms the website sends (#3613)', () => {
+    const counting = INTEGRATIONS.filter((i) => i.formEvent).map((i) => i.id);
+    expect(counting).toEqual(['fathom', 'plausible', 'umami', 'googleAnalytics']);
+    for (const i of INTEGRATIONS) {
+      expect(i.working).toMatch(/^Added\. Counts visits to the published website, never the editor’s preview/);
+    }
+    const said = Object.fromEntries(INTEGRATIONS.map((i) => [i.id, i.working.replace(/^Added\. Counts visits to the published website, never the editor’s preview/, '')]));
+    expect(said).toEqual({
+      fathom: ', and each form sent as a “Form submitted: <form name>” event.',
+      plausible: ', and each form sent as a “Form submitted” event with the form’s name: add it as a custom event goal in Plausible to see them.',
+      umami: ', and each form sent as a “Form submitted” event with the form’s name.',
+      cloudflare: '. Cloudflare Web Analytics has no events, so it cannot count the forms sent.',
+      googleAnalytics: ', and each form sent as a form_submitted event with the form’s name as form_id.'
+    });
   });
 
   it('refuses settings a service cannot use, saying which and why, and changes nothing in the batch', () => {

@@ -163,7 +163,7 @@ describe('where a form sends, as an AI batch would leave it', () => {
     const form = placed.results[0].nodeId as string;
     const switched = formRoutingChanges(placed.state, applyOperations(placed.state, [{ type: 'instance.setProp', owner: home, nodeId: form, prop: 'provider', value: 'netlify' }]).state);
     expect(switched.map((c) => [c.prop, c.value])).toEqual([['provider', 'netlify']]);
-    expect(switched[0].sends?.is).toEqual([{ service: 'Netlify Forms', prop: 'formName', setting: 'Netlify form name', value: 'kestrel-summit-2026' }]);
+    expect(switched[0].sends?.is).toEqual([{ service: 'Netlify Forms', prop: 'formName', setting: 'Form name', value: 'kestrel-summit-2026' }]);
     // A form that leaves Netlify Forms in the same batch shows every setting changed with it.
     const netlify = applyOperations(blank, [insert('contact.form', { provider: 'netlify', formName: 'enquiries' })]);
     const leaving = netlify.results[0].nodeId as string;
@@ -511,7 +511,7 @@ describe('the app’s dialog for an AI change to where forms send (#1130)', () =
     const netlify = (state.pages[owner.id].nodes[form] as InstanceNode).props.formName ?? state.components[FORM].properties.formName.default;
     expect(f.rows).toEqual([
       { label: 'Form service', before: ENDPOINT, after: 'Netlify Forms' },
-      { label: 'Sends to', before: `${SALES} (Form endpoint URL)`, after: `${netlify} (Netlify form name)` }
+      { label: 'Sends to', before: `${SALES} (Form endpoint URL)`, after: `${netlify} (Form name)` }
     ]);
   });
 
@@ -576,7 +576,7 @@ describe('the app’s dialog for an AI change to where forms send (#1130)', () =
     ]);
     expect(f.rows).toEqual([
       { label: 'Form service', before: ENDPOINT, after: 'Netlify Forms' },
-      { label: 'Sends to', before: `${SALES} (Form endpoint URL)`, after: 'enquiries (Netlify form name)' },
+      { label: 'Sends to', before: `${SALES} (Form endpoint URL)`, after: 'enquiries (Form name)' },
       { label: 'Form endpoint URL, a setting this service doesn’t use', before: SALES, after: EVIL }
     ]);
   });
@@ -635,7 +635,7 @@ describe('the app’s dialog for an AI change to where forms send (#1130)', () =
       title: 'The “Enquiry form” design: what new placements start with',
       rows: [
         { label: 'Form service', before: ENDPOINT, after: 'Netlify Forms' },
-        { label: 'Sends to', before: `${SUPPORT} (Form endpoint URL)`, after: 'enquiries (Netlify form name)' }
+        { label: 'Sends to', before: `${SUPPORT} (Form endpoint URL)`, after: 'enquiries (Form name)' }
       ]
     });
   });
