@@ -3,18 +3,24 @@
   /* The compact form grows once there is a search, so it hangs from the top: the field never moves under the caret. */
   .overlay-backdrop:has(> .modal > .modal-body > .find-body) { align-items: start; padding-top: 11vh; }
   .modal:has(> .modal-body > .find-body.filled) { height: min(760px, calc(89vh - 32px)); }
+  /* A short window gives the results the height the top inset would take. */
+  @media (max-height: 720px) {
+    .overlay-backdrop:has(> .modal > .modal-body > .find-body) { padding-top: 16px; }
+    .modal:has(> .modal-body > .find-body.filled) { height: calc(100vh - 32px); }
+  }
   .modal-body:has(> .find-body) { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
-  .find-body { flex: 1; min-height: 0; gap: 12px; }
+  .find-body { flex: 1; min-height: 0; gap: 10px; }
   .find-body:not(.filled) { padding-bottom: 16px; }
   .find-fields { display: grid; grid-template-columns: minmax(84px, max-content) minmax(0, 1fr) max-content; align-items: center; gap: 8px 12px; flex: none; }
   .find-label { grid-column: 1; font-weight: 500; }
   .find-input { grid-column: 2; width: 100%; }
   .find-case { grid-column: 3; display: inline-flex; align-items: center; gap: 8px; min-height: 24px; white-space: nowrap; color: var(--text-2); }
+  .find-case:has(input:checked) { color: var(--text); }
   .find-case:has(input:disabled) { color: var(--disabled-ink); }
   .find-hint { grid-column: 2 / -1; margin: -2px 0 0; font-size: 12px; color: var(--text-2); }
   .find-hint .link-btn { min-height: 24px; }
   .find-fields .input[aria-invalid='true'] { border-color: var(--red); }
-  .find-fields .input[aria-invalid='true']:focus, .find-fields .input[aria-invalid='true']:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; box-shadow: none; }
+  .find-fields .input[aria-invalid='true']:focus, .find-fields .input[aria-invalid='true']:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; box-shadow: none; }
   .find-error:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .find-error { grid-column: 2 / -1; display: flex; align-items: center; gap: 8px; margin-top: 0; font-size: 12px; color: var(--red); }
   .find-error > svg { width: 14px; height: 14px; flex: none; }
@@ -33,49 +39,60 @@
 
   .find-status { display: flex; align-items: flex-start; gap: 4px; min-height: 28px; margin-bottom: -2px; flex: none; }
   .find-status .btn { margin-top: 1px; }
-  .find-summary { flex: 1; min-width: 0; margin: 0; padding-top: 5px; line-height: 1.4; color: var(--text-2); }
+  .find-summary { flex: 1; min-width: 0; margin: 0; padding-top: 5px; line-height: 18px; color: var(--text-2); }
+  .find-body:not(.filled) .find-summary { max-width: 64ch; text-wrap: pretty; }
   .find-summary strong { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+  /* While reviewing, what happens to the matches is its own line under where they are: never a tail that wraps. */
+  .find-facts { display: block; margin-top: 1px; }
   .find-fact { font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .find-fact-chosen { color: var(--text); font-weight: 500; }
+  .find-fact-sep { color: var(--text-3); }
+  .find-fact-chosen { color: var(--text); font-weight: 600; }
   /* While the results pane speaks for an empty search, the status line stays for screen readers only. */
   .find-status.quiet { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .find-status .btn { flex: none; }
   .find-status .btn:not(:disabled, [aria-disabled='true']) { color: var(--text-2); }
-  .find-status .btn:hover:not(:disabled) { color: var(--text); }
+  .find-status .btn:hover:not(:disabled, [aria-disabled='true']) { color: var(--text); }
   .find-status .btn:is(:disabled, [aria-disabled='true']) { color: var(--disabled-ink); }
   .find-status .btn svg { width: 14px; height: 14px; }
-  .find-jump { display: flex; flex-wrap: wrap; gap: 6px; flex: none; max-height: 64px; margin: -3px -3px -5px; padding: 3px; overflow-y: auto; scroll-padding-block: 3px; scrollbar-width: thin; scrollbar-color: var(--border-control) transparent; }
+  .find-jump { display: flex; flex-wrap: wrap; gap: 6px; flex: none; max-height: 66px; margin: -4px -4px -6px; padding: 4px; overflow-y: auto; scroll-padding-block: 4px; scrollbar-width: thin; scrollbar-color: var(--border-control) transparent; }
   .find-jump-item { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; height: 26px; padding: 0 9px 0 8px; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--raised); color: var(--text-2); font: inherit; font-size: 12px; font-weight: 500; }
   .find-jump-item:hover:not(:disabled, [aria-disabled='true']) { color: var(--text); background: var(--panel-2); }
   .find-jump-item svg { width: 13px; height: 13px; flex: none; }
-  .find-jump-item.shared { border-color: var(--green); background: var(--green-soft); color: var(--green); }
+  .find-jump-item.shared { border-color: color-mix(in srgb, var(--green) 45%, var(--border-control)); background: var(--green-soft); color: var(--green); }
   .find-jump-item.shared:hover:not(:disabled, [aria-disabled='true']) { color: var(--green); background: color-mix(in srgb, var(--green) 18%, var(--raised)); }
+  .find-jump-item.site { border-color: color-mix(in srgb, var(--amber) 45%, var(--border-control)); background: var(--amber-soft); color: var(--amber); }
+  .find-jump-item.site:hover:not(:disabled, [aria-disabled='true']) { color: var(--amber); background: color-mix(in srgb, var(--amber) 18%, var(--raised)); }
   .find-jump-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Chips with addresses are long: with the height for it, a third row shows more places before the strip scrolls. A
      short window (or a zoomed one) keeps two, so the results keep their room. */
-  .find-jump:has(> .addressed) { max-height: clamp(64px, 14vh, 96px); }
+  .find-jump:has(> .addressed) { max-height: clamp(66px, 14vh, 98px); }
   /* A chip that says its address shows all of it, on as many lines as it takes: any part may be what tells it apart. */
   .find-jump-item.addressed { flex-wrap: wrap; max-width: 100%; height: auto; min-height: 26px; padding-block: 3px; text-align: left; }
   .find-jump-item.addressed :is(.find-jump-name, .find-address) { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
   .find-jump-count { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .find-jump-item:not(.shared) .find-jump-count { color: var(--text); }
+  .find-jump-item:not(.shared, .site) .find-jump-count { color: var(--text); }
 
   /* The results run to the dialog's edges, so the scrollbar sits clear of the cards. */
-  .find-results { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; margin: 0 -18px; padding: 12px 18px 16px; border-top: 1px solid var(--border); overflow-y: auto; scrollbar-gutter: stable; scrollbar-color: var(--border-control) transparent; scroll-padding-top: 48px; }
+  .find-results { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; margin: 0 -18px; padding: 10px 8px 14px 18px; border-top: 1px solid var(--border); overflow-y: auto; scrollbar-gutter: stable; scrollbar-color: var(--border-control) transparent; scroll-padding-top: 48px; }
   .find-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px 24px 72px; text-align: center; color: var(--text-2); }
-  .find-empty > svg { width: 20px; height: 20px; padding: 11px; box-sizing: content-box; border-radius: 50%; background: var(--panel-2); color: var(--text-2); box-shadow: inset 0 0 0 1px var(--border-strong); }
+  .find-empty > svg { width: 20px; height: 20px; padding: 11px; box-sizing: content-box; border-radius: var(--r-md); background: var(--panel-2); color: var(--text-2); box-shadow: inset 0 0 0 1px var(--border-strong); }
   .find-empty p { max-width: 44ch; margin: 0; text-wrap: pretty; }
   .find-empty .find-empty-head { margin-top: 2px; font-size: 14px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
   .find-empty .btn { max-width: 100%; height: auto; min-height: 26px; margin-top: 4px; white-space: normal; overflow-wrap: anywhere; }
 
   .find-group { flex-shrink: 0; border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--raised); overflow: clip; }
-  .find-group-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; min-height: 38px; margin: 0; padding: 5px 10px 5px 12px; font-size: 13px; font-weight: 600; background: var(--panel-2); }
-  .find-group-head:has(+ ul:not([hidden])) { border-bottom: 1px solid var(--border); }
+  .find-group-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; min-height: 36px; margin: 0; padding: 4px 10px 4px 12px; font-size: 13px; font-weight: 600; background: var(--panel-2); }
+  .find-group-head:has(+ :is(ul, .find-group-note):not([hidden])) { border-bottom: 1px solid var(--border); }
+  /* The one reason every held match in a group shares, said once under its heading. */
+  .find-locked.find-group-note { display: flex; gap: 13px; margin: 0; padding: 7px 10px 7px 13px; border-bottom: 1px solid var(--border); }
+  .find-locked.find-group-note svg { width: 14px; height: 14px; margin-top: 1px; }
+  .find-locked.find-group-note[hidden] { display: none; }
   .find-group-head .badge { flex: none; }
   .find-group-head.locked .find-group-name { color: var(--text-2); }
   .find-group-icon { width: 15px; height: 15px; flex: none; color: var(--text-2); }
-  .find-toggle { display: flex; align-items: center; gap: 7px; min-width: 0; min-height: 28px; padding: 0 6px 0 0; border: 0; border-radius: var(--r-xs); background: none; color: var(--text); font: inherit; text-align: left; }
+  .find-toggle { display: flex; align-items: center; gap: 7px; min-width: 0; min-height: 28px; margin-left: -6px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text); font: inherit; text-align: left; }
   .find-chevron { width: 14px; height: 14px; flex: none; color: var(--text-3); transition: transform 120ms; }
+  .find-toggle:hover { background: var(--hover); }
   .find-toggle:hover .find-chevron { color: var(--text); }
   .find-toggle[aria-expanded='true'] .find-chevron { transform: rotate(90deg); }
   .find-group-name { min-width: 0; overflow-wrap: anywhere; }
@@ -85,17 +102,18 @@
   .find-count { flex: none; margin-left: 4px; font-size: 12px; font-weight: 500; color: var(--text-2); font-variant-numeric: tabular-nums; }
   .find-group ul { margin: 0; padding: 0; list-style: none; }
 
-  .find-match { display: flex; align-items: flex-start; gap: 8px; padding: 7px 10px 7px 12px; }
+  .find-match { display: flex; align-items: flex-start; gap: 8px; padding: 5px 10px 5px 12px; }
   .find-match + .find-match { border-top: 1px solid var(--border); }
   .find-match:hover { background: var(--hover); }
   /* A tinted row's unavailable Open keeps 3:1 on the tint (tokens.css). */
-  .find-match:is(:hover, .recent, .refused) { --disabled-ink: var(--disabled-ink-tinted); }
+  .find-match:is(:hover, .recent) { --disabled-ink: var(--disabled-ink-tinted); }
   .find-match.blocked { background: color-mix(in srgb, var(--panel-2) 60%, var(--raised)); }
-  .find-match.refused { background: color-mix(in srgb, var(--red) 6%, var(--raised)); }
+  .find-match.blocked:hover { background: var(--hover); }
   .find-match.recent { background: var(--accent-soft); }
-  .find-match:is(:hover, .recent, .refused) :is(.find-where, .find-nth) { color: var(--text-2); }
-  .find-match:is(:hover, .recent, .refused) .find-kind:not(.find-recent) { background: var(--raised); }
-  @media (forced-colors: none) { .find-match:is(:hover, .recent, .refused) .find-check input:not(:checked, :indeterminate, :disabled) { border-color: var(--text-2); } }
+  .find-match:is(:hover, .recent) :is(.find-where, .find-nth) { color: var(--text-2); }
+  .find-match:is(:hover, .recent) .find-kind:not(.find-recent) { box-shadow: inset 0 0 0 1px var(--border-strong); }
+  .find-match.recent .find-kind:not(.find-recent) { color: var(--text); }
+  @media (forced-colors: none) { .find-match:is(:hover, .recent) .find-check input:not(:checked, :indeterminate, :disabled) { border-color: var(--text-2); } }
   .find-match > .btn { flex: none; }
   .find-match > .btn:not(:disabled, [aria-disabled='true']) { color: var(--text-2); }
   .find-match > .btn:hover:not(:disabled, [aria-disabled='true']) { color: var(--text); }
@@ -103,23 +121,30 @@
   .find-check { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; margin-left: -4px; }
   .find-lock { color: var(--text-2); }
   .find-lock svg { width: 15px; height: 15px; }
-  .find-match-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding-top: 2px; }
-  .find-where { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; min-height: 20px; font-size: 12px; color: var(--text-3); overflow-wrap: anywhere; }
-  .find-field { color: var(--text-2); font-weight: 600; }
+  .find-match-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-top: 2px; }
+  .find-where { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; min-height: 18px; font-size: 12px; color: var(--text-3); overflow-wrap: anywhere; }
+  .find-field { color: var(--text-2); font-weight: 500; }
   .find-nth { color: var(--text-3); font-variant-numeric: tabular-nums; }
-  .find-kind { display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 6px; border-radius: var(--r-sm); background: var(--active); color: var(--text-2); }
+  .find-kind { display: inline-flex; align-items: center; gap: 3px; height: 18px; padding: 0 6px; border-radius: var(--r-sm); background: var(--active); color: var(--text-2); }
   .find-kind svg { width: 12px; height: 12px; flex: none; }
   .find-recent { background: var(--raised); box-shadow: inset 0 0 0 1px var(--accent); color: var(--accent-text); font-weight: 600; }
-  .find-excerpt { overflow-wrap: anywhere; line-height: 1.5; }
+  .find-excerpt { overflow-wrap: anywhere; line-height: 20px; }
   .find-excerpt mark { padding: 1px 2px; margin: 0 -2px; border-radius: 3px; background: color-mix(in srgb, var(--text) 14%, transparent); color: var(--text); font-weight: 600; }
-  .find-excerpt del { color: var(--text-2); text-decoration-thickness: 1px; }
-  .find-excerpt ins { padding: 1px 4px; border-radius: var(--r-xs); background: color-mix(in srgb, var(--text) 9%, transparent); box-shadow: inset 0 0 0 1px var(--border-strong); color: var(--text); font-weight: 600; text-decoration: none; }
+  .find-excerpt del { color: var(--text-2); text-decoration-thickness: 1px; text-decoration-color: color-mix(in srgb, currentColor 80%, transparent); }
+  .find-excerpt :is(mark, ins, del) { -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  /* Words a removal takes out keep the highlight they had when found, struck through, so they are as easy to find. */
+  .find-excerpt del.find-gone { padding: 1px 2px; margin: 0 -2px; border-radius: 3px; background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); }
+  /* New words are boxed with the control edge: an outlined box, where a found match is a flat fill. */
+  .find-excerpt ins { padding: 1px 4px; border-radius: var(--r-xs); background: color-mix(in srgb, var(--text) 5%, transparent); box-shadow: inset 0 0 0 1px var(--border-control); color: var(--text); font-weight: 600; text-decoration: none; }
   .find-removed { color: var(--text-2); font-style: italic; }
   .find-becomes { display: inline-block; width: 12px; height: 12px; margin: 0 5px; vertical-align: -1px; color: var(--text-3); }
   .find-match.off .find-where, .find-match.off .find-field, .find-match.off .find-excerpt { color: var(--text-3); }
   .find-match.off .find-excerpt mark, .find-match.blocked .find-excerpt mark { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text-2); font-weight: 600; }
+  /* While reviewing, a match that stays as it is (left out, or held) is underlined, never filled: nothing on its row can
+     be mistaken for the boxed words of a row that changes. */
+  .find-body.replacing .find-match:is(.off, .blocked, .refused) .find-excerpt mark { padding: 0; margin: 0; background: none; color: inherit; font-weight: 500; text-decoration: underline dashed; text-decoration-color: var(--text-3); text-decoration-thickness: 1px; text-underline-offset: 3px; }
   .find-match.off:is(:hover, .recent) :is(.find-where, .find-field, .find-excerpt) { color: var(--text-2); }
-  .find-match.recent:is(.off, .blocked) .find-excerpt mark { color: var(--text); }
+  .find-match.recent:is(.off, .blocked, .refused) .find-excerpt mark { color: var(--text); }
   .find-follows { color: var(--text-2); }
   .find-follows .find-excerpt { color: var(--text); }
   .find-match.blocked .find-excerpt { color: var(--text-2); }
@@ -129,7 +154,9 @@
   .find-refused { display: inline-flex; align-items: center; gap: 4px; color: var(--red); }
   .find-refused svg { width: 12px; height: 12px; flex: none; }
 
-  .find-foot { min-width: 0; text-align: left; }
+  .find-foot { flex: 1 1 14em; min-width: 0; text-align: left; }
+  /* Zoomed in, the footer's actions wrap under its note rather than run off the dialog. */
+  .modal:has(> .modal-body > .find-body) > .modal-foot { flex-wrap: wrap; row-gap: 8px; }
   .find-foot-note { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); }
   .find-foot-note svg { width: 14px; height: 14px; flex: none; }
   .find-foot-shared { color: var(--green); }

@@ -1,4 +1,4 @@
-// Design capture for Find and replace (panels/FindReplace.tsx): the empty dialog, results grouped by page and
+// Design capture for Find and replace (panels/FindReplace.tsx): the empty dialog, results grouped by page, entry and
 // shared part, match options, no matches, reviewing a replacement, matches that cannot be replaced, a replacement
 // the project refuses, removing words, the result of a replace and its Undo (which reopens the review), coming back
 // from a match, a dense list and a narrow window. Opt-in only, never part of `npm run test:e2e`:
@@ -6,7 +6,7 @@
 //   npm run build && DESIGN_CAPTURE=1 [DESIGN_CAPTURE_DIR=/abs/out] node tests/e2e/design/find-replace.mjs
 //
 // Each state is checked on screen after it settles and the harness throws rather than write an image of a state
-// that did not render. Files are named `{state}--{theme}.png` and show the whole window.
+// that did not render. Files are named `{state}--{theme}.png` and show the dialog.
 import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -41,7 +41,8 @@ const findField = dialog.getByLabel('Find', { exact: true });
 const replaceField = dialog.getByLabel('Replace with');
 const written = [];
 
-/** Capture the window in each theme; every `checks` locator must be visible in the dialog at that moment. */
+/** Capture the dialog (with a margin of the dimmed window around it) in each theme; every `checks` locator must be
+ *  visible in the dialog at that moment. */
 async function shot(state, checks, { themes = THEMES } = {}) {
   for (const theme of themes) {
     await win.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
@@ -52,7 +53,11 @@ async function shot(state, checks, { themes = THEMES } = {}) {
       if (!visible) throw new Error(`state "${state}" (${theme}) did not render ${check}; refusing to write`);
     }
     const path = join(OUT, `${state}--${theme}.png`);
-    await win.screenshot({ path });
+    const box = await dialog.boundingBox();
+    const view = win.viewportSize();
+    const x = Math.max(0, Math.floor(box.x - 16));
+    const y = Math.max(0, Math.floor(box.y - 16));
+    await win.screenshot({ path, clip: { x, y, width: Math.min(view.width - x, Math.ceil(box.width + 32)), height: Math.min(view.height - y, Math.ceil(box.height + 32)) } });
     written.push(path);
     console.log('wrote', path);
   }
@@ -84,7 +89,9 @@ async function startReplace(text) {
 const sites = join(WORK, 'sites');
 await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
 await win.waitForSelector('.editor', { timeout: 120000 });
-await frame.locator('h1').first().waitFor({ timeout: 90000 });
+// The page behind the dialog. Find and replace reads the project, not the preview, and the captures show the dialog,
+// so a preview that is slow to load its tools on a busy machine does not hold the run.
+if (!(await frame.locator('h1').first().waitFor({ timeout: 150000 }).then(() => true, () => false))) console.log('the preview did not show the page; capturing the dialog without it');
 await win.evaluate(async () => {
   const { state } = await window.builder.project.snapshot();
   const about = state.site.pageOrder.find((id) => state.pages[id].title === 'About');
@@ -100,6 +107,28 @@ await win.evaluate(async () => {
     { label: 'Seed long content' }
   );
 });
+await pause(1200);
+
+// A blog with a draft and a published post that mention the studio, so the results have entry groups too.
+await win.locator('.rail [aria-label="Content"]').click();
+await win.locator('.post-writer [data-starter="posts"]').click();
+for (let i = 0; !(await win.evaluate(async () => !!(await window.builder.project.snapshot()).state.collections.posts)); i++) {
+  if (i > 100) throw new Error('the blog was not created');
+  await pause(200);
+}
+await win.evaluate(async () => {
+  const r = await window.builder.project.apply(
+    {
+      operations: [
+        { type: 'entry.create', collectionId: 'posts', entryId: 'en_open0001', title: 'Open studio weekend', publishedAt: '2026-10-02', author: 'Mere Tākao', excerpt: 'Two days in the studio: samples, sketches and tea.', body: ['We opened the studio doors for two days and nearly three hundred people came through.'] },
+        { type: 'entry.create', collectionId: 'posts', entryId: 'en_move0002', title: 'Moving the studio to Harbour Lane', draft: true, publishedAt: '2026-11-20', author: 'Mere Tākao', excerpt: 'Why we left the old warehouse.', body: ['After eight years in the warehouse, the studio moves to Harbour Lane in the new year.'] }
+      ]
+    },
+    { label: 'Seed posts' }
+  );
+  if (!r.ok) throw new Error(JSON.stringify(r.error));
+});
+await win.locator('.rail [aria-label="Pages"]').click();
 await pause(1200);
 
 // ---- Finding ----
@@ -149,10 +178,10 @@ await shot('review-focus', [dialog.locator('li input[type="checkbox"]:focus-visi
 // Nothing chosen.
 await open('hello@example.com');
 await startReplace('studio@harbourlane.example');
-const allRows = await rows.count();
-for (let i = 0; i < allRows; i++) await rows.nth(i).uncheck();
+await dialog.getByRole('button', { name: 'Choose none' }).click();
 await pause(350);
-await shot('review-none', [dialog.locator('.modal-foot .btn-primary:disabled')], { themes: ['light'] });
+if (await dialog.locator('li input[type="checkbox"]:checked').count()) throw new Error('Choose none left a match chosen');
+await shot('review-none', [dialog.locator('.modal-foot .btn-primary:is(:disabled, [aria-disabled="true"])')], { themes: ['light'] });
 
 // Matches that cannot be replaced from here: links to pages of the site.
 await open('contact');
@@ -164,7 +193,7 @@ await open('hello@example.com');
 await dialog.locator('.modal-foot .btn-primary').click();
 await dialog.getByRole('button', { name: 'remove these words' }).click();
 await pause(400);
-await shot('refused', [dialog.locator('.find-error'), dialog.locator('.find-refused').first(), dialog.getByRole('button', { name: 'Leave out the links' })]);
+await shot('refused', [dialog.locator('.find-error'), dialog.locator('.find-refused').first(), dialog.getByRole('button', { name: 'Leave out the 3 links' })]);
 
 // Removing words: the preview says what goes, and the button says Remove.
 await open('Interior design');

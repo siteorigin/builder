@@ -254,7 +254,9 @@ function fieldLabel(state: ProjectState, tree: NodeTree, c: RenderedContent): { 
   const items = listItems(node, s.prop, schema.default);
   const i = items.findIndex((x) => x?.id === s.itemId);
   const titled = i >= 0 ? items[i][schema.titleField ?? 'label'] : undefined;
-  const title = typeof titled === 'string' && titled.trim() ? oneLine(titled.trim()).slice(0, 40) : `${schema.itemLabel} ${i + 1}`;
+  // A long item title is cut at a word, and says it was cut.
+  const line = typeof titled === 'string' ? oneLine(titled.trim()) : '';
+  const title = !line ? `${schema.itemLabel} ${i + 1}` : line.length > 40 ? `${line.slice(0, 40).replace(/\s+\S*$/, '')}…` : line;
   const field = s.field ? own(schema.fields, s.field) : undefined;
   return { label: `${schema.label} › ${title} › ${field?.label ?? s.field}`, plainAs: field?.type === 'richtext' ? field.plainAs : undefined };
 }
