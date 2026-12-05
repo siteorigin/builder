@@ -14,7 +14,7 @@ export const COUNTED_LINK_TYPES: readonly LinkType[] = ['url', 'document'];
  * The attribute a counted link's anchor carries on the website: the event's name, or empty for the link's own words.
  * The site's click listener (generator/link-events.ts) reads it; the editor's preview has no listener.
  */
-export const LINK_EVENT_ATTR = 'data-click-event';
+export const LINK_EVENT_ATTR = 'data-siteorigin-event';
 
 /** The longest event name kept, in characters: Umami's limit, the shortest of the services that take any name. */
 export const LINK_EVENT_MAX = 50;
@@ -33,6 +33,9 @@ export function linkEventProblem(name: string): string | null {
   return null;
 }
 
+/** Why the name a dialog holds for a count cannot be applied, or null: a live dialog holds what is typed, as typed. */
+export const countProblem = (count: LinkCount | undefined): string | null => (count?.event ? linkEventProblem(eventText(count.event)) : null);
+
 /**
  * The mark a link carries, as the site uses it, or undefined when its clicks are not counted: only on a kind of link
  * that can be counted, and with a name only when it is one that can be used (a hand edit's other name counts under the
@@ -40,11 +43,27 @@ export function linkEventProblem(name: string): string | null {
  */
 export function linkCount(link: unknown): LinkCount | undefined {
   if (!link || typeof link !== 'object' || !countable((link as LinkValue).type)) return undefined;
-  const count: unknown = (link as LinkValue).count;
+  return readCount((link as LinkValue).count);
+}
+
+/**
+ * A count as a link holds it, read for what it can say and never refused, as a link's rel is (a stored link a hand edit
+ * left goes back through the engine with every edit of what holds it): `true` or an object counts, under its name when
+ * that is one that can be used and the link's own words otherwise; anything else does not.
+ */
+export function readCount(count: unknown): LinkCount | undefined {
+  if (count === true) return {};
   if (!count || typeof count !== 'object' || Array.isArray(count)) return undefined;
   const event = eventText((count as LinkCount).event);
   return event && !linkEventProblem(event) ? { event } : {};
 }
+
+/**
+ * Whether a component draws its links so that their clicks can be counted: one built in the editor draws them with the
+ * site's Link, and code of its own does where it uses that (or Action) or writes LINK_EVENT_ATTR itself. The Foundation
+ * header draws its own anchors, so its links are not offered the choice until it writes the attribute.
+ */
+export const countsLinks = (def: { source?: string }): boolean => typeof def.source !== 'string' || /\/(?:Link|Action)\.svelte['"]|data-siteorigin-event/.test(def.source);
 
 /**
  * The link with its clicks counted under `count` (`{}` for the link's own words), or not counted (undefined): kept

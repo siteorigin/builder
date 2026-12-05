@@ -107,7 +107,8 @@ import { itemReachKey, reachByItem, showReach } from '../lib/item-reach';
 import { designGridRef, isGridChild } from '../lib/grid-child';
 import { TagField } from './TagField';
 import { codePartTextProps } from '../../../shared/code-text';
-import { ContactMismatch, FEED_QUERY_PICKS, FeedQueryField, FieldGroups, groupFields, ImageEditor, LinkEditor, PropField, ScalarField, IconPicker, useRevealedItem, type FeedQueryPick, type ListFill, type ListItemNote, type ListOp } from './PropEditors';
+import { countsLinks } from '@shared/link-count';
+import { ContactMismatch, CountsLinks, FEED_QUERY_PICKS, FeedQueryField, FieldGroups, groupFields, ImageEditor, LinkEditor, PropField, ScalarField, IconPicker, useRevealedItem, type FeedQueryPick, type ListFill, type ListItemNote, type ListOp } from './PropEditors';
 import { asCodeTakes } from '../lib/richtext';
 import { StyleControls } from './StyleControls';
 import { ConditionControls } from './ConditionControls';
@@ -1821,6 +1822,8 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
             </>
           );
         })()}
+        {/* A component whose own code draws its links without the attribute that counts them offers no count (#3614). */}
+        <CountsLinks.Provider value={countsLinks(def)}>
         <FieldHome root={`${owner.kind}:${owner.id}:${node.id}`} alive={nodeAlive(owner, node.id)}>
           <FieldGroups
             groups={fields}
@@ -1918,6 +1921,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
             }}
           />
         </FieldHome>
+        </CountsLinks.Provider>
       </Section>
       <PlacedSlotsSection state={state} owner={owner} node={node} selection={selection} onSelect={selectAndFocus} level={LEVEL} />
       <ColumnLayout owner={owner} def={def} node={node} variants={node.variants} tokens={tokens} onSet={onStyle} />

@@ -216,7 +216,7 @@ describe.skipIf(!browserInstalled)('the link field on the canvas', () => {
   });
 
   it('keeps a counted link counted, under its name, when it is re-pointed to another web address, and never a link it became part of (#3614)', async () => {
-    const counted = () => frame.evaluate<Array<[string | null, string | null]>>(`[...document.querySelectorAll('[data-so-node="r"] a')].map((a) => [a.getAttribute('href'), a.getAttribute('data-click-event')])`);
+    const counted = () => frame.evaluate<Array<[string | null, string | null]>>(`[...document.querySelectorAll('[data-so-node="r"] a')].map((a) => [a.getAttribute('href'), a.getAttribute('data-siteorigin-event')])`);
     const repoint = async (pair: string, to: string, at: number) => {
       edits++;
       await page.evaluate(`window.seen = []`);
@@ -244,10 +244,14 @@ describe.skipIf(!browserInstalled)('the link field on the canvas', () => {
       return out;
     };
     // Two links to one address, counted under different names, are two links: only the one the caret is in moves.
-    const pair = '<p><a href="https://shop.example/" data-click-event="Paid">Paid</a><a href="https://shop.example/" data-click-event="">review</a> today</p>';
+    const pair = '<p><a href="https://shop.example/" data-siteorigin-event="Paid">Paid</a><a href="https://shop.example/" data-siteorigin-event="">review</a> today</p>';
     expect(await repoint(pair, 'https://reviews.example/', 1)).toEqual([
       ['https://shop.example/', 'Paid'],
       ['https://reviews.example/', '']
+    ]);
+    expect(await repoint(pair, 'https://paid.example/', 0)).toEqual([
+      ['https://paid.example/', 'Paid'],
+      ['https://shop.example/', '']
     ]);
     // A page of the site is never counted.
     expect(await repoint(pair, '/about/', 0)).toEqual([

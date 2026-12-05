@@ -1,5 +1,5 @@
 import './PropEditors.css';
-import { Fragment, createElement, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { Fragment, createContext, createElement, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Copy, CornerDownRight, FilePlus, Hash, Image as ImageIcon, ImageOff, ImagePlus, Images, List, Plus, Search, Trash2, TriangleAlert, Upload } from 'lucide-react';
 import type { AssetRecord, ChoiceOption, ChoicesProp, ElementRef, GraphNode, ImageValue, LinkRel, LinkValue, ListItem, ListProp, NumberProp, ObjectProp, ProjectState, PropSchema, ScalarPropSchema } from '@shared/types';
@@ -578,8 +578,15 @@ const hasAny = (o: object | undefined): boolean => {
  * places it: it offers no section "on this page", since one page's section is not on the others. Any link can go to a
  * collection entry with a page of its own (#2764).
  */
+/**
+ * Whether the component whose fields these are draws its links so their clicks can be counted (countsLinks): the
+ * Inspector says so for an instance's properties; everywhere else a link is drawn by the site's own Link.
+ */
+export const CountsLinks = createContext(true);
+
 export function LinkEditor({ value, onChange, state, label, everywhere, invalid, describedBy, sameTab, kindId: givenKindId, caption, words }: { value: LinkValue; onChange: (v: LinkValue, edit?: PendingEdit) => void; state: ProjectState; label?: string; everywhere?: boolean; invalid?: boolean; describedBy?: string; sameTab?: boolean; /** The ID of the kind of link's select, for a caller whose visible label (“Link”) is a label for it. */ kindId?: string; /** That visible label, kept in the select's name when its own name ("… link type") doesn't already say it. */ caption?: string; /** The link's own words, when the caller knows them: a counted click's name while it has none of its own. */ words?: string }) {
   const v = value ?? { type: 'none', target: '' };
+  const counts = useContext(CountsLinks);
   const sectionId = useId();
   const missingId = useId();
   // While a section ID is being typed, the note about the saved one waits: the typed one may replace it.
@@ -966,7 +973,7 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
       {/* A form's next page is gone to by script, never by a link: nothing there is read by search engines. */}
       {!pending && !sameTab && v.type === 'url' && <LinkRelDisclosure value={v.rel} onChange={(rel) => onChange(withRels(v, rel))} />}
       {/* Clicks that leave the site or download a file can be counted in its analytics; a form's next page is no click. */}
-      {!pending && !sameTab && countable(v.type) && <LinkCountControls value={v.count} site={state.site} words={words} onChange={(count) => onChange(withCount(v, count))} />}
+      {!pending && !sameTab && counts && countable(v.type) && <LinkCountControls value={v.count} site={state.site} words={words} onChange={(count) => onChange(withCount(v, count))} />}
     </div>
   );
 }

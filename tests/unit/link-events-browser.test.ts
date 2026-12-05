@@ -37,18 +37,20 @@ const plain = (svelte: string) => svelte.replace(/ lang=\{textLang\('\w+'\)\}/g,
 const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
 /** The links a page has: counted under a name, under their words in every form they come in, and not at all. */
-const LINKS = `<p><a id="named" href="${AWAY}/book" data-click-event="Book a call">Book now</a></p>
-<p><a id="words" href="${AWAY}/guide" data-click-event="">Read   the
+const LINKS = `<p><a id="named" href="${AWAY}/book" data-siteorigin-event="Book a call">Book now</a></p>
+<p><a id="words" href="${AWAY}/guide" data-siteorigin-event="">Read   the
  guide</a></p>
-<p><a id="split-a" href="${AWAY}/deal" data-click-event=""><strong>Big</strong></a><a href="${AWAY}/deal" data-click-event=""> </a><a id="split-b" href="${AWAY}/deal" data-click-event=""><em>deal</em></a> <a id="other" href="${AWAY}/deal" data-click-event="Other">x</a></p>
-<p><a id="spaced-a" href="${AWAY}/menu" data-click-event="">Lunch</a> <!-- a marker --> <a id="spaced-b" href="${AWAY}/menu" data-click-event=""><b>menu</b></a></p>
-<p><a id="picture" href="${AWAY}/pic" data-click-event=""><img alt="Our menu" src="${PIXEL}" width="20" height="20"></a>
-<a id="file" href="${AWAY}/files/menu.pdf" download="menu.pdf" data-click-event=""><img alt="" src="${PIXEL}" width="20" height="20"></a>
-<a id="host" href="${AWAY}/x" data-click-event=""><img alt="" src="${PIXEL}" width="20" height="20"></a>
-<a id="aria" href="${AWAY}/y" data-click-event="" aria-label="Instagram"><svg width="20" height="20"><rect width="20" height="20"/></svg></a></p>
-<p><a id="plain" href="${AWAY}/plain">Plain</a> <a id="tab" href="${AWAY}/tab" target="_blank" data-click-event="New tab">Tab</a></p>
-<div onclick="event.stopPropagation()"><a id="stopped" href="${AWAY}/stopped" data-click-event="Stopped">Stopped</a></div>
-<p><a id="routed" href="${AWAY}/routed" data-click-event="Routed">Routed</a></p>
+<p><a id="split-a" href="${AWAY}/deal" data-siteorigin-event=""><strong>Big</strong></a><a href="${AWAY}/deal" data-siteorigin-event=""> </a><a id="split-b" href="${AWAY}/deal" data-siteorigin-event=""><em>deal</em></a> <a id="other" href="${AWAY}/deal" data-siteorigin-event="Other">x</a></p>
+<p><a id="spaced-a" href="${AWAY}/menu" data-siteorigin-event="">Lunch</a> <!-- a marker --> <a id="spaced-b" href="${AWAY}/menu" data-siteorigin-event=""><b>menu</b></a></p>
+<p><a id="picture" href="${AWAY}/pic" data-siteorigin-event=""><img alt="Our menu" src="${PIXEL}" width="20" height="20"></a>
+<a id="file" href="${AWAY}/files/menu.pdf" download="menu.pdf" data-siteorigin-event=""><img alt="" src="${PIXEL}" width="20" height="20"></a>
+<a id="host" href="${AWAY}/x" data-siteorigin-event=""><img alt="" src="${PIXEL}" width="20" height="20"></a>
+<a id="aria" href="${AWAY}/y" data-siteorigin-event="" aria-label="Instagram"><svg width="20" height="20"><rect width="20" height="20"/></svg></a></p>
+<p><a id="two-a" href="${AWAY}/two" data-siteorigin-event="">Book</a> <a id="two-b" href="${AWAY}/two" target="_blank" data-siteorigin-event="">Shop</a></p>
+<p>${['2024 report', 'click', '€ €', 'view complete', 'Café menu', 'A very long name for an event that runs past forty'].map((name, i) => `<a id="ga-${i}" href="${AWAY}/ga" data-siteorigin-event="${name}">${i}</a>`).join(' ')}</p>
+<p><a id="plain" href="${AWAY}/plain">Plain</a> <a id="tab" href="${AWAY}/tab" target="_blank" data-siteorigin-event="New tab">Tab</a></p>
+<div onclick="event.stopPropagation()"><a id="stopped" href="${AWAY}/stopped" data-siteorigin-event="Stopped">Stopped</a></div>
+<p><a id="routed" href="${AWAY}/routed" data-siteorigin-event="Routed">Routed</a></p>
 <script>document.getElementById('routed').addEventListener('click', (e) => e.preventDefault());</script>`;
 
 const page = (head: string, consent: boolean) =>
@@ -88,7 +90,7 @@ describe.skipIf(!browserInstalled)('counted links on the published website', { t
    * The page of `state`'s site. `away` answers the links' own site: a page to go to, or nothing (204, so the tab stays
    * where it is). `scripts` answers the services': at once, slowly, or not at all.
    */
-  const open = async (state: ProjectState, options: { away?: 'page' | 'stay'; scripts?: 'ready' | 'slow' | 'blocked'; head?: string } = {}) => {
+  const open = async (state: ProjectState, options: { away?: 'page' | 'stay'; scripts?: 'ready' | 'slow' | 'blocked'; head?: string; stubs?: Record<string, string> } = {}) => {
     context = await browser.newContext({ viewport: { width: 800, height: 900 } });
     context.setDefaultTimeout(5_000);
     await context.exposeBinding('soSent', (_source, ...args: unknown[]) => void sent.push(args));
@@ -96,7 +98,7 @@ describe.skipIf(!browserInstalled)('counted links on the published website', { t
     tab.on('pageerror', (e) => errors.push(e.message));
     await context.route(`${SITE}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: page(options.head ?? publishedHead(state), !!state.site.privacyConsent) }));
     await context.route(`${AWAY}/**`, (route) => (options.away === 'page' ? route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Away</title><p>Away</p>' }) : route.fulfill({ status: 204 })));
-    for (const [origin, body] of Object.entries(STUBS))
+    for (const [origin, body] of Object.entries({ ...STUBS, ...options.stubs }))
       await context.route(`${origin}**`, async (route) => {
         if (options.scripts === 'blocked') return route.abort();
         if (options.scripts === 'slow') await new Promise((done) => setTimeout(done, 4_000));
@@ -106,7 +108,7 @@ describe.skipIf(!browserInstalled)('counted links on the published website', { t
     if (options.scripts) await tab.goto(`${SITE}/`, { waitUntil: 'commit' }), await tab.waitForSelector('#named');
     else await tab.goto(`${SITE}/`, { waitUntil: 'load' });
   };
-  const ready = () => tab.waitForFunction(() => (window as { ready?: number }).ready === 4);
+  const ready = () => tab.waitForFunction('window.ready === 4');
   const named = (service = 'fathom') => sent.filter((s) => s[0] === service).map((s) => s[1]);
   /** What a click on `selector` records in Fathom, once it has. */
   const clicked = async (selector: string, how: Parameters<Page['click']>[1] = {}) => {
@@ -144,6 +146,29 @@ describe.skipIf(!browserInstalled)('counted links on the published website', { t
     expect(await clicked('#host')).toEqual(['away.test']);
     // Google Analytics takes a name of its own kind.
     expect(named('ga')).toEqual(['Read_the_guide', 'Big_deal', 'Big_deal', 'Lunch_menu', 'Other', 'Instagram', 'Our_menu', 'menu_pdf', 'away_test']);
+  });
+
+  it('keeps a link beside another to the same address that opens elsewhere apart, and gives Google Analytics a name it takes', async () => {
+    await open(site());
+    await ready();
+    expect(await clicked('#two-b')).toEqual(['Shop']);
+    expect(await clicked('#two-a')).toEqual(['Book']);
+    const before = named('ga').length;
+    for (let i = 0; i < 6; i++) await clicked(`#ga-${i}`);
+    expect(named('ga').slice(before)).toEqual(['link_2024_report', 'link_click', 'link_click', 'link_view_complete', 'Café_menu', 'A_very_long_name_for_an_event_that_runs']);
+  });
+
+  it('records in every other service when one fails or rejects, and nothing fails on the page', async () => {
+    await open(site(), {
+      stubs: {
+        'https://cdn.usefathom.com/': `window.fathom = { trackEvent: () => { throw new Error('down'); } }; window.ready = (window.ready || 0) + 1;`,
+        'https://cloud.umami.is/': `window.umami = { track: () => Promise.reject(new Error('offline')) }; window.ready = (window.ready || 0) + 1;`
+      }
+    });
+    await ready();
+    await tab.click('#named');
+    await expect.poll(() => [named('plausible'), named('ga')]).toEqual([['Book a call'], ['Book_a_call']]);
+    await tab.waitForTimeout(300);
   });
 
   it('counts the middle button, Enter, a held key, a new tab and a click the page stops or takes over, and nothing else, once however often it is in the page', async () => {
@@ -187,7 +212,7 @@ describe.skipIf(!browserInstalled)('counted links on the published website', { t
       await tab.waitForTimeout(300);
       expect(sent).toEqual([]);
       // No service's queue was started for it, to send once it loads.
-      expect(await tab.evaluate(() => [typeof (window as { plausible?: unknown }).plausible, typeof (window as { dataLayer?: unknown }).dataLayer])).toEqual(['undefined', 'undefined']);
+      expect(await tab.evaluate<string[]>('[typeof window.plausible, typeof window.dataLayer]')).toEqual(['undefined', 'undefined']);
     };
     await quiet();
     await tab.getByRole('button', { name: 'Reject' }).click();
@@ -227,21 +252,33 @@ describe.skipIf(!browserInstalled)('counted links in the Posts writer', { timeou
     await browser?.close();
   });
 
+  it('finds every part of a link split by bold or italic, and nothing of a link beside it', async () => {
+    await tab.setContent(`<!doctype html><div id="body"><p>
+      <a id="p1" href="https://shop.example/" data-siteorigin-event=""><strong>Big</strong></a> <a id="p2" href="https://shop.example/" data-siteorigin-event=""><em>deal</em></a><a id="p3" href="https://shop.example/" data-siteorigin-event="">now</a>
+      <a id="o1" href="https://shop.example/" data-siteorigin-event="Other"><em>other</em></a>
+    </p></div><script>${script}</script>`);
+    const parts = (id: string) => tab.evaluate<string[]>(`postDom.linkParts(document.getElementById('${id}')).map((a) => a.id)`);
+    expect(await parts('p2')).toEqual(['p1', 'p3']);
+    expect(await parts('p1')).toEqual(['p1', 'p3']);
+    // Counted under another name, it is another link.
+    expect(await parts('o1')).toEqual(['o1', 'o1']);
+  });
+
   it('shows the mark on each anchor, reads it back, and reads whatever the link dialog leaves on the anchor', async () => {
     const shop = { type: 'url' as const, target: 'https://shop.example/', count: { event: 'Shop' } };
     const guide = { type: 'url' as const, target: 'https://guide.example/', count: {} };
     const body: RichText = [{ type: 'p', spans: [{ text: 'See ' }, { text: 'the shop', link: shop }, { text: ', ' }, { text: 'Read', strong: true, link: guide }, { text: 'me', em: true, link: guide }, { text: ' or ' }, { text: 'about', link: { type: 'page', target: 'about' } }] }];
     await tab.setContent(`<!doctype html><div id="body" contenteditable="true"></div><script>${script}</script><script>window.state = ${JSON.stringify(state)}; postDom.renderArticle(document.getElementById('body'), ${JSON.stringify(body)}, window.state, null);</script>`);
     const read = () => tab.evaluate<RichText>(`postDom.readArticle(document.getElementById('body'), window.state)`);
-    expect(await tab.evaluate(() => [...document.querySelectorAll('#body a')].map((a) => a.getAttribute('data-click-event')))).toEqual(['Shop', '', '', null]);
+    expect(await tab.evaluate<Array<string | null>>(`[...document.querySelectorAll('#body a')].map((a) => a.getAttribute('data-siteorigin-event'))`)).toEqual(['Shop', '', '', null]);
     expect(await read()).toEqual(body);
     // The dialog takes the count off one, and names another.
-    await tab.evaluate(() => {
+    await tab.evaluate(`(() => {
       const [a, b, c] = document.querySelectorAll('#body a');
-      a.removeAttribute('data-click-event');
-      b.setAttribute('data-click-event', ' Guide ');
-      c.setAttribute('data-click-event', ' Guide ');
-    });
+      a.removeAttribute('data-siteorigin-event');
+      b.setAttribute('data-siteorigin-event', ' Guide ');
+      c.setAttribute('data-siteorigin-event', ' Guide ');
+    })()`);
     const named = { ...guide, count: { event: 'Guide' } };
     expect(await read()).toEqual([{ type: 'p', spans: [{ text: 'See ' }, { text: 'the shop', link: { type: 'url', target: 'https://shop.example/' } }, { text: ', ' }, { text: 'Read', strong: true, link: named }, { text: 'me', em: true, link: named }, { text: ' or ' }, { text: 'about', link: { type: 'page', target: 'about' } }] }]);
   });

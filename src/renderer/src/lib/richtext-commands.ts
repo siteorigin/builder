@@ -5,7 +5,7 @@
  */
 import type { LinkCount, LinkRel, LinkValue } from '@shared/types';
 import { canonicalRels, linkTitle } from '@shared/link-rel';
-import { countable, linkCount, withCount } from '@shared/link-count';
+import { countable, linkCount, withCount, eventText } from '@shared/link-count';
 import { cleanBlocks, endsWithBreak, escapeLineStart, isImageBlock, isListBlock, linkFromTarget, mapRuns, linkTokens, linkToTarget, mergeLists, parseRichText, richTextToMarkdown, sameRichText, spanRuns, targetToMarkdown, type LinkToken, type RichBlock, type RichListType, type RichPages, type RichSpan } from '@shared/richtext';
 import type { RichText } from '@shared/types';
 
@@ -426,7 +426,8 @@ export function linkAt({ text, start, end, plainAs }: TextAt, pages: RichPages):
     // Which marks a link's words carry: one link over words with the same marks is a single token, so neighbouring
     // tokens with the same marks are two links.
     const marks = (t: LinkToken) => l.text.slice(t.labelStart, t.labelEnd).replace(/\\./g, '').replace(/[^*]/g, '');
-    const counted = (t: LinkToken) => (t.count ? `count=${t.count.event ?? ''}` : '');
+    // Names compared as they are kept: one spaced differently is the same name.
+    const counted = (t: LinkToken) => (t.count ? `count=${eventText(t.count.event)}` : '');
     const same = (a: LinkToken, b: LinkToken, gap: string) => a.target === b.target && a.newTab === b.newTab && a.rel.join() === b.rel.join() && counted(a) === counted(b) && !gap.trim() && marks(a) !== marks(b);
     let a = i;
     let b = i;

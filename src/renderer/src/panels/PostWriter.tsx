@@ -30,8 +30,8 @@ import { RevisionDateField } from '../components/SeoFields';
 import { seoSlugUnsaved } from '../lib/post-seo';
 import { LinkRelControls } from '../components/LinkRelControls';
 import { LinkCountControls } from '../components/LinkCountControls';
-import { LINK_EVENT_ATTR } from '@shared/link-count';
-import { anchorCount } from '../lib/post-dom';
+import { LINK_EVENT_ATTR, countProblem } from '@shared/link-count';
+import { anchorCount, linkParts } from '../lib/post-dom';
 import { entrySeoSummary } from '../lib/sharing';
 import { shortcutLabel } from '../lib/shortcut-keys';
 import { AssetImage } from '../components/AssetImage';
@@ -1002,11 +1002,13 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     let range = sel?.rangeCount && root.current?.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null;
     const caret = savedSelection(root.current);
     const a = root.current ? heldLink(root.current, range) : null;
-    // The caret, or some of the words, in a link edits that whole link: its words are chosen, so applying changes it in
-    // place, formatting kept.
+    // The caret, or some of the words, in a link edits that whole link, every part of it: its words are chosen, so
+    // applying changes it in place, formatting kept.
     if (range && a) {
+      const [first, last] = linkParts(a);
       range = document.createRange();
-      range.selectNodeContents(a);
+      range.setStart(first, 0);
+      range.setEnd(last, last.childNodes.length);
       sel!.removeAllRanges();
       sel!.addRange(range.cloneRange());
     }
@@ -1070,6 +1072,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           rels = d.rel;
           count = d.count;
         }
+        // An event name that cannot be used is said beside it, and applies nothing until it is fixed.
+        if (countProblem(count)) return;
       }
     }
     if (!href && !dest) dest = 'Choose where the link goes.';
@@ -1099,9 +1103,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       const now = sel?.rangeCount ? sel.getRangeAt(0) : null;
       root.current?.querySelectorAll('a[href]').forEach((a) => {
         if (!now || a.getAttribute('href') !== href || !now.intersectsNode(a)) return;
-        if (count) a.setAttribute(LINK_EVENT_ATTR, count.event ?? '');
-        else a.removeAttribute(LINK_EVENT_ATTR);
         if (rels.length) a.setAttribute('rel', rels.join(' '));
+        // As with the new tab, a neighbour's words the browser joined to the link keep their own count.
+        if (coversAll(now, a)) {
+          if (count) a.setAttribute(LINK_EVENT_ATTR, count.event ?? '');
+          else a.removeAttribute(LINK_EVENT_ATTR);
+        }
         // A new link the browser joined to a neighbour going to the same place holds that neighbour's words too: they
         // keep the tab they opened in.
         if (newTab && coversAll(now, a)) a.setAttribute('target', '_blank');
@@ -2688,6 +2695,9 @@ function LinkDialog({ dialog, state, self, home, onChange, onApply, onCancel, on
   // A kind with nothing to choose (no other entry, no index on the website) has no link to apply.
   const nothing = (dialog.to === 'post' && !posts.length) || (dialog.to === 'index' && !indexes.length);
   const mailOrPhone = dialog.to === 'url' && /^(mailto|tel):/i.test(dialog.url.trim());
+  // Only a web address is counted: an address the site has a page for (its RSS feed, the store) is not, as applying says.
+  const typed = dialog.to === 'url' && dialog.url.trim() ? linkFromTarget(/^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#]\S*)?$/i.test(dialog.url.trim()) ? `https://${dialog.url.trim()}` : dialog.url.trim(), state.pages, false, undefined, {}, linkRoutes(state)) : null;
+  const counts = !typed || typed.type === 'url';
   // A failed Apply puts focus on the field that says what is wrong.
   const tried = useRef(0);
   const apply = () => {
@@ -2826,7 +2836,7 @@ function LinkDialog({ dialog, state, self, home, onChange, onApply, onCancel, on
         {/* An email or a call opens its own app, and goes to no site to say anything about. */}
         {!nothing && !mailOrPhone && <SwitchRow checked={dialog.newTab} onChange={(newTab) => set({ newTab })} label="Open in a new tab" />}
         {dialog.to === 'url' && !mailOrPhone && <LinkRelControls value={dialog.rel} onChange={(rel) => set({ rel })} />}
-        {dialog.to === 'url' && !mailOrPhone && <LinkCountControls value={dialog.count} live site={state.site} words={dialog.text} onChange={(count) => set({ count })} />}
+        {dialog.to === 'url' && !mailOrPhone && counts && <LinkCountControls value={dialog.count} live site={state.site} words={dialog.text} onChange={(count) => set({ count })} />}
       </div>
     </Modal>
   );
