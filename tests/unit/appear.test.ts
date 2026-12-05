@@ -231,17 +231,21 @@ describe('entrances in the generated site', () => {
       const files = generateProject(s, { instrument });
       expect(files.has(runtime)).toBe(false);
       // The theme's sections place what a placement gives them, as they ship, and are given nothing. A hero's heading
-      // entrance, gated on its own property, marks nothing while its placement leaves it off (#3503).
+      // entrance (#3503) and the Gallery's image entrance (#3502), each gated on its own property, mark nothing while
+      // their placement leaves them off.
       const themeCode = new Set(Object.values(s.components).filter((d) => d.kind === 'code' && d.owner === 'theme').map((d) => defFile(d)));
       // Only the heroes' heading, exactly as they ship it, once each.
       const heroes = new Set(Object.values(s.components).filter((d) => d.kind === 'code' && d.owner === 'theme' && /^hero\./.test(String(d.componentId))).map((d) => defFile(d)));
       expect(heroes.size).toBeGreaterThan(0);
       const HERO_GATE = /\n\t+data-appear=\{headingEntrance === 'words' \? 'words' : undefined\}(?=\n)/;
       expect(themeCode.size).toBeGreaterThan(0);
+      const gallery = defFile(Object.values(s.components).find((d) => d.kind === 'code' && d.componentId === 'media.gallery')!);
+      expect(themeCode.has(gallery)).toBe(true);
       for (const [path, content] of files) {
+        const ungated = path === gallery ? content.replace(/\n\t+data-appear=\{imageEntrance === 'settle' \? 'settle' : undefined\}(?=\n)|\n\t+data-appear-stagger=\{imageEntrance === 'settle' \? `\$\{uid\} \$\{item\.id\}` : undefined\}(?=\n)/g, '') : content;
         const dormant = themeCode.has(path)
-          ? content.replace(/\n\t\tso_(?:appear|stagger) = undefined,| data-appear=\{so_appear\} data-appear-stagger=\{so_stagger\}/g, '').replace(heroes.has(path) ? HERO_GATE : /$^/, '')
-          : content;
+          ? ungated.replace(/\n\t\tso_(?:appear|stagger) = undefined,| data-appear=\{so_appear\} data-appear-stagger=\{so_stagger\}/g, '').replace(heroes.has(path) ? HERO_GATE : /$^/, '')
+          : ungated;
         expect(dormant, path).not.toMatch(/data-appear|so_appear|so_stagger|observeAppear|so-appear/);
       }
     }
