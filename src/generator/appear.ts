@@ -1,4 +1,4 @@
-import type { AppearPreset, ComponentDefinition, MotionSpeed, NodeTree, ProjectState } from '@shared/types';
+import type { AppearPreset, ComponentDefinition, MotionSpeed, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { isAppearPreset, isImageAppearPreset } from '@shared/types';
 import { showsPart } from '@shared/page-shell';
 import { siteMotion } from '@shared/motion';
@@ -20,7 +20,7 @@ import { resolveEntrance } from '@engine/entrance';
  * Edit mode all show everything as designed. A site without entrances gets none of it.
  *
  * The preset is the one engine/entrance.ts resolves: a node's own, its design's, or for a page's own top-level
- * section, the site's motion style (see siteEntrances), whose speed sets how quickly every entrance plays.
+ * section or a collection layout's, the site's motion style (see siteEntrances), whose speed sets how quickly every entrance plays.
  */
 
 export const APPEAR_FILE = 'appear.js';
@@ -106,29 +106,43 @@ function once<T>(state: ProjectState, name: string, compute: (state: ProjectStat
 }
 
 /**
- * The entrance each of a page's own top-level sections takes from the site's motion style, by node ID: only those
- * whose entrance comes from the site (engine/entrance.ts), never one a section or its design chooses, `none`
- * included. A page served as plain HTML takes none: motion from the site's style alone never costs a page its plain
- * HTML (static-pages.ts reads only the entrances sections and designs choose), so its sections simply show. The
- * markup, the observer's gate (usesAppear) and the plain-HTML check all answer from this and the same resolver.
+ * The entrance each top-level section of a page, or of a collection's entry or archive layout (`template`, `archive`),
+ * takes from the site's motion style, by node ID: only those whose entrance comes from the site (engine/entrance.ts),
+ * never one a section or its design chooses, `none` included. A page served as plain HTML takes none: motion from the
+ * site's style alone never costs a page its plain HTML (static-pages.ts reads only the entrances sections and designs
+ * choose), so its sections simply show. Entry and archive pages are never plain HTML. The markup, the observer's gate
+ * (usesAppear) and the plain-HTML check all answer from this and the same resolver.
  */
-export function siteEntrances(state: ProjectState, pageId: string): Readonly<Record<string, AppearPreset>> {
-  return once(state, `siteEntrances:${pageId}`, (s) => pageSiteEntrances(s, pageId));
+export function siteEntrances(state: ProjectState, owner: OwnerRef): Readonly<Record<string, AppearPreset>> {
+  if (owner.kind !== 'page' && owner.kind !== 'template' && owner.kind !== 'archive') return {};
+  return once(state, `siteEntrances:${owner.kind}:${owner.id}`, (s) => ownerSiteEntrances(s, owner));
 }
 
-function pageSiteEntrances(state: ProjectState, pageId: string): Record<string, AppearPreset> {
+function ownerSiteEntrances(state: ProjectState, owner: OwnerRef): Record<string, AppearPreset> {
   const motion = siteMotion(state.tokens);
-  const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
-  if (!motion || motion.entrance === 'none' || !page) return {};
+  if (!motion || motion.entrance === 'none') return {};
+  const tree = siteMotionTree(state, owner);
+  if (!tree) return {};
   // The pages served as plain HTML are decided without asking this, so nothing here can change which they are.
-  if (once(state, 'staticPageIds', staticPageIds).includes(pageId)) return {};
+  if (owner.kind === 'page' && once(state, 'staticPageIds', staticPageIds).includes(owner.id)) return {};
   const out: Record<string, AppearPreset> = {};
-  for (const id of page.rootIds) {
-    const resolved = resolveEntrance(state, { kind: 'page', id: pageId }, id);
+  for (const id of Array.isArray(tree.rootIds) ? tree.rootIds : []) {
+    const resolved = resolveEntrance(state, owner, id);
     if (resolved.source === 'site' && resolved.preset) out[id] = resolved.preset;
   }
   return out;
 }
+
+/** The page, or the collection's entry or archive layout, `owner` names, when it is there. */
+function siteMotionTree(state: ProjectState, owner: OwnerRef): NodeTree | undefined {
+  if (owner.kind === 'page') return Object.hasOwn(state.pages, owner.id) ? state.pages[owner.id] : undefined;
+  const settings = Object.hasOwn(state.collections ?? {}, owner.id) ? state.collections[owner.id]?.settings : undefined;
+  const tree = owner.kind === 'template' ? settings?.template : owner.kind === 'archive' ? settings?.archiveTemplate : undefined;
+  return tree && typeof tree === 'object' ? tree : undefined;
+}
+
+/** Whether any top-level section of `owner` takes its entrance from the site's motion style. */
+const takesSiteEntrance = (state: ProjectState, owner: OwnerRef): boolean => Object.keys(siteEntrances(state, owner)).length > 0;
 
 /**
  * The observer, as plain portable source. The editor's variant (`instrument`) also waits for Preview: in Edit it arms
@@ -571,8 +585,9 @@ function entranceTaker(state: ProjectState, defId: string): ComponentDefinition 
  * Whether a visitor of the generated site can meet an entrance: one of its pages (drafts included while editing; a
  * published build is generated without them), a collection's entry layout while an entry has a page, its archive
  * layout while an archive page shows it, or the shared header or footer while any of those pages shows it, holds a
- * section, container or image with a preset, or places a component whose design does, at any depth; or a section of a
- * page not served as plain HTML takes one from the site's motion style (siteEntrances). A component nothing places, a
+ * section, container or image with a preset, or places a component whose design does, at any depth; or a top-level
+ * section of a page not served as plain HTML, or of such a layout, takes one from the site's motion style
+ * (siteEntrances). A component nothing places, a
  * design's root entrance its only placement turns off (`none`), and a preset on a placement that cannot take one (a
  * code component's) never turn the observer on.
  */
@@ -582,7 +597,7 @@ export function usesAppear(state: ProjectState): boolean {
   const found = derived(state, 'appearScan', appearScan);
   if (found === true) return true;
   // The site's motion style on a page, which asks whether the page is served as plain HTML (and so reads placements).
-  if (state.site.pageOrder.some((id) => Object.hasOwn(state.pages, id) && Object.keys(siteEntrances(state, id)).length > 0)) return true;
+  if (state.site.pageOrder.some((id) => Object.hasOwn(state.pages, id) && takesSiteEntrance(state, { kind: 'page', id }))) return true;
   return found.some((ref) => gateOpenAt(state, ref));
 }
 
@@ -697,8 +712,12 @@ function appearScan(state: ProjectState): true | GateRef[] {
     const settings = collection?.settings;
     if (!settings) return false;
     // A collection keeps a layout while its pages are off; that one asks nothing of the entries.
-    if (hasDetailPages(settings) && shows(settings.template, { kind: 'template', id }, () => withEntries().has(id))) return true;
-    return hasArchivePages(settings) && hasArchiveLayout(settings) && shows(settings.archiveTemplate, { kind: 'archive', id }, () => withArchives().has(id));
+    // Its top-level sections may take their entrance from the site's motion style rather than hold one (#3506); a
+    // layout is never served as plain HTML, so that asks nothing of its placements' other props.
+    const reaches = (tree: NodeTree | undefined, at: { kind: 'template' | 'archive'; id: string }, shown: () => boolean): boolean =>
+      shows(tree, at, shown) || (takesSiteEntrance(state, at) && shown());
+    if (hasDetailPages(settings) && reaches(settings.template, { kind: 'template', id }, () => withEntries().has(id))) return true;
+    return hasArchivePages(settings) && hasArchiveLayout(settings) && reaches(settings.archiveTemplate, { kind: 'archive', id }, () => withArchives().has(id));
   });
   if (inLayout || parts.some((part) => !onPages.includes(part) && shows(state.site.shell[part], { kind: 'shell', id: part }, () => withEntries().size > 0 || withArchives().size > 0))) return true;
   return [...gates.values()];
