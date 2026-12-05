@@ -247,17 +247,23 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     expect(await context.cookies()).toEqual([]);
   });
 
-  it('leaves Google Analytics’ cookies alone on a site without it, as another app set them', async () => {
+  it('leaves Google Analytics’ cookies alone on a site without it, as another app set them, in every tab', async () => {
     await open();
     await tab.getByRole('button', { name: 'Accept' }).click();
     await expect.poll(order).toContain('inline after slow');
+    const other = await context.newPage();
+    other.on('pageerror', (e) => errors.push(e.message));
+    await other.goto(`${SITE}/studio/`, { waitUntil: 'load' });
+    await expect.poll(() => orderIn(other)).toContain('inline after slow');
+    // The last only the tab on /studio/, which hears of the withdrawal from storage, can see.
     await context.addCookies([
       { name: '_ga', value: 'GA1.1.1', domain: '.consent.test', path: '/' },
-      { name: '_gid', value: 'GA1.1.2', domain: 'consent.test', path: '/' }
+      { name: '_gid', value: 'GA1.1.2', domain: 'consent.test', path: '/' },
+      { name: '_ga_STUDIO', value: 'GS1.1', domain: 'consent.test', path: '/studio' }
     ]);
     await tab.getByRole('button', { name: 'Privacy settings' }).click();
-    await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Reject' }).click()]);
-    expect((await context.cookies()).map((c) => c.name).sort()).toEqual(['_ga', '_gid']);
+    await Promise.all([tab.waitForEvent('load'), other.waitForEvent('load'), tab.getByRole('button', { name: 'Reject' }).click()]);
+    expect((await context.cookies()).map((c) => c.name).sort()).toEqual(['_ga', '_ga_STUDIO', '_gid']);
   });
 
   it('leaves cookies alone on a first no, as nothing was accepted to take back', async () => {
