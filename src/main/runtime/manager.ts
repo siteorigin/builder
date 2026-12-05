@@ -12,7 +12,7 @@ import { SERVER_HOST_VARIABLE, type ServerHost } from '@shared/deploy-target';
 import { envNameProblem, isPublicEnvName } from '@shared/endpoint-env';
 import { PREVIEW_START_LABELS, PREVIEW_START_STEPS, PREVIEW_STEP_LIMIT_MS, formatStepTime, previewStepPhrase, type PreviewStartMark, type PreviewStartStep } from '@shared/preview-start';
 import { safeJoin, sha } from '../project/fsutil';
-import { trace, tracing } from '../trace';
+import { trace } from '../trace';
 import { maskSecrets, statesFailure, type BuildErrorInfo } from '../../runtime/build-diagnostics';
 import { CREATE_PARTS, formatMs, formatParts, type CreatePartTime } from '../../runtime/create-timing';
 import { LineTail } from './line-tail';
@@ -894,8 +894,8 @@ function createParts(value: unknown): CreatePartTime[] | null {
 /**
  * Vite's own debug output for the preview (#3416), opted into with SITEORIGIN_VITE_DEBUG: `1` (or `true`) for every
  * `vite:` namespace but those that print the project's values, or the namespaces to show (`vite:config,vite:deps`),
- * handed to the preview's process as DEBUG, while the trace is being written (a build from the source, or Developer
- * mode on): with nowhere for them to go, nothing is asked for.
+ * handed to the preview's process as DEBUG. Its records are written while the trace is (a build from the source, or
+ * Developer mode on, which can be turned on while the preview runs) and dropped while it is not.
  * The preview's process sends each record to the trace, not the server's log (src/runtime/debug-output.ts), and only the
  * trace: a record can hold any value of the project's config. Null when off.
  */
@@ -1060,7 +1060,7 @@ export class DevServer {
     const steps: PreviewStartMark[] = [{ step: 'process', at: Date.now() }];
     const starting = () => this.set({ state: 'starting', attempt: worker, steps: [...steps] });
     starting();
-    const debug = tracing() ? viteDebugNamespaces() : null;
+    const debug = viteDebugNamespaces();
     const proc = utilityProcess.fork(workerPath(), [], {
       cwd: this.dir,
       env: projectEnv(debug ? { DEBUG: debug, DEBUG_COLORS: '0' } : {}),

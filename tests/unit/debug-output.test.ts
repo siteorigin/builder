@@ -4,7 +4,8 @@ import { routeDebugOutput } from '../../src/runtime/debug-output';
 describe('Vite’s debug output in the preview’s process (#3416)', () => {
   it('sends each debug record whole, however many lines, and writes everything else as before', async () => {
     const written: unknown[] = [];
-    const stream = { write: (chunk: unknown) => (written.push(chunk), true) };
+    const calls: unknown[][] = [];
+    const stream = { write: (chunk: unknown, ...rest: unknown[]) => (written.push(chunk), calls.push([chunk, ...rest]), true) };
     const records: string[] = [];
     const restore = routeDebugOutput(stream, (r) => records.push(r));
     stream.write('2026-12-05T10:00:00.000Z vite:config using resolved config: {\n  root: "/p",\n  base: "/"\n}\n');
@@ -26,6 +27,8 @@ describe('Vite’s debug output in the preview’s process (#3416)', () => {
       '2026-12-05T10:00:00.004Z vite:time 1ms /a'
     ]);
     expect(written).toEqual(['Error: a real failure\n    at somewhere\n', '2026-12-05T10:00:00.001Z ERROR database connection failed\n', '2026-12-05T10:00:00.001Z vite:x hex']);
+    // What it passes on reaches stderr as written: its encoding too.
+    expect(calls[2]).toEqual(['2026-12-05T10:00:00.001Z vite:x hex', 'hex']);
     restore();
     stream.write('2026-12-05T10:00:01.000Z vite:config after\n');
     expect(records).toHaveLength(4);

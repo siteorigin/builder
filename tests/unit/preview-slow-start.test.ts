@@ -28,8 +28,7 @@ vi.mock('electron', () => ({
   }
 }));
 const traced: string[] = [];
-let tracingOn = true;
-vi.mock('../../src/main/trace', () => ({ trace: (area: string, ...args: unknown[]) => traced.push(`${area}: ${args.join(' ')}`), tracing: () => tracingOn }));
+vi.mock('../../src/main/trace', () => ({ trace: (area: string, ...args: unknown[]) => traced.push(`${area}: ${args.join(' ')}`) }));
 
 const { DevServer, SLOW_START_MS, setSlowStartLog, viteDebugNamespaces } = await import('../../src/main/runtime/manager');
 
@@ -40,7 +39,6 @@ afterEach(() => {
   workers.length = 0;
   forked.length = 0;
   traced.length = 0;
-  tracingOn = true;
 });
 
 const PARTS = [
@@ -83,7 +81,8 @@ describe('a slow preview start that works (#3416)', () => {
   });
 
   it('writes nothing for a start under the threshold', async () => {
-    const logged = await startTaking([100, 300, SLOW_START_MS - 1_000, 100, 400]);
+    // One ms short of it.
+    const logged = await startTaking([100, 300, SLOW_START_MS - 1_000, 100, 499]);
     expect(logged).toEqual([]);
     expect(traced.some((l) => l.includes('A preview start took'))).toBe(false);
   });
@@ -137,15 +136,6 @@ describe('Vite’s own debug output, opted into (#3416)', () => {
     void dev.start();
     expect(forked[0].env?.DEBUG).toBeUndefined();
     expect(forked[0].env?.DEBUG_COLORS).toBeUndefined();
-    await dev.stop();
-  });
-
-  it('asks for nothing while no trace is being written, as it would have nowhere to go', async () => {
-    vi.stubEnv('SITEORIGIN_VITE_DEBUG', '1');
-    tracingOn = false;
-    const dev = new DevServer('/project');
-    void dev.start();
-    expect(forked[0].env?.DEBUG).toBeUndefined();
     await dev.stop();
   });
 
