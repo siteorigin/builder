@@ -1088,6 +1088,9 @@ export function InsertPanel() {
   // The component whose manage menu is open. Once it has gone (the AI, an Undo) its menu closes; anything else the
   // menu offers is checked again when it is chosen.
   const menuFor = useRef<string | null>(null);
+  // The theme a theme section's open menu was opened for: another theme can use the same section names, so once the
+  // site's theme changes, that menu closes rather than copy the new theme's section.
+  const menuTheme = useRef<string | null>(null);
   /** The latest `manageRows`, which an open manage menu reads on each render so it says what is true now. */
   const latestManage = useRef<(it: Item) => MenuItem[]>(() => []);
   // The component deleted from its menu, until it has gone. Its row goes with it, and focus stays in the library
@@ -1106,6 +1109,7 @@ export function InsertPanel() {
   }, []);
   useEffect(() => {
     if (menuFor.current && snap && !Object.hasOwn(snap.state.components, menuFor.current)) menu.close();
+    if (menuTheme.current && snap && snap.state.site.themeId !== menuTheme.current) menu.close();
     if (!refocus.current || !snap || Object.hasOwn(snap.state.components, refocus.current.id)) return;
     const { index } = refocus.current;
     refocus.current = null;
@@ -1852,7 +1856,8 @@ export function InsertPanel() {
   };
   // A theme section's own menu: an editable copy of it, placed nowhere, which a catalogue entry the project hasn't
   // placed yet gets too (installed with its copy, as one step). A code one needs Developer mode, which its dialog says.
-  const themeMenu = (it: Item): MenuItem[] => {
+  const themeMenu = (it: Item, themeId: string | null): MenuItem[] => {
+    if (st.site.themeId !== themeId) return [];
     const def = catalogueComponent(st.site.themeId, it.spec.componentId!);
     if (!def || !canDuplicate(def, true)) return [];
     const code = def.kind === 'code';
@@ -1868,7 +1873,7 @@ export function InsertPanel() {
       const now = byKey.get(it.key)?.saved;
       return now ? savedItemsMenu(now) : [];
     }
-    if (themeEntry(it)) return themeMenu(it);
+    if (themeEntry(it)) return themeMenu(it, menuTheme.current);
     const def = st.components[it.spec.definitionId!];
     return def ? manageItems(def) : [];
   };
@@ -1876,6 +1881,7 @@ export function InsertPanel() {
   // An open manage menu follows the project: a placement made or removed elsewhere while it is up shows at once.
   const manage = (it: Item) => {
     menuFor.current = it.saved || themeEntry(it) ? null : (it.spec.definitionId ?? null);
+    menuTheme.current = themeEntry(it) ? st.site.themeId : null;
     return () => latestManage.current(it);
   };
 

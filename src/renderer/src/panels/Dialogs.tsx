@@ -1237,6 +1237,18 @@ export function DuplicateComponentModal({ definitionId, openedIn }: { definition
     if (await openCodeCopy(made, r, { modal: own, workspaceKey: openedIn })) return;
     close();
     if (!made || getState().snapshot?.workspaceKey !== openedIn || op.type !== 'component.duplicate') return;
+    // A code copy is edited in its source, not in Component Studio.
+    if (def.kind === 'code') {
+      toast(`Copied ${def.name} as ${op.name}`, 'info', {
+        label: 'Open code',
+        run: () => {
+          const now = getState().snapshot;
+          if (now?.workspaceKey === openedIn && Object.hasOwn(now.state.components, made)) setState({ modal: { kind: 'source', definitionId: made } });
+          else toast(`${op.name} is no longer in this project.`, 'info');
+        }
+      });
+      return;
+    }
     toast(`Duplicated ${def.name} as ${op.name}`, 'info', {
       label: 'Open in Component Studio',
       run: () => {
@@ -2157,18 +2169,22 @@ export function EditDefinitionModal({ target }: { target: ElementRef }) {
     let defId = def.id;
     if (isTheme) {
       setBusy(true);
-      let res: Awaited<ReturnType<typeof applyOps>> = null;
+      let res: Awaited<ReturnType<typeof commitOps>> = null;
       try {
         // Checked against the project shown, so the copy is made of what this dialog described.
-        res = await applyOps([{ type: 'component.fork', definitionId: def.id }], `Make ${def.name} a project component`, undefined, snap?.revision);
+        res = await commitOps([{ type: 'component.fork', definitionId: def.id }], `Make ${def.name} a project component`, undefined, snap?.revision);
       } finally {
         if (!res) setBusy(false);
       }
       if (!res) return;
-      defId = res[0].definitionId as string;
-    }
-    if (code) {
-      // Only while this dialog is still the one open: one the author moved on from opens nothing.
+      defId = res.results?.[0]?.definitionId as string;
+      // A code copy opens in the code workspace once the editor shows it, while this dialog is still the one open in
+      // that project; otherwise the dialog just closes.
+      if (code) {
+        if (!(await openCodeCopy(defId, res, { modal: own, workspaceKey: snap?.workspaceKey })) && getState().modal === own) close();
+        return;
+      }
+    } else if (code) {
       if (getState().modal === own) setState({ modal: { kind: 'source', definitionId: defId } });
       return;
     }

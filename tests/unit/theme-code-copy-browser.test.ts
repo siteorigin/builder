@@ -147,13 +147,20 @@ describe.skipIf(!browserInstalled)('an editable copy of a theme code component (
     page.evaluate(([state, p, panelName]) => (globalThis as unknown as { show: (s: unknown, p: unknown, n: string) => void }).show(state, p, panelName), [s, { settings: { developerMode }, ...patch }, panel] as const);
   const homeUses = (st: ProjectState, id: string) => Object.values(st.pages[owner.id].nodes).filter((n) => n.kind === 'instance' && n.definitionId === id).map((n) => n.id);
 
-  it('offers every copy in the Inspector, each saying it needs Developer mode while it is off', async () => {
+  it('offers a copy for this placement and one for every placement in the Inspector while Developer mode is off', async () => {
     await show({ selection }, 'inspect', false);
     const actions = page.locator('#dock-panel-inspect');
     await actions.locator('.section-head', { hasText: /^Component/ }).first().click();
-    await expect.poll(() => actions.getByRole('button', { name: `Switch all ${count} to a copy…` }).count()).toBe(1);
-    expect(await actions.getByRole('button', { name: 'Make unique…' }).count()).toBe(1);
-    expect(await actions.getByRole('button', { name: 'Make an editable copy…' }).count()).toBe(1);
+    const all = actions.getByRole('button', { name: `Switch all ${count} to a copy…` });
+    await expect.poll(() => all.count()).toBe(1);
+    // A copy made from a placement switches it: a copy that moves nothing is made from Insert, not offered here.
+    expect(await actions.getByRole('button', { name: /Duplicate component…|Make an editable copy…/ }).count()).toBe(0);
+    await all.click();
+    expect((await view()).modal).toMatchObject({ kind: 'edit-definition', ref: selection });
+    await expect.poll(() => page.getByRole('dialog').getByText(/which needs Developer mode\.$/).count()).toBe(1);
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+    await actions.getByRole('button', { name: 'Make unique…' }).click();
+    expect((await view()).modal).toMatchObject({ kind: 'make-unique', owner, nodeId: node.id, definitionId });
   });
 
   it('says what a copy needs without Developer mode, and opens Settings at its switch', async () => {
@@ -215,6 +222,10 @@ describe.skipIf(!browserInstalled)('an editable copy of a theme code component (
     const dialog = page.getByRole('dialog', { name: 'Make an editable copy' });
     await expect.poll(() => dialog.getByText(/which needs Developer mode\.$/).count()).toBe(1);
     expect(await dialog.getByRole('button', { name: 'Make a copy', exact: true }).count()).toBe(0);
-    expect(await dialog.getByRole('button', { name: 'Open Developer mode settings' }).count()).toBe(1);
+    await dialog.getByRole('button', { name: 'Open Developer mode settings' }).click();
+    const after = await view();
+    expect(after.modal).toEqual({ kind: 'settings', tab: 'general', focus: 'developer-mode' });
+    // Nothing was installed or copied.
+    expect(Object.keys(after.state.components)).toEqual(Object.keys(s.components));
   });
 });

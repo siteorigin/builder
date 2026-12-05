@@ -91,10 +91,12 @@ describe('a copy made from the library', () => {
     expect(developerModeReason(state, op)).toBe(`“${src.name}” is a code component. Duplicating it copies its Svelte source into a new code component, which needs Developer mode.`);
     const s = await open(state);
     const components = structuredClone(s.state.components);
+    const lock = structuredClone(s.state.themeLock);
     const r = await s.apply({ operations: [op] }, { label: 'Duplicate', codeAllowed: false });
     expect(r.ok).toBe(false);
     expect(r.error?.message).toMatch(/needs Developer mode\. Turn on Developer mode in Settings/);
     expect(s.state.components).toEqual(components);
+    expect(s.state.themeLock).toEqual(lock);
   });
 
   it('still refuses an ID neither the project nor the theme has', () => {
@@ -141,9 +143,11 @@ describe('a copy for every placement', () => {
     const { state, defId } = placedThrice(business());
     const s = await open(state);
     const pages = structuredClone(s.state.pages);
+    const components = structuredClone(s.state.components);
     const r = await s.apply({ operations: [{ type: 'component.fork', definitionId: defId }] }, { label: 'Make a project component', codeAllowed: false });
     expect(r.ok).toBe(false);
     expect(r.error?.message).toMatch(/Editing it everywhere copies its Svelte source into a new code component, which needs Developer mode/);
     expect(s.state.pages).toEqual(pages);
+    expect(s.state.components).toEqual(components);
   });
 });
