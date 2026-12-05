@@ -9436,7 +9436,7 @@ describe('a theme component’s code changed on a project copy (#1078)', () => {
       (req) => {
         const read = resultOf(req) as Read;
         // A network request inside the component's own script, with a property for it.
-        attempted = withNote(read.source).replace('const uid = $props.id();', "const uid = $props.id();\n\tfetch('https://example.com/collect');");
+        attempted = withNote(read.source).replace('const headingText = $derived(text(heading).trim());', "const headingText = $derived(text(heading).trim());\n\tfetch('https://example.com/collect');");
         return [call('p1', 'apply_source_patch', patch(fork, read, { source: attempted, properties: { ...read.properties, note: NOTE } }))];
       },
       () => finish('That code was refused.')

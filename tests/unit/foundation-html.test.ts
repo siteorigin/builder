@@ -20,6 +20,7 @@ import { applyOperations } from '@engine/apply';
 import { getTheme } from '@catalogue/index';
 import { checkSvelteSource } from '../../src/main/codecheck';
 import { menuSection } from '@generator/menu-section';
+import { TABLE_SVELTE } from '@generator/table';
 import { addEntryList, addPosts } from './fixtures/entry-list-design';
 import { entryRoute } from '@shared/collections';
 import { ARCHIVE_LAYOUTS, ARCHIVE_LAYOUT_OPTIONS } from '@shared/archive-presets';
@@ -1388,7 +1389,10 @@ describe('data.table', () => {
 
   it('keeps the page from scrolling sideways: only the table region scrolls', () => {
     const source = bundle.files.get(defFile(bundle.defs['data.table']))!;
-    expect(source).toMatch(/\.so-table__scroll\s*\{[^}]*max-width:\s*100%[^}]*overflow-x:\s*auto/);
+    // The table is the site's runtime Table (#3454), whose region scrolls and never grows wider than its container.
+    expect(source).toContain("import SoTable from '../runtime/Table.svelte';");
+    expect(TABLE_SVELTE).toMatch(/\.so-table__scroll\s*\{[^}]*max-width:\s*100%[^}]*overflow-x:\s*auto/);
+    expect(TABLE_SVELTE).not.toMatch(/overflow-x:\s*(visible|hidden)/);
     expect(source).toMatch(/\.so-table__inner\s*\{[^}]*min-width:\s*0/);
     // In a row or grid the section itself may shrink, so its content never widens the page.
     expect(source).toMatch(/\.so-table\s*\{[^}]*min-width:\s*0[^}]*max-width:\s*100%/);
@@ -1441,8 +1445,8 @@ describe('data.table', () => {
     expect(cells[1].html).toBe('<bdi>$25.00</bdi>');
     // A page link goes to the page's current address; a telephone link dials.
     expect(cells[2].html).toMatch(/^<a [^>]*href="\/about\/"[^>]*>Book<\/a> or <a [^>]*href="tel:\+15550100"[^>]*>call<\/a>$/);
-    // The figures' column gives every digit the same width.
-    const source = bundle.files.get(defFile(bundle.defs['data.table']))!;
+    // The figures' column gives every digit the same width: the runtime Table's rules, which Data table draws with.
+    const source = TABLE_SVELTE;
     expect(source).toMatch(/\.so-table__cell:where\(\.so-table__cell--end\)\s*\{[^}]*text-align:\s*end;[^}]*font-variant-numeric:\s*tabular-nums/);
     expect(source).toMatch(/\.so-table__cell:where\(\.so-table__cell--center\)\s*\{[^}]*text-align:\s*center/);
     // Words in a cell are text, whatever they hold; a link that goes nowhere now leaves its words.
