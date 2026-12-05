@@ -71,18 +71,24 @@ describe('the analytics services', () => {
   it('reads the host of a pasted Plausible script address as the custom domain, none for plausible.io', () => {
     const site = integration('plausible').fields[0];
     const long = `https://stats.example.com/js/pa-AbC123xyz.js?${'a'.repeat(300)}`;
-    for (const [typed, host] of [
+    for (const [typed, host, id = 'pa-AbC123xyz'] of [
       ['https://plausible.io/js/pa-AbC123xyz.js', ''],
       ['https://Stats.Example.com./js/pa-AbC123xyz.js', 'https://stats.example.com'],
       ['stats.example.com:8443/js/pa-AbC123xyz.js', 'https://stats.example.com:8443'],
       ['//stats.example.com/js/pa-AbC123xyz.js', 'https://stats.example.com'],
       // A domain as long as one may be: the setting's limit falls inside the ID, so only the whole address reads right.
       [`https://${`${'s'.repeat(60)}.`.repeat(3)}example/js/pa-AbC123xyz.js`, `https://${`${'s'.repeat(60)}.`.repeat(3)}example`],
+      // And an ID the limit would cut short, leaving one that still reads as an ID.
+      [`https://${`${'s'.repeat(60)}.`.repeat(3)}example/js/pa-AbC123xyz${'z'.repeat(50)}.js`, `https://${`${'s'.repeat(60)}.`.repeat(3)}example`, `pa-AbC123xyz${'z'.repeat(50)}`],
+      // Only plausible.io's https address needs no custom domain.
+      ['http://plausible.io/js/pa-AbC123xyz.js', 'http://plausible.io'],
+      ['https://plausible.io:8443/js/pa-AbC123xyz.js', 'https://plausible.io:8443'],
+      ['https://me:secret@stats.example.com/js/pa-AbC123xyz.js', 'https://me:secret@stats.example.com'],
       // Kept as it is served, for the custom domain's check to refuse.
       ['http://stats.example.com/js/pa-AbC123xyz.js', 'http://stats.example.com'],
       [long, 'https://stats.example.com']
     ]) {
-      expect(site.text(typed), typed).toBe('pa-AbC123xyz');
+      expect(site.text(typed), typed).toBe(id);
       expect(site.fills!(typed), typed).toEqual({ host });
     }
     for (const typed of ['example.com', 'pa-AbC123xyz', 'https://example.com/?next=/js/pa-AbC123xyz.js', 'https://stats.example.com/js/script.js']) expect(site.fills!(typed), typed).toBeNull();
@@ -93,7 +99,9 @@ describe('the analytics services', () => {
     const pasted = integrations({ plausible: { site: 'pa-NeW456abc', host: 'https://stats.example.com' } });
     expect(typedText(pasted)).toBe('pa-NeW456abc, https://stats.example.com');
     const moved = run(s, integrations({ plausible: { host: 'https://other.example.net' } }));
-    expect(checkHeld(moved, [pasted], readFields(s, [pasted])).kind).toBe('changed');
+    const base = readFields(s, [pasted])!;
+    expect(checkHeld(moved, [pasted], base).kind).toBe('changed');
+    expect(checkHeld(run(s, integrations({ plausible: { site: 'pa-OtHer789de' } })), [pasted], base).kind).toBe('changed');
     const now = readField(moved, pasted)!;
     expect(now.found && shownField(pasted, now.value)).toBe('pa-AbC123xyz, https://other.example.net');
     expect(typedText(integrations({ plausible: { site: 'pa-NeW456abc', host: '' } }))).toBe('pa-NeW456abc');

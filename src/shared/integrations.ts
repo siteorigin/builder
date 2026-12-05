@@ -136,7 +136,8 @@ const GOOGLE_ANALYTICS_REPORTS = ['https://www.google-analytics.com', 'https://r
 const PLAUSIBLE_ID = /^pa-[A-Za-z0-9_-]{6,64}$/;
 /**
  * A Plausible script's address (…/js/pa-<id>.js, https:// added when it was left out): its ID, and the origin it is
- * served from, "" for plausible.io's own. Null for anything else.
+ * served from, "" for plausible.io's own. A user name or password stays with the origin, for the custom domain's check
+ * to refuse rather than dropping it. Null for anything else.
  */
 function plausibleScript(v: unknown): { id: string; host: string } | null {
   const t = trimmed(v);
@@ -145,7 +146,9 @@ function plausibleScript(v: unknown): { id: string; host: string } | null {
     const id = /^\/js\/(pa-[A-Za-z0-9_-]+)(?:\.js)?$/.exec(url.pathname)?.[1];
     if (!id) return null;
     url.hostname = url.hostname.replace(/\.$/, '');
-    return { id, host: url.origin === PLAUSIBLE_HOST || url.hostname === new URL(PLAUSIBLE_HOST).hostname ? '' : url.origin };
+    const user = url.username || url.password ? `${url.username}${url.password && `:${url.password}`}@` : '';
+    const host = `${url.protocol}//${user}${url.host}`;
+    return { id, host: host === PLAUSIBLE_HOST ? '' : host };
   } catch {
     return null;
   }

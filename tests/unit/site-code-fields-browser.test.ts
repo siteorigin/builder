@@ -172,11 +172,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
   const SCRIPT_ID = 'pa-AbC123xyz';
   /** Pastes as an author does: through the clipboard, over whatever the field holds. */
   const paste = async (field: Locator, text: string) => {
-    await page.evaluate((t) => {
-      const from = document.body.appendChild(document.createElement('textarea'));
-      from.value = t;
-      from.select();
-    }, text);
+    await page.evaluate(`{ const from = document.body.appendChild(document.createElement('textarea')); from.value = ${JSON.stringify(text)}; from.select(); }`);
     await page.keyboard.press('ControlOrMeta+c');
     await page.evaluate('document.querySelector("body > textarea").remove()');
     await field.focus();
@@ -222,6 +218,14 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await hostField().inputValue()).toBe('https://stats.riverside.example');
     await siteField().press('Enter');
     expect(await patches()).toEqual([{ integrations: { plausible: { site: SCRIPT_ID, host: 'https://stats.riverside.example' } } }]);
+    // A typed plausible.io address clearing a custom domain is shown first too.
+    await mount('integrations', site());
+    await page.getByRole('button', { name: 'Add Plausible Analytics' }).click();
+    await hostField().fill('https://stats.riverside.example');
+    await siteField().fill(`https://plausible.io/js/${SCRIPT_ID}.js`);
+    await siteField().press('Enter');
+    expect(await hostField().inputValue()).toBe('');
+    expect(await patches()).toHaveLength(1);
   });
 
   it('saves both settings from a script address pasted into an added Plausible', async () => {
@@ -240,12 +244,18 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await paste(siteField(), long);
     await page.locator('#elsewhere').click();
     expect((await patches()).at(-1)).toEqual({ integrations: { plausible: { site: SCRIPT_ID, host: 'https://stats.riverside.example' } } });
+    // The same ID on another domain of the author's own moves it.
+    await mount('integrations', site({ integrations: { plausible: { site: SCRIPT_ID, host: 'https://old.riverside.example' } } }));
+    await paste(siteField(), long);
+    await page.locator('#elsewhere').click();
+    expect(await patches()).toHaveLength(4);
+    expect((await patches()).at(-1)).toEqual({ integrations: { plausible: { site: SCRIPT_ID, host: 'https://stats.riverside.example' } } });
     // A script served without https is refused whole, saying why.
     await mount('integrations', site({ integrations: { plausible: { site: 'riverside.example' } } }));
     await paste(siteField(), `http://stats.riverside.example/js/${SCRIPT_ID}.js`);
     await page.locator('#elsewhere').click();
     expect(await page.getByRole('alert').textContent()).toMatch(/^Enter the https:\/\/ address your own Plausible is served from/);
-    expect(await patches()).toHaveLength(3);
+    expect(await patches()).toHaveLength(4);
   });
 
   it('turns the consent banner on and off, says what waits, and warns where an added service sets cookies without it', async () => {
