@@ -3241,15 +3241,14 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     const values = page.getByTestId('publish-target').getByTestId('web-server-app-values');
     await values.locator('summary').click();
     await expect.poll(() => values.getAttribute('open')).toBe('');
-    const rows = await values.getByTestId('web-server-app-field').evaluateAll((els) =>
-      els.map((el) => {
-        const box = (sel: string) => (el as HTMLElement).querySelector(sel)?.getBoundingClientRect() ?? null;
-        const value = box('.web-server-app-value')!;
-        const text = box('.web-server-app-value > code, .web-server-app-value > .faint')!;
-        const hint = box('.web-server-app-hint');
-        return { top: Math.min(box('dt')!.top, value.top), copyBottom: box('.copy-text')?.bottom ?? null, valueH: value.height, textH: text.height, valueBottom: value.bottom, hint: hint && { top: hint.top, bottom: hint.bottom } };
-      })
-    );
+    type Measured = { top: number; copyBottom: number | null; valueH: number; textH: number; valueBottom: number; hint: { top: number; bottom: number } | null };
+    const rows = await page.evaluate<Measured[]>(`[...document.querySelectorAll('[data-testid="publish-target"] [data-testid="web-server-app-field"]')].map((el) => {
+      const box = (sel) => el.querySelector(sel)?.getBoundingClientRect() ?? null;
+      const value = box('.web-server-app-value');
+      const text = box('.web-server-app-value > code, .web-server-app-value > .faint');
+      const hint = box('.web-server-app-hint');
+      return { top: Math.min(box('dt').top, value.top), copyBottom: box('.copy-text')?.bottom ?? null, valueH: value.height, textH: text.height, valueBottom: value.bottom, hint: hint && { top: hint.top, bottom: hint.bottom } };
+    })`);
     expect(rows.length).toBe(6);
     for (const [i, row] of rows.entries()) {
       // The Copy button adds no height to the value's line, and stays clear of its hint.
