@@ -14,7 +14,8 @@ import { createStarterState } from '@catalogue/starters';
 import { prop } from '@catalogue/dsl';
 import { applyOperations } from '@engine/apply';
 import { defFile, generateProject, generateSiteCss, nodeClass, pageFile, pageNodeClass } from '@generator/index';
-import { PARALLAX_CSS, setsParallax } from '@generator/parallax';
+import { PARALLAX_CSS, setsParallax, whereMoving } from '@generator/parallax';
+import { GenerationCache } from '@generator/cache';
 import { staticPageIds } from '@generator/static-pages';
 import { projectDesign } from './fixtures/packs';
 
@@ -156,7 +157,11 @@ describe('the stylesheet', () => {
     for (const decl of ['animation:', 'animation-timeline', 'animation-range', 'view-timeline', '--so-px-hide: none', '\tposition:']) expect(outside, decl).not.toContain(decl);
     // Outside the gates the layer is not drawn, and an image's frame clips a still picture at its own size.
     expect(outside).toContain('.so-px-layer {\n\tdisplay: none;\n}');
-    expect(outside).toContain(':where(.so-img-frame) {\n\tdisplay: block;\n\tmax-width: 100%;\n\toverflow: clip;\n\tobject-fit: cover;\n}');
+    // The frame is as wide as a bare image (Foundation's .so-img fills its line) until a width of its own says otherwise.
+    expect(outside).toContain(':where(.so-img-frame) {\n\tdisplay: block;\n\twidth: 100%;\n\tmax-width: 100%;\n\toverflow: clip;\n\tobject-fit: cover;\n}');
+    // The timeline is the frame's and the box's own, never the layer's, which a box set to Overflow Hidden would scroll.
+    expect(block(motion, '.so-img-frame, .so-px {')).toContain('view-timeline: --so-px block;');
+    expect(PARALLAX_CSS.match(/view-timeline:/g)).toHaveLength(1);
     expect(outside).toContain(':where(.so-img-frame, .so-px) {\n\t--so-px-shift: 0%;\n\t--so-px-scale: 1;\n}');
     expect(outside).toContain("@property --so-px-hide {\n\tsyntax: '*';\n\tinherits: false;\n}");
   });
@@ -198,14 +203,46 @@ describe('the stylesheet', () => {
     mixed = style(mixed, 'n_band', 'parallax', 'subtle');
     const phone = block(generateSiteCss(mixed), '@media (max-width: 767.98px)');
     expect(phone).toContain(`--so-bg-image: var(--so-bg-scrim), url("/assets/harbour-1a2b3c4d.jpg");\n\t\t--so-px-image: none;\n\t\t--so-px-scrim: none;`);
+    // A whole picture (Fit) is left to the box as a tile is.
+    let whole = style(studio(), 'n_band', 'backgroundImage', { assetId: 'a_hero', size: 'contain' });
+    whole = style(whole, 'n_band', 'parallax', 'standard');
+    const wholeCss = generateSiteCss(whole);
+    expect(wholeCss).not.toContain('var(--so-px-hide');
+    expect(wholeCss).toMatch(/\.so-n-n_band \{[^}]*\n\t--so-px-image: none;\n\t--so-px-scrim: none;/);
   });
 
-  it('keeps a moving box positioned even when its Position is set to Normal, so the layer stays inside it', () => {
+  it('positions a moving box set to Normal only where its picture moves, with its offsets idle, so the layer stays inside it', () => {
     let s = style(studio(), 'n_band', 'backgroundImage', { assetId: 'a_hero' });
     s = style(s, 'n_band', 'parallax', 'subtle');
     s = style(s, 'n_band', 'position', 'static');
-    expect(generateSiteCss(s)).toContain('\tposition: relative;\n');
-    expect(generateSiteCss(s)).not.toContain('position: static');
+    s = style(s, 'n_band', 'inset', '24px');
+    const css = generateSiteCss(s);
+    // Normal, as the author set it, in print, for reduced motion and in an older browser.
+    expect(css).toMatch(/\.so-n-n_band \{[^}]*\n\tposition: static;/);
+    // Positioned where the picture moves, right after the rule that sets Normal, so it wins there and nowhere else.
+    const moving = whereMoving(`${band} {\n\tposition: relative;\n\tinset: auto;\n\tz-index: auto;\n}`);
+    expect(moving).toBe(`@supports (animation-timeline: view()) {\n\t@media screen and (prefers-reduced-motion: no-preference) {\n\t\t${band} {\n\t\t\tposition: relative;\n\t\t\tinset: auto;\n\t\t\tz-index: auto;\n\t\t}\n\t}\n}`);
+    expect(css).toContain(moving);
+    expect(css.indexOf(moving)).toBeGreaterThan(css.search(/\.so-n-n_band \{[^}]*position: static;/));
+    // A box without parallax keeps Normal everywhere.
+    expect(generateSiteCss(style(studio(), 'n_box', 'position', 'static'))).not.toContain('inset: auto');
+  });
+
+  it('leaves the files of a site with parallax as they were when an edit frames nothing new', () => {
+    const cache = new GenerationCache();
+    let s = style(studio(), 'n_pic', 'parallax', 'standard');
+    s = apply(s, [{ type: 'page.create', pageId: 'pg_notes', title: 'Notes', route: '/notes/' }]);
+    s.pages.pg_notes.nodes.n_note = { id: 'n_note', kind: 'element', tag: 'div', children: [] } as ElementNode;
+    s.pages.pg_notes.rootIds.push('n_note');
+    generateProject(s, {}, cache);
+    const homeFile = pageFile(home(s));
+    // Another page's box takes a height: only what shows that box is made again, never the home page with the picture.
+    s = apply(s, [{ type: 'node.setStyle', owner: { kind: 'page', id: 'pg_notes' }, nodeId: 'n_note', scope: 'base', property: 'minHeight', value: '300px' }]);
+    const files = generateProject(s, {}, cache);
+    expect(files).toEqual(generateProject(s));
+    expect(cache.made.length).toBeGreaterThan(0);
+    expect(cache.made.filter((k) => k.includes(homeFile) || k.includes(s.site.homePageId))).toEqual([]);
+    expect(files.get(homeFile)).toContain('frame');
   });
 });
 

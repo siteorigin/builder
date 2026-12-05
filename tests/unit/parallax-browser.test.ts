@@ -3,11 +3,14 @@
  * moves, prerendered as the exported site renders it, with its generated stylesheets and no script at all. Checks where
  * each picture is at a few points of its frame's way across the screen (the picture drifts inside its frame, which,
  * like everything around it, stays put), and that with reduced motion, in print and in a browser without scroll
- * timelines the picture is still and fills its frame as the author set it.
+ * timelines the picture is still and fills its frame as the author set it. The band is set to Overflow Hidden, which
+ * makes it a scroll container of its own, so its picture must still follow the page's scroll. A framed image with no
+ * width of its own is laid out as wide as a bare image beside it, and the preview's contrast check reads the moving
+ * band's picture and scrim as the band's own.
  */
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, posix } from 'node:path';
+import { join, posix, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { compile } from 'svelte/compiler';
 import { build, type Rolldown } from 'vite';
@@ -16,15 +19,17 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AssetRecord, ElementNode, ImageNode, ProjectState, TextNode } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
+import type { InspectionIssue } from '../../src/shared/inspection';
 
 const GEN = '\0gen:';
 const VIEW = { width: 1280, height: 720 };
 const HERO: AssetRecord = { id: 'a_hero', name: 'Harbour', file: 'static/assets/harbour.jpg', mime: 'image/jpeg', bytes: 1, width: 2400, height: 1600, hash: 'h', kind: 'image', createdAt: '' };
 
 /**
- * A home page with only these: a tall spacer, a band 480px tall whose filling photograph (with a scrim) moves at
- * Subtle, a spacer, a 16:9 photograph 800px wide that moves at Standard, and a tall spacer, so each frame crosses the
- * whole screen.
+ * A home page with only these: a tall spacer, a band 480px tall, set to Overflow Hidden, whose filling photograph (with
+ * a dark scrim, under a white heading) moves at Subtle, a spacer, a 16:9 photograph 800px wide that moves at Standard,
+ * and a tall spacer, so each frame crosses the whole screen; then a centered stack with two 4:3 photographs of no width
+ * of their own, one moving and one bare.
  */
 function site(): ProjectState {
   const s = createStarterState('business', 'Parallax Studio', false);
@@ -35,13 +40,13 @@ function site(): ProjectState {
   home.nodes.n_top = spacer('n_top');
   home.nodes.n_mid = spacer('n_mid');
   home.nodes.n_end = spacer('n_end');
-  home.nodes.n_title = { id: 'n_title', kind: 'text', tag: 'h2', text: 'Sail with us' } as TextNode;
+  home.nodes.n_title = { id: 'n_title', kind: 'text', tag: 'h2', text: 'Sail with us', styles: { base: { color: '#ffffff' } } } as TextNode;
   home.nodes.n_band = {
     id: 'n_band',
     kind: 'element',
     tag: 'section',
     children: ['n_title'],
-    styles: { base: { minHeight: '480px', backgroundImage: { assetId: 'a_hero', position: '50% 40%', scrim: 'rgba(0, 0, 0, 0.5)' }, parallax: 'subtle' } }
+    styles: { base: { minHeight: '480px', overflow: 'hidden', backgroundImage: { assetId: 'a_hero', position: '50% 40%', scrim: 'rgba(0, 0, 0, 0.7)' }, parallax: 'subtle' } }
   } as ElementNode;
   home.nodes.n_pic = {
     id: 'n_pic',
@@ -49,7 +54,11 @@ function site(): ProjectState {
     image: { assetId: 'a_hero', alt: 'The harbour' },
     styles: { base: { width: '800px', aspectRatio: '16/9', objectFit: 'cover', radius: '12px', parallax: 'standard' } }
   } as ImageNode;
-  home.rootIds = ['n_top', 'n_band', 'n_mid', 'n_pic', 'n_end'];
+  const loose = (id: string, parallax?: string): ImageNode => ({ id, kind: 'image', image: { assetId: 'a_hero', alt: 'The harbour' }, styles: { base: { aspectRatio: '4/3', objectFit: 'cover', ...(parallax ? { parallax } : {}) } } }) as ImageNode;
+  home.nodes.n_loose = loose('n_loose', 'subtle');
+  home.nodes.n_bare = loose('n_bare');
+  home.nodes.n_stack = { id: 'n_stack', kind: 'element', tag: 'div', children: ['n_loose', 'n_bare'], styles: { base: { layout: 'stack', align: 'center' } } } as ElementNode;
+  home.rootIds = ['n_top', 'n_band', 'n_mid', 'n_pic', 'n_end', 'n_stack'];
   return s;
 }
 
@@ -250,7 +259,7 @@ describe.runIf(ready)('parallax in Chromium', { timeout: 30_000 }, () => {
               // No layer, and the band paints its own picture under its scrim, where the author put it.
               expect(r.layerDisplay).toBe('none');
               expect(r.hostImage).toContain('harbour.jpg');
-              expect(r.hostImage).toMatch(/^linear-gradient\(rgba\(0, 0, 0, 0\.5\)/);
+              expect(r.hostImage).toMatch(/^linear-gradient\(rgba\(0, 0, 0, 0\.7\)/);
             }
           }
           if (read === READ_PIC) {
@@ -269,4 +278,74 @@ describe.runIf(ready)('parallax in Chromium', { timeout: 30_000 }, () => {
       });
     }
   }
+
+  for (const [when, options] of [
+    ['where pictures move', {}],
+    ['for reduced motion', { reducedMotion: 'reduce' as const }]
+  ] as const) {
+    it(`lays a framed image with no width of its own out as wide as a bare one, in a centered stack, ${when}`, async () => {
+      const { page, close } = await open(options);
+      try {
+        const sizes = await page.evaluate<{ frame: number[]; bare: number[]; stack: number }>(`(() => {
+          const size = (el) => { const r = el.getBoundingClientRect(); return [r.width, r.height]; };
+          return { frame: size(document.querySelector('.so-n-n_loose')), bare: size(document.querySelector('.so-n-n_bare')), stack: document.querySelector('.so-n-n_stack').getBoundingClientRect().width };
+        })()`);
+        expect(sizes.bare[0]).toBeCloseTo(sizes.stack, 0);
+        expect(sizes.frame[0]).toBeCloseTo(sizes.bare[0], 0);
+        expect(sizes.frame[1]).toBeCloseTo(sizes.bare[1], 0);
+      } finally {
+        await close();
+      }
+    });
+  }
+
+  it('has the preview’s contrast check read the moving band’s picture and scrim as the band’s own', async () => {
+    const origin = 'http://parallax.test';
+    const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
+    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${css}</style></head><body style="margin:0"><main id="main">${body}</main><script type="module" src="/bridge.js"></script></body></html>`;
+    const context = await browser.newContext({ viewport: VIEW });
+    const page = await context.newPage();
+    try {
+      await page.route(`${origin}/**`, (route) => {
+        const path = new URL(route.request().url()).pathname;
+        if (path === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
+        if (path === '/frame') return route.fulfill({ contentType: 'text/html', body: html });
+        return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>editor</title>' });
+      });
+      await page.goto(`${origin}/`);
+      const result = await page.evaluate<{ issues: InspectionIssue[]; checked: number; layer: string; hostImage: string }>(`new Promise((done, fail) => {
+        const frame = document.createElement('iframe');
+        frame.name = 'so-test';
+        frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+        Object.assign(frame.style, { position: 'fixed', left: '0', top: '0', width: '${VIEW.width}px', height: '${VIEW.height}px', border: '0' });
+        window.addEventListener('message', (e) => {
+          if (e.data?.sessionId !== 'so-test') return;
+          if (e.data.type === 'ready') {
+            // The band on screen, so its layer stands in for its own picture.
+            const band = frame.contentDocument.querySelector('.so-px');
+            frame.contentWindow.scrollTo(0, band.getBoundingClientRect().top + frame.contentWindow.scrollY - 100);
+            frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: 'inspect', payload: { requestId: 'r' } }, '*')));
+          }
+          if (e.data.type !== 'inspectResult') return;
+          const band = frame.contentDocument.querySelector('.so-px');
+          done({
+            issues: e.data.payload.report.issues,
+            checked: e.data.payload.report.checks.contrast.checked,
+            layer: frame.contentWindow.getComputedStyle(band.querySelector('.so-px-layer')).display,
+            hostImage: frame.contentWindow.getComputedStyle(band).backgroundImage
+          });
+        });
+        setTimeout(() => fail(new Error('No inspection result.')), 15000);
+        frame.src = '/frame';
+        document.body.appendChild(frame);
+      })`);
+      expect(result.layer).toBe('block');
+      expect(result.hostImage).toBe('none');
+      expect(result.checked).toBeGreaterThanOrEqual(1);
+      // White on a dark scrim over any picture reads well; read against the page's light ground it would not.
+      expect(result.issues.filter((i) => i.kind === 'low-contrast' || i.kind === 'contrast-unverified')).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
 });

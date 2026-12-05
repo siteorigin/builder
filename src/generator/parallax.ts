@@ -12,6 +12,9 @@
  *   the box paints no picture of its own (`--so-px-hide`, see background.ts), so the picture is never drawn twice.
  *   Only a picture set to fill the box moves: a tile or a whole picture leaves the layer empty and the box paints it.
  *
+ * The timeline is the frame's own, or the box's, never the layer's: a box set to Overflow Hidden is a scroll container
+ * of its own, and a layer inside it would be measured against the box, which never scrolls, rather than the page.
+ *
  * Everything that moves is inside `@supports (animation-timeline: view())` and a screen whose visitor has not asked for
  * reduced motion. Anywhere else (an older browser, print, reduced motion) the layer is not drawn, the picture inside an
  * image's frame sits at its own size, and the result is the still, framed picture the author set. Only transforms
@@ -39,6 +42,9 @@ export function setsParallax(styles: ResponsiveStyles | undefined): boolean {
   });
 }
 
+/** A rule that applies only where pictures move: a screen with scroll-driven animations, without reduced motion. */
+export const whereMoving = (rule: string) => `${SUPPORTS} {\n\t${MOTION} {\n${rule.replace(/^/gm, '\t\t')}\n\t}\n}`;
+
 /** The layer a box with a moving background takes as its first child. */
 export const parallaxLayerMarkup = (pad: string) => `${pad}<span class="${PARALLAX_LAYER_CLASS}" aria-hidden="true"></span>`;
 
@@ -64,6 +70,7 @@ export const PARALLAX_CSS = `/* Parallax: a picture drifting inside its frame, o
 }
 :where(.${IMAGE_FRAME_CLASS}) {
 \tdisplay: block;
+\twidth: 100%;
 \tmax-width: 100%;
 \toverflow: clip;
 \tobject-fit: cover;
@@ -97,7 +104,7 @@ ${SUPPORTS} {
 \t\t\tisolation: isolate;
 \t\t\t${PARALLAX_HIDE_VAR}: none;
 \t\t}
-\t\t.${IMAGE_FRAME_CLASS}, .${PARALLAX_LAYER_CLASS} {
+\t\t.${IMAGE_FRAME_CLASS}, .${PARALLAX_HOST_CLASS} {
 \t\t\tview-timeline: ${TIMELINE} block;
 \t\t}
 \t\t.${PARALLAX_LAYER_CLASS} {

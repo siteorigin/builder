@@ -156,7 +156,7 @@ import { MARKET_ENDPOINT_FILE, MARKET_SELECTOR_FILE, SHOPIFY_MARKET_CSS, SHOPIFY
 import { isShopifyConnection, shopifyBindingProblem, type ShopifyBinding, type ShopifyConnection } from '@shared/shopify/connection';
 import { isVideoValue, parseVideoUrl, videoAssetPath } from '@shared/video';
 import { APPEAR_CSS, APPEAR_FILE, appearJs, usesAppear } from './appear';
-import { PARALLAX_CSS, PARALLAX_HOST_CLASS, parallaxLayerMarkup, setsParallax } from './parallax';
+import { PARALLAX_CSS, PARALLAX_HOST_CLASS, parallaxLayerMarkup, setsParallax, whereMoving } from './parallax';
 import { THEME_TOGGLE_CSS, THEME_TOGGLE_FILE, themeBootstrap, themeStorageKey, themeToggleJs, usesThemeToggle } from './color-scheme';
 import { LANGUAGE_SELECTOR_CSS, LANGUAGE_SELECTOR_MARKUP, languageChoice, type LanguageChoice } from './language-selector';
 // static-pages imports this module too: only its functions are used here, at generation time, never while loading.
@@ -1185,10 +1185,16 @@ function addBackgroundImage(rules: RuleSet, selector: string, value: StyleValue,
 
 /** A framed node's declarations for one style (see RuleOpts.frame). */
 function framedDecls(frame: ParallaxFrame | undefined, decls: string[]): string[] {
-  if (frame === 'image') return decls.map((d) => (d === 'width: auto' ? 'width: fit-content' : d));
-  if (frame === 'box') return decls.map((d) => (d === 'position: static' ? 'position: relative' : d));
-  return decls;
+  return frame === 'image' ? decls.map((d) => (d === 'width: auto' ? 'width: fit-content' : d)) : decls;
 }
+
+/**
+ * A box set to Normal position that carries a moving picture is positioned only where the picture moves, so its layer
+ * stays inside it there, and offsets and a stacking order set for another position stay as idle as Normal leaves them.
+ * Anywhere else (print, reduced motion, an older browser) it is Normal, as the author set it.
+ */
+const MOVING_NORMAL = ['position: relative', 'inset: auto', 'z-index: auto'];
+const movesNormal = (frame: ParallaxFrame | undefined, decls: string[]) => frame === 'box' && decls.includes('position: static');
 
 /** Each declaration once, at its last place in the rule: for the generated declarations the builder writes itself. */
 const lastCopies = (decls: string[]) => decls.filter((d, i) => decls.lastIndexOf(d) === i);
@@ -1246,6 +1252,7 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
     }
     if (fallback.length) rules[scope].push(`${quiet} {\n${lastCopies(fallback).map((d) => `\t${d};`).join('\n')}\n}`);
     if (decls.length) rules[scope].push(rule(oneStartLine(oneTranslate(decls))));
+    if (movesNormal(opts.frame, decls)) rules[scope].push(whereMoving(rule(MOVING_NORMAL)));
     // The hide right after the rule it came from, per size, so it keeps its place in the cascade.
     if (gated && scope === 'base') for (const size of ['phone', 'tablet', 'desktop'] as const) rules.base.push(`@media ${MEDIA_QUERIES[size]} {\n\t${wrap(shownGate(raw, size, opts.gateHides!))} {\n\t\tdisplay: none;\n\t}\n}`);
     else if (gated && scope !== 'base') rules[scope].push(`${wrap(shownGate(raw, scope, opts.gateHides!))} {\n\tdisplay: none;\n}`);
@@ -1307,6 +1314,7 @@ function addContainerRules(rules: RuleSet, raw: string, styles: ResponsiveStyles
     const list = rules.container[scope];
     if (fallback.length) list.push(`${quiet} {\n${lastCopies(fallback).map((d) => `\t${d};`).join('\n')}\n}`);
     if (decls.length) list.push(`${selector} {\n${oneStartLine(oneTranslate(decls)).map((d) => `\t${mark(d)};`).join('\n')}\n}`);
+    if (movesNormal(opts.frame, decls)) list.push(whereMoving(`${selector} {\n${MOVING_NORMAL.map((d) => `\t${mark(d)};`).join('\n')}\n}`));
     if (reduced.length) rules.reduced.push(`${opts.important ? selector : quiet} {\n${lastCopies(reduced).map((d) => `\t${d};`).join('\n')}\n}`);
     if (decls.some((d) => /^display\s*:/i.test(d))) {
       // Hidden at a screen size by this layer's own rules there: hidden in every container too. A stronger layer's
@@ -1497,10 +1505,20 @@ type ParallaxFrame = 'image' | 'box';
  * framed, so every other image and box is written as before, and a design is framed wherever any placement needs it.
  */
 function parallaxNodes(state: ProjectState): ReadonlySet<string> {
-  return isTracked(state) ? derived(state, 'parallaxNodes', findParallaxNodes) : perRun(state, 'parallaxNodes', findParallaxNodes);
+  const keys = isTracked(state) ? derived(state, 'parallaxNodes', findParallaxNodes) : perRun(state, 'parallaxNodes', findParallaxNodes);
+  let set = PARALLAX_SETS.get(keys);
+  if (!set) PARALLAX_SETS.set(keys, (set = new Set(keys)));
+  return set;
 }
 
-function findParallaxNodes(state: ProjectState): ReadonlySet<string> {
+/** Each list of framed nodes as a set to look in, made once per list. */
+const PARALLAX_SETS = new WeakMap<readonly string[], ReadonlySet<string>>();
+
+/**
+ * The framed nodes, sorted: a list, which the tracked cache compares by value, so an edit that leaves the same nodes
+ * framed (any other style) leaves every file that asked where they are as it was.
+ */
+function findParallaxNodes(state: ProjectState): readonly string[] {
   const out = new Set<string>();
   const placed = (n: InstanceNode) => {
     const placedDef = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
@@ -1532,7 +1550,7 @@ function findParallaxNodes(state: ProjectState): ReadonlySet<string> {
     for (const [, axis] of axesOf(def))
       for (const option of Object.values(axis.options)) for (const nodeId of Object.keys(option.styles ?? {})) if (setsParallax(option.styles![nodeId])) out.add(`${def.id}/${nodeId}`);
   }
-  return out;
+  return [...out].sort();
 }
 
 /**
