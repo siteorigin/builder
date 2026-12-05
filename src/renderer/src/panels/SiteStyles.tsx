@@ -2095,7 +2095,7 @@ export function SiteStyles() {
       </Section>
 
       <Section title="Motion" id="tok-motion">
-        <SiteMotionControls state={st} />
+        <SiteMotionControls state={st} reset={(p) => <ResetDot {...p} />} />
       </Section>
 
       <Section title="Your styles" id="tok-custom" defaultOpen={st.tokens.custom.length > 0} scope={st.tokens.custom.length ? plural(st.tokens.custom.length, 'style', 'styles') : undefined}>

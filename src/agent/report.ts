@@ -12,6 +12,7 @@ import { listEmptyMessage, normalizeConnection } from '@shared/collection-rows';
 import { STYLE_PROPS } from '@shared/styles';
 import { HOVER_PRESET_LABELS } from '@shared/hover-presets';
 import { catalogueComponent, findTheme, getTheme } from '@catalogue/index';
+import { themeMotion } from '@catalogue/motion';
 import { declaredTokens, styleSection } from '@engine/tokens';
 import { displayName, getTree, instancesOf } from '@engine/tree';
 import { altStillToCheck } from '@engine/alt-review';
@@ -652,7 +653,7 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       case 'token.setMotion':
         return plain(
           op,
-          !op.motion ? 'Removed the site\'s motion style' : `Set the site's default section entrance to ${op.motion.entrance === 'none' ? 'none' : MOTION_ENTRANCE_WORDS[op.motion.entrance]}, at a ${op.motion.speed} speed`,
+          !op.motion ? (themeMotion(after.site.themeId) ? 'Put the site\'s motion style back to its theme\'s default' : 'Removed the site\'s motion style') : `Set the site's default section entrance to ${op.motion.entrance === 'none' ? 'none' : MOTION_ENTRANCE_WORDS[op.motion.entrance]}, at a ${op.motion.speed} speed`,
           view({ kind: 'siteStyles', section: 'tok-motion' })
         );
       case 'token.resetAll':

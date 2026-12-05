@@ -10,6 +10,7 @@ import { importedFontStack, projectFontFamilies, stackLeadsWith } from '@shared/
 import { contrastBetween, evaluatePairs, isFailing, pairsOf, relativeLuminance } from '@shared/contrast';
 import { colorSchemeMode, hasDarkPalette } from '@shared/color-scheme';
 import { siteMotion } from '@shared/motion';
+import { effectiveMotion } from '@catalogue/motion';
 import { parseColor } from '@shared/color';
 import { PALETTE_MOODS, PALETTE_MOOD_INFO, darkPins, darkSection, harmonizePalette, onBrandFor, paletteChanges, paletteSeed, strongShade } from '@shared/palette';
 import { fontFamilies, installedFonts, resolveFontStack } from '@catalogue/fonts';
@@ -131,7 +132,7 @@ export function brandToolSchema(state: ProjectState, focused = false): JsonSchem
       motionEntrance: {
         type: 'string',
         enum: [...MOTION_ENTRANCE_CHOICES],
-        description: 'How page sections enter unless they or their design choose. "" removes site motion.'
+        description: 'How page sections enter unless they or their design choose. "none" turns motion off. "" removes the site\'s own style, so it follows its theme\'s default again.'
       },
       motionSpeed: { type: 'string', enum: [...MOTION_SPEEDS], description: 'Of every entrance.' },
       contactEmail: { type: 'string', maxLength: 120 },
@@ -419,16 +420,19 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
   }
   // After every light color the call sets, so a dark palette made now (the first time, or remade) is made from them.
   if (nextMode !== mode || args.regenerateDarkPalette) ops.push({ type: 'token.setColorScheme', mode: nextMode, ...(args.regenerateDarkPalette ? { regenerate: true } : {}) });
-  // The site's motion style, the one Site styles sets (#3499): what the call leaves out stays as it is, so a speed alone
-  // keeps the entrance, and a new style without one changes no section's entrance.
+  // The site's motion style, the one Site styles sets (#3499): what the call leaves out stays as the site shows it (its
+  // own style, else its theme's default, after any theme switch above), so a speed alone keeps the entrance, and a new
+  // style without one changes no section's entrance. Asking for what the theme already gives makes it the site's own,
+  // which a later theme switch keeps.
   if (args.motionEntrance !== undefined || args.motionSpeed !== undefined) {
-    const current = siteMotion(state.tokens);
+    const own = siteMotion(state.tokens);
+    const shown = effectiveMotion(state);
     if (args.motionEntrance === '') {
-      if (args.motionSpeed !== undefined) issues.push({ field: 'motionSpeed', message: 'leave it out when motionEntrance is "", which removes the whole motion style' });
+      if (args.motionSpeed !== undefined) issues.push({ field: 'motionSpeed', message: 'leave it out when motionEntrance is "", which removes the site\'s own motion style' });
       else if (state.tokens.motion !== undefined) ops.push({ type: 'token.setMotion', motion: null });
     } else {
-      const next: SiteMotion = { entrance: (args.motionEntrance as SiteMotion['entrance'] | undefined) ?? current?.entrance ?? 'none', speed: args.motionSpeed ?? current?.speed ?? 'standard' };
-      if (next.entrance !== current?.entrance || next.speed !== current?.speed) ops.push({ type: 'token.setMotion', motion: next });
+      const next: SiteMotion = { entrance: (args.motionEntrance as SiteMotion['entrance'] | undefined) ?? shown?.entrance ?? 'none', speed: args.motionSpeed ?? shown?.speed ?? 'standard' };
+      if (next.entrance !== own?.entrance || next.speed !== own?.speed) ops.push({ type: 'token.setMotion', motion: next });
     }
   }
   // A dark palette turned on again brings back the colors it had (src/engine/apply.ts tokenSetColorScheme).
