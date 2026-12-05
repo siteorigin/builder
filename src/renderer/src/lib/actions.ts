@@ -1822,10 +1822,11 @@ export function askAiAboutComponent(definitionId: string): boolean {
   if (s.snapshot?.readOnly) return (toast('This project is read-only, so the AI can’t change its components.', 'info'), false);
   // Already in the studio, unless the post writer covers it: the chat would then be about the post, not the component.
   const there = s.definitionMode?.definitionId === definitionId && !!s.definitionMode.studio && !activeWorkspace(s);
-  // The control pressed (a card in the sidebar) may close with the studio's panels in a compact window, which would hand
-  // focus to the sidebar's rail button after the message box took it: focus is let go first, and given back if the
-  // studio doesn't open.
-  const from = typeof document !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  // A card pressed in the sidebar may close with it as the studio's panels open in a compact window, which would hand
+  // focus to the sidebar's rail button after the message box took it: focus is let go of there first, and given back
+  // if the studio doesn't open. Anywhere else it stays, so closing the chat can return to it.
+  const at = typeof document !== 'undefined' ? document.activeElement : null;
+  const from = at instanceof HTMLElement && at.closest('.side-panel') ? at : null;
   from?.blur();
   if (!there && !openComponentStudio(definitionId)) return (from?.focus(), false);
   const now = getState();

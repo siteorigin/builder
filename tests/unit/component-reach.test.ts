@@ -301,10 +301,13 @@ describe('componentReachText (#3471)', () => {
     const needed = structuredClone(coded.state);
     needed.components[coded.results[0].definitionId as string].dependencies = [defId];
     expect(componentReachText(needed, defId)).toBe('needed by code');
-    // A storefront template shows on every page of its kind without a placement of its own.
+    // A storefront template shows on every page of its kind without a placement of its own, while the store is connected.
     const template = structuredClone(unused);
-    template.site.storefront = { ...template.site.storefront, productTemplate: defId } as never;
-    expect(componentReachText(template, defId)).toBe('every product page');
+    template.site.storefront = { ...template.site.storefront, collectionTemplate: defId } as never;
+    expect(componentReachText(template, defId)).toBe('not placed anywhere yet');
+    const connected = structuredClone(template);
+    connected.site.shopify = { connectionId: 'store', provider: 'shopify', mode: 'live', shopDomain: 'harbour-lane.myshopify.com', apiVersion: '2026-10' } as never;
+    expect(componentReachText(connected, defId)).toBe('every collection page');
   });
 
   it('says how often nesting shows a design placed once', () => {

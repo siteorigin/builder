@@ -5,7 +5,7 @@
 import type { ComponentDefinition, OwnerRef, ProjectState } from '@shared/types';
 import { instancesOf, placesOf } from '@engine/tree';
 import { dependentsOf } from '@engine/definitions';
-import { templateKindOf } from '@engine/storefront-templates';
+import { hasStorefront, templateKindOf } from '@engine/storefront-templates';
 import { siteEntries } from '@shared/collections';
 import { archivePages } from '@shared/archives';
 import type { SlotOverview } from './slot-overview';
@@ -115,7 +115,8 @@ export function componentReachText(st: ProjectState, definitionId: string): stri
   let text = known.get(definitionId);
   if (text === undefined) {
     const r = reachOf(st, placesOf(st, definitionId));
-    const template = r.everyPage || r.placements ? null : templateKindOf(st, definitionId);
+    // Only while the site has its storefront: disconnected, the store's pages aren't made.
+    const template = r.everyPage || r.placements || !hasStorefront(st.site) ? null : templateKindOf(st, definitionId);
     text = r.everyPage ? 'every page' : r.placements ? r.text : template ? `every ${template} page` : dependentsOf(st, definitionId).length ? 'needed by code' : 'not placed anywhere yet';
     known.set(definitionId, text);
   }
