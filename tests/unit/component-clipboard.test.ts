@@ -112,7 +112,8 @@ beforeEach(async () => {
   dirs.push(d);
   session = await ProjectSession.create(d, createStarterState('business', 'Studio', false));
   app = new AppClipboard();
-  bridge.project.pasteComponent.mockClear();
+  // Back to the stand-in's own answer: a refusal a test queued and never used doesn't carry into the next one.
+  bridge.project.pasteComponent.mockReset();
   opening = 'opening#component-clipboard';
   await loadEditor();
   setState({ toasts: [], selection: null, layerSet: null, slotTarget: null, pageId: session.state.site.homePageId, definitionMode: null, templateMode: null, mode: 'edit' });
@@ -381,7 +382,9 @@ describe('Copy component', () => {
     // A refusal from main is said where it was pasted, and nothing lands.
     bridge.project.pasteComponent.mockResolvedValueOnce({ ok: false, message: 'Nothing was pasted. This project’s Callout box was changed outside the Foundation theme, so it is no longer the theme’s own Callout box.' } as never);
     const count = placementsOf(definitionId, contactId()).length;
+    const sent = bridge.project.pasteComponent.mock.calls.length;
     expect(clipboard.pasteCopy()).toBe(true);
+    await vi.waitFor(() => expect(bridge.project.pasteComponent).toHaveBeenCalledTimes(sent + 1), { timeout: 5000 });
     await vi.waitFor(() => expect(lastToast()).toMatchObject({ kind: 'error', text: expect.stringMatching(/changed outside the Foundation theme/) }));
     expect(placementsOf(definitionId, contactId())).toHaveLength(count);
     // A project using another theme, without the Callout box, is told so before any place is planned.
