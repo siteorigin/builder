@@ -430,6 +430,26 @@ describe('entrances in the generated site', () => {
     compiles(files);
   });
 
+  it('keys a staggered list in a collection’s index layout given whole without a placement, which a page has none of', () => {
+    const archiveTemplate = {
+      rootIds: ['entries'],
+      nodes: {
+        entries: { id: 'entries', kind: 'element', tag: 'section', children: ['loop'] },
+        loop: { id: 'loop', kind: 'repeat', list: { $archive: true }, children: ['card'], appearStagger: true },
+        card: { id: 'card', kind: 'element', tag: 'article', children: [], appear: 'lift' }
+      }
+    };
+    const s = apply(fresh(), [{ type: 'collection.create', collectionId: 'posts' } as EditOperation, { type: 'collection.update', collectionId: 'posts', archiveTemplate } as EditOperation]);
+    const files = generateProject(s);
+    const marked = [...files].filter(([path, source]) => path.endsWith('.svelte') && source.includes('data-appear-stagger={`'));
+    expect(marked.length).toBeGreaterThan(0);
+    for (const [path, source] of marked) {
+      expect(source, path).toContain('data-appear-stagger={`loop ${item.id}`}');
+      expect(source, path).not.toContain('uid');
+    }
+    compiles(files);
+  });
+
   it('passes a staggered list’s item on to a component placed as the item', () => {
     let { s, design } = withGridDesign();
     // The card becomes a component of its own, placed once per item.

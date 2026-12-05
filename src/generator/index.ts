@@ -2957,12 +2957,14 @@ function appearPlumbing(state: ProjectState): boolean {
  * design, two lists in one section and the copies of a list inside each item of another all count their own steps.
  */
 function staggerKey(ctx: EmitCtx): string {
-  ctx.usesUid = true;
+  // A page or layout (an archive layout given whole can hold a staggered list) is shown once per page, with no
+  // placement to tell apart and no \`uid\`.
+  if (ctx.def) ctx.usesUid = true;
   const items = ctx.items;
   const outer = items.slice(0, -1);
   if (outer.length) useImport(ctx, '{ itemKey }', `${RUNTIME_DIR}/util.js`);
   const repeat = (ctx.repeats?.at(-1) ?? '').replace(/[^A-Za-z0-9_-]/g, '_');
-  return `{\`\${uid}.${repeat}${outer.map((v) => `.\${itemKey(${v}.id)}`).join('')} \${${items[items.length - 1]}.id}\`}`;
+  return `{\`${ctx.def ? '${uid}.' : ''}${repeat}${outer.map((v) => `.\${itemKey(${v}.id)}`).join('')} \${${items[items.length - 1]}.id}\`}`;
 }
 
 /**
