@@ -135,8 +135,8 @@ const pageSvelte = (product: string, collection: string) => `${PAGE_NOTE}<script
 	const shown = $derived(asked && asked.of === data ? asked.now : data.storefront);
 	const missing = $derived(!!asked && asked.of === data && asked.now === null && !asked.failed);
 	const failed = $derived(!shown && (data.failed || (!!asked && asked.of === data && asked.failed)));
-	// A Product details left unchosen in the template shows this page's product from the first answer, without asking the
-	// store again. Not one built in another market than the buyer's, which it asks for in theirs instead.
+	// A Product details left unchosen in the template starts with this page's product, so the first answer has it. Not
+	// one built in another market than the buyer's, which it asks for in theirs instead.
 	setContext(Symbol.for('siteorigin.storefront-product'), {
 		get product() {
 			return shown?.kind === 'product' && !(shown === data.storefront && data.foreign) ? shown.product : undefined;

@@ -28,8 +28,8 @@ const OWN_STEP: PendingEdit = { operations: [], separate: true };
  * the main process with the project's own connection; it shows no pictures, which would come from the store's servers.
  * A choice of another store is kept and shown as one to make again. With no store connected there is nothing to choose
  * from, and it says so; what is chosen can still be cleared. `everywhere`: in a component's design, which never starts
- * with one store's product, it only says where it is chosen. In a storefront template (`template`, the kind of page it
- * makes), one left empty is each page's own product or collection, and it says that instead (#3533).
+ * with one store's product, it only says where it is chosen. In the Product template (`template`), a product left empty
+ * is each product page's own, and it says that instead (#3533).
  */
 export function ShopifyBindingField({ schema, value, onChange, state, label, id, describedBy, invalid, everywhere, template }: { schema: ShopifyBindingProp; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; state: ProjectState; label: string; id?: string; describedBy?: string; invalid?: boolean; everywhere?: boolean; template?: CatalogueKind | null }) {
   const kind = schema.bindingKind;
@@ -48,7 +48,9 @@ export function ShopifyBindingField({ schema, value, onChange, state, label, id,
     setOpen(false);
     requestAnimationFrame(() => (trigger.current?.disabled ? field : trigger).current?.focus());
   };
-  if (everywhere && template === kind) return <p className="field-hint insp-note">{bound ? `Shows ${shown} on every ${kind}’s page, in place of the page’s own ${kind}.` : `Shows the ${kind} of the page: each ${kind}’s page shows its own.`}</p>;
+  // In the Product template, a product left empty is each product page's own; one chosen there shows on all of them.
+  if (everywhere && template === 'product' && kind === 'product' && !damaged)
+    return <p className="field-hint insp-note">{elsewhere ? 'This product is from another store, so no product’s page shows it.' : bound ? `Shows ${shown} on every product’s page, in place of the page’s own product.` : 'Shows the product of the page: each product’s page shows its own.'}</p>;
   if (everywhere) return <p className="field-hint insp-note">{`Each placement chooses its own ${kind} in the Inspector.`}</p>;
   const note = !connection
     ? `${bound ? `This ${kind} is from a store the site is not connected to. ` : ''}Connect a Shopify store to the site first, then choose a ${kind}.`

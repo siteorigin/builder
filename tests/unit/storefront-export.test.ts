@@ -148,14 +148,16 @@ describe('the default Product template (#3533)', () => {
     const template = storefrontTemplate(s, 'product');
     expect(shown.components[template.id]).toBe(template);
     const [details] = placed(template);
-    expect(details).toMatchObject({ definitionId: 'foundation.shop.product-details', props: { product: null } });
+    expect(details).toMatchObject({ definitionId: 'foundation.shop.product-details', props: { product: null, showVendor: true } });
     // The website has the section it places, and is a valid project with it.
     expect(shown.components[details.definitionId]?.componentId).toBe('shop.product-details');
     expect(shown.themeLock.components[details.definitionId]).toBeDefined();
     expect(s.components[details.definitionId]).toBeUndefined();
     expect(validateState(shown).filter((i) => i.severity === 'error')).toEqual([]);
-    // Its breadcrumb stays.
-    expect(Object.values(template.tree!.nodes).some((n) => n.kind === 'repeat' && n.list.$prop === 'trail')).toBe(true);
+    // Its breadcrumb stays, as a part of the design.
+    const trail = template.tree!.nodes[template.parts.trail.nodeId];
+    expect(trail).toMatchObject({ kind: 'element', tag: 'nav' });
+    expect(trail.kind === 'element' && trail.children.map((id) => template.tree!.nodes[id])).toEqual([expect.objectContaining({ kind: 'repeat', list: { $prop: 'trail' } })]);
     const files = generateProject(s) as Map<string, string>;
     const page = text(files, defFile(template));
     const file = defFile(shown.components[details.definitionId]);
@@ -173,12 +175,14 @@ describe('the default Product template (#3533)', () => {
     expect(validateState(own).filter((i) => i.severity === 'error')).toEqual([]);
     // The default the website shows is not the copy the author edits.
     expect(def).not.toBe(storefrontTemplate(s, 'product'));
+    expect(def.tree).not.toBe(storefrontTemplate(s, 'product').tree);
     expect(def.tree).toEqual(storefrontTemplate(s, 'product').tree);
   });
 
   it('places the site’s own theme’s Product details, else the default theme’s, else shows the product without buying it', () => {
     const alt = site({ themeId: 'foundation-alt' });
     expect(placed(storefrontTemplate(alt, 'product'))[0].definitionId).toBe('foundation-alt.shop.product-details');
+    expect(withStorefrontTemplates(alt).components['foundation-alt.shop.product-details']?.provenance?.pack).toBe('foundation-alt');
     expect(placed(storefrontTemplate(site(), 'product'))[0].definitionId).toBe('foundation.shop.product-details');
     const packs = listThemes();
     try {

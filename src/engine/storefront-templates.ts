@@ -12,7 +12,7 @@
  */
 import type { ComponentDefinition, InstanceNode, ProjectState, PropSchema, SiteDoc } from '@shared/types';
 import { SCHEMA_VERSION } from '@shared/types';
-import { defaultTheme, findTheme, type ThemePack } from '@catalogue/index';
+import { defaultTheme, findTheme, packsGeneration, type ThemePack } from '@catalogue/index';
 import { installComponent } from './install';
 import { isShopifyConnection } from '@shared/shopify/connection';
 import type { CatalogueKind } from '@shared/storefront/routes';
@@ -131,9 +131,15 @@ function installBuyControls(state: ProjectState, kind: CatalogueKind): Component
 }
 
 const defaults = new Map<string, ComponentDefinition>();
+let defaultsFor = -1;
 
 /** The default design of a kind as the website is made from it: one object for each kind and Product details placed. */
 export function shownDefault(kind: CatalogueKind, details?: ComponentDefinition): ComponentDefinition {
+  // A release of the same pack may change what the design gives its Product details: packs loaded again start again.
+  if (defaultsFor !== packsGeneration()) {
+    defaults.clear();
+    defaultsFor = packsGeneration();
+  }
   const key = `${kind}\u0000${details?.id ?? ''}`;
   let def = defaults.get(key);
   if (!def) defaults.set(key, (def = defaultTemplate(kind, details)));
