@@ -48,7 +48,7 @@ export function routingDialog(q: RoutingQuestion): RoutingDialogRequest {
     ...(forms ? [{ kind: 'risk' as const, text: 'Whoever owns an address below receives what visitors write. Allow only addresses you recognize.' }] : []),
     ...(head ? [{ kind: 'risk' as const, text: 'Head code runs in every visitor’s browser on the published website, and never in the editor’s preview. Allow it only if you recognize every script and address in it.' }] : []),
     ...(search ? [{ kind: 'risk' as const, text: 'Every search a visitor makes on the published website goes to the After address, and whoever runs it sees what they search for. Allow it only if you recognize that address.' }] : []),
-    ...(consent ? [{ kind: 'risk' as const, text: 'Visitors are no longer asked first: what is listed loads on the first page they open, and the services in it can see their visits. Allow it only if your site doesn’t need their consent for any of it.' }] : []),
+    ...(consent ? [{ kind: 'risk' as const, text: 'Visitors are no longer asked first: what is listed loads without their consent, on any page that uses it, and the services in it can see their visits. Allow it only if your site doesn’t need their consent for any of it.' }] : []),
     { kind: 'keep', text: `${keep}: nothing in this change is applied, and the AI carries on without it.` }
   ];
   const kinds = [forms ? 'forms' : '', head ? 'head code' : '', search ? 'site search' : '', consent ? 'visitor consent' : ''].filter(Boolean);
@@ -58,7 +58,7 @@ export function routingDialog(q: RoutingQuestion): RoutingDialogRequest {
     forms ? `where ${many ? 'these contact forms send' : 'this contact form sends'} visitors’ messages` : '',
     head ? 'the head code of every page of the published website' : '',
     search ? 'where the published website’s site search sends visitors’ searches' : '',
-    consent ? 'whether the published website asks visitors for consent before other services load' : ''
+    consent ? 'whether the published website asks visitors for consent: it would stop asking before other services load' : ''
   ].filter(Boolean);
   const what = whats.length > 1 ? `${whats.slice(0, -1).join(', ')}, and ${whats.at(-1)}` : whats[0];
   return {

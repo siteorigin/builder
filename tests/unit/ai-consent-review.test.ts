@@ -157,6 +157,10 @@ describe('consent changes', () => {
     // The same release is the same change; another set of what waits is another.
     expect(consentChange(fathom, off(fathom))!.key).toBe(consentChange(fathom, off(fathom))!.key);
     expect(consentChange(fathom, off(fathom))!.key).not.toBe(consentChange(fathom, off(fathom, [{ type: 'site.update', headCode: SCRIPT }]))!.key);
+    // The same names over other markup are another change: a different Fathom site gets its own answer.
+    const other = asking([{ type: 'site.update', integrations: { fathom: { siteId: 'ZYXWVUTS' } } }]);
+    expect(consentChange(other, off(other))!.loads).toEqual(consentChange(fathom, off(fathom))!.loads);
+    expect(consentChange(other, off(other))!.key).not.toBe(consentChange(fathom, off(fathom))!.key);
   });
 
   it('are asked about in the app’s words, with what loads for its dialog', () => {
@@ -167,6 +171,8 @@ describe('consent changes', () => {
     );
     expect(q.choices).toEqual(['Keep it as it is', 'Allow this change']);
     expect(formRoutingPrompt([], { consent })).toEqual({ forms: [], consent });
+    // Beside a head code change it is one more change to allow.
+    expect(formRoutingQuestion([], { headCode: { before: '', after: SCRIPT }, consent }).choices).toEqual(['Keep it as it is', 'Allow these changes']);
     expect(formRoutingRefusal([], { consent })).toBe(
       'Only the user can allow the site to stop asking visitors for consent: Fathom Analytics and the head code’s scripts and outside resources would load for every visitor without asking. Nothing in this batch was applied.'
     );
