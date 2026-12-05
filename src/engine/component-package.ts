@@ -21,6 +21,7 @@ import { normalizeColorText } from '@shared/color-names';
 import { slugify } from '@shared/routes';
 import { newId } from '@shared/ids';
 import { codeAxisProblems } from '@shared/variants';
+import { publishedProblem } from '@shared/table-cells';
 import { CUSTOM_DIR, defFile, defKey, effectiveTokens } from '@generator/index';
 import { getTheme } from '@catalogue/index';
 import { directDependencies } from './definitions';
@@ -544,8 +545,12 @@ function checkShape(def: ComponentDefinition, inPackage: ReadonlySet<string>) {
   for (const [k, prop] of Object.entries(def.properties)) {
     const fields = (prop as { fields?: unknown }).fields;
     if ((prop.type === 'list' || prop.type === 'object') && (!isRecord(fields) || !Object.values(fields).every((f) => isRecord(f) && typeof f.type === 'string'))) damaged(`its property "${k}" has no fields`);
-    for (const f of [prop, ...(isRecord(fields) ? Object.values(fields) : [])] as Array<{ type?: unknown; options?: unknown }>)
+    for (const f of [prop, ...(isRecord(fields) ? Object.values(fields) : [])] as Array<{ type?: unknown; options?: unknown; published?: unknown }>) {
       if (f.type === 'enum' && !(Array.isArray(f.options) && f.options.every((o) => isRecord(o) && typeof o.value === 'string' && typeof o.label === 'string'))) damaged(`its property "${k}" has no options`);
+      // A table's mark that it shows the whole table is kept as it is written, so it must be one the app reads.
+      const published = publishedProblem(f, true, f !== prop);
+      if (published) damaged(`its property "${k}" is marked wrongly: ${published}`);
+    }
   }
   for (const [axis, a] of Object.entries(def.variantAxes ?? {}))
     if (!isRecord(a) || typeof a.label !== 'string' || !isRecord(a.options) || !Object.values(a.options).every((o) => isRecord(o) && typeof o.label === 'string')) damaged(`its variant "${axis}" has no options`);

@@ -98,6 +98,7 @@ import { isCarouselTrack, slotsInsideCards } from '@generator/card-links';
 import { chosenUses, definitionIconTokens, iconTokenPlaces, imageUses, variantBackgrounds } from './image-uses';
 import { isPictureAsset } from '@shared/background-image';
 import { NO_SHELL_IDS, labelKeyFor, pageIds, type CheckParts } from '@generator/checks';
+import { designPublishesTable } from '@generator/table-content';
 import { pageLinkUses, type PageLinkUse } from './page-links';
 import { batchTagProblem, insertsInline, tagKindProblem } from './semantic-tags';
 import { dropHeaderLinks, dropOwnMenuLinks, dropPageHeaderLinks, pageHeaderMenu, followingSlot, followsPageOrder, keepHeaderOrder, menuBefore } from './header-order';
@@ -5064,6 +5065,8 @@ function convertToCode(state: ProjectState, op: Op<'component.convertToCode'>): 
   // one) moves to a name of its own first, with the placement's value and every binding to it.
   moveCodeReservedProps(work, node);
   promotePageLinks(state, work);
+  // With every property the copy will have, each bound where its markup shows it.
+  markPublishedTables(state, work);
   // The source renders rich text through the RichText helper, which takes blocks.
   for (const schema of Object.values(work.properties)) {
     if (schema.type === 'richtext') schema.codeForm = 'blocks';
@@ -5109,6 +5112,14 @@ function convertToCode(state: ProjectState, op: Op<'component.convertToCode'>): 
 }
 
 /**
+ * The table properties a design shows in full (designPublishesTable), marked on its code copy (still holding the
+ * design's tree), whose markup now draws those tables itself (TableProp.published).
+ */
+function markPublishedTables(state: ProjectState, copy: ComponentDefinition): void {
+  for (const [k, schema] of Object.entries(copy.properties)) if (schema.type === 'table' && designPublishesTable(state, copy, k)) schema.published = true;
+}
+
+/**
  * A design's generated file, edited outside the app, made a project code component (#737), on `state` in place:
  * `source` (the edited file, relocated to the custom folder) is its code, and every placement of the design places it
  * instead, keeping its values and overrides. It declares what the design declares (properties, slots, parts, variant
@@ -5140,6 +5151,7 @@ export function convertEditedDesign(state: ProjectState, definitionId: string, s
     dependencies: [...new Set([def.id, ...(def.dependencies ?? []), ...directDependencies(def)])].sort(),
     provenance: { ...copiedProvenance(def), forkedFrom: def.id, createdBy: 'user' }
   };
+  markPublishedTables(state, copy);
   // The design's markup and UI state live on in the file itself.
   delete copy.tree;
   delete copy.state;

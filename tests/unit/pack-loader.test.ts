@@ -445,6 +445,15 @@ describe('loading a theme pack release', () => {
     ['a sample-content mark on a whole object with a marked field (issue #1639)', (d) => editSampled(d, (props) => {
       props.sampleAction.sampleDefault = true;
     }), /the property "sampleAction" is marked wrongly: an object cannot have a sample default; mark its text fields instead/],
+    ['a table’s mark that it shows in full written as false (issue #3443)', (d) => editSampled(d, (props) => {
+      props.sampleSpecs.published = false;
+    }), /the property "sampleSpecs" is marked wrongly: published must be true, or left out/],
+    ['a mark that it shows in full on a property that holds no table (issue #3443)', (d) => editSampled(d, (props) => {
+      props.sampleHeadline.published = true;
+    }), /the property "sampleHeadline" is marked wrongly: only a table property can be published/],
+    ['a mark that it shows in full on an object’s field, a table as one too (issue #3443)', (d) => editSampled(d, (props) => {
+      (props.sampleAction.fields as Record<string, unknown>).hours = { type: 'table', label: 'Hours', default: { columns: [{ id: 'col_a', label: 'Day' }], rows: [] }, published: true };
+    }), /the field "hours" of "sampleAction" is marked wrongly: only a table property can be published/],
     ['a sample-content mark on a property that holds no copy (issue #1639)', (d) => editSampled(d, (props) => {
       props.sampleNumber = { type: 'number', label: 'Count', default: 3, sampleDefault: true };
     }), /the property "sampleNumber" is marked wrongly: only a text, rich text, list or table property/],
