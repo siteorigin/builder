@@ -15,6 +15,8 @@ export interface HoverPresetsAt {
   target: PresetTarget | null;
   /** The styles the presets' rules are stored in there. */
   styles: ResponsiveStyles | undefined;
+  /** The part or item History names, when not the element itself ("Card", "Poetry evening"). */
+  subject?: string;
 }
 
 const HINT = 'Writes the hover and focus styles for you, in one step you can undo. Visitors who ask for reduced motion see no movement.';
@@ -47,7 +49,8 @@ export function HoverPresetField({ at, scope }: { at: HoverPresetsAt; scope: Sty
   });
   const named = (what: string) => {
     const st = getState().snapshot?.state;
-    return st ? forLabel(st, what, refTo(at.owner, at.nodeId)) : what;
+    const sized = scope === 'base' ? what : `${what} (${scope})`;
+    return st ? forLabel(st, sized, refTo(at.owner, at.nodeId), at.subject) : sized;
   };
   const choose = (value: string) => {
     const next = HOVER_PRESETS.find((p) => p === value);

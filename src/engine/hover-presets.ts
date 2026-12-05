@@ -1,5 +1,5 @@
 import type { ComponentDefinition, GraphNode, NodeTree } from '@shared/types';
-import { clipsOverflow, type PresetTarget } from '@shared/hover-presets';
+import { CODE_CLIPPED_PICTURES, clipsOverflow, type PresetTarget } from '@shared/hover-presets';
 import { partStyleControls, styleSetFor } from '@shared/styles';
 import { findParent } from './tree';
 
@@ -26,6 +26,6 @@ export function hoverPresetTarget(components: Record<string, ComponentDefinition
     kind: design?.kind,
     controls: partStyleControls(def, id),
     appearance: design?.kind === 'link' ? design.appearance : undefined,
-    framed: design && def.tree ? framed(def.tree, nodeId) : undefined
+    framed: design && def.tree ? framed(def.tree, nodeId) : def.kind === 'code' && def.owner === 'theme' && Object.hasOwn(CODE_CLIPPED_PICTURES, def.componentId ?? '') && CODE_CLIPPED_PICTURES[def.componentId!].includes(id)
   };
 }

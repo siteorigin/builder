@@ -992,9 +992,10 @@ const WIDE_QUERY = '(min-width: 768px)';
  * changes, and wins by coming after every resting rule. Focus is the keyboard's (`:focus-visible`), not a click's. A
  * card with an action is wrapped in the runtime's link (`.so-action`), which is what takes focus and is pressed with the
  * keyboard, so the card it wraps (its one child) shows those states with it. A card that is a link itself takes them
- * on its own element.
+ * on its own element. Keyboard focus anywhere inside an element counts as its focus too, as the pointer anywhere over
+ * it counts as its hover: a card whose link inside it is tabbed to shows its focus style (#3492).
  */
-const STATE_PSEUDO: Record<Exclude<StyleState, GroupStyleState>, string> = { hover: ':hover', selected: '[aria-selected="true"], [aria-pressed="true"], [aria-expanded="true"]', focus: ':focus-visible, .so-action:focus-visible > *', active: ':active, .so-action:active > *' };
+const STATE_PSEUDO: Record<Exclude<StyleState, GroupStyleState>, string> = { hover: ':hover', selected: '[aria-selected="true"], [aria-pressed="true"], [aria-expanded="true"]', focus: ':focus-visible, .so-action:focus-visible > *, :has(:focus-visible)', active: ':active, .so-action:active > *' };
 /**
  * A `selected` rule is written six pseudo-classes heavier than its element's own selector (`:not(:root)` holds for
  * every element but the page's root and weighs a class), in every layer alike. The theme styles a chosen tab, segment

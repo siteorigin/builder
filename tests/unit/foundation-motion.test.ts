@@ -113,7 +113,7 @@ describe('a Gallery that opens its pictures full size lifts on hover', () => {
     expect(css).toMatch(at(item, ':hover', 'translate: var\\(--_so-translate-x, 0px\\) var\\(--_so-translate-y, 0px\\)'));
     expect(css).toMatch(at(image, ':hover', 'scale: 1.03'));
     // Keyboard focus reaches the item through the link around it, which opens the picture.
-    expect(css).toMatch(new RegExp(`@media \\(prefers-reduced-motion: no-preference\\) \\{\\s*\\.${one}(\\.${one})*:where\\(:focus-visible, \\.so-action:focus-visible > \\*\\)[^{]*\\{[^}]*--_so-translate-y: -6px`));
+    expect(css).toMatch(new RegExp(`@media \\(prefers-reduced-motion: no-preference\\) \\{\\s*\\.${one}(\\.${one})*:where\\(:focus-visible, \\.so-action:focus-visible > \\*, :has\\(:focus-visible\\)\\)[^{]*\\{[^}]*--_so-translate-y: -6px`));
     expect(css).toMatch(new RegExp(`\\.${item}[^{]*\\{[^}]*transition-property: translate, scale, rotate, transform`));
     expect(css).toMatch(new RegExp(`\\.${item}[^{]*\\{[^}]*transition-duration: 200ms`));
   });

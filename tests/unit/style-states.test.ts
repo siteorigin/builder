@@ -237,7 +237,7 @@ describe('the stylesheet', () => {
     const desktop = css.indexOf(`@media ${MEDIA_QUERIES.desktop} {\n\t${cls} {`);
     const hover = css.indexOf(`@media (hover: hover) {\n\t${cls}:where(:hover) {\n\t\tbackground: #0000ff;`);
     const phoneHover = css.indexOf(`@media ${MEDIA_QUERIES.phone} and (hover: hover) {\n\t${cls}:where(:hover) {\n\t\tbackground: #ff0000;`);
-    const focus = css.indexOf(`\n${cls}:where(:focus-visible, .so-action:focus-visible > *) {\n\tcolor: #00ff00;`);
+    const focus = css.indexOf(`\n${cls}:where(:focus-visible, .so-action:focus-visible > *, :has(:focus-visible)) {\n\tcolor: #00ff00;`);
     const active = css.indexOf(`\n${cls}:where(:active, .so-action:active > *) {\n\tbox-shadow: var(--so-shadow-sm);`);
     expect([tablet, desktop, hover, phoneHover, focus, active].every((i) => i > 0), JSON.stringify([tablet, desktop, hover, phoneHover, focus, active])).toBe(true);
     expect(tablet).toBeLessThan(hover);

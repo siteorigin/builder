@@ -1976,7 +1976,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
             gridChild={styledPart === 'root' && isGridChild(state, selection, scope)}
             grouped={partInInteractionGroup(def, styledPart, inGroupAt(state, owner, node.id))}
             tokens={tokens}
-            hoverPresets={presetsAt(state, owner, node, node.overrides?.[styledPart], styledPart)}
+            hoverPresets={presetsAt(state, owner, node, node.overrides?.[styledPart], styledPart, undefined, styledPart === 'root' ? undefined : def.parts[styledPart]?.label)}
             onSet={onCodeStyle(styledPart)}
             onPreview={previewCodeStyle(styledPart)}
             onReset={(sc, states) => void applyOps(styleResets({ type: 'node.resetStyles', owner, nodeId: node.id, partId: styledPart }, sc, states), forLabel(state, resetWords('Reset overrides', states), here, styledPart === 'root' ? undefined : def.parts[styledPart]?.label))}
@@ -2114,14 +2114,14 @@ function placementNoun(state: ProjectState, sel: ElementRef): 'section' | 'compo
 }
 
 /** Where the Inspector's hover presets go for `node` (or its part, or one item of it), or nowhere when its tree is gone. */
-function presetsAt(state: ProjectState, owner: OwnerRef, node: GraphNode, styles: ResponsiveStyles | undefined, partId?: string, itemId?: string): HoverPresetsAt | undefined {
+function presetsAt(state: ProjectState, owner: OwnerRef, node: GraphNode, styles: ResponsiveStyles | undefined, partId?: string, itemId?: string, subject?: string): HoverPresetsAt | undefined {
   let tree: NodeTree;
   try {
     tree = getTree(state, owner);
   } catch {
     return undefined;
   }
-  return { owner, nodeId: node.id, ...(partId !== undefined ? { partId } : {}), ...(itemId !== undefined ? { itemId } : {}), target: hoverPresetTarget(state.components, tree, node, partId), styles };
+  return { owner, nodeId: node.id, ...(partId !== undefined ? { partId } : {}), ...(itemId !== undefined ? { itemId } : {}), target: hoverPresetTarget(state.components, tree, node, partId), styles, ...(subject ? { subject } : {}) };
 }
 
 function PartInspector({ state, selection, tokens, everywhere }: { state: ProjectState; selection: ElementRef; tokens: Tokens; everywhere?: ComponentDefinition }) {
@@ -2496,7 +2496,7 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
                 resetLabel="Reset to shared style"
                 target={thisItem}
                 layers={[...designLayers(def, part.nodeId, inst.variants), { styles: inst.overrides?.[partId!], strength: 3 }]}
-                hoverPresets={nested ? undefined : presetsAt(state, instOwner, inst, ownItemStyles, partId, itemId)}
+                hoverPresets={nested ? undefined : presetsAt(state, instOwner, inst, ownItemStyles, partId, itemId, thisItem)}
                 onSet={(property, value, expectedRevision, inState) =>
                   commitOps(
                     [{ type: 'node.setStyle', owner: instOwner, nodeId: instNodeId, partId, itemId, ...styleAt(scope, inState), property, value }],
@@ -2552,7 +2552,7 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
                 grouped={partInInteractionGroup(def, partId!, inGroupAt(state, owner, inst.id))}
                 tokens={tokens}
                 image={partImage}
-                hoverPresets={nested ? undefined : presetsAt(state, instOwner, inst, inst.overrides?.[partId!], partId)}
+                hoverPresets={nested ? undefined : presetsAt(state, instOwner, inst, inst.overrides?.[partId!], partId, undefined, part.label)}
                 onSet={(property, value, expectedRevision, inState) =>
                   commitOps([{ type: 'node.setStyle', owner: instOwner, nodeId: instNodeId, partId, ...styleAt(scope, inState), property, value }], styleLabel(state, property, refTo(instOwner, instNodeId), part.label, value, inState), styleKey(property, `${keyAt}:${partId}:${styleScopeKey(scope, inState)}:${property}`), expectedRevision)
                 }
@@ -2757,7 +2757,7 @@ function CodePartInspector({ state, selection, tokens }: { state: ProjectState; 
                 tokens={tokens}
                 // One item's picture: the style every item shares is the strongest rule under the item's own.
                 image={codeImage([[inst.overrides?.[partId]]])}
-                hoverPresets={presetsAt(state, owner, inst, ownItemStyles, partId, itemId)}
+                hoverPresets={presetsAt(state, owner, inst, ownItemStyles, partId, itemId, thisItem)}
                 resetLabel="Reset to shared style"
                 target={thisItem}
                 onSet={(property, value, expectedRevision, inState) =>
@@ -2785,7 +2785,7 @@ function CodePartInspector({ state, selection, tokens }: { state: ProjectState; 
                 grouped={partInInteractionGroup(def, partId, inGroupAt(state, owner, inst.id))}
                 tokens={tokens}
                 image={codeImage([], itemOwnNote)}
-                hoverPresets={presetsAt(state, owner, inst, inst.overrides?.[partId], partId)}
+                hoverPresets={presetsAt(state, owner, inst, inst.overrides?.[partId], partId, undefined, part.label)}
                 onSet={(property, value, expectedRevision, inState) =>
                   commitOps(
                     [{ type: 'node.setStyle', owner, nodeId: inst.id, partId, ...styleAt(scope, inState), property, value }],
@@ -3779,6 +3779,7 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
             gridChild={gridChild}
             grouped={inGroupAt(state, owner, node.id)}
             layers={placedDef?.kind === 'managed' && placedDef.tree ? designLayers(placedDef, placedDef.parts.root?.nodeId ?? placedDef.tree.rootIds[0], startingVariants(node.variants, stateShown)) : undefined}
+            hoverPresets={presetsAt(state, owner, node, node.overrides?.root, 'root')}
             onSet={(property, value, expectedRevision, inState) =>
               commitOps([{ type: 'node.setStyle', owner, nodeId: node.id, partId: 'root', ...styleAt(scope, inState), property, value }], styleLabel(state, property, refTo(owner, node.id), undefined, value, inState), styleKey(property, `${def.id}:${node.id}:root:${styleScopeKey(scope, inState)}:${property}`), expectedRevision)
             }

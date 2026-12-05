@@ -103,7 +103,7 @@ import { batchTagProblem, insertsInline, tagKindProblem } from './semantic-tags'
 import { dropHeaderLinks, dropOwnMenuLinks, dropPageHeaderLinks, pageHeaderMenu, followingSlot, followsPageOrder, keepHeaderOrder, menuBefore } from './header-order';
 import { collectionSourceProblems, instanceSetChoiceSource, instanceSetListSource, loopMembers, loopNode, nodeSetRepeatSource, pruneChoiceSources, showsCollection } from './collection-sources';
 import { takesChoiceSources } from '@shared/form-choice-sources';
-import { HOVER_PRESET_LABELS, hoverPresetProblem, hoverPresetRules, presetRuleHolds } from '@shared/hover-presets';
+import { HOVER_PRESET_LABELS, hoverPresetHeld, hoverPresetProblem, hoverPresetRules } from '@shared/hover-presets';
 import { hoverPresetTarget } from './hover-presets';
 import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenuSlot, instancesOf, isSubItem, shellFor, shellMenu, shellMenuRoom, shellMenus, shellRootOf, itemLinkPairs, settledRoot, subtreeIds, allTrees, type MenuRoom, type ParentInfo } from './tree';
 import { lockableOwner, lockedAt, lockedViews, refuseLocked, refuseLockedDrift } from './locks';
@@ -3393,8 +3393,7 @@ function nodeSetHoverPreset(state: ProjectState, op: Op<'node.setHoverPreset'>):
     return {};
   }
   // Only what still holds the preset's values: a rule changed since keeps its new value.
-  const styles = presetStylesOf(state, op, node);
-  const held = rules.filter((r) => presetRuleHolds(styles, scope, r));
+  const held = hoverPresetHeld(presetStylesOf(state, op, node), op.preset, scope);
   for (const r of held) nodeSetStyle(state, { type: 'node.setStyle', ...at, ...(r.state ? { state: r.state } : {}), property: r.property, value: null });
   return {};
 }

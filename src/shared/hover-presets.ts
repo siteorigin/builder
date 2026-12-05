@@ -76,8 +76,18 @@ export function presetRuleHolds(styles: ResponsiveStyles | undefined, scope: Sty
  * removed: Remove still clears what is left of it), or none.
  */
 export function hoverPresetMatch(styles: ResponsiveStyles | undefined, preset: HoverPreset, scope: StyleScope = 'base'): 'all' | 'some' | 'none' {
-  const held = RECIPES[preset].filter((r) => presetRuleHolds(styles, scope, r)).length;
-  return held === RECIPES[preset].length ? 'all' : held ? 'some' : 'none';
+  const held = RECIPES[preset].filter((r) => presetRuleHolds(styles, scope, r));
+  if (held.length === RECIPES[preset].length) return 'all';
+  // Resting timing alone is no trace of a preset: the presets share it, and authors set it by hand.
+  return held.some((r) => r.state) ? 'some' : 'none';
+}
+
+/**
+ * The rules removing a preset clears at `scope`: those still at its values, while any of its state rules is; nothing
+ * when only resting timing it shares with other presets (or an author's own) is left.
+ */
+export function hoverPresetHeld(styles: ResponsiveStyles | undefined, preset: HoverPreset, scope: StyleScope = 'base'): PresetRule[] {
+  return hoverPresetMatch(styles, preset, scope) === 'none' ? [] : RECIPES[preset].filter((r) => presetRuleHolds(styles, scope, r));
 }
 
 /** What a preset is applied to, as far as deciding whether it fits there. */
@@ -88,7 +98,7 @@ export interface PresetTarget {
   controls?: readonly string[];
   /** A link's appearance. */
   appearance?: unknown;
-  /** For a picture: whether the element around it clips what spills out of it. Unknown for a part its code draws. */
+  /** For a picture: whether the element around it clips what spills out of it at every size. */
   framed?: boolean;
 }
 
@@ -107,7 +117,7 @@ export function hoverPresetProblem(preset: HoverPreset, target: PresetTarget): s
       case 'lift-card':
         return (kind === undefined ? !controls?.includes('shadow') : kind !== 'element') ? `${name} is for a card: a container (a box that holds content), or a component part that is one.` : null;
       case 'zoom-image':
-        return (kind === undefined ? !!controls?.includes('translateY') : kind !== 'image') ? `${name} is for a picture: an image element, or a component's picture part.` : null;
+        return (kind === undefined ? !controls?.includes('scale') || controls.includes('translateY') : kind !== 'image') ? `${name} is for a picture: an image element, or a component's picture part.` : null;
       case 'underline-link':
         if (kind === undefined ? !controls?.includes('underlineReveal') : kind !== 'link') return `${name} is for a link shown as text.`;
         return kind === 'link' && !UNDERLINED.has(String(target.appearance)) ? `${name} is for a link shown as text: set its appearance to "link" or "text" first. A filled or outlined button keeps its own hover.` : null;
@@ -117,12 +127,25 @@ export function hoverPresetProblem(preset: HoverPreset, target: PresetTarget): s
   if (wrongKind) return wrongKind;
   const missing = controls ? hoverPresetProps(preset).filter((p) => !controls.includes(p)) : [];
   if (missing.length) return `${name} cannot be applied here: this element does not offer ${missing.join(', ')}.`;
-  if (preset === 'zoom-image' && target.framed === false) return `${name} needs a frame that clips the picture, or it would spill over what is around it: set overflow "clip" (Overflow: Clip) on the element around it, for all sizes, first.`;
+  if (preset === 'zoom-image' && target.framed !== true)
+    return kind === 'image'
+      ? `${name} needs a frame that clips the picture, or it would spill over what is around it: set overflow "clip" (Overflow: Clip) on the element around it, for all sizes and not undone at any size, first.`
+      : `${name} needs a frame that clips the picture, and this component draws its picture in none, so it would spill over what is around it.`;
   return null;
 }
 
-/** Overflow values that clip what spills out of a box. */
-export const clipsOverflow = (styles: ResponsiveStyles | undefined): boolean => ['hidden', 'clip'].includes(String(styles?.base?.overflow ?? ''));
+const CLIPPING = ['hidden', 'clip'];
+/** Whether a box clips what spills out of it at every size: set to for all sizes, and no size or container width sets it back. */
+export function clipsOverflow(styles: ResponsiveStyles | undefined): boolean {
+  if (!CLIPPING.includes(String(styles?.base?.overflow ?? ''))) return false;
+  return Object.entries(styles ?? {}).every(([key, rules]) => key.includes(':') || !rules || typeof rules !== 'object' || !Object.hasOwn(rules, 'overflow') || CLIPPING.includes(String(rules.overflow)));
+}
+
+/**
+ * The picture parts of the theme's own sections, written in code, known to sit in a frame that clips them (by
+ * component ID): no tree says what other code draws around a picture, so Zoom image is offered on these alone.
+ */
+export const CODE_CLIPPED_PICTURES: Record<string, readonly string[]> = { 'features.bento': ['featuredImage', 'cardImage'], 'block.feature': ['image'] };
 
 /** How the assistant's style tools take the presets `offered`, for their descriptions. */
 export const hoverPresetHelp = (offered: readonly HoverPreset[] = HOVER_PRESETS): string =>

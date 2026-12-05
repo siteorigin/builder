@@ -3,16 +3,19 @@
  * recognised while those styles hold, and are removed without touching anything else; and a state's shift or scale
  * applies only for visitors who have not asked for reduced motion.
  */
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { existsSync } from 'node:fs';
+import { chromium, type Browser } from 'playwright';
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import type { ElementNode, ImageNode, InstanceNode, LinkNode, ListItem, ProjectState } from '@shared/types';
 import { HOVER_PRESETS, hoverPresetMatch, hoverPresetProblem, hoverPresetRules } from '@shared/hover-presets';
-import { MOTION_OK_QUERY, REDUCED_MOTION_QUERY, styleToCss, validateStyleValue } from '@shared/styles';
+import { MOTION_OK_QUERY, REDUCED_MOTION_QUERY, stateStyleError, styleToCss, tokenVar, validateStyleValue } from '@shared/styles';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { EngineError } from '@engine/tree';
 import { hoverPresetTarget } from '@engine/hover-presets';
+import { installComponent, makeInstance } from '@engine/install';
 import { generateSiteCss, pageNodeClass } from '@generator/index';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
@@ -78,13 +81,34 @@ describe('hover presets in the document', () => {
 
   it('a preset changed since is no longer on, and removing it keeps the changed value', () => {
     let s = withTargets();
-    s = apply(s, [preset(s, 'n_card', 'lift-card', true), { type: 'node.setStyle', owner: owner(s), nodeId: 'n_card', scope: 'base', state: 'hover', property: 'translateY', value: '-8px' }]);
+    s = apply(s, [
+      preset(s, 'n_card', 'lift-card', true),
+      { type: 'node.setStyle', owner: owner(s), nodeId: 'n_card', scope: 'base', state: 'hover', property: 'translateY', value: '-8px' },
+      { type: 'node.setStyle', owner: owner(s), nodeId: 'n_card', scope: 'base', state: 'focus', property: 'shadow', value: { token: 'shadow.lg' } },
+      { type: 'node.setStyle', owner: owner(s), nodeId: 'n_card', scope: 'phone', property: 'paddingBlock', value: '8px' }
+    ]);
     expect(hoverPresetMatch(node(s, 'n_card').styles, 'lift-card')).toBe('some');
     s = apply(s, [preset(s, 'n_card', 'lift-card', false)]);
-    expect(node(s, 'n_card').styles).toEqual({ base: { background: '#ffffff', radius: '12px' }, 'base:hover': { translateY: '-8px' } });
+    expect(node(s, 'n_card').styles).toEqual({ base: { background: '#ffffff', radius: '12px' }, phone: { paddingBlock: '8px' }, 'base:hover': { translateY: '-8px' }, 'base:focus': { shadow: { token: 'shadow.lg' } } });
     // Applying it again writes the whole recipe over the changed value.
     s = apply(s, [preset(s, 'n_card', 'lift-card', true)]);
     expect(hoverPresetMatch(node(s, 'n_card').styles, 'lift-card')).toBe('all');
+  });
+
+  it('timing another preset shares, or an author set by hand, is no trace of a preset and is never removed with one', () => {
+    let s = withTargets();
+    s = apply(s, [preset(s, 'n_card', 'lift-card', true)]);
+    // Lift card and Underline link share their duration and easing; Zoom image its easing.
+    expect(hoverPresetMatch(node(s, 'n_card').styles, 'underline-link')).toBe('none');
+    expect(hoverPresetMatch(node(s, 'n_card').styles, 'zoom-image')).toBe('none');
+    const before = node(s, 'n_card').styles;
+    s = apply(s, [preset(s, 'n_card', 'underline-link', false), preset(s, 'n_card', 'zoom-image', false)]);
+    expect(node(s, 'n_card').styles).toEqual(before);
+    expect(hoverPresetMatch(node(s, 'n_card').styles, 'lift-card')).toBe('all');
+    // Timing set by hand alone is no preset either.
+    const clean = withTargets();
+    const timed = apply(clean, [{ type: 'node.setStyle', owner: owner(clean), nodeId: 'n_card', scope: 'base', property: 'transitionEasing', value: 'smooth' }]);
+    for (const p of HOVER_PRESETS) expect(hoverPresetMatch(node(timed, 'n_card').styles, p), p).toBe('none');
   });
 
   it('a preset for one screen size is recognised and removed there alone', () => {
@@ -111,8 +135,14 @@ describe('hover presets in the document', () => {
     // A frame set to clip earlier in the same batch is a frame.
     const unclipped = apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: 'n_frame', scope: 'base', property: 'overflow', value: null }]);
     rejects(() => apply(unclipped, [preset(unclipped, 'n_pic', 'zoom-image', true)]), /frame that clips/);
+    const visible = apply(unclipped, [{ type: 'node.setStyle', owner: owner(s), nodeId: 'n_frame', scope: 'base', property: 'overflow', value: 'visible' }]);
+    rejects(() => apply(visible, [preset(visible, 'n_pic', 'zoom-image', true)]), /frame that clips/);
     const framed = apply(unclipped, [{ type: 'node.setStyle', owner: owner(s), nodeId: 'n_frame', scope: 'base', property: 'overflow', value: 'hidden' }, preset(unclipped, 'n_pic', 'zoom-image', true)]);
     expect(hoverPresetMatch(node(framed, 'n_pic').styles, 'zoom-image')).toBe('all');
+    // A frame that stops clipping at one size would let the picture spill there.
+    const spilling = withTargets();
+    const phoneSpill = apply(spilling, [{ type: 'node.setStyle', owner: owner(spilling), nodeId: 'n_frame', scope: 'phone', property: 'overflow', value: 'visible' }]);
+    rejects(() => apply(phoneSpill, [preset(phoneSpill, 'n_pic', 'zoom-image', true)]), /frame that clips/);
   });
 
   it('Underline link draws the line in on hover and focus, and fits only a link shown as text', () => {
@@ -123,6 +153,7 @@ describe('hover presets in the document', () => {
       'base:hover': { underlineReveal: 'shown' },
       'base:focus': { underlineReveal: 'shown' }
     });
+    expect(hoverPresetMatch(node(s, 'n_link').styles, 'underline-link')).toBe('all');
     s = apply(s, [preset(s, 'n_link', 'underline-link', false)]);
     expect(node(s, 'n_link').styles).toBeUndefined();
     (home(s).nodes.n_link as LinkNode).appearance = 'primary';
@@ -166,8 +197,34 @@ describe('hover presets in the document', () => {
     expect(def.parts.card).toBeDefined();
   });
 
+  it('offers Zoom image on a theme picture part only where its code clips it, and applies it there', () => {
+    let s = fresh();
+    const place = (componentId: string) => {
+      const inst = makeInstance(s.components[installComponent(s, componentId)]) as InstanceNode;
+      home(s).nodes[inst.id] = inst;
+      home(s).rootIds.push(inst.id);
+      return inst;
+    };
+    const bento = place('features.bento');
+    const gallery = place('media.gallery');
+    const feature = place('block.feature');
+    const zoom = (n: InstanceNode, part: string) => hoverPresetProblem('zoom-image', hoverPresetTarget(s.components, home(s), n, part)!);
+    expect(zoom(bento, 'cardImage')).toBeNull();
+    expect(zoom(feature, 'image')).toBeNull();
+    // The gallery's picture sits in no clipping frame; a feature's link is no picture.
+    expect(zoom(gallery, 'image')).toMatch(/draws its picture in none/);
+    expect(zoom(feature, 'link')).toMatch(/for a picture/);
+    s = apply(s, [preset(s, bento.id, 'zoom-image', true, { partId: 'cardImage' })]);
+    expect(hoverPresetMatch((home(s).nodes[bento.id] as InstanceNode).overrides?.cardImage, 'zoom-image')).toBe('all');
+    rejects(() => apply(s, [preset(s, gallery.id, 'zoom-image', true, { partId: 'image' })]), /draws its picture in none/);
+  });
+
   it('every preset writes only what its states can hold', () => {
-    for (const p of HOVER_PRESETS) for (const r of hoverPresetRules(p)) expect(validateStyleValue(r.property, r.value), `${p} ${r.property}`).toBeNull();
+    for (const p of HOVER_PRESETS)
+      for (const r of hoverPresetRules(p)) {
+        expect(validateStyleValue(r.property, r.value), `${p} ${r.property}`).toBeNull();
+        if (r.state) expect(stateStyleError(r.property, r.state), `${p} ${r.state} ${r.property}`).toBeNull();
+      }
   });
 });
 
@@ -183,7 +240,7 @@ describe('hover presets in the stylesheet', () => {
     expect(look).toContain('box-shadow');
     expect(look).not.toContain('--_so-translate-y');
     expect(css).toContain(`@media ${MOTION_OK_QUERY} {\n\t\t${card}:where(:hover) {\n\t\t\t--_so-translate-y: -4px;`);
-    expect(css).toContain(`@media ${MOTION_OK_QUERY} {\n\t${card}:where(:focus-visible, .so-action:focus-visible > *) {\n\t\t--_so-translate-y: -4px;`);
+    expect(css).toContain(`@media ${MOTION_OK_QUERY} {\n\t${card}:where(:focus-visible, .so-action:focus-visible > *, :has(:focus-visible)) {\n\t\t--_so-translate-y: -4px;`);
     expect(css).toContain(`@media ${MOTION_OK_QUERY} {\n\t\t.${pageNodeClass('n_pic')}:where(:hover) {\n\t\t\tscale: 1.04;`);
     // No state rule outside that query moves anything.
     const outside = css.replace(/@media \(prefers-reduced-motion: no-preference\) \{\n(\t+)[^\n]*\{[^}]*\}\n\t*\}/g, '');
@@ -196,6 +253,7 @@ describe('hover presets in the stylesheet', () => {
     expect(styleToCss('underlineReveal', 'hidden')).toContain('background-size: 0% max(1px, 0.0625em)');
     expect(styleToCss('underlineReveal', 'shown')).toContain('background-size: 100% max(1px, 0.0625em)');
     expect(styleToCss('underlineReveal', 'shown')).toContain('text-decoration-line: none');
+    expect(styleToCss('underlineReveal', 'hidden')).toContain('background-image: linear-gradient(currentColor, currentColor)');
     expect(styleToCss('transition', 'colors')[0]).toContain('background-size');
     let s = withTargets();
     s = apply(s, [preset(s, 'n_link', 'underline-link', true)]);
@@ -203,5 +261,57 @@ describe('hover presets in the stylesheet', () => {
     const link = `.${pageNodeClass('n_link')}`;
     const hover = css.slice(css.indexOf(`${link}:where(:hover)`));
     expect(hover.slice(0, hover.indexOf('}'))).toContain('background-size: 100%');
+  });
+});
+
+/** What the presets do is the browser's to decide: these run where Playwright's Chromium is installed. */
+const BROWSER = existsSync(chromium.executablePath());
+let browser: Browser | undefined;
+beforeAll(async () => {
+  if (BROWSER) browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
+}, 60_000);
+afterAll(async () => {
+  await browser?.close();
+});
+
+describe.runIf(BROWSER)('hover presets in a browser', () => {
+  /** The lifted card's shift and shadow, resting, under the pointer and with keyboard focus on the link inside it. */
+  async function lift(motion: 'reduce' | 'no-preference') {
+    let s = withTargets();
+    s = apply(s, [preset(s, 'n_card', 'lift-card', true)]);
+    const css = generateSiteCss(s);
+    const tab = await browser!.newPage({ viewport: { width: 1200, height: 600 }, reducedMotion: motion });
+    try {
+      await tab.setContent(`<!doctype html><html><head><style>:root { ${tokenVar('shadow.md')}: 0 8px 24px rgb(0 0 0 / 0.2); }\n${css}</style></head><body style="padding:40px"><div class="${pageNodeClass('n_card')}" style="width:200px;height:100px">Card <a href="#x">Read more</a></div></body></html>`);
+      const read = `(() => { const s = getComputedStyle(document.querySelector('.${pageNodeClass('n_card')}')); return { translate: s.translate, shadow: s.boxShadow }; })()`;
+      const resting = (await tab.evaluate(read)) as { translate: string; shadow: string };
+      await tab.keyboard.press('Tab');
+      await tab.waitForTimeout(300);
+      const focused = (await tab.evaluate(read)) as { translate: string; shadow: string };
+      await tab.evaluate('document.activeElement.blur()');
+      await tab.hover(`.${pageNodeClass('n_card')}`);
+      await tab.waitForTimeout(300);
+      const hovered = (await tab.evaluate(read)) as { translate: string; shadow: string };
+      return { resting, focused, hovered };
+    } finally {
+      await tab.close();
+    }
+  }
+
+  it('lifts a card on hover and while the link inside it has keyboard focus', async () => {
+    const { resting, focused, hovered } = await lift('no-preference');
+    expect(resting.shadow).toBe('none');
+    expect(focused.translate).toBe('0px -4px');
+    expect(focused.shadow).not.toBe('none');
+    expect(hovered.translate).toBe('0px -4px');
+    expect(hovered.shadow).not.toBe('none');
+  });
+
+  it('moves nothing for a visitor who asks for reduced motion, and still changes how the card looks', async () => {
+    const { resting, focused, hovered } = await lift('reduce');
+    expect(focused.translate).toBe(resting.translate);
+    expect(hovered.translate).toBe(resting.translate);
+    expect(focused.shadow).not.toBe('none');
+    expect(hovered.shadow).not.toBe('none');
   });
 });

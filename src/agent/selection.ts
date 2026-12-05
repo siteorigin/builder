@@ -9,7 +9,7 @@ import { DIVIDER_ICON, DIVIDER_SHAPES, STYLE_SCOPES, STYLE_STATES, TEXT_TAGS, is
 import { BACKGROUND_IMAGE, STYLE_TOKEN_REF, type EditOperation } from '@shared/ops';
 import { TILE_SIZE } from '@shared/background-image';
 import { CONTAINER_SCOPE_HELP, STATE_STYLE_WORDS, STYLE_PROPS, isStateStyleProp, placementStyleControls, stateStyleError, styleOptionWords } from '@shared/styles';
-import { HOVER_PRESETS, HOVER_PRESET_LABELS, hoverPresetHelp, hoverPresetParam, hoverPresetProblem } from '@shared/hover-presets';
+import { HOVER_PRESETS, HOVER_PRESET_LABELS, hoverPresetHelp, hoverPresetMatch, hoverPresetParam, hoverPresetProblem } from '@shared/hover-presets';
 import { hoverPresetTarget } from '@engine/hover-presets';
 import { codeTakesOverrides, getTree } from '@engine/tree';
 import { TABLE_ACTIONS, TABLE_LIMITS, type TableAction } from '@engine/table';
@@ -390,10 +390,20 @@ export function selectionTools(state: ProjectState, target: SelectionTarget | nu
   const states = STYLE_STATES.filter((st) => (grouped || !isGroupStyleState(st)) && (selectable || st !== 'selected'));
   // The hover presets are offered only where one fits a part it can style: a small model reads every word it is given.
   const presetParts = r.node.kind === 'instance' ? (parts.length ? parts : ['root']) : [undefined];
-  const presets = HOVER_PRESETS.filter((p) => presetParts.some((part) => {
-    const at = hoverPresetTarget(state.components, r.tree, r.node, part);
-    return !!at && !hoverPresetProblem(p, at);
-  }));
+  // And where one is set, however it stands now, so it can still be removed.
+  const presetBuckets = presetParts.flatMap((part) => {
+    if (r.node.kind !== 'instance') return [r.node.kind === 'repeat' || r.node.kind === 'slot' ? undefined : r.node.styles];
+    const id = part ?? 'root';
+    const items = target.itemId !== undefined && r.node.itemOverrides && Object.hasOwn(r.node.itemOverrides, id) ? r.node.itemOverrides[id]?.items : undefined;
+    return [r.node.overrides && Object.hasOwn(r.node.overrides, id) ? r.node.overrides[id] : undefined, items && Object.hasOwn(items, target.itemId!) ? items[target.itemId!] : undefined];
+  });
+  const presets = HOVER_PRESETS.filter(
+    (p) =>
+      presetParts.some((part) => {
+        const at = hoverPresetTarget(state.components, r.tree, r.node, part);
+        return !!at && !hoverPresetProblem(p, at);
+      }) || presetBuckets.some((b) => (['base', 'phone', 'tablet', 'desktop'] as const).some((sc) => hoverPresetMatch(b, p, sc) !== 'none'))
+  );
   tools.push({
     name: 'style_selected_element',
     description: STYLE_DESCRIPTION_HEAD + (grouped ? STYLE_DESCRIPTION_GROUP_STATES : '') + STYLE_DESCRIPTION_TAIL + (presets.length ? ` ${hoverPresetHelp(presets)}` : ''),
