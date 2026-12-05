@@ -121,17 +121,17 @@ describe('a project’s own code component with a marked table', () => {
 });
 
 describe('a marked table a design hands on', () => {
-  /** A design whose `schedule` is drawn by a marked code component placed inside it. */
-  function handed() {
+  /** A design whose `schedule` is drawn by a marked code component placed inside it, `twice` by two of them. */
+  function handed(twice = false) {
     const { s, owner, about } = home([inst('n_outer', 'm_outer', { schedule: PRICES('') })]);
     (s.pages[s.site.homePageId].nodes.n_outer as InstanceNode).props.schedule = PRICES(about);
     def(s, 'c_prices', 'code', { prices: prices(true, PRICES(about)) });
-    def(s, 'm_outer', 'managed', { schedule: { ...prices(false, PRICES(about), true), label: 'Schedule' } }, [{ id: 'o_root', kind: 'element', tag: 'section', children: ['o_table'] }, inst('o_table', 'c_prices', { prices: { $prop: 'schedule' } })]);
+    def(s, 'm_outer', 'managed', { schedule: { ...prices(false, PRICES(about), true), label: 'Schedule' } }, [{ id: 'o_root', kind: 'element', tag: 'section', children: twice ? ['o_table', 'o_again'] : ['o_table'] }, inst('o_table', 'c_prices', { prices: { $prop: 'schedule' } }), inst('o_again', 'c_prices', { prices: { $prop: 'schedule' } })]);
     return { s, owner };
   }
 
-  it('is reported once, on the placement’s own property, and opens the right cell', () => {
-    const { s, owner } = handed();
+  it.each([false, true])('is reported once, on the placement’s own property, and opens the right cell (drawn twice: %s)', (twice) => {
+    const { s, owner } = handed(twice);
     const found = sectionMissing(s);
     expect(found).toHaveLength(1);
     expect(found[0].nodeId).toBe('n_outer');

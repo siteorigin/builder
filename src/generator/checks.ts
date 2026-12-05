@@ -3268,14 +3268,14 @@ function tableLinks(v: unknown): Array<{ span: RichSpan; rowId: string; columnId
   return out;
 }
 
-function codeLinks(def: ComponentDefinition, props: Record<string, unknown>, reportId: string, placement: string, out: RenderedLink[], which?: string) {
+function codeLinks(def: ComponentDefinition, props: Record<string, unknown>, reportId: string, placement: string, out: RenderedLink[], which?: string, tableAt: (key: string) => string = (key) => `${placement}:${key}`) {
   const take = (schemas: Record<string, PropSchema>, values: Record<string, unknown>, key: string, fallback: { text: string; shown: boolean }, at: string, inObject = false) => {
     const schema = schemas[key];
     // A list item without the field shows the field's default, as the site does.
     const v = Object.hasOwn(values, key) ? values[key] : (schema as { default?: unknown } | undefined)?.default;
     if (codeTakesBlocks(schema)) richLinks(v).forEach((sp, i) => out.push({ link: sp.link!, label: sp.text.trim(), reportId, key: `${at}:${i}`, inText: true }));
     // A table shown in full shows its cells' links, each named by its words and changed in the cell's text.
-    if (schemas === def.properties && publishesTable(def, key)) tableLinks(v).forEach(({ span, rowId, columnId }, i) => out.push({ link: span.link!, label: span.text.trim(), reportId, key: `${at}:${rowId}:${columnId}:${i}`, inText: true, inTable: true }));
+    if (schemas === def.properties && publishesTable(def, key)) tableLinks(v).forEach(({ span, rowId, columnId }, i) => out.push({ link: span.link!, label: span.text.trim(), reportId, key: `${tableAt(key)}:${rowId}:${columnId}:${i}`, inText: true, inTable: true }));
     if (schema?.type !== 'link' || !isLinkValue(v)) return;
     const labelKey = labelKeyFor(key);
     const paired = schemas[labelKey]?.type === 'string';
@@ -3329,9 +3329,14 @@ function renderedLinks(state: ProjectState, tree: NodeTree, everyState = false, 
       const link = evaluate(n.link, scope);
       if (isLinkValue(link)) out.push({ link, label: n.name ?? '', reportId, key: at(n, scope), inText: false, unnamed: true, ...hidden(scope) });
     },
-    code: (def, props, reportId, placement, _n, scope) => {
+    code: (def, props, reportId, placement, n, scope, inDef) => {
       const from = out.length;
-      codeLinks(def, props, reportId, placement, out, shippedCode(state, def));
+      // A table a design hands on whole is the placement's own: one link however many of the design's parts draw it.
+      const tableAt = (key: string) => {
+        const f = inDef ? placementField(n.props[key], scope) : undefined;
+        return f && f.itemId === undefined && f.field === undefined ? `table:${f.prop}` : `${placement}:${key}`;
+      };
+      codeLinks(def, props, reportId, placement, out, shippedCode(state, def), tableAt);
       if (scope.keptHidden) for (const l of out.slice(from)) l.hidden = true;
       // What the project's own code shows on a link is up to its markup: its settings are no proof of the words.
       // A table it shows in full is the exception: its cells' words are what visitors read.
