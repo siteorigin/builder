@@ -111,9 +111,7 @@ describe('a test of a store', () => {
   it('says a password-protected store tested without a token needs its public token, not to try again (#3551)', async () => {
     const f = store({ ListProducts: json(LOCKED, 400), ListCollections: json(LOCKED, 400) });
     const check = await found(testShopifyConnection(TOKENLESS, { fetch: f.fetch, wait: noWait }));
-    expect(check).toMatchObject({ state: 'invalid-credentials', remedies: ['token', 'headless-channel'] });
-    expect(check.message).toMatch(/password-protected/);
-    expect(check.message).toMatch(/needs its public token/);
+    expect(check).toMatchObject({ state: 'invalid-credentials', message: 'The store is password-protected: its storefront needs its public token.', remedies: ['token', 'headless-channel'] });
     // Asked once each: a locked storefront stays locked.
     expect(f.ops().filter((o) => o === 'ListProducts')).toHaveLength(1);
   });
@@ -123,7 +121,7 @@ describe('a test of a store', () => {
     const f = store({ ShopIdentity: (s: ShopifySent) => (tokenless(s) ? json(LOCKED, 400) : json(IDENTITY)) });
     const check = await found(testShopifyConnection(LIVE, { fetch: f.fetch, wait: noWait }));
     expect(check).toMatchObject({ state: 'connected-live', message: 'Connected to Harbour Lane.', remedies: [], checkoutNotice: CHECKOUT_LOCKED_NOTICE });
-    expect(check.checkoutNotice).toMatch(/password/);
+    expect(check.checkoutNotice).toMatch(/password page is on.*Check out opens that page/);
     // Asked once without the token, never again.
     expect(f.sent.filter(tokenless)).toHaveLength(1);
 
@@ -140,8 +138,11 @@ describe('a test of a store', () => {
       expect(check.state, String(other.status)).toBe('connected-live');
       expect(check.checkoutNotice, String(other.status)).toBeUndefined();
     }
+    // A tokenless question that never answers holds a passing test up a short while at most, whatever the test's own deadline.
     const slow = store({ ShopIdentity: (s: ShopifySent, signal: AbortSignal | undefined) => (tokenless(s) ? hang(s, signal) : json(IDENTITY)) });
-    const check = await found(testShopifyConnection(LIVE, { fetch: slow.fetch, wait: noWait, timeoutMs: 20 }));
+    const started = Date.now();
+    const check = await found(testShopifyConnection(LIVE, { fetch: slow.fetch, wait: noWait }));
+    expect(Date.now() - started).toBeLessThan(3_500);
     expect(check.state).toBe('connected-live');
     expect(check.checkoutNotice).toBeUndefined();
   });
@@ -150,6 +151,10 @@ describe('a test of a store', () => {
     const f = store();
     await found(testShopifyConnection(TOKENLESS, { fetch: f.fetch, wait: noWait }));
     expect(f.ops().filter((o) => o === 'ShopIdentity')).toHaveLength(1);
+    // The store read with its token is asked it, once: what the other cases leave out is the probe, not the name.
+    const live = store();
+    await found(testShopifyConnection(LIVE, { fetch: live.fetch, wait: noWait }));
+    expect(live.ops().filter((o) => o === 'ShopIdentity')).toHaveLength(2);
     const demo = store({ ShopIdentity: { data: { shop: { name: 'Mock.shop' }, localization: null } } });
     await found(testShopifyConnection(CANDLES, { fetch: demo.fetch, wait: noWait }));
     expect(demo.ops().filter((o) => o === 'ShopIdentity')).toHaveLength(1);
@@ -230,7 +235,6 @@ describe('the states', () => {
     for (const kind of ['throttled', 'security-rejection', 'server', 'http', 'graphql', 'invalid-response', 'unknown'] as const) expect(failureCheck(kind, 'live')?.state, kind).toBe('degraded');
     // A password-protected store's storefront needs its public token: never a retry (#3551).
     expect(failureCheck('storefront-locked', 'live')).toMatchObject({ state: 'invalid-credentials', remedies: ['token', 'headless-channel'] });
-    expect(failureCheck('storefront-locked', 'live', { publicToken: true })).toMatchObject({ state: 'invalid-credentials', remedies: ['token'] });
     for (const kind of ['timeout', 'network'] as const) expect(failureCheck(kind, 'mock')?.state).toBe('offline');
     // A demo store takes no credentials, so none of its refusals is the author's credentials.
     expect(failureCheck('unauthorized', 'mock')?.state).toBe('degraded');

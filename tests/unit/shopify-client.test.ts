@@ -534,7 +534,7 @@ describe('failures', () => {
     for (const [answer, conn] of [
       [json({ errors: [{ message: 'Bad request', extensions: { code: 'BAD_REQUEST' } }] }, 400), LIVE],
       [new Response('nope', { status: 400 }), LIVE],
-      [json({ errors: [{ message: `${'x'.repeat(5000)} Online Store channel is locked.` }] }, 400), LIVE],
+      [json({ errors: [{ message: 'Online Store channel is locked. Contact the store owner.' }] }, 400), LIVE],
       [json(LOCKED, 400), MOCK]
     ] as const) {
       const other = await failure(client([answer], conn, { retries: 0 }).c.listProducts());
@@ -543,6 +543,12 @@ describe('failures', () => {
     // Longer than the little read: the plain failure, whatever its words.
     const long = await failure(client([json({ errors: [{ message: 'Online Store channel is locked.' }], padding: 'x'.repeat(5000) }, 400)], LIVE, { retries: 0 }).c.listProducts());
     expect(long.kind).toBe('http');
+    // A request with the public token is never turned away for the password page: a 400 then is the plain failure.
+    const signed = client([json(LOCKED, 400)], { ...LIVE, publicToken: '0123456789abcdef0123456789abcdef' }, { retries: 0 });
+    expect((await failure(signed.c.listProducts())).kind).toBe('http');
+    // A body of empty chunks is read a bounded number of times, then let go.
+    const empty = new Response(new ReadableStream({ pull: (c) => c.enqueue(new Uint8Array(0)) }), { status: 400 });
+    expect((await failure(client([empty], LIVE, { retries: 0 }).c.listProducts())).kind).toBe('http');
   });
 
   it('never lets a 400’s stalled body hold its failure up to the attempt’s deadline', async () => {
@@ -551,9 +557,19 @@ describe('failures', () => {
     const e = await failure(client([stalled()], LIVE, { retries: 0, timeoutMs: 60_000 }).c.listProducts());
     expect([e.kind, e.status]).toEqual(['http', 400]);
     expect(Date.now() - started).toBeLessThan(5_000);
-    // Cut short by the attempt's own deadline, it is still the failure its status says, never a timeout.
+    // Cut short by the attempt's own deadline, or a cancel, it is the failure its status says at once, never a timeout.
+    const shortStart = Date.now();
     const short = await failure(client([stalled()], LIVE, { retries: 0, timeoutMs: 30 }).c.listProducts());
     expect([short.kind, short.status]).toEqual(['http', 400]);
+    expect(Date.now() - shortStart).toBeLessThan(500);
+    const cancel = new AbortController();
+    const canceled = client([stalled()], LIVE, { retries: 0, timeoutMs: 60_000 });
+    const pending = failure(canceled.c.listProducts({ signal: cancel.signal }));
+    await vi.waitFor(() => expect(canceled.calls()).toBe(1));
+    const cancelStart = Date.now();
+    cancel.abort();
+    expect([(await pending).kind, (await pending).status]).toEqual(['http', 400]);
+    expect(Date.now() - cancelStart).toBeLessThan(500);
   });
 
   it('classes GraphQL errors on HTTP 200', async () => {

@@ -112,38 +112,54 @@ const MAX_TEXT = 300;
 /** How much of a failure's answer is read to tell what it is, and for how long: past either, its status alone says it. */
 const MAX_FAILURE_BODY = 4096;
 const FAILURE_BODY_MS = 1000;
+const MAX_FAILURE_READS = 64;
 /** Shopify's whole message for a password-protected store's storefront asked without a token. */
 const LOCKED = /^online store channel is locked\.?$/i;
 
 /**
- * Up to `max` bytes of a body as text, and null when it is longer or cannot be read. Stops reading (and lets the rest
- * go) as soon as it has more than `max`, or `signal` aborts.
+ * Up to `max` bytes of a body as text, and null when it is longer, cannot be read, or `signal` aborts first. Reads at
+ * most MAX_FAILURE_READS times, lets the rest of the body go whenever it stops early, and never leaves it locked.
  */
 async function readCapped(res: Response, max: number, signal: AbortSignal): Promise<string | null> {
-  const reader = res.body?.getReader();
-  if (!reader) return null;
-  const stop = () => void reader.cancel().catch(() => undefined);
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let finished = false;
+  const stop = () => {
+    try {
+      void reader?.cancel().catch(() => undefined);
+    } catch {
+      // Already let go.
+    }
+  };
   signal.addEventListener('abort', stop, { once: true });
   const chunks: Uint8Array[] = [];
   let size = 0;
   try {
-    for (;;) {
+    reader = res.body?.getReader();
+    if (!reader || signal.aborted) return null;
+    for (let reads = 0; reads < MAX_FAILURE_READS; reads++) {
       const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > max) {
-        stop();
-        return null;
+      if (done) {
+        finished = true;
+        break;
       }
+      if (!value?.byteLength) continue;
+      size += value.byteLength;
+      if (size > max) return null;
       chunks.push(value);
     }
   } catch {
     return null;
   } finally {
     signal.removeEventListener('abort', stop);
+    if (!finished) stop();
+    try {
+      reader?.releaseLock();
+    } catch {
+      // A read still waiting keeps it until the cancel above ends it.
+    }
   }
   // Cut short: what came is only part of it.
-  if (signal.aborted) return null;
+  if (!finished || signal.aborted) return null;
   const all = new Uint8Array(size);
   let at = 0;
   for (const c of chunks) {
@@ -305,8 +321,9 @@ export function storefrontTransport(connection: ShopifyConnection, auth: Storefr
       // refusal into something tried again).
       if (!res.ok) {
         const status = res.status;
-        // A 400 is read a little, briefly: a password-protected store's storefront answers one, and only its words say so.
-        if (status === 400 && connection.mode === 'live') {
+        // A tokenless 400 is read a little, briefly: a password-protected store's storefront answers one, and only its
+        // words say so. Cut short (the deadline, a cancel), it is the failure its status says, at once.
+        if (status === 400 && connection.mode === 'live' && auth.kind === 'tokenless' && !controller.signal.aborted) {
           const quick = new AbortController();
           const quit = () => quick.abort();
           const timer = setTimeout(quit, FAILURE_BODY_MS);
@@ -319,7 +336,6 @@ export function storefrontTransport(connection: ShopifyConnection, auth: Storefr
             clearTimeout(timer);
             controller.signal.removeEventListener('abort', quit);
           }
-          if (request.signal?.aborted) return fail('aborted', 'the request was canceled.');
           if (lockedAnswer(text)) return fail('storefront-locked', 'the store is password-protected, and its storefront needs its public token (HTTP 400).', { status });
           return fail('http', `the request failed (HTTP ${status}).`, { status });
         }

@@ -124,7 +124,7 @@ export async function testShopifyConnection(connection: ShopifyConnection, opts:
 }
 
 /** How long the tokenless question of a store read with its token may take: it only adds a note. */
-const PROBE_TIMEOUT = 5_000;
+const PROBE_TIMEOUT = 2_000;
 
 /**
  * Whether a live store answers a request without a token "Online Store channel is locked.": its online store still has

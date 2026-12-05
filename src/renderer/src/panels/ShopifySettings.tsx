@@ -873,7 +873,7 @@ export function ShopifySettings(): ReactNode {
     setEditing(null);
     // Shown once the editor shows the connection as saved.
     remember(connectionKey(to), c);
-    setSaid(tokenSaved ? 'Public token saved.' : `${savedLabel(c)}: ${storeName(to.mode, to.shopDomain, c.shop)}.`);
+    setSaid([tokenSaved ? 'Public token saved.' : `${savedLabel(c)}: ${storeName(to.mode, to.shopDomain, c.shop)}.`, c.checkoutNotice].filter(Boolean).join(' '));
   };
   const stopEditing = (stoppedTest = false) => {
     backToHead.current = true;
@@ -953,8 +953,8 @@ export function ShopifySettings(): ReactNode {
             <li key={fact}>{fact}</li>
           ))}
         </ul>
-        {/* A working store that still has its password page: its checkout does too (#3551). A problem's report says it. */}
-        {!problem && shownCheck?.checkoutNotice && <p className="shopify-checkout-notice is-saved">{shownCheck.checkoutNotice}</p>}
+        {/* A working store whose password page is on: its checkout opens it too (#3551). A problem's report says it, while shown. */}
+        {(!problem || editing) && shownCheck?.checkoutNotice && <p className="shopify-checkout-notice is-saved">{shownCheck.checkoutNotice}</p>}
         </div>
 
         {editing ? (

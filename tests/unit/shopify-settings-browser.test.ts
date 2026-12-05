@@ -250,7 +250,13 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await answer('project.shopifyTest', { ok: true, check: { ...LIVE_CHECK, checkoutNotice: NOTICE } });
     await button('Test connection').click();
     await expect.poll(() => page.locator('.shopify-result').getByText(NOTICE, { exact: true }).count()).toBe(1);
-    expect(await button('Connect').isDisabled()).toBe(false);
+    // Announced with the pass, and again once the store is saved.
+    expect(await page.getByRole('status').filter({ hasText: NOTICE }).count()).toBe(1);
+    await answer('project.shopifySave', { ok: true, revision: 2, check: { ...LIVE_CHECK, checkoutNotice: NOTICE }, connection: LIVE });
+    await button('Connect').click();
+    await show(connected(LIVE));
+    await expect.poll(() => page.getByRole('status').filter({ hasText: `Connected: Harbour Lane. ${NOTICE}` }).count()).toBe(1);
+    expect(await page.locator('.shopify-checkout-notice.is-saved').getByText(NOTICE, { exact: true }).count()).toBe(1);
   });
 
   it('chooses again, from this store and by its exact ID, a product a component chose from the demo store', async () => {

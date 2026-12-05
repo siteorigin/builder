@@ -91,7 +91,7 @@ export interface ShopifyCheck {
 }
 
 /** What a passed test says of a store whose online store still has its password page. */
-export const CHECKOUT_LOCKED_NOTICE = 'This store still has its password page: until it launches, Check out opens that page, and visitors need the store password to buy.';
+export const CHECKOUT_LOCKED_NOTICE = 'This store’s password page is on: while it is, Check out opens that page, and visitors need the store password to buy.';
 
 /** Whether a state is a working connection the site can sell from: one that read the store's catalogue. */
 export const isConnectedState = (state: ShopifyConnectionState): boolean => state === 'connected-demo' || state === 'connected-live';
@@ -118,8 +118,7 @@ export function failureCheck(kind: StorefrontErrorKind | 'unknown', mode: Shopif
       return { state: 'invalid-credentials', message: opts.publicToken || opts.private ? 'Shopify refused the token.' : 'Shopify refused the request without a token: this store needs its public token.', remedies: opts.publicToken || opts.private ? remedies : ['token', 'headless-channel'] };
     }
     case 'storefront-locked':
-      // Only a request without a token meets the password page: the store's public token gets past it.
-      if (opts.publicToken || opts.private) return { state: 'invalid-credentials', message: 'The store is password-protected, and Shopify turned away its storefront request.', remedies: ['token'] };
+      // Only a request without a token meets the password page (shopify/transport.ts): the store's public token gets past it.
       return { state: 'invalid-credentials', message: 'The store is password-protected: its storefront needs its public token.', remedies: ['token', 'headless-channel'] };
     case 'not-found':
       return mode === 'mock' ? { state: 'degraded', message: 'The demo store did not answer.', remedies: ['retry'] } : { state: 'invalid-credentials', message: 'Shopify has no store at this address.', remedies: ['domain'] };
