@@ -62,10 +62,10 @@ export function StorefrontTemplates({ state }: { state: ProjectState }) {
 }
 
 const KEPT: ReadonlyArray<[seconds: number, label: string]> = [
-  [0, 'Not at all'],
-  [CACHE_SECONDS, '30 seconds'],
-  [60, '1 minute'],
-  [300, '5 minutes']
+  [0, 'On every visit'],
+  [CACHE_SECONDS, 'Every 30 seconds'],
+  [60, 'Every minute'],
+  [300, 'Every 5 minutes']
 ];
 
 /** How the website makes its product and collection pages, for the way it is built. */
@@ -75,19 +75,19 @@ export function StorefrontDelivery({ site, onChange }: { site: SiteDoc; onChange
       <SwitchRow
         checked={site.storefront?.prerender !== false}
         onChange={(prerender) => onChange({ prerender })}
-        label="Build product and collection pages"
-        hint="Search engines then find each with its own title and price. A product added later shows in the visitor’s browser until you publish again. For a busy shop, choose Site with server: every page is up to date on each visit."
+        label="Build Shopify product and collection pages when you publish"
+        hint="Builds each product and collection page with its title and price for search engines. With this off, or for products added after you publish, pages load in visitors’ browsers instead. If prices or stock change often, choose Site with server."
       />
     );
   const seconds = site.storefront?.cacheSeconds ?? CACHE_SECONDS;
-  const options = KEPT.some(([s]) => s === seconds) ? KEPT : [...KEPT, [seconds, `${seconds} seconds`] as const];
+  const options = KEPT.some(([s]) => s === seconds) ? KEPT : [...KEPT, [seconds, `Every ${seconds} seconds`] as const];
   return (
     <ChoiceField
-      label="Keep store answers"
+      label="Refresh Shopify prices and stock"
       full
       value={String(seconds)}
       options={options.map(([s, label]) => ({ value: String(s), label }))}
-      hint="How long the server shows a product’s price and stock before it asks Shopify again. Carts are never kept. Set SHOPIFY_STOREFRONT_PRIVATE_TOKEN on your host to ask with the store’s private token."
+      hint={`How often the server asks Shopify again for a product’s price and stock. Carts always go straight to Shopify.${site.shopify?.mode === 'live' ? ' A private Storefront token, if you use one, is set on your host as SHOPIFY_STOREFRONT_PRIVATE_TOKEN, never saved with the site.' : ''}`}
       onChange={(s) => onChange({ cacheSeconds: Number(s) })}
     />
   );
