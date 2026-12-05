@@ -442,7 +442,10 @@ describe('table properties in component schemas', () => {
   it('allows a table property with a valid default, and keeps one it is given', () => {
     const schema = normalizePropSchema({ type: 'table', label: 'Prices' }, state, 'prices');
     expect(schema.type).toBe('table');
-    expect((schema.default as TableValue).columns.map((c) => c.label)).toEqual(['Column 1', 'Column 2']);
+    // Given no default, it starts from the starter grid (#3452), marked as sample content.
+    expect((schema.default as TableValue).columns.map((c) => c.label)).toEqual(['Item', 'Details']);
+    expect((schema.default as TableValue).rows).toHaveLength(3);
+    expect(schema.sampleDefault).toBe(true);
     expect(normalizePropSchema({ type: 'table', label: 'Hours', default: TIMETABLE }, state, 'hours').default).toEqual(TIMETABLE);
   });
   it('refuses a table inside a list item', () => {

@@ -18,6 +18,7 @@ import { applyOps, claimRefusals, confirmDialog, getState, setState, toast, useS
 import { isRequiredRefusal } from '@shared/required';
 import { Disclosure, DraftInput, Field, Section, Segmented, Switch } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
+import { DefaultTableField } from './DefaultTableField';
 import { isImeComposing } from '../lib/ime';
 import { designContent, type DesignContent } from '../lib/design-content';
 import { planSlotRemoval } from '../lib/removal-review';
@@ -293,6 +294,7 @@ export function PropertiesSection({ def, level }: { def: ComponentDefinition; le
   const id = useId();
   const entries = placementOrder(def).map((k) => [k, def.properties[k]] as [string, PropSchema]);
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
+  const state = useStore((s) => s.snapshot?.state);
   // What the last Required switch did, said beside it until another is used: the placements it left missing a value
   // (while the rule is still there: an Undo takes the note away with it), or why it was refused.
   const [said, setSaid] = useState<{ key: string; text: string; refused?: true } | null>(null);
@@ -436,6 +438,11 @@ export function PropertiesSection({ def, level }: { def: ComponentDefinition; le
                   <RequiredSwitch schema={schema} at={{ prop }} name={schema.label} readOnly={readOnly} describedBy={saidFor({ prop }, schema)} onChange={(on) => void require({ prop }, on)} />
                 </div>
                 {missingNote({ prop }, schema)}
+                {schema.type === 'table' && state && (
+                  <Disclosure className="contract-fields" summary="Default table">
+                    <DefaultTableField state={state} def={def} prop={prop} />
+                  </Disclosure>
+                )}
                 {requirableFields(schema).length > 0 && (
                   <Disclosure className="contract-fields" summary={`${schema.type === 'list' ? `${schema.itemLabel} fields` : 'Fields'} (${requirableFields(schema).length})`}>
                     <ul className="contract-list" aria-label={`Fields of ${schema.label}`}>

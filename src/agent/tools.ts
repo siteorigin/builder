@@ -3,7 +3,7 @@ import type { AssetRecord, ComponentDefinition, ElementRef, InstanceNode, NodeTr
 import { CHOICE_DESCRIPTION_MAX, CHOICE_LABEL_MAX, EDITOR_VIEWS, type ChatCopiedComponent, type ChatGeneratedFile, type ChatImageRef, type ChatTextFile, type EditorOpening, type EditorView, type FieldLocation, type InspectLayoutOptions, type LocatedDestination, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult } from '@shared/api';
 import { findCollectionToOpen, findComponentToOpen, findEntryToOpen, findLayoutToOpen, findSectionToOpen, GO_TO, namedIn } from './editor-nav';
 import type { EditOperation, ToolError } from '@shared/ops';
-import { CODE_PROPERTIES_HELP, EditOperationSchema, LAYOUT_BINDING, MODEL_BINDING, OPERATION_SCHEMAS, propertiesHash, type OperationType } from '@shared/ops';
+import { CODE_PROPERTIES_HELP, EditOperationSchema, LAYOUT_BINDING, MODEL_BINDING, OPERATION_SCHEMAS, PROP_DEFAULT_VALUE, propertiesHash, type OperationType } from '@shared/ops';
 import { BLUR_LIMITS, MAX_GRID_TRACKS, STYLE_PROPS, TRANSLATE_LIMITS, type StylePropDef } from '@shared/styles';
 import { addressSlug, normalizeRoute } from '@shared/routes';
 import { FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
@@ -853,7 +853,10 @@ function offeredOperations(codeEnabled: boolean, definitionOps: boolean, only?: 
                   OPERATION_SCHEMAS[t].omit({ translationUpToDate: true, liveAddress: true, ...(only ? { route: true, linkTranslationTo: true } : {}) })
               : t === 'node.setBinding'
                 ? OPERATION_SCHEMAS[t].extend({ binding: layout === 'entry' ? LAYOUT_BINDING : MODEL_BINDING })
-                : OPERATION_SCHEMAS[t]
+                : t === 'component.setPropDefault'
+                  ? // A table default's grid steps are the editor's; the model sends the new default whole.
+                    OPERATION_SCHEMAS[t].omit({ tableEdit: true }).extend({ value: PROP_DEFAULT_VALUE })
+                  : OPERATION_SCHEMAS[t]
     )
     // The layout tool names its layout once, for every operation it sends.
     .map((o) => (ownerless && 'owner' in (o as z.ZodObject).shape ? (o as z.ZodObject).omit({ owner: true }) : o));

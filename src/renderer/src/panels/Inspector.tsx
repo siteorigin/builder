@@ -154,6 +154,7 @@ import { detailPlaces, placeNote } from '@engine/business-details';
 import { FOLLOWING_MOVE_NOTE } from '../lib/header-menu-order';
 import { HeaderMenuOrderSelect } from '../components/HeaderMenuOrder';
 import { appliesLanded } from '../lib/pending';
+import { DefaultTableField } from './DefaultTableField';
 import { BindingControl, PartSection, PropertiesSection, SlotsSection, StyleTargetField, TagBindingControl, VariantsSection, styleVariant, useVariantStyle } from './ContractControls';
 import { PlacedSlotsSection } from './PlacedSlotsSection';
 import { LivePreview } from './InsertPanel';
@@ -3245,6 +3246,15 @@ function CodeOverview({ state, def }: { state: ProjectState; def: ComponentDefin
           </button>
         </div>
       )}
+      {/* A project code component's default tables, edited as a design's are (#3452): its other defaults are set in its code. */}
+      {def.owner === 'project' &&
+        Object.entries(def.properties)
+          .filter(([, schema]) => schema.type === 'table')
+          .map(([prop, schema]) => (
+            <Section key={prop} title={`Default ${schema.label.toLowerCase()}`} id={`def-table-${prop}`} level={LEVEL} scope="Filled in on each placement">
+              <DefaultTableField state={state} def={def} prop={prop} />
+            </Section>
+          ))}
     </>
   );
 }
@@ -3337,6 +3347,8 @@ function ForwardedDefault({ state, def, binding }: { state: ProjectState; def: C
   // One field of an object reads that field, with the object's default for it.
   const schema = propBindingSchema(def.properties, binding);
   if (!schema) return null;
+  // A whole table passed on is the design's default table, edited here as it is under Properties.
+  if (schema.type === 'table' && binding.field === undefined) return <DefaultTableField state={state} def={def} prop={prop} />;
   if (schema.type === 'list' || schema.type === 'table' || schema.type === 'object') return <p className="muted insp-note">Each placement of {def.name} fills this in, as its {schema.label.toLowerCase()}.</p>;
   const field = binding.field;
   const change = (v: unknown, edit?: PendingEdit) =>

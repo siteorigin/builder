@@ -57,6 +57,26 @@ export const TABLE_CODE_CONTRACT =
 /** What `data-so-text` is for, so a model never relies on it for anything else (#3453). */
 export const CODE_TEXT_NOTE = "data-so-text={so_text?.('heading')} (so_text from $props()) on the element showing a string property only lets an author type over that text on the canvas; it makes nothing searchable.";
 
+/** One step of a table edit by row and column ID (engine/table.ts `TableEdit`): a placement's table, or a design's default. */
+const TABLE_EDIT_FIELDS = {
+  action: z.enum(['setCell', 'renameColumn', 'alignColumn', 'insertRow', 'duplicateRow', 'removeRow', 'moveRow', 'insertColumn', 'removeColumn', 'moveColumn', 'importRows']),
+  rowId: z.string().optional().describe('The row to change (setCell, duplicateRow, removeRow, moveRow). duplicateRow puts the copy right after it.'),
+  columnId: z.string().optional().describe('The column to change (setCell, renameColumn, alignColumn, removeColumn, moveColumn).'),
+  index: z.number().int().min(0).optional().describe('Position for insert or move. Inserts default to the end.'),
+  value: z
+    .union([z.string(), z.array(z.unknown())])
+    .optional()
+    .describe("setCell: the cell's text, one line with **bold**, *italic* and [label](/route/) links (or its spans). renameColumn and insertColumn: the column's name. alignColumn: start, center or end (end for prices, times and other figures)."),
+  cells: z.array(z.string()).optional().describe("insertRow: the new row's cells in column order."),
+  rows: z.array(z.array(z.string()).max(64)).max(60).optional().describe("importRows: each new row's cells in column order, as plain words (no formatting)."),
+  headers: z.array(z.string()).max(64).optional().describe("importRows: the names the rows came with, one per column. With replace they become the columns; with append they must match the table's."),
+  mode: z.enum(['append', 'replace']).optional().describe("importRows: add after the table's rows (default) or replace them."),
+  seen: z.string().max(40).optional().describe('importRows, from the editor: a mark of the table as it was shown. Leave it out.')
+};
+
+/** A property's new default, as `component.setPropDefault` takes it whole (a model always sends it). */
+export const PROP_DEFAULT_VALUE = z.unknown().describe('The new default: what placements without a value of their own show, and what new placements start with.');
+
 export const OPS_VERSION = 1;
 
 /** Text up to one of TEXT_LIMITS, refused over it with its length and the limit (issue #226). */
@@ -921,19 +941,7 @@ export const OPERATION_SCHEMAS = {
       owner,
       nodeId: z.string().describe('Instance node ID.'),
       prop: z.string().describe('The table property.'),
-      action: z.enum(['setCell', 'renameColumn', 'alignColumn', 'insertRow', 'duplicateRow', 'removeRow', 'moveRow', 'insertColumn', 'removeColumn', 'moveColumn', 'importRows']),
-      rowId: z.string().optional().describe('The row to change (setCell, duplicateRow, removeRow, moveRow). duplicateRow puts the copy right after it.'),
-      columnId: z.string().optional().describe('The column to change (setCell, renameColumn, alignColumn, removeColumn, moveColumn).'),
-      index: z.number().int().min(0).optional().describe('Position for insert or move. Inserts default to the end.'),
-      value: z
-        .union([z.string(), z.array(z.unknown())])
-        .optional()
-        .describe("setCell: the cell's text, one line with **bold**, *italic* and [label](/route/) links (or its spans). renameColumn and insertColumn: the column's name. alignColumn: start, center or end (end for prices, times and other figures)."),
-      cells: z.array(z.string()).optional().describe("insertRow: the new row's cells in column order."),
-      rows: z.array(z.array(z.string()).max(64)).max(60).optional().describe("importRows: each new row's cells in column order, as plain words (no formatting)."),
-      headers: z.array(z.string()).max(64).optional().describe("importRows: the names the rows came with, one per column. With replace they become the columns; with append they must match the table's."),
-      mode: z.enum(['append', 'replace']).optional().describe("importRows: add after the table's rows (default) or replace them."),
-      seen: z.string().max(40).optional().describe('importRows, from the editor: a mark of the table as it was shown. Leave it out.')
+      ...TABLE_EDIT_FIELDS
     })
     .describe('Change one cell, row or column of a table property by its ID, or add many rows at once (importRows). Other cells stay where they are. Replace a whole table with instance.setProp.'),
   'instance.setVariant': z.object({
@@ -1413,7 +1421,10 @@ export const OPERATION_SCHEMAS = {
     type: z.literal('component.setPropDefault'),
     definitionId: z.string(),
     prop: z.string(),
-    value: z.unknown().describe('The new default: what placements without a value of their own show, and what new placements start with.')
+    value: PROP_DEFAULT_VALUE.optional(),
+    // The editor's table grid changes a table default one step at a time by row and column ID, in place of `value`, so
+    // a step taken right after typing in a cell never puts back what the cell held before. Never offered to a model.
+    tableEdit: z.object(TABLE_EDIT_FIELDS).strict().optional()
   }),
   'component.setState': z
     .object({
