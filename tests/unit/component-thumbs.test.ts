@@ -4,7 +4,7 @@
  * else a photograph, never keeping one of a component that changed while it was drawn.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -16,7 +16,7 @@ import { applyOperations } from '@engine/apply';
 import { installComponent } from '@engine/install';
 import { getTheme, listThemes, registerPacks } from '@catalogue/index';
 import { generateGlobalCss } from '@generator/index';
-import { brandFingerprint, brandParts, colourProjection, ComponentThumbs, readThumb, thumbCrop, thumbKey, writeThumb, writeThumbReads, type CaptureResult, type ThumbHost } from '../../src/main/runtime/component-thumbs';
+import { brandFingerprint, brandParts, colourProjection, ComponentThumbs, keyContent, readThumb, THUMBS_KEPT, thumbCrop, thumbKey, thumbVariants, writeThumb, writeThumbReads, type CaptureResult, type ThumbHost } from '../../src/main/runtime/component-thumbs';
 import { addEntryList, addPosts } from './fixtures/entry-list-design';
 
 const apply = (state: ProjectState, operations: unknown[]) => applyOperations(state, operations as Parameters<typeof applyOperations>[1]);
@@ -209,9 +209,14 @@ function fakeHost(state: ProjectState, opts: { root?: string; shots?: Array<Capt
     opening: 'open#1' as string | null,
     server: 'http://127.0.0.1:5173' as string | null,
     prepared: [] as string[],
+    /** The variant selection each preview was prepared with. */
+    variants: [] as Array<Record<string, string>>,
     released: [] as string[],
     persisted: [] as string[],
     hinted: [] as string[],
+    /** The pictures each new one spared, and how many the cache keeps. */
+    spared: [] as Array<ReadonlySet<string>>,
+    kept: undefined as number | undefined,
     ownStyles: true,
     showsStyles: true,
     /** The stylesheets each showsStyles call was asked about. */
@@ -225,11 +230,12 @@ function fakeHost(state: ProjectState, opts: { root?: string; shots?: Array<Capt
     current: () => (host.opening ? { opening: host.opening, state: host.state, cacheRoot: opts.root ?? null, readRoot: opts.root ?? tempDir() } : null),
     previewServer: () => host.server,
     settle: async () => opts.settle?.(),
-    prepare: async (definitionId): Promise<PreparedComponentPreview> => {
+    prepare: async (definitionId, variants): Promise<PreparedComponentPreview> => {
       await opts.prepareGate?.();
       if (prepareFails-- > 0) return { ok: false, message: 'Could not write the preview.' };
       const key = `p${host.prepared.length}`.padEnd(16, '0');
       host.prepared.push(definitionId);
+      host.variants.push(variants);
       return { ok: true, key, path: `/__siteorigin/component/${key}/`, definitionId };
     },
     release: (key) => void host.released.push(key),
@@ -238,13 +244,14 @@ function fakeHost(state: ProjectState, opts: { root?: string; shots?: Array<Capt
       host.onCapture?.();
       return (await host.shots.shift()) ?? { ok: true, png: PNG(host.captured) };
     },
-    persist: async (root, key, png) => {
+    persist: async (root, key, png, spare) => {
       host.persisted.push(key);
-      await writeThumb(root, key, png);
+      host.spared.push(spare);
+      await writeThumb(root, key, png, host.kept, spare);
     },
-    persistReads: async (root, base, reads) => {
+    persistReads: async (root, base, reads, spare) => {
       host.hinted.push(base);
-      await writeThumbReads(root, base, reads);
+      await writeThumbReads(root, base, reads, host.kept, spare);
     },
     ownStyles: () => host.ownStyles,
     showsStyles: async (styles) => (host.shown.push(styles), host.showsStyles),
@@ -690,5 +697,118 @@ describe("the site's Custom CSS in a thumbnail's key (#2612)", () => {
     expect(restyled.url).toBe(`data:image/png;base64,${PNG(2).toString('base64')}`);
     expect(host.shown.at(-1)!.globalCss).toBe(generateGlobalCss(host.state));
     expect(host.shown.at(-1)!.globalCss).toContain('rebeccapurple');
+  });
+});
+
+/** The card with a "Dark" option on its style axis, styled differently from its default. */
+function withDark() {
+  const c = withCard();
+  let state = apply(c.state, [{ type: 'component.setVariant', definitionId: c.card, variant: 'dark', label: 'Dark' }]).state;
+  const root = state.components[c.card].tree!.rootIds[0];
+  state = apply(state, [{ type: 'node.setStyle', owner: { kind: 'component', id: c.card }, nodeId: root, scope: 'base', property: 'background', value: '#111111', variant: 'dark' }]).state;
+  return { ...c, state, root };
+}
+
+describe('a variant’s thumbnail (#3464)', () => {
+  const variantKey = (state: ProjectState, id: string, variants: unknown) => thumbKey(state, id, undefined, undefined, variants);
+
+  it('is kept under a key of its own, and the default look keeps the component’s key however it is asked for', () => {
+    const { state, card } = withDark();
+    const own = thumbKey(state, card)!;
+    const dark = variantKey(state, card, { style: 'dark' })!;
+    expect(dark).toMatch(/^[0-9a-f]{64}$/);
+    expect(dark).not.toBe(own);
+    // The default option, an axis or option the component does not have, or no selection at all: its own picture.
+    for (const v of [{}, { style: 'default' }, { tone: 'dark' }, { style: 'missing' }, null, 'dark', ['dark']]) expect(variantKey(state, card, v)).toBe(own);
+    expect(variantKey(state, card, { style: 'dark', tone: 'loud' })).toBe(dark);
+    expect(thumbVariants(state.components[card], { style: 'dark', tone: 'loud', toString: 'x' })).toEqual({ style: 'dark' });
+    // A key made before the component had variants is the one its default look keeps.
+    expect(keyContent(state, card, { style: 'default' })).toBe(keyContent(state, card));
+  });
+
+  it('is drawn again when the option’s own style or the site’s brand changes, and its key falls back once the option is gone', () => {
+    const { state, card, root } = withDark();
+    const dark = variantKey(state, card, { style: 'dark' });
+    const restyled = apply(state, [{ type: 'node.setStyle', owner: { kind: 'component', id: card }, nodeId: root, scope: 'base', property: 'background', value: '#222222', variant: 'dark' }]).state;
+    expect(variantKey(restyled, card, { style: 'dark' })).not.toBe(dark);
+    const rebranded = apply(state, [{ type: 'token.set', tokenId: 'color.brand', value: '#123456' }]).state;
+    expect(variantKey(rebranded, card, { style: 'dark' })).not.toBe(dark);
+    // The option removed: asking for it shows the component's own look.
+    const without = structuredClone(state);
+    delete without.components[card].variantAxes!.style.options.dark;
+    expect(variantKey(without, card, { style: 'dark' })).toBe(thumbKey(without, card));
+  });
+
+  it('is photographed from a preview of that option, apart from the component’s own picture, and answered again from memory', async () => {
+    const root = tempDir();
+    const { state, card } = withDark();
+    const { host, thumbs } = fakeHost(state, { root });
+    const own = await thumbs.get(card, 'open#1');
+    const dark = await thumbs.get(card, 'open#1', undefined, { style: 'dark' });
+    expect(host.captured).toBe(2);
+    expect(host.variants).toEqual([{}, { style: 'dark' }]);
+    expect(own).toMatchObject({ state: 'ready', key: thumbKey(state, card) });
+    expect(dark).toMatchObject({ state: 'ready', key: variantKey(state, card, { style: 'dark' }) });
+    expect((dark as { url: string }).url).not.toBe((own as { url: string }).url);
+    expect(existsSync(join(root, '.siteorigin/cache/thumbs', `${variantKey(state, card, { style: 'dark' })}.png`))).toBe(true);
+    // The default asked for by name is the component's own picture; each is answered from memory.
+    expect(await thumbs.get(card, 'open#1', undefined, { style: 'default' })).toEqual(own);
+    expect(await thumbs.get(card, 'open#1', undefined, { style: 'dark' })).toEqual(dark);
+    expect(host.captured).toBe(2);
+    // A later opening finds the option's picture in the project's cache.
+    const later = fakeHost(state, { root });
+    expect(await later.thumbs.get(card, 'open#1', undefined, { style: 'dark' })).toEqual(dark);
+    expect(later.host.captured).toBe(0);
+  });
+
+  it('keeps nothing of an option whose style changed while it was drawn', async () => {
+    const { state, card, root } = withDark();
+    const { host, thumbs } = fakeHost(state);
+    host.onCapture = () => {
+      host.state = apply(host.state, [{ type: 'node.setStyle', owner: { kind: 'component', id: card }, nodeId: root, scope: 'base', property: 'background', value: '#333333', variant: 'dark' }]).state;
+    };
+    expect(await thumbs.get(card, 'open#1', undefined, { style: 'dark' })).toEqual({ state: 'unavailable' });
+  });
+});
+
+describe('the cache’s room for variants (#3464)', () => {
+  const key = (n: number) => createHash('sha256').update(String(n)).digest('hex');
+
+  it('keeps room for a picture of every option of many components', () => {
+    expect(THUMBS_KEPT).toBeGreaterThanOrEqual(1000);
+  });
+
+  it('spares the pictures named as shown, however old, and removes the oldest of the rest', async () => {
+    const root = tempDir();
+    const dir = join(root, '.siteorigin/cache/thumbs');
+    for (let n = 1; n <= 3; n++) {
+      await writeThumb(root, key(n), PNG(n), 3);
+      utimesSync(join(dir, `${key(n)}.png`), n * 1000, n * 1000);
+    }
+    // The oldest is on screen: the next new picture removes the second instead.
+    await writeThumb(root, key(4), PNG(4), 3, new Set([key(1), key(4)]));
+    expect(readdirSync(dir).sort()).toEqual([key(1), key(3), key(4)].map((k) => `${k}.png`).sort());
+    // More shown than the cache keeps: none of them is removed, and nothing else is kept.
+    await writeThumb(root, key(5), PNG(5), 2, new Set([key(1), key(3), key(5)]));
+    expect(readdirSync(dir).sort()).toEqual([key(1), key(3), key(5)].map((k) => `${k}.png`).sort());
+  });
+
+  it('never removes a picture the editor still shows to make room for new ones, though it was drawn first', async () => {
+    const root = tempDir();
+    const { state, card } = withDark();
+    const { host, thumbs } = fakeHost(state, { root });
+    host.kept = 2;
+    const dir = join(root, '.siteorigin/cache/thumbs');
+    const own = (await thumbs.get(card, 'open#1')) as { key: string };
+    utimesSync(join(dir, `${own.key}.png`), 1000, 1000);
+    // A picture of an earlier opening, newer than it, that nothing shows now.
+    writeFileSync(join(dir, `${key(9)}.png`), PNG(9));
+    utimesSync(join(dir, `${key(9)}.png`), 2000, 2000);
+    // Another component drawn after it, while it stays on screen: the editor, which has it, need not ask again.
+    const r = apply(host.state, [{ type: 'component.createCode', name: 'One', source: '<p>One</p>\n' }]);
+    host.state = r.state;
+    const other = (await thumbs.get(r.results[0].definitionId as string, 'open#1')) as { key: string };
+    expect(host.spared.at(-1)!.has(own.key)).toBe(true);
+    expect(readdirSync(dir).sort()).toEqual([own.key, other.key].map((k) => `${k}.png`).sort());
   });
 });

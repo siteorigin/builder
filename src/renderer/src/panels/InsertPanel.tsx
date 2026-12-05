@@ -2018,10 +2018,29 @@ export function InsertPanel() {
   /** A saved component's picture, marked as a component or code, or as just added. */
   const libraryPic = (it: Item) => {
     const def = st.components[it.spec.definitionId!];
+    // An option in Variants is pictured with that option chosen (#3464), marked as an option; its swatch stands in until then.
     if (it.variant)
       return (
-        <span className={`insert-lib-opt${justAdded(it) ? ' done' : ''}`} aria-hidden="true">
-          {justAdded(it) ? <Check /> : <SwatchBook />}
+        <span className="insert-lib-pic opt">
+          {def ? (
+            <ComponentThumb
+              definitionId={def.id}
+              variants={it.spec.variants}
+              active={open}
+              fallback={
+                <span className="insert-lib-opt" aria-hidden="true">
+                  <SwatchBook />
+                </span>
+              }
+            />
+          ) : (
+            <span className="insert-lib-opt" aria-hidden="true">
+              <SwatchBook />
+            </span>
+          )}
+          <span className={`insert-lib-mark${justAdded(it) ? ' done' : ''}`} aria-hidden="true">
+            {justAdded(it) ? <Check /> : <SwatchBook />}
+          </span>
         </span>
       );
     return (

@@ -19,6 +19,7 @@ import { siteDirection, siteLanguage } from '@shared/languages';
 import { entryRow, listsEntries, publishedEntries } from '@shared/entry-feed';
 import { getTheme } from '@catalogue/index';
 import { codeNeeds, directDependencies } from '@engine/definitions';
+import { axesOf } from '@shared/variants';
 import { effectiveTokens, generateTokensCss, globalCssFile } from '@generator/index';
 import { tokenVar } from '@shared/styles';
 import { siteGlobalCss } from '@shared/site-code';
@@ -41,12 +42,34 @@ export const THUMB_SIZE = { width: 320, height: 200 };
 const RECIPE = `component-thumb-v5 ${THUMB_VIEW.width}x${THUMB_VIEW.height} ${THUMB_SIZE.width}x${THUMB_SIZE.height} png`;
 /** A key: SHA-256, in hex. */
 const THUMB_KEY = /^[0-9a-f]{64}$/;
-/** The thumbnails a project's cache keeps: older ones beyond this are removed after each new one. */
-export const THUMBS_KEPT = 150;
+/**
+ * The thumbnails a project's cache keeps: the oldest beyond this are removed after each new one, sparing those the
+ * editor is showing (see ComponentThumbs). Each variant a component offers has its own (#3464).
+ */
+export const THUMBS_KEPT = 1000;
 /** A thumbnail file larger than this is not one the editor wrote. */
 const MAX_THUMB_BYTES = 2 * 1024 * 1024;
 
 const own = <T>(r: Record<string, T>, id: string): T | undefined => (Object.hasOwn(r, id) ? r[id] : undefined);
+
+/** A variant selection a thumbnail is asked for: the option shown on each axis, by axis ID. */
+export type ThumbVariants = Record<string, string>;
+
+/**
+ * The selection a component's picture shows of `variants`: each of the definition's usable axes (see axesOf) that it
+ * sets to an option the axis offers other than its default, in axis order. Anything else (an axis or option the
+ * definition does not have, the default, a value that is not a selection at all) is left out, so the default look is
+ * the component's own picture, whichever way it is asked for.
+ */
+export function thumbVariants(def: Pick<ComponentDefinition, 'variantAxes'> | undefined, variants: unknown): ThumbVariants {
+  const out: ThumbVariants = {};
+  if (!def || !variants || typeof variants !== 'object' || Array.isArray(variants)) return out;
+  for (const [axis, a] of axesOf(def)) {
+    const option = own(variants as Record<string, unknown>, axis);
+    if (typeof option === 'string' && option !== a.default && Object.hasOwn(a.options, option)) out[axis] = option;
+  }
+  return out;
+}
 
 /**
  * The definitions `definitionId`'s preview shows: itself, then every definition its design places and every
@@ -132,12 +155,12 @@ export function brandFingerprint(state: ProjectState | BrandParts, reads?: reado
 const readsEntries = (d: ComponentDefinition) => listsEntries(d) || (d.kind === 'code' && /\bso_pages\b/.test(d.source ?? ''));
 
 /**
- * The key of a project component's thumbnail as the project is now, or null when the project has no such
- * component. `brand` is brandFingerprint(state), when already known.
+ * The key of a project component's thumbnail as the project is now, showing `variants` (see thumbVariants), or null
+ * when the project has no such component. `brand` is brandFingerprint(state), when already known.
  */
-export function thumbKey(state: ProjectState, definitionId: string, brand?: string, content?: string | null): string | null {
+export function thumbKey(state: ProjectState, definitionId: string, brand?: string, content?: string | null, variants?: unknown): string | null {
   const started = perf.on ? performance.now() : 0;
-  const what = content === undefined ? keyContent(state, definitionId) : content;
+  const what = content === undefined ? keyContent(state, definitionId, variants) : content;
   const key = what === null ? null : createHash('sha256').update(JSON.stringify(brand ?? brandFingerprint(state))).update('\n').update(what).digest('hex');
   // What working keys out costs the main process (scripts/perf: the thumbs scenario).
   if (perf.on) {
@@ -149,11 +172,13 @@ export function thumbKey(state: ProjectState, definitionId: string, brand?: stri
 
 /**
  * Everything of a component's key but the site's brand (see thumbKey), as text: the same for every key of one
- * component in one project state. Null when the project has no such component.
+ * component, showing one variant selection, in one project state. Null when the project has no such component.
  */
-export function keyContent(state: ProjectState, definitionId: string): string | null {
+export function keyContent(state: ProjectState, definitionId: string, variants?: unknown): string | null {
   const defs = shownDefinitions(state, definitionId);
   if (!defs.length) return null;
+  // The options it shows, as the definition offers them now: one it no longer offers shows the default again.
+  const chosen = thumbVariants(defs[0], variants);
   const json = JSON.stringify(defs);
   // The images they show, by what is in their files: a replaced file under the same ID is a new picture.
   const assets = Object.values(state.assets.assets)
@@ -171,7 +196,8 @@ export function keyContent(state: ProjectState, definitionId: string): string | 
           publishedEntries(state, state.collections[id]).map((e) => [entryRow(state, state.collections[id], e), e.terms ?? null, e.featuredImage ? (state.assets.assets[e.featuredImage]?.hash ?? null) : null])
         ])
     : null;
-  return JSON.stringify([RECIPE, definitionId, siteLanguage(state.site), siteDirection(state.site), json, assets, ...(posts ? [posts] : [])]);
+  // The default look's key leaves the selection out, so it is the one the component always had.
+  return JSON.stringify([RECIPE, definitionId, ...(Object.keys(chosen).length ? [{ variants: chosen }] : []), siteLanguage(state.site), siteDirection(state.site), json, assets, ...(posts ? [posts] : [])]);
 }
 
 /** A box on the preview's page, in CSS pixels. */
@@ -243,13 +269,13 @@ export async function readThumb(root: string, key: string): Promise<Buffer | nul
   return bytes && isPng(bytes) ? bytes : null;
 }
 
-/** Keep a thumbnail in the project's cache, then remove the oldest beyond THUMBS_KEPT. */
-export async function writeThumb(root: string, key: string, png: Buffer, kept = THUMBS_KEPT): Promise<void> {
+/** Keep a thumbnail in the project's cache, then remove the oldest beyond `kept`, except those under the keys `spare`. */
+export async function writeThumb(root: string, key: string, png: Buffer, kept = THUMBS_KEPT, spare?: ReadonlySet<string>): Promise<void> {
   if (!THUMB_KEY.test(key) || !isPng(png)) return;
   const dir = await thumbsFolder(root);
   if (!dir) return;
   await atomicWrite(join(dir, `${key}.png`), png, { durable: false });
-  await pruneThumbs(dir, kept);
+  await pruneThumbs(dir, kept, 'png', spare);
 }
 
 /** The largest file of what a component's page reads that the editor wrote. */
@@ -275,24 +301,30 @@ export async function readThumbReads(root: string, base: string): Promise<string
   }
 }
 
-/** Keep what a component's page reads beside its thumbnails, then remove the oldest beyond `kept`. */
-export async function writeThumbReads(root: string, base: string, reads: readonly string[], kept = THUMBS_KEPT): Promise<void> {
+/** Keep what a component's page reads beside its thumbnails, then remove the oldest beyond `kept`, except those under the keys `spare`. */
+export async function writeThumbReads(root: string, base: string, reads: readonly string[], kept = THUMBS_KEPT, spare?: ReadonlySet<string>): Promise<void> {
   const text = JSON.stringify({ reads });
   if (!THUMB_KEY.test(base) || !parseReads({ reads }) || Buffer.byteLength(text) > MAX_READS_BYTES) return;
   const dir = await thumbsFolder(root);
   if (!dir) return;
   await atomicWrite(join(dir, `${base}.json`), text, { durable: false });
-  await pruneThumbs(dir, kept, 'json');
+  await pruneThumbs(dir, kept, 'json', spare);
 }
 
-/** Remove the oldest thumbnails (or files of what pages read) beyond `kept`. Only the editor's own files are touched. */
-async function pruneThumbs(dir: string, kept: number, ext: 'png' | 'json' = 'png'): Promise<void> {
+/**
+ * Remove the oldest thumbnails (or files of what pages read) beyond `kept`, never one under a key in `spare` (what the
+ * editor is showing now, however long ago it was written). Only the editor's own files are touched.
+ */
+async function pruneThumbs(dir: string, kept: number, ext: 'png' | 'json' = 'png', spare?: ReadonlySet<string>): Promise<void> {
   const own = new RegExp(`^[0-9a-f]{64}\\.${ext}$`);
   const names = (await fs.readdir(dir).catch(() => [] as string[])).filter((n) => own.test(n));
   if (names.length <= kept) return;
   const dated = await Promise.all(names.map(async (n) => ({ n, st: await fs.lstat(join(dir, n)).catch(() => null) })));
   const files = dated.filter((d) => d.st?.isFile()).sort((a, b) => b.st!.mtimeMs - a.st!.mtimeMs);
-  await Promise.all(files.slice(kept).map((d) => fs.rm(join(dir, d.n), { force: true }).catch(() => undefined)));
+  // The ones spared count towards what is kept, so the cache stays at `kept` while it holds fewer than that of them.
+  const spared = spare ? files.filter((d) => spare.has(d.n.slice(0, -ext.length - 1))).length : 0;
+  const others = spare ? files.filter((d) => !spare.has(d.n.slice(0, -ext.length - 1))) : files;
+  await Promise.all(others.slice(Math.max(0, kept - spared)).map((d) => fs.rm(join(dir, d.n), { force: true }).catch(() => undefined)));
 }
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -313,14 +345,18 @@ export interface ThumbHost {
   previewServer(): string | null;
   /** Resolves once the files the preview server shows are those of the project as it is now. */
   settle(): Promise<void>;
-  prepare(definitionId: string): Promise<PreparedComponentPreview>;
+  /** Prepare the component's isolated preview, showing `variants` (see thumbVariants; empty: its default look). */
+  prepare(definitionId: string, variants: ThumbVariants): Promise<PreparedComponentPreview>;
   release(key: string): void;
   /** Photograph the prepared preview at `path` on the preview server at `server`. */
   capture(server: string, path: string): Promise<CaptureResult>;
-  /** Keep a new thumbnail in the project's cache, while the project is still this app's to write. */
-  persist(root: string, key: string, png: Buffer): Promise<void>;
-  /** Keep what a component's page was found to read (see writeThumbReads), while the project is still this app's. */
-  persistReads(root: string, base: string, reads: readonly string[]): Promise<void>;
+  /**
+   * Keep a new thumbnail in the project's cache, while the project is still this app's to write, sparing the pictures
+   * under the keys `spare` (those the editor shows now) when older ones are removed.
+   */
+  persist(root: string, key: string, png: Buffer, spare: ReadonlySet<string>): Promise<void>;
+  /** Keep what a component's page was found to read (see writeThumbReads), while the project is still this app's, sparing `spare`. */
+  persistReads(root: string, base: string, reads: readonly string[], spare: ReadonlySet<string>): Promise<void>;
   /**
    * Whether the stylesheets every preview loads from the project (its tokens, the theme's base styles and the site's
    * Custom CSS) are, as
@@ -343,6 +379,12 @@ const MEMORY_KEPT = 200;
 const FAILURES_KEPT = 500;
 /** What components' pages read, kept in memory for the opening. */
 const HINTS_KEPT = 500;
+/**
+ * The pictures last handed to the editor in the opening, by key: what it may be showing, spared when the cache makes
+ * room. Far more than Insert shows at once, and more than MEMORY_KEPT, since the editor shows a picture it already
+ * has without asking again.
+ */
+const ANSWERED_KEPT = 500;
 
 /** Keep `key` → `value` as the newest of `map`, dropping the oldest beyond `kept`. */
 function keep<V>(map: Map<string, V>, key: string, value: V, kept: number) {
@@ -378,12 +420,13 @@ export class ComponentThumbs {
     theme: unknown;
     parts: BrandParts;
     brand: string;
+    /** Versions, by component and the variant selection it shows (see subjectOf). */
     byId: Map<string, string | null>;
-    /** What each component's keys hold besides the brand (see keyContent). */
+    /** What each component's keys hold besides the brand (see keyContent), by component and selection. */
     contents: Map<string, string | null>;
     /** The brand as pages that read the same custom properties see it, by those properties. */
     brands: Map<string, string>;
-    /** Picture keys, by component and what its page reads. */
+    /** Picture keys, by component, selection and what its page reads. */
     pictures: Map<string, string | null>;
     /** Whether a component's preview is made of designs alone (see eligible). */
     designs: Map<string, boolean>;
@@ -394,6 +437,8 @@ export class ComponentThumbs {
    * the colours its own page read, so a hint that is out of date finds nothing.
    */
   private hints = new Map<string, string[] | null>();
+  /** The keys of the pictures last handed to the editor in this opening (see ANSWERED_KEPT). */
+  private answered = new Map<string, true>();
   /** How many thumbnails were photographed, for tests. */
   captures = 0;
   /** How many times the site's brand was worked out, for tests. */
@@ -415,23 +460,28 @@ export class ComponentThumbs {
     return k;
   }
 
-  /** keyContent(state, definitionId), worked out once for each state and theme. */
-  private contentOf(state: ProjectState, definitionId: string): string | null {
+  /** keyContent(state, definitionId, variants), worked out once for each state and theme. */
+  private contentOf(state: ProjectState, definitionId: string, variants: ThumbVariants): string | null {
     const k = this.memo(state);
-    let content = k.contents.get(definitionId);
+    const subject = subjectOf(definitionId, variants);
+    let content = k.contents.get(subject);
     if (content === undefined) {
       const started = perf.on ? performance.now() : 0;
-      k.contents.set(definitionId, (content = keyContent(state, definitionId)));
+      k.contents.set(subject, (content = keyContent(state, definitionId, variants)));
       if (perf.on) perf.count('thumbs.keyMs', performance.now() - started);
     }
     return content;
   }
 
-  /** thumbKey(state, definitionId), worked out once for each state and theme: the version of the component as it is. */
-  private keyOf(state: ProjectState, definitionId: string): string | null {
+  /**
+   * thumbKey(state, definitionId), showing `variants`, worked out once for each state and theme: the version of the
+   * component's look as it is.
+   */
+  private keyOf(state: ProjectState, definitionId: string, variants: ThumbVariants): string | null {
     const k = this.memo(state);
-    let key = k.byId.get(definitionId);
-    if (key === undefined) k.byId.set(definitionId, (key = thumbKey(state, definitionId, k.brand, this.contentOf(state, definitionId))));
+    const subject = subjectOf(definitionId, variants);
+    let key = k.byId.get(subject);
+    if (key === undefined) k.byId.set(subject, (key = thumbKey(state, definitionId, k.brand, this.contentOf(state, definitionId, variants))));
     return key;
   }
 
@@ -440,18 +490,18 @@ export class ComponentThumbs {
    * the values of the colours it does not read left out. With no reads, every colour is left out (the component's
    * `base`, under which what its page read is kept).
    */
-  private pictureKeyOf(state: ProjectState, definitionId: string, reads: readonly string[]): string | null {
+  private pictureKeyOf(state: ProjectState, definitionId: string, variants: ThumbVariants, reads: readonly string[]): string | null {
     const k = this.memo(state);
     const scheme = this.host.scheme();
     const sig = JSON.stringify([scheme, reads]);
-    const id = JSON.stringify([definitionId, sig]);
+    const id = JSON.stringify([subjectOf(definitionId, variants), sig]);
     let key = k.pictures.get(id);
     if (key !== undefined) return key;
     const started = perf.on ? performance.now() : 0;
     let brand = k.brands.get(sig);
     if (brand === undefined) k.brands.set(sig, (brand = brandFingerprint(k.parts, reads, scheme)));
     if (perf.on) perf.count('thumbs.keyMs', performance.now() - started);
-    k.pictures.set(id, (key = thumbKey(state, definitionId, brand, this.contentOf(state, definitionId))));
+    k.pictures.set(id, (key = thumbKey(state, definitionId, brand, this.contentOf(state, definitionId, variants))));
     return key;
   }
 
@@ -471,11 +521,13 @@ export class ComponentThumbs {
   }
 
   /** The key to look for the component's picture under: by the colours its page read, when that is known, else its version. */
-  private async pictureOf(now: { state: ProjectState; readRoot: string }, definitionId: string, key: string, opening: string): Promise<string> {
+  private async pictureOf(now: { state: ProjectState; readRoot: string }, definitionId: string, variants: ThumbVariants, key: string, opening: string): Promise<string> {
     if (!this.eligible(now.state, definitionId)) return key;
-    const base = this.pictureKeyOf(now.state, definitionId, [])!;
+    const base = this.pictureKeyOf(now.state, definitionId, variants, [])!;
     let reads = this.hints.get(base);
-    if (reads === undefined) {
+    // Asked again, it is the newest there: what the editor shows keeps its file of what its page reads.
+    if (reads !== undefined) keep(this.hints, base, reads, HINTS_KEPT);
+    else {
       const found = await readThumbReads(now.readRoot, base).catch(() => null);
       // Another opening (or none) meanwhile: nothing of this one is kept for it.
       if (this.opening !== opening) return key;
@@ -483,7 +535,7 @@ export class ComponentThumbs {
       reads = this.hints.get(base);
       if (reads === undefined) keep(this.hints, base, (reads = found), HINTS_KEPT);
     }
-    return reads ? (this.pictureKeyOf(now.state, definitionId, reads) ?? key) : key;
+    return reads ? (this.pictureKeyOf(now.state, definitionId, variants, reads) ?? key) : key;
   }
 
   /** Forget the thumbnails and failures of an earlier opening. */
@@ -496,6 +548,7 @@ export class ComponentThumbs {
     this.running.clear();
     this.retried.clear();
     this.hints.clear();
+    this.answered.clear();
   }
 
   /** Forget every thumbnail and failure kept in memory (the project closed): nothing under way may keep one. */
@@ -507,6 +560,7 @@ export class ComponentThumbs {
     this.running.clear();
     this.retried.clear();
     this.hints.clear();
+    this.answered.clear();
   }
 
   /** Keep a picture of version `key` in memory, under its picture key. */
@@ -516,20 +570,27 @@ export class ComponentThumbs {
   }
 
   /**
-   * The thumbnail of a project component in the opening `opening`. `have` is the key of the one the editor shows: when
-   * it is still current, the answer leaves out the picture.
+   * The thumbnail of a project component in the opening `opening`, showing the options `variants` chooses (see
+   * thumbVariants; none: its default look). `have` is the key of the one the editor shows: when it is still current,
+   * the answer leaves out the picture.
    */
-  async get(definitionId: unknown, opening: unknown, have?: unknown): Promise<ComponentThumb> {
+  async get(definitionId: unknown, opening: unknown, have?: unknown, variants?: unknown): Promise<ComponentThumb> {
     const now = this.host.current();
     if (typeof definitionId !== 'string' || typeof opening !== 'string' || !now || now.opening !== opening) return { state: 'unavailable' };
     this.forOpening(opening);
     const def = own(now.state.components, definitionId);
     if (!def || def.owner !== 'project') return { state: 'unavailable' };
-    const key = this.keyOf(now.state, definitionId);
+    const chosen = thumbVariants(def, variants);
+    const key = this.keyOf(now.state, definitionId, chosen);
     if (!key) return { state: 'unavailable' };
-    const picture = await this.pictureOf(now, definitionId, key, opening);
+    const picture = await this.pictureOf(now, definitionId, chosen, key, opening);
     if (this.opening !== opening) return { state: 'unavailable' };
-    const answer = (at: string, url: string): ComponentThumb => (have === at ? { state: 'ready', key: at } : { state: 'ready', key: at, url });
+    // Each picture handed over is one the editor may show from then on: it is spared when the cache makes room.
+    const answer = (at: string, url: string): ComponentThumb => {
+      // Not for an opening that ended meanwhile: its pictures are nothing the editor shows now.
+      if (this.opening === opening) keep(this.answered, at, true, ANSWERED_KEPT);
+      return have === at ? { state: 'ready', key: at } : { state: 'ready', key: at, url };
+    };
     const known = this.memory.get(picture);
     if (known) return answer(picture, known);
     // Photographed as this very version when its page could not tell what it read: kept by the version.
@@ -542,7 +603,7 @@ export class ComponentThumbs {
     } else if (failure) return { state: 'failed', key, message: failure.message };
     let run = this.running.get(key);
     if (!run) {
-      run = this.make(definitionId, opening, key, picture, now.readRoot).finally(() => {
+      run = this.make(definitionId, chosen, opening, key, picture, now.readRoot).finally(() => {
         if (this.running.get(key) === run) this.running.delete(key);
       });
       this.running.set(key, run);
@@ -553,7 +614,7 @@ export class ComponentThumbs {
   }
 
   /** The thumbnail from the project's cache, else a new photograph. */
-  private async make(definitionId: string, opening: string, key: string, picture: string, readRoot: string): Promise<ComponentThumb> {
+  private async make(definitionId: string, variants: ThumbVariants, opening: string, key: string, picture: string, readRoot: string): Promise<ComponentThumb> {
     for (const at of picture === key ? [key] : [picture, key]) {
       const cached = await readThumb(readRoot, at).catch(() => null);
       if (!cached) continue;
@@ -562,26 +623,26 @@ export class ComponentThumbs {
       this.remember(key, at, url);
       return { state: 'ready', key: at, url };
     }
-    const job = this.queue.then(() => this.photograph(definitionId, opening, key));
+    const job = this.queue.then(() => this.photograph(definitionId, variants, opening, key));
     this.queue = job.catch(() => undefined);
     return job;
   }
 
-  /** Whether the project is still the opening, with the component as it was when `key` was made. */
-  private still(definitionId: string, opening: string, key: string) {
+  /** Whether the project is still the opening, with the component's look as it was when `key` was made. */
+  private still(definitionId: string, variants: ThumbVariants, opening: string, key: string) {
     const now = this.host.current();
-    return !!now && now.opening === opening && this.opening === opening && this.keyOf(now.state, definitionId) === key;
+    return !!now && now.opening === opening && this.opening === opening && this.keyOf(now.state, definitionId, variants) === key;
   }
 
-  private async photograph(definitionId: string, opening: string, key: string): Promise<ComponentThumb> {
+  private async photograph(definitionId: string, variants: ThumbVariants, opening: string, key: string): Promise<ComponentThumb> {
     const gone: ComponentThumb = { state: 'unavailable' };
     const server = this.host.previewServer();
-    if (!server || !this.still(definitionId, opening, key)) return gone;
+    if (!server || !this.still(definitionId, variants, opening, key)) return gone;
     // The preview loads the site's tokens and base styles from the project's files: they must be the ones written
     // for the project as it is now.
     await this.host.settle();
     // Still the same project, component and preview server: a server that restarted meanwhile could show another.
-    const same = () => this.still(definitionId, opening, key) && this.host.previewServer() === server;
+    const same = () => this.still(definitionId, variants, opening, key) && this.host.previewServer() === server;
     if (!same()) return gone;
     // A failure that may not be the component's own (the preview did not load, timed out, or its files could not be
     // written) is tried once more before it is remembered, and again on another preview server; the component's own
@@ -596,7 +657,7 @@ export class ComponentThumbs {
     };
     // Making and writing the preview's files (scripts/perf: the thumbs scenario).
     const endPrepare = perf.span('thumbs.prepare', { definitionId });
-    const prepared = await this.host.prepare(definitionId);
+    const prepared = await this.host.prepare(definitionId, variants);
     endPrepare();
     if (!prepared.ok) return same() ? fail(prepared.message, true) : gone;
     let shot: CaptureResult;
@@ -628,19 +689,23 @@ export class ComponentThumbs {
     const trusted = !!shot.reads && this.eligible(now.state, definitionId) && this.host.scheme() === scheme && (await this.host.showsStyles({ tokens: parts.tokens, baseCss: parts.baseCss, globalCss: globalCssFile(parts.globalCss) }).catch(() => false));
     if (!same()) return gone;
     const reads = trusted ? shot.reads! : null;
-    const picture = (reads && this.pictureKeyOf(now.state, definitionId, reads)) || key;
-    const base = reads ? this.pictureKeyOf(now.state, definitionId, []) : null;
+    const picture = (reads && this.pictureKeyOf(now.state, definitionId, variants, reads)) || key;
+    const base = reads ? this.pictureKeyOf(now.state, definitionId, variants, []) : null;
     const url = dataUrl(shot.png);
     this.remember(key, picture, url);
     if (reads && base) keep(this.hints, base, reads, HINTS_KEPT);
     const root = now.cacheRoot;
     if (root) {
       // The picture first, then where to find it.
-      await this.host.persist(root, picture, shot.png).catch(() => undefined);
-      if (reads && base) await this.host.persistReads(root, base, reads).catch(() => undefined);
+      // What the editor may be showing (handed to it lately, or about to be) is never what makes room.
+      await this.host.persist(root, picture, shot.png, new Set([...this.answered.keys(), ...this.memory.keys()])).catch(() => undefined);
+      if (reads && base) await this.host.persistReads(root, base, reads, new Set(this.hints.keys())).catch(() => undefined);
     }
     return { state: 'ready', key: picture, url };
   }
 }
+
+/** The name a component's look is remembered by for one project state: its ID and the selection it shows (see thumbVariants). */
+const subjectOf = (definitionId: string, variants: ThumbVariants) => JSON.stringify([definitionId, variants]);
 
 const dataUrl = (png: Buffer) => `data:image/png;base64,${png.toString('base64')}`;

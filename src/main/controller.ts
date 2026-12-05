@@ -1359,18 +1359,18 @@ export class Controller {
       const wait = this.filesChangedAt + THUMB_SETTLE_MS - Date.now();
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     },
-    prepare: (definitionId) => this.prepareComponentPreview({ definitionId }),
+    prepare: (definitionId, variants) => this.prepareComponentPreview(Object.keys(variants).length ? { definitionId, variants } : { definitionId }),
     release: (key) => void this.releaseComponentPreview(key),
     capture: (server, path) => (this.thumbCapture ? this.thumbCapture(server, path) : Promise.resolve({ ok: false, message: 'Thumbnails cannot be drawn here.', transient: true })),
-    persist: async (root, key, png) => {
+    persist: async (root, key, png, spare) => {
       const s = this.session;
       if (!s || s.readOnly || s.dir !== root) return;
-      await s.whileOwner(() => writeThumb(root, key, png));
+      await s.whileOwner(() => writeThumb(root, key, png, undefined, spare));
     },
-    persistReads: async (root, base, reads) => {
+    persistReads: async (root, base, reads, spare) => {
       const s = this.session;
       if (!s || s.readOnly || s.dir !== root) return;
-      await s.whileOwner(() => writeThumbReads(root, base, reads));
+      await s.whileOwner(() => writeThumbReads(root, base, reads, undefined, spare));
     },
     // A token, base or Custom CSS stylesheet edited outside the app is what the preview shows, and no key says what is
     // in it; nor does one for the private copy a project this app may not write to is previewed from.
@@ -3971,14 +3971,17 @@ export class Controller {
     return { ok: true, ...written, definitionId: made.definitionId };
   }
 
-  /** The thumbnail of a project component for Insert, in the opening `opening` (see @shared/component-thumbs). */
-  componentThumb(definitionId: unknown, opening: unknown, have?: unknown): Promise<ComponentThumb> {
-    if (!perf.on) return this.thumbs.get(definitionId, opening, have);
+  /**
+   * The thumbnail of a project component for Insert, in the opening `opening`, showing the variant options `variants`
+   * chooses (see @shared/component-thumbs).
+   */
+  componentThumb(definitionId: unknown, opening: unknown, have?: unknown, variants?: unknown): Promise<ComponentThumb> {
+    if (!perf.on) return this.thumbs.get(definitionId, opening, have, variants);
     // Each request the editor makes, and its answer as IPC serializes it (scripts/perf: the thumbs scenario).
     perf.count('thumbs.requests');
     perf.mark('thumbs.asked', { definitionId: typeof definitionId === 'string' ? definitionId : null });
     const end = perf.span('thumbs.answered', { definitionId: typeof definitionId === 'string' ? definitionId : null });
-    return this.thumbs.get(definitionId, opening, have).then(
+    return this.thumbs.get(definitionId, opening, have, variants).then(
       (r) => {
         const bytes = serializedSize(r);
         if (bytes !== null) perf.count('thumbs.bytes', bytes);

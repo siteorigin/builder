@@ -2893,9 +2893,10 @@ export interface BuilderApi {
     /**
      * The thumbnail of a project component in the opening `workspaceKey`, for Insert: from the editor's cache, else
      * photographed from its isolated preview (which can take a few seconds). `have` is the key of the thumbnail shown
-     * now: while it is still current, the answer leaves out the picture.
+     * now: while it is still current, the answer leaves out the picture. `variants` chooses the option shown on each
+     * axis, by axis ID: an axis left out (or set to its default) shows its default, and each look has its own picture.
      */
-    componentThumb(definitionId: string, workspaceKey: string, have?: string): Promise<ComponentThumb>;
+    componentThumb(definitionId: string, workspaceKey: string, have?: string, variants?: Record<string, string>): Promise<ComponentThumb>;
     repairDependencies(): Promise<void>;
     /** The open project's npm packages (#1480), as Project health lists them. */
     packages(): Promise<ProjectPackages>;

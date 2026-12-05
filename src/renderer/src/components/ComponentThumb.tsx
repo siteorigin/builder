@@ -33,14 +33,20 @@ export function forgetComponentThumbs() {
   checked.clear();
 }
 
-function thumbState(opening: string | undefined, definitionId: string) {
+/** The variant selection a tile shows, as one name: none (the default look) is the component's own. */
+const selectionOf = (variants: Record<string, string> | undefined) => {
+  const set = Object.entries(variants ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return set.length ? JSON.stringify(set) : '';
+};
+
+function thumbState(opening: string | undefined, definitionId: string, selection: string) {
   if (opening && opening !== shownOpening) {
     shownOpening = opening;
     shown.clear();
     failed.clear();
     checked.clear();
   }
-  const id = `${opening ?? ''}\n${definitionId}`;
+  const id = `${opening ?? ''}\n${definitionId}\n${selection}`;
   return { id, picture: shown.get(id) ?? null, failed: failed.has(id) };
 }
 
@@ -77,15 +83,17 @@ function useInView(ref: RefObject<Element | null>): boolean {
 }
 
 /**
- * A project component's thumbnail (a data URL), whether it cannot be pictured, asked for while `active` (the panel is
- * open and the tile in view) and not yet given for the project's revision.
+ * A project component's thumbnail (a data URL), showing `variants` (each look has its own), whether it cannot be
+ * pictured, asked for while `active` (the panel is open and the tile in view) and not yet given for the project's
+ * revision.
  */
-function useComponentThumb(definitionId: string, active: boolean): { url: string | null; failed: boolean } {
+function useComponentThumb(definitionId: string, active: boolean, variants?: Record<string, string>): { url: string | null; failed: boolean } {
   const opening = useStore((s) => s.snapshot?.workspaceKey);
   const revision = useStore((s) => s.snapshot?.revision);
   const ready = useStore((s) => s.runtime.state === 'ready');
   const [, redraw] = useState(0);
-  const { id, picture, failed: broken } = thumbState(opening, definitionId);
+  const selection = selectionOf(variants);
+  const { id, picture, failed: broken } = thumbState(opening, definitionId, selection);
   useEffect(() => {
     if (!active || !ready || !opening || revision === undefined) return;
     // Given for the project as it is now already: scrolled back into view, or the panel shown again, it asks nothing.
@@ -95,7 +103,7 @@ function useComponentThumb(definitionId: string, active: boolean): { url: string
     let retries = 0;
     const ask = () => {
       const have = shown.get(id);
-      api.project.componentThumb(definitionId, opening, have?.key).then(
+      api.project.componentThumb(definitionId, opening, have?.key, selection ? variants : undefined).then(
         (r: Thumb) => {
           if (!live || shownOpening !== opening) return;
           if (r.state === 'ready') {
@@ -125,6 +133,7 @@ function useComponentThumb(definitionId: string, active: boolean): { url: string
       live = false;
       clearTimeout(timer);
     };
+    // `variants` is named by `selection`, which `id` carries.
   }, [active, ready, opening, revision, definitionId, id]);
   return { url: picture?.url ?? null, failed: broken };
 }
@@ -199,11 +208,14 @@ function frameOf(box: Box | null | undefined, aspect: number): CSSProperties | u
   return { objectViewBox: `inset(${pc(y0, h)} ${pc(w - x1, w)} ${pc(h - y1, h)} ${pc(x0, w)})` } as CSSProperties;
 }
 
-/** A project component's thumbnail in Insert. Its design sketch stands in while it draws. */
-export function ComponentThumb({ definitionId, active, fallback }: { definitionId: string; active: boolean; fallback: ReactNode }) {
+/**
+ * A project component's thumbnail in Insert, showing the variant options `variants` chooses (by axis ID; none: its
+ * default look). Its design sketch stands in while it draws.
+ */
+export function ComponentThumb({ definitionId, variants, active, fallback, className }: { definitionId: string; variants?: Record<string, string>; active: boolean; fallback: ReactNode; className?: string }) {
   const tile = useRef<HTMLSpanElement>(null);
   const seen = useInView(tile);
-  const { url, failed } = useComponentThumb(definitionId, active && seen);
+  const { url, failed } = useComponentThumb(definitionId, active && seen, variants);
   const [broken, setBroken] = useState<string | null>(null);
   const [aspect, setAspect] = useState(0);
   const [, redraw] = useState(0);
@@ -217,7 +229,7 @@ export function ComponentThumb({ definitionId, active, fallback }: { definitionI
     redraw((n) => n + 1);
   };
   return (
-    <span ref={tile} className="insert-lib-thumb component-thumb" aria-hidden="true" data-definition-id={definitionId} data-thumb={shot ? 'ready' : failed ? 'failed' : 'pending'}>
+    <span ref={tile} className={`insert-lib-thumb component-thumb${className ? ` ${className}` : ''}`} aria-hidden="true" data-definition-id={definitionId} data-variants={selectionOf(variants) || undefined} data-thumb={shot ? 'ready' : failed ? 'failed' : 'pending'}>
       {shot ? <img className="insert-shot" src={shot} alt="" draggable={false} style={frameOf(boxes.get(shot), aspect)} onLoad={onLoad} onError={() => setBroken(shot)} /> : fallback}
     </span>
   );
