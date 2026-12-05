@@ -542,14 +542,14 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
 
   it('links to the search visibility settings, from the overview and from a document, since what crawlers and search engines see is set there (#2896)', async () => {
     const page = await open(null);
-    const link = page.getByRole('button', { name: 'Search visibility settings' });
+    const link = page.getByRole('button', { name: 'Visibility settings' });
     expect(await link.count()).toBe(1);
     await link.click();
     await left(page);
     expect(await editor(page)).toMatchObject({ leftTab: 'site', workspace: 'site', group: 'visibility' });
     const inDocument = await open(services);
-    expect(await inDocument.getByRole('button', { name: 'Search visibility settings' }).count()).toBe(1);
-    await inDocument.getByRole('button', { name: 'Search visibility settings' }).click();
+    expect(await inDocument.getByRole('button', { name: 'Visibility settings' }).count()).toBe(1);
+    await inDocument.getByRole('button', { name: 'Visibility settings' }).click();
     await left(inDocument);
     expect(await editor(inDocument)).toMatchObject({ leftTab: 'site', group: 'visibility' });
   });

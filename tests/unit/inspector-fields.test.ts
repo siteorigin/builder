@@ -567,8 +567,8 @@ describe('locate', () => {
     expect(locate(state, { kind: 'site', field: 'favicon' })).toEqual({ ok: true, path: ['Site settings', 'Site details', 'Images', 'Favicon'], value: null });
     state.site.baseUrl = 'https://studio.example';
     expect(locate(state, { kind: 'site', field: 'baseUrl' })).toEqual({ ok: true, path: ['Site settings', 'Site details', 'Website', 'Public URL'], value: 'https://studio.example' });
-    expect(locate(state, { kind: 'site', field: 'crawlerPolicy' })).toMatchObject({ ok: true, path: ['Site settings', 'Search visibility', 'Crawlers', 'Crawler policy'] });
-    expect(locate(state, { kind: 'site', field: 'llmsTxt' })).toMatchObject({ ok: true, path: ['Site settings', 'Search visibility', 'AI agents', 'Page index for AI tools'] });
+    expect(locate(state, { kind: 'site', field: 'crawlerPolicy' })).toMatchObject({ ok: true, path: ['Site settings', 'Visibility', 'Crawlers', 'Crawler policy'] });
+    expect(locate(state, { kind: 'site', field: 'llmsTxt' })).toMatchObject({ ok: true, path: ['Site settings', 'Visibility', 'AI agents', 'Page index for AI tools'] });
     state.site.headCode = '<meta name="x" content="y">';
     expect(locate(state, { kind: 'site', field: 'headCode' })).toEqual({ ok: true, path: ['Site settings', 'Integrations and code', 'Custom code', 'Head code'], value: '<meta name="x" content="y">' });
     // A person's publisher has a photo where an organization has a logo.

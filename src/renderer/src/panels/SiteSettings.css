@@ -69,17 +69,42 @@
   .ssv-group #site-visibility-mode .segmented { display: flex; width: 100%; }
   .ssv-group #site-visibility-mode .segmented button { flex: 1 1 auto; }
 
-  /* The sidebar's list of groups. */
+  /* The sidebar's list of groups (#3630): rows of one line, a mark and a name, under a quiet heading per kind as the SEO
+     view's list has them. The mark and the row's text start on the panel head's edge. */
   .site-settings-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-  .ssg-list { display: flex; flex-direction: column; gap: 2px; padding: 0 8px 8px; overflow-y: auto; }
-  .ssg-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+  .ssg-list { display: flex; flex-direction: column; gap: 12px; padding: 0 8px 12px; overflow-y: auto; }
+  .ssg-kind-head { margin: 0 6px 4px; font-size: 11px; font-weight: 600; line-height: 16px; letter-spacing: 0.02em; text-transform: uppercase; color: var(--text-3); }
+  .ssg-rows { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; list-style: none; }
+  .ssg-row { display: flex; align-items: flex-start; gap: 10px; width: 100%; min-height: 32px; padding: 7px 6px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); font: inherit; font-size: 13px; line-height: 18px; text-align: left; cursor: pointer; outline-offset: -2px; }
+  .ssg-row > svg { flex: none; width: 16px; height: 16px; margin-top: 1px; color: var(--text-3); }
+  /* The name, and a live state at the row's end; the state wraps under the name, at its start, when it does not fit. */
+  .ssg-text { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 8px; row-gap: 3px; }
+  .ssg-label { min-width: 0; font-weight: 500; }
+  .ssg-whole { white-space: nowrap; }
+  /* The address: on the name's baseline, on a line no taller than the name's, so the row keeps its height. */
+  .ssg-scope { min-width: 0; font-size: 12px; line-height: 16px; color: var(--text-3); overflow-wrap: anywhere; }
+  /* The state's badge: one line wherever it fits, its words wrapped inside the row in the narrowest sidebar. Centred on
+     the name's line rather than on its baseline, so the row keeps its height. */
+  .ssg-state.badge { align-self: center; height: auto; min-height: 18px; max-width: 100%; padding-block: 1px; line-height: 16px; white-space: normal; }
   .ssg-row:hover { background: var(--hover); }
-  .ssg-row[aria-current] { background: var(--active); }
-  .ssg-label { font-size: 13px; font-weight: 600; }
-  .ssg-description { font-size: 12px; color: var(--text-3); line-height: 1.35; }
-  .ssg-row[aria-current] .ssg-description { color: var(--text-2); }
-  /* A state in the description's place (the site held or hidden from search engines) reads as one, not as a description. */
-  .ssg-description.ssg-state { font-weight: 500; color: var(--text-2); }
+  /* The open group: the accent's tint and ring, its name heavier, as a selected row everywhere (layout.css .list-item). */
+  .ssg-row[aria-current] { background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent); }
+  .ssg-row[aria-current] .ssg-label { font-weight: 600; }
+  .ssg-row[aria-current] > svg { color: inherit; }
+  /* Focus on the open row: the outline keeps the edge, and the row's ring steps inside it past a gap of the panel, so
+     focus is a second line rather than a thicker one. */
+  .ssg-row[aria-current]:focus-visible { box-shadow: inset 0 0 0 3px var(--panel), inset 0 0 0 4px var(--accent); }
+  /* On the tint --text-3 falls under 4.5:1 in dark: the address steps up to --text-2. */
+  .ssg-row[aria-current] .ssg-scope { color: var(--text-2); }
+  /* Forced colours drop the tint and the ring: the open row keeps a ring of its own, apart from the outline focus draws. */
+  @media (forced-colors: active) {
+    .ssg-row { position: relative; }
+    .ssg-row[aria-current]::after { content: ''; position: absolute; inset: 0; border: 1px solid SelectedItem; border-radius: inherit; pointer-events: none; }
+    .ssg-row[aria-current]:focus-visible::after { inset: 3px; border-radius: 3px; }
+  }
+  /* Content mode's line under Project: where the website's own groups went. */
+  .ssg-note { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 2px 6px; font-size: 12px; line-height: 17px; color: var(--text-3); text-wrap: pretty; }
+  .ssg-note svg { flex: none; width: 14px; height: 14px; margin: 1px 1px 0; }
 
   /* The site's language: its code in a short field, with the language it names beside it. */
   .ss-lang { max-width: 140px; }

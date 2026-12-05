@@ -3,13 +3,15 @@
  * fields in the canvas's place (SiteSettingsView), as the SEO view has its list and its view. The page stays loaded
  * under it, out of reach, as it was.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Settings2, X } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { AppWindow, ArrowRightLeft, Eye, Lock, MessageSquareText, NotebookPen, PlugZap, SearchCode, Server, Settings2, ShoppingBag, X } from 'lucide-react';
 import type { SiteSettingsGroup } from '@shared/api';
+import { SITE_SETTINGS_KIND_NAMES, type SiteSettingsKind } from '@shared/site-settings';
 import { getState, leaveSiteSettings, useStore } from '../store';
 import { activeWorkspace } from '../lib/workspace';
 import { leaveField } from '../lib/leave-field';
-import { openSiteSettings, SITE_SETTINGS_GROUPS, siteSettingsGroups } from '../lib/site-settings';
+import { contentMode } from '../lib/content-mode';
+import { namedSiteSettingsGroup, openSiteSettings, SITE_SETTINGS_GROUPS, siteSectionShown, siteSettingsGroups } from '../lib/site-settings';
 import { SiteDetailsFields } from './SiteDetails';
 import { ProjectSettingsFields } from './ProjectSettings';
 import { SiteSettingsSections } from './SiteSettingsSections';
@@ -34,7 +36,8 @@ const INTRO: Record<SiteSettingsGroup, string> = {
 /** The groups offered now (see siteSettingsGroups), in the list's order. */
 const useOfferedGroups = () => {
   const offered = useStore((s) => siteSettingsGroups(s).join(' ')).split(' ');
-  return SITE_SETTINGS_GROUPS.filter((g) => offered.includes(g.id));
+  const endpoints = useStore((s) => siteSectionShown('site-endpoints', s));
+  return SITE_SETTINGS_GROUPS.filter((g) => offered.includes(g.id)).map((g) => namedSiteSettingsGroup(g, endpoints));
 };
 
 /**
@@ -47,29 +50,87 @@ const useShownGroup = (): SiteSettingsGroup =>
     return offered.includes(s.siteSettingsGroup) ? s.siteSettingsGroup : (offered[0] ?? 'details');
   });
 
-/** The workspace's groups, in the sidebar. Choosing one shows it, at its heading. */
+/** Each group's mark in the list, from the command menu's words for what it holds. */
+const GROUP_ICONS: Record<SiteSettingsGroup, ReactNode> = {
+  details: <AppWindow aria-hidden="true" />,
+  visibility: <Eye aria-hidden="true" />,
+  search: <SearchCode aria-hidden="true" />,
+  redirects: <ArrowRightLeft aria-hidden="true" />,
+  text: <MessageSquareText aria-hidden="true" />,
+  project: <NotebookPen aria-hidden="true" />,
+  code: <PlugZap aria-hidden="true" />,
+  commerce: <ShoppingBag aria-hidden="true" />,
+  deployment: <Server aria-hidden="true" />
+};
+
+/** A group's name, its hyphenated words kept whole ("not-found") when a narrow sidebar wraps it. */
+const unbroken = (label: string): ReactNode[] =>
+  label.split(/(\S+-\S+)/).map((part, i) => (i % 2 ? <span key={i} className="ssg-whole">{part}</span> : part));
+
+/**
+ * The workspace's groups, in the sidebar (#3630): one line each, its mark and its name, under a heading for its kind
+ * once more than one kind is offered. What a group holds is its tooltip, on hover and on keyboard focus. Two rows say a
+ * live state at their end, which wraps under the name when it does not fit beside it. Choosing one shows it, at its
+ * heading.
+ */
 export function SiteSettingsPanel() {
-  // Where the site lives, or who publishes it, under Site details' name once it is set (see siteDetailsScope).
+  // Where the site lives, or who publishes it, once it is set (see siteDetailsScope).
   const scope = useStore((s) => (s.snapshot ? siteDetailsScope(s.snapshot.state.site) : undefined));
-  // Who can see the site, under Search visibility, while it is anything but public and listed: the state an author most
-  // needs to see without opening the group.
+  // Who can see the site, while it is anything but public and listed: the state an author most needs to see without
+  // opening the group.
   const hidden = useStore((s) => (s.snapshot ? siteVisibilityScope(s.snapshot.state.site) : undefined));
+  // Content mode leaves only Project: a line under it says where the rest went.
+  const locked = useStore((s) => contentMode(s.snapshot));
   const shown = useShownGroup();
   // The groups with something to show: Deployment and API endpoints come and go with Developer mode, the site's build target
   // and a live session's guest (see siteSectionShown), the website's own with Content mode, which the list follows.
   const groups = useOfferedGroups();
+  const kinds: { kind: SiteSettingsKind; groups: typeof groups }[] = [];
+  for (const g of groups) {
+    const last = kinds[kinds.length - 1];
+    if (last?.kind === g.kind) last.groups.push(g);
+    else kinds.push({ kind: g.kind, groups: [g] });
+  }
+  const headed = kinds.length > 1;
   return (
     <div className="site-settings-panel">
       <div className="panel-head">
         <h3>Site settings</h3>
       </div>
       <nav className="ssg-list" aria-label="Site settings groups">
-        {groups.map((g) => (
-          <button key={g.id} type="button" className="ssg-row" data-group={g.id} aria-current={g.id === shown ? 'true' : undefined} onClick={() => openSiteSettings(null, { group: g.id, control: `#site-settings-${g.id}` })}>
-            <span className="ssg-label">{g.label}</span>
-            {g.id === 'visibility' && hidden ? <span className="ssg-description ssg-state">{hidden}</span> : <span className="ssg-description">{(g.id === 'details' && scope) || g.description}</span>}
-          </button>
+        {kinds.map(({ kind, groups: rows }) => (
+          <div key={kind} className="ssg-kind">
+            {headed && (
+              <h4 id={`ssg-kind-${kind}`} className="ssg-kind-head">
+                {SITE_SETTINGS_KIND_NAMES[kind]}
+              </h4>
+            )}
+            <ul className="ssg-rows" aria-labelledby={headed ? `ssg-kind-${kind}` : undefined}>
+              {rows.map((g) => {
+                const state = g.id === 'visibility' && hidden ? <span className="badge ssg-state">{hidden}</span> : g.id === 'details' && scope ? <span className="ssg-state ssg-scope">{scope}</span> : null;
+                return (
+                  <li key={g.id}>
+                    <Tooltip state={g.description} side="right" offset={12}>
+                      <button type="button" className="ssg-row" data-group={g.id} aria-current={g.id === shown ? 'true' : undefined} onClick={() => openSiteSettings(null, { group: g.id, control: `#site-settings-${g.id}` })}>
+                        {GROUP_ICONS[g.id]}
+                        <span className="ssg-text">
+                          <span className="ssg-label">{unbroken(g.label)}</span>
+                          {state}
+                        </span>
+                      </button>
+                    </Tooltip>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         ))}
+        {locked && (
+          <p className="ssg-note">
+            <Lock aria-hidden="true" />
+            Content mode locks the website’s own settings.
+          </p>
+        )}
       </nav>
     </div>
   );
@@ -85,7 +146,8 @@ export function SiteSettingsView({ shown }: { shown: boolean }) {
   const built = useRef<{ opening?: string; groups: Set<SiteSettingsGroup> }>({ opening, groups: new Set() });
   if (built.current.opening !== opening) built.current = { opening, groups: new Set() };
   built.current.groups.add(group);
-  const groups = SITE_SETTINGS_GROUPS.filter((g) => built.current.groups.has(g.id));
+  const endpoints = useStore((s) => siteSectionShown('site-endpoints', s));
+  const groups = SITE_SETTINGS_GROUPS.filter((g) => built.current.groups.has(g.id)).map((g) => namedSiteSettingsGroup(g, endpoints));
   // Said in the status region: a wording put back, which happens where focus is not.
   const [said, setSaid] = useState('');
   const say = useCallback((text: string) => setSaid((prev) => (prev === text ? `${text} ` : text)), []);
@@ -146,7 +208,7 @@ export function SiteSettingsView({ shown }: { shown: boolean }) {
         </div>
         {groups.map((g) => (
           <div key={g.id} className="ssv-group" role="group" aria-labelledby={`site-settings-${g.id}`} data-ssv-group={g.id} data-group={g.id} hidden={g.id !== group}>
-            <p className="ssv-group-description">{INTRO[g.id]}</p>
+            <p className="ssv-group-description">{g.id === 'deployment' && !endpoints ? `${g.description}.` : INTRO[g.id]}</p>
             {g.id === 'details' ? <SiteDetailsFields /> : g.id === 'project' ? <ProjectSettingsFields /> : <SiteSettingsSections group={g.id} say={say} />}
           </div>
         ))}

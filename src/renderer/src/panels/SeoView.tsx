@@ -1055,7 +1055,7 @@ export function SeoView({ shown }: { shown: boolean }) {
   );
   const snap = useStore((s) => s.snapshot);
   const guest = useStore(isRemoteShell);
-  // Search visibility settings are a link only where Site settings is offered (not in Content mode, not to every guest).
+  // Visibility settings are a link only where Site settings is offered (not in Content mode, not to every guest).
   const siteSettings = useStore((s) => siteSettingsGroups(s).includes('visibility'));
   const subject = useStore((s) => s.seoSubject);
   const state = snap?.state;
@@ -1188,7 +1188,7 @@ export function SeoView({ shown }: { shown: boolean }) {
           <Tooltip state="Who can see the site, its crawlers, AI agents and search engine verification, in Site settings">
             <button type="button" className="btn btn-sm seo-visibility" onClick={() => openSiteSettings(null, { group: 'visibility', control: '#site-settings-visibility' })}>
               <Settings2 aria-hidden="true" />
-              <span className="seo-leave-words">Search visibility settings</span>
+              <span className="seo-leave-words">Visibility settings</span>
             </button>
           </Tooltip>
         )}
