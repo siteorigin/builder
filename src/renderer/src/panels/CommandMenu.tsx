@@ -397,7 +397,7 @@ export function CommandMenu() {
           ? { ...c, locked: true }
           : c.id === 'content-mode'
             ? // Asked here, as the toolbar's Project menu asks it, rather than in Site settings.
-              { ...c, label: 'Unlock design editing…', keywords: `${c.keywords ?? ''} unlock`, action: 'Unlock design editing', kind: 'Content mode is on', icon: <LockOpen />, run: () => void setContentMode(false) }
+              { ...c, id: 'content-mode', label: 'Unlock design editing…', keywords: `${c.keywords ?? ''} unlock`, action: 'Unlock design editing', kind: 'Content mode is on', icon: <LockOpen />, run: () => void setContentMode(false) }
             : c
       );
     }
