@@ -121,7 +121,7 @@ const room = (over = {}) => ({
   ...run,
   phase: 'active',
   roomId: 'r7Kq2mXa9PzL',
-  inviteUrl: 'https://live.siteorigin.com/s/r7Kq2mXa9PzL#k=Qm4vT8nB2xYw',
+  inviteUrl: 'https://siteorigin.link/s/r7Kq2mXa9PzL#k=Qm4vT8nB2xYw',
   projectName: 'Harbour Lane Studio',
   duration: '2h',
   startedAt: now - 18 * MIN,

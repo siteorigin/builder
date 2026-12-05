@@ -378,7 +378,7 @@ const now = Date.now();
 const MIN = 60_000;
 const guest = (guestId, displayName, role, colorSlot) => ({ guestId, displayName, status: 'admitted', role, guestExpiresAt: null, colorSlot, connected: true });
 await app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].webContents.send('live:state', s), {
-  workspaceKey, runId: 'run-readme', phase: 'active', roomId: 'r7Kq2mXa9PzL', inviteUrl: 'https://live.siteorigin.com/s/r7Kq2mXa9PzL#k=Qm4vT8nB2xYw',
+  workspaceKey, runId: 'run-readme', phase: 'active', roomId: 'r7Kq2mXa9PzL', inviteUrl: 'https://siteorigin.link/s/r7Kq2mXa9PzL#k=Qm4vT8nB2xYw',
   projectName: SITE_NAME, duration: '2h', startedAt: now - 18 * MIN, expiresAt: now + 102 * MIN, relayClockOffsetMs: 0, locked: false, guestNotes: true,
   participants: [{ guestId: 'g3', displayName: 'Martha Lund', status: 'pending' }, guest('g1', 'Nell Ashby', 'copy-editor', 0), guest('g2', 'Tom Ellery', 'viewer', 1)],
   previewReady: true, lastError: null, ai: {}

@@ -22,25 +22,24 @@ deploy from `develop`.
 
 ## Where the relay is served
 
-- **Now: workers.dev only**, `https://siteorigin-builder-relay.siteorigin.workers.dev`. There, rooms, the guest's
-  viewer, joining, admitting, roles, host reconnects and ending all work, but **previews do not**. A room's preview
-  is `p-<label>.<relay host>`, and workers.dev has no names or certificates below a Worker's own. The guest gets in and
-  sees "The preview didn't open". The smoke test skips its preview steps on workers.dev.
-- **Later: its own domain.** The relay needs a registrable domain used for nothing else, never `siteorigin.com` or one
-  of its subdomains, because a preview runs the host's site code, and that code can set cookies for the parent domain
-  (`relay/README.md`, "Why every room has its own preview origin"). The viewer sits at the apex and previews one level
-  under it (`p-<label>.<domain>`), so Cloudflare's free Universal SSL covers them.
-- **The app's default relay** is `DEFAULT_RELAY_URL` in `src/shared/live/relay-url.ts`. This skill never changes it.
-  Point an app at the deployed relay with `SITEORIGIN_LIVE_RELAY_URL=<relay URL>` or the relay field in the app's
+- **On its own domain, `https://siteorigin.link`**: the viewer at the apex and each room's preview one level under it
+  (`p-<label>.siteorigin.link`), so Cloudflare's free Universal SSL covers them. The zone is in the SiteOrigin account,
+  with proxied `AAAA` records to `100::` for `@` and `*`; the two Workers routes in `[env.production]` need both.
+  workers.dev is off: a room's preview there would be `p-<label>.<relay host>`, and workers.dev has no names or
+  certificates below a Worker's own.
+- **Why its own domain.** The relay needs a registrable domain used for nothing else, never `siteorigin.com` or one of
+  its subdomains, because a preview runs the host's site code, and that code can set cookies for the parent domain
+  (`relay/README.md`, "Why every room has its own preview origin").
+- **The app's default relay** is `DEFAULT_RELAY_URL` in `src/shared/live/relay-url.ts`, the same domain. This skill
+  never changes it. Point an app at another relay with `SITEORIGIN_LIVE_RELAY_URL=<relay URL>` or the relay field in the app's
   advanced settings.
 
 ## 1. Preflight
 
 1. `npx wrangler whoami`. If it reports no login, ask the user to run `! npx wrangler login` and stop. The account must
    be the SiteOrigin one whose workers.dev subdomain is `siteorigin`; if `CLOUDFLARE_ACCOUNT_ID` is set in the
-   environment, it must be that account's ID. While the relay is on workers.dev, the deploy in section 3 prints
-   `https://siteorigin-builder-relay.siteorigin.workers.dev`, and once it has its domain, that domain's two routes.
-   If it prints anything else, the Worker went to another account: say so and stop.
+   environment, it must be that account's ID. The deploy in section 3 prints the domain's two routes,
+   `siteorigin.link/*` and `*.siteorigin.link/*`. If it prints anything else, the Worker went to another account: say so and stop.
 2. `git status --short` is empty, the branch is `develop`, and `git rev-parse HEAD` equals `git rev-parse origin/develop`
    after a `git fetch`. Otherwise stop and say why.
 3. Note the version serving now, the rollback target: `npx wrangler deployments status --config relay/wrangler.toml
@@ -98,10 +97,10 @@ say in the report that any that were open saw a deploy.
 ## 4. Smoke-test the new code
 
 ```sh
-npm run relay:smoke -- https://siteorigin-builder-relay.siteorigin.workers.dev   # or https://<domain>
+npm run relay:smoke -- https://siteorigin.link
 ```
 
-It opens one real room, admits a guest, tunnels one preview request (on a real domain only), drops and re-proves the
+It opens one real room, admits a guest, tunnels one preview request, drops and re-proves the
 host, and ends the room, also when a step fails. Each run opens a room, which counts against the per-IP room creation
 limit. Without the key, step 1 fails with `Could not open wss://…/ws/host`.
 

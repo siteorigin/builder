@@ -32,7 +32,7 @@ const WORK = realpathSync(mkdtempSync(join(tmpdir(), 'so-remote-chat-')));
 const BOTH = ['light', 'dark'];
 const W = 1440;
 const H = 900;
-const INVITE = 'https://live.siteorigin.com/s/r7kq2mxa9pzt4hn8wbc3vdfe';
+const INVITE = 'https://siteorigin.link/s/r7kq2mxa9pzt4hn8wbc3vdfe';
 
 const app = await electron.launch({
   args: ['.'],
@@ -91,7 +91,7 @@ await app.evaluate(({ ipcMain, BrowserWindow }) => {
   for (const ch of ['remote:join', 'remote:leave', 'remote:state', 'remote:snapshot', 'remote:presence', 'remote:apply', 'remote:ai', 'remote:aiSend', 'remote:aiStop', 'remote:aiAnswer', 'remote:notes']) ipcMain.removeHandler(ch);
   ipcMain.handle('remote:state', () => globalThis.__joinState);
   ipcMain.handle('remote:join', (_e, opts) => {
-    globalThis.__joinState = { phase: 'joining', joinId: `join-${Date.now()}`, relayUrl: 'https://live.siteorigin.com', roomId: 'r7kq2mxa9pzt4hn8wbc3vdfe', displayName: opts.displayName, hostConnected: false, reconnecting: false };
+    globalThis.__joinState = { phase: 'joining', joinId: `join-${Date.now()}`, relayUrl: 'https://siteorigin.link', roomId: 'r7kq2mxa9pzt4hn8wbc3vdfe', displayName: opts.displayName, hostConnected: false, reconnecting: false };
     send('remote:state', globalThis.__joinState);
     return { ok: true, state: globalThis.__joinState };
   });

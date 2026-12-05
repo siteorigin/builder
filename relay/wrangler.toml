@@ -54,25 +54,24 @@ local_protocol = "http"
 # SESSION_SIGNING_KEY secret. Bindings and vars are not inherited from the top level, so they are repeated here;
 # migrations and assets are.
 #
-# Until the relay has its own registrable domain it is served on workers.dev only. There the viewer, rooms and the
-# guest's waiting room work, but previews do not: a room's preview is `p-<label>.<relay host>`, and workers.dev has no
-# names below a Worker's own. When the domain is chosen, set workers_dev = false, and uncomment the routes and
-# RELAY_ORIGIN with the domain in place of example.live.
+# Served on its own registrable domain, siteorigin.link, used for nothing else: the viewer at the apex, each room's
+# preview at `p-<label>.siteorigin.link`. The zone has proxied AAAA records to 100:: for `@` and `*`, which the two
+# routes need. workers.dev stays off: previews cannot work there.
 [env.production]
 name = "siteorigin-builder-relay"
-workers_dev = true
+workers_dev = false
 preview_urls = false
-# routes = [
-#   { pattern = "example.live/*", zone_name = "example.live" },
-#   { pattern = "*.example.live/*", zone_name = "example.live" }
-# ]
+routes = [
+  { pattern = "siteorigin.link/*", zone_name = "siteorigin.link" },
+  { pattern = "*.siteorigin.link/*", zone_name = "siteorigin.link" }
+]
 
 # Off on purpose: stored request logs would hold request addresses, and an invite link's address holds its room ID.
 [env.production.observability]
 enabled = false
 
 [env.production.vars]
-# RELAY_ORIGIN = "https://example.live"
+RELAY_ORIGIN = "https://siteorigin.link"
 HOST_RECONNECT_GRACE_MS = "120000"
 GUEST_RECONNECT_GRACE_MS = "120000"
 HANDSHAKE_TIMEOUT_MS = "30000"

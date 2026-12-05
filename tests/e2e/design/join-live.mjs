@@ -28,7 +28,7 @@ const BOTH = ['light', 'dark'];
 const W = 1440;
 const H = 900;
 const ROOM = 'r7kq2mxa9pzt4hn8wbc3vdfe';
-const INVITE = `https://live.siteorigin.com/s/${ROOM}`;
+const INVITE = `https://siteorigin.link/s/${ROOM}`;
 
 const app = await electron.launch({
   args: ['.'],
@@ -110,7 +110,7 @@ await app.evaluate(({ ipcMain, BrowserWindow }) => {
   for (const ch of ['remote:join', 'remote:leave', 'remote:state', 'remote:snapshot', 'remote:presence', 'remote:apply']) ipcMain.removeHandler(ch);
   ipcMain.handle('remote:state', () => globalThis.__joinState);
   ipcMain.handle('remote:join', (_e, opts) => {
-    globalThis.__joinState = { phase: 'joining', joinId: `join-${Date.now()}`, relayUrl: 'https://live.siteorigin.com', roomId: 'r7kq2mxa9pzt4hn8wbc3vdfe', displayName: opts.displayName, hostConnected: false, reconnecting: false };
+    globalThis.__joinState = { phase: 'joining', joinId: `join-${Date.now()}`, relayUrl: 'https://siteorigin.link', roomId: 'r7kq2mxa9pzt4hn8wbc3vdfe', displayName: opts.displayName, hostConnected: false, reconnecting: false };
     send('remote:state', globalThis.__joinState);
     return { ok: true, state: globalThis.__joinState };
   });
@@ -167,7 +167,7 @@ await fill(INVITE, 'Ann Whitaker');
 await pause(150);
 await shot('join-filled', '.modal .join-live', { themes: ['light'] });
 // What a press of Ask to join says about a link that is not one, and a name left empty.
-await fill('live.siteorigin.com/r7kq2mxa9pzt', '');
+await fill('siteorigin.link/r7kq2mxa9pzt', '');
 await ask();
 await pause(250);
 await shot('join-invalid', '.modal [aria-invalid="true"]');
