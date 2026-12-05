@@ -1,0 +1,175 @@
+/**
+ * Component Studio's board (#3465), in a real browser: a frame for each option of the axis, each its own isolated
+ * preview at the editor's width; choosing one returns to editing it; and every preview the board was given is let go
+ * of as it closes or the component changes, including one that arrives after it closed.
+ */
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { createStarterState } from '@catalogue/starters';
+import { servicesGrid } from './fixtures/component-studio-designs';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://studio-board.test';
+const PREVIEW = 'http://preview.studio-board.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { StudioBoard } from ${renderer('panels/StudioBoard')};`,
+  `import { useStore } from ${renderer('store')};`,
+  'const state = window.__project;',
+  'const def = state.components[window.__defId];',
+  'const home = state.site.homePageId;',
+  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: home, viewport: 1280, snapshot: { state, revision: 1, workspaceKey: 'w1', readOnly: null }, definitionMode: { definitionId: def.id, returnPageId: home, studio: { variants: { tone: 'o1' }, sample: 'defaults', board: 'tone' } } }));",
+  // The look being styled: set once the studio is open, which lets go of any look styled before it.
+  "flushSync(() => useStore.setState({ variantStyle: { definitionId: def.id, axis: 'tone', variant: 'o2' } }));",
+  'const App = () => { const open = useStore((s) => !!s.definitionMode?.studio?.board); return open ? h(StudioBoard, { def, url: window.__preview, viewport: 1280 }) : null; };',
+  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', { style: { position: 'relative', width: '1200px', height: '700px' } }, h(App))));",
+  'window.store = useStore;'
+].join('\n');
+
+/**
+ * The preload bridge: each preview asked for waits until the test answers it (window.__answer), and each one let
+ * go of is recorded (window.__released). Every other call answers nothing.
+ */
+const BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: () => any('')
+  });
+  window.__asked = [];
+  window.__released = [];
+  window.__answer = (i, ok = true) => {
+    const a = window.__asked[i];
+    a.resolve(ok ? { ok: true, key: 'k' + i + 'aaaaaaaaaaaaaaaa', path: '/__siteorigin/component/k' + i + '/', definitionId: a.spec.definitionId } : { ok: false, message: 'It broke.' });
+  };
+  const project = new Proxy({}, {
+    get: (_, key) =>
+      key === 'prepareComponentPreview'
+        ? (spec) => new Promise((resolve) => window.__asked.push({ spec, resolve }))
+        : key === 'releaseComponentPreview'
+          ? async (key) => void window.__released.push(key)
+          : any('project.' + String(key))
+  });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' || typeof key === 'symbol' ? undefined : any(String(key))) });
+`;
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'studio-board',
+        enforce: 'pre',
+        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('the board did not bundle');
+  return chunk.code;
+}
+
+describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis (#3465)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let page: Page;
+  let errors: string[];
+  const state = createStarterState('blank', 'Board', false);
+  const def = servicesGrid();
+  def.variantAxes = { tone: { label: 'Tone', default: 'o0', options: { o0: { label: 'Plain' }, o1: { label: 'Soft' }, o2: { label: 'Bold' } } } };
+  state.components[def.id] = def;
+  const project = JSON.stringify(state).replace(/</g, '\\u003c');
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 180_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+  afterEach(async () => {
+    await page?.context().close();
+    expect(errors).toEqual([]);
+  });
+
+  async function open() {
+    page = await (await browser.newContext()).newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${PREVIEW}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><title>preview</title><body>component</body>' }));
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__defId = ${JSON.stringify(def.id)}; window.__preview = ${JSON.stringify(PREVIEW)};</script><script src="/app.js"></script>`
+          })
+    );
+    await page.goto(`${SITE}/`);
+    await page.getByTestId('studio-board').waitFor();
+  }
+
+  const asked = () => page.evaluate<Array<{ definitionId: string; variants?: Record<string, string> }>>('window.__asked.map((a) => a.spec)');
+  const released = () => page.evaluate<string[]>('window.__released.slice().sort()');
+  const answer = (i: number, ok = true) => page.evaluate(`window.__answer(${i}, ${ok})`);
+  const frames = () => page.locator('[data-studio-board-option] iframe');
+
+  it('prepares a frame for each option at the editor’s width, and choosing one edits it with the board closed', async () => {
+    await open();
+    await expect.poll(async () => (await asked()).length).toBe(3);
+    // Each option's own request, in the axis's order: the look styled on the axis gives way to each frame's option.
+    expect(await asked()).toEqual([{ definitionId: def.id }, { definitionId: def.id, variants: { tone: 'o1' } }, { definitionId: def.id, variants: { tone: 'o2' } }]);
+    for (const i of [0, 1, 2]) await answer(i);
+    await expect.poll(() => frames().count()).toBe(3);
+    expect(await frames().evaluateAll((els) => els.map((el) => [el.getAttribute('src'), (el as HTMLIFrameElement).style.width, el.getAttribute('name')?.startsWith('so-measure-')]))).toEqual([
+      [`${PREVIEW}/__siteorigin/component/k0/`, '1280px', true],
+      [`${PREVIEW}/__siteorigin/component/k1/`, '1280px', true],
+      [`${PREVIEW}/__siteorigin/component/k2/`, '1280px', true]
+    ]);
+    // The look being styled is what the canvas shows, so its frame is marked.
+    expect(await page.locator('.studio-board-card.current').getAttribute('data-studio-board-option')).toBe('o2');
+    expect(await page.getByTestId('studio-board-hidden').count()).toBe(0);
+    await page.getByRole('button', { name: /^Edit Soft/ }).click();
+    await page.getByTestId('studio-board').waitFor({ state: 'detached' });
+    expect(await page.evaluate('[window.store.getState().definitionMode.studio, window.store.getState().variantStyle]')).toEqual([{ variants: { tone: 'o1' }, sample: 'defaults' }, null]);
+    // Every preview the board was given is let go of as it closes.
+    await expect.poll(released).toEqual(['k0aaaaaaaaaaaaaaaa', 'k1aaaaaaaaaaaaaaaa', 'k2aaaaaaaaaaaaaaaa']);
+  });
+
+  it('lets go of a preview that arrives after the board closed, and says which option could not be prepared', async () => {
+    await open();
+    await expect.poll(async () => (await asked()).length).toBe(3);
+    await answer(0);
+    await answer(1, false);
+    await page.getByRole('alert').filter({ hasText: 'It broke.' }).waitFor();
+    await page.evaluate("window.store.getState().definitionMode.studio.board && window.store.setState((s) => ({ definitionMode: { ...s.definitionMode, studio: { ...s.definitionMode.studio, board: undefined } } }))");
+    await page.getByTestId('studio-board').waitFor({ state: 'detached' });
+    await expect.poll(released).toEqual(['k0aaaaaaaaaaaaaaaa']);
+    // Prepared once the board had gone: never shown, let go of at once.
+    await answer(2);
+    await expect.poll(released).toEqual(['k0aaaaaaaaaaaaaaaa', 'k2aaaaaaaaaaaaaaaa']);
+  });
+
+  it('prepares each frame again after an edit, letting go of the one it replaces', async () => {
+    await open();
+    await expect.poll(async () => (await asked()).length).toBe(3);
+    for (const i of [0, 1, 2]) await answer(i);
+    await expect.poll(() => frames().count()).toBe(3);
+    // The project changes: every frame asks again once the edit settles, and shows the new preview in a new frame.
+    await page.evaluate('window.store.setState((s) => ({ snapshot: { ...s.snapshot, revision: 2 } }))');
+    await expect.poll(async () => (await asked()).length).toBe(6);
+    for (const i of [3, 4, 5]) await answer(i);
+    await expect.poll(() => frames().evaluateAll((els) => els.map((el) => el.getAttribute('src')!.split('/').at(-2)))).toEqual(['k3', 'k4', 'k5']);
+    await expect.poll(released).toEqual(['k0aaaaaaaaaaaaaaaa', 'k1aaaaaaaaaaaaaaaa', 'k2aaaaaaaaaaaaaaaa']);
+  });
+});

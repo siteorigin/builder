@@ -96,8 +96,9 @@ export function StudioBoard({ def, url, viewport, scheme }: { def: ComponentDefi
   // Frames share one width: the row's, split evenly, never under MIN_CARD (the row then scrolls).
   const card = Math.max(MIN_CARD, Math.floor((size.w - GAP * (n + 1)) / Math.max(1, n)));
   const scale = Math.min(1, card / viewport);
-  // Each frame as tall as the board leaves under its heading, drawn at the editor's width and scaled to the card.
-  const frameH = Math.max(160, size.h - 120);
+  // Each frame drawn at the editor's width and scaled to the card: on screen, as tall as it is wide, or as the board
+  // leaves under its heading when that is less.
+  const frameH = Math.max(120, Math.min(card, size.h - 120)) / scale;
   const close = () => setStudioView({ board: undefined });
   const headingId = `${uid}-heading`;
   return (
@@ -247,9 +248,11 @@ function BoardFrame({ frame, name, url, revision, viewport, scale, height, schem
         <span className="studio-board-label">{frame.label}</span>
         {frame.current && <span className="studio-board-badge">Shown</span>}
       </button>
-      <div className="studio-board-frame" style={{ height: height * scale }} onClick={onChoose} aria-hidden="true">
+      {/* The frame chooses too, for the pointer; the button above is the way for the keyboard and screen readers. */}
+      <div className="studio-board-frame" style={{ height: height * scale }} onClick={onChoose}>
         {shown && (
           <iframe
+            aria-hidden="true"
             key={shown.session}
             ref={el}
             name={shown.session}
