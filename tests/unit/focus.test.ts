@@ -260,7 +260,7 @@ describe('where Image focus is offered', () => {
     };
     // The stored list is what the issue saw: no focus control.
     expect(def('hero.split').parts.media.styleControls).toEqual(['aspectRatio', 'radius', 'shadow']);
-    expect(partStyleControls(def('hero.split'), 'media')).toEqual(['aspectRatio', 'objectPosition', 'radius', 'shadow']);
+    expect(partStyleControls(def('hero.split'), 'media')).toEqual(['aspectRatio', 'objectPosition', 'parallax', 'radius', 'shadow']);
     expect(partStyleControls(def('content.media'), 'media')).toContain('objectPosition');
     // The repeated pictures are image parts inside a list, and offer focus as a single picture does.
     for (const [componentId, part] of [['media.gallery', 'image'], ['team.grid', 'portrait']]) {
@@ -270,7 +270,7 @@ describe('where Image focus is offered', () => {
       const repeated = Object.values(d.tree!.nodes).filter((n) => n.kind === 'repeat');
       const under = (id: string, seen = new Set<string>()): boolean => !seen.has(id) && (seen.add(id), ((d.tree!.nodes[id] as { children?: string[] }).children ?? []).some((c) => c === node.id || under(c, seen)));
       expect(repeated.some((r) => under(r.id)), `${componentId}: ${part} inside its list`).toBe(true);
-      expect(partStyleControls(d, part), componentId).toEqual(['aspectRatio', 'objectPosition', 'radius']);
+      expect(partStyleControls(d, part), componentId).toEqual(['aspectRatio', 'objectPosition', 'parallax', 'radius']);
     }
   });
 
