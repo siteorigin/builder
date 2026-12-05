@@ -216,6 +216,13 @@ describe('sharing a project’s native binaries', () => {
     expect(asked).toHaveLength(2);
     expect(ino(join(b, WATCHER))).toBe(before[1]);
     expect(readdirSync(dirname(join(b, WATCHER))).sort()).toEqual(['fsevents.node', 'package.json']);
+    // Nor a binary new to the store: it may be stored, but nothing is written beside the project's own.
+    const c = project('c', { version: '2.0.0' });
+    const own = ino(join(c, BINDING));
+    vi.spyOn(fsp, 'link');
+    expect(await shareNatives(c, store, async () => false)).toEqual({ linked: [], added: [], own: [BINDING, WATCHER] });
+    expect(ino(join(c, BINDING))).toBe(own);
+    expect(vi.mocked(fsp.link).mock.calls.filter(([, to]) => String(to).startsWith(c))).toEqual([]);
   });
 
   it('uses a stored binary made writable but unchanged, and makes it read-only again', async () => {

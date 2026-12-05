@@ -120,21 +120,22 @@ async function storeCopy(file: string, entry: string, hash: string, size: number
 /**
  * Put a link to `entry` where `file` is, in one rename, once the very file linked is checked to be the binary its name
  * says and `file` is still the one that was read (`was`): the project has its own file or the stored one, never neither,
- * and never one that changed under it.
+ * and never one that changed under it. `mayWrite` is asked before anything is written beside it.
  */
 async function linkFrom(entry: string, file: string, hash: string, was: Stats, mayWrite: () => Promise<boolean>): Promise<boolean> {
   const next = join(dirname(file), `.${basename(file)}-${randomBytes(6).toString('hex')}`);
   try {
     const held = await fs.lstat(entry);
-    if (!held.isFile()) return false;
+    if (!held.isFile() || !(await mayWrite())) return false;
     await fs.link(entry, next);
     const linked = await fingerprint(next);
     // The stored file itself, never what a link put in its place meanwhile leads to.
     if (linked.stat.ino !== held.ino || linked.hash !== hash || linked.stat.size !== was.size) return false;
     // Made writable since it was stored: nothing changed in it (its bytes are checked), and it is read-only again.
     if (linked.stat.mode & 0o222) await fs.chmod(next, readOnly(linked.stat.mode));
+    // Looked at last, right before it is replaced.
     const now = await fs.lstat(file);
-    if (now.ino !== was.ino || now.size !== was.size || now.mtimeMs !== was.mtimeMs || !(await mayWrite())) return false;
+    if (now.ino !== was.ino || now.size !== was.size || now.mtimeMs !== was.mtimeMs) return false;
     await fs.rename(next, file);
     return true;
   } catch {

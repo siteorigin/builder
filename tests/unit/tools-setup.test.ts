@@ -1437,7 +1437,7 @@ describe('a new project’s tools, installed beside it while it is made', () => 
         expect(npm.warmers).toEqual([]);
         // Asked only once the tools are marked set up.
         let marked: boolean | null = null;
-        await setUp(project, async () => ((marked = existsSync(marker())), true));
+        await setUp(project, async () => ((marked = await dependenciesReady(project)), true));
         expect(marked).toBe(true);
         expect(npm.warmers.map((w) => w.messages)).toEqual([[{ root: project, files: bindings() }]]);
       });
