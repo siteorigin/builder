@@ -881,6 +881,10 @@ describe('component packages: export and import (#371)', () => {
     // An element without its list of children: named, never a script error.
     const noChildren = await importInto(dest, writePackage(JSON.stringify({ ...good, rootId: 'proj.band-abcde', definitions: [managed({ root: { id: 'root', kind: 'element', tag: 'div' } })] })));
     expect(noChildren.error?.message).toMatch(/“Band” is damaged: the element "root" has no list of children/);
+    // A table's mark that it shows in full is kept as it is written, so anything but true is refused (#3443).
+    const marked = { ...good.definitions[0], properties: { ...good.definitions[0].properties, hours: { type: 'table', label: 'Hours', default: { columns: [{ id: 'col_a', label: 'Day' }], rows: [] }, published: 'yes' } } };
+    const wrongMark = await importInto(dest, writePackage(JSON.stringify({ ...good, definitions: [marked] })));
+    expect(wrongMark.error?.message).toMatch(/is damaged: its property "hours" is marked wrongly: published must be true, or left out/);
     // Two code components saved as one file would land as one.
     const twin = { ...good.definitions[0], id: 'code.twin-fghij', name: 'Twin' };
     const shared = await importInto(dest, writePackage(JSON.stringify({ ...good, definitions: [good.definitions[0], twin] })));

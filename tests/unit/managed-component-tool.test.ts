@@ -727,6 +727,19 @@ describe('upsert_managed_component: building in one call (#359)', () => {
     expect((now.plans as ListProp).fields.price.sampleDefault).toBeUndefined();
   });
 
+  it('keeps through a rebuild that a table is shown to visitors in full (#3443)', async () => {
+    const { s, call } = await session();
+    const notes = (extra: Record<string, unknown> = {}) => ({ name: 'Notes', properties: [{ type: 'table', name: 'hours', label: 'Hours', default: { columns: ['Day', 'Open'], rows: [['Mon', '9–5']] } }], nodes: [{ kind: 'element', id: 'root' }], ...extra });
+    const made = await call(notes());
+    expect(made.ok).toBe(true);
+    const id = made.content.definitionId;
+    const r = await s.apply({ operations: [{ type: 'component.setPropSchema', definitionId: id, prop: 'hours', schema: { ...s.state.components[id].properties.hours, published: true } }] }, { label: 'Mark' });
+    expect(r.ok).toBe(true);
+    expect((await call(notes({ definitionId: id, description: 'Opening hours.' }))).ok).toBe(true);
+    expect(s.state.components[id].description).toBe('Opening hours.');
+    expect(s.state.components[id].properties.hours).toMatchObject({ type: 'table', published: true });
+  });
+
   it('rebuilds a placed component whole, keeping its placement values, and places it again', async () => {
     const { s, call, home } = await session();
     const made = await call(pricing({ placeOnPage: { pageId: home } }));

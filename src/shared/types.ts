@@ -509,6 +509,14 @@ export interface TableValue {
 export interface TableProp extends PropBase {
   type: 'table';
   default: TableValue;
+  /**
+   * The component shows visitors this table in full: every column's name and every row's cells, so they are page
+   * content (checks, find and replace, sample review, search and the Markdown export read them through the one table
+   * projection, generator/table-content.ts). Absent: the component's code decides what it shows of the table, and none
+   * of it counts as page content. A component that filters rows or hides the table behind a toggle still publishes
+   * the whole table when marked.
+   */
+  published?: true;
 }
 /**
  * Related values kept together as one property (a button's label and link), each a named single value. A managed

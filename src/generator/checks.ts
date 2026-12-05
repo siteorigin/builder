@@ -37,7 +37,7 @@ import { embedFieldNotes, isEmbedContract, parseEmbedUrl } from '@shared/embed';
 import { isAudioContract } from '@shared/audio';
 import { derived } from './cache';
 import { entryNeighbours, materializeTemplate, showsBody } from './entry-template';
-import { connectedListItems } from './collection-loops';
+import { connectedListItems, type LoopRows } from './collection-loops';
 import { selectedVariants, selectedVariantStyles, startingVariants } from '@shared/variants';
 import { itemStylesOf, liveItemStyles, repeatedPartList } from '@shared/item-styles';
 import { CODE_TEXT_ATTR, codeTextField, parseCodeTextPath } from '@shared/code-text';
@@ -153,6 +153,14 @@ export interface Visit {
   roots?: readonly string[];
   /** The entry whose page the tree is, for its feeds (see generateEntry); otherwise as these checks registered the tree. */
   entry?: { collectionId: string; entryId: string };
+  /** The collection whose archive layout the tree is, for its lists (see archiveLayout); otherwise as these checks registered it. */
+  archive?: { collectionId: string };
+  /**
+   * The rows of the tree's own lists of a collection's entries (or of an entry's list field), by the list's node, as
+   * prepareLoops works them out for the tree it returns, which is the one walked: each such list is walked once per
+   * row, with the conditions and values each row decides. Without it those lists are not walked at all.
+   */
+  loops?: ReadonlyMap<string, Pick<LoopRows, 'rows' | 'schema'>>;
   /**
    * Walk what a visitor can reach by changing a component's UI state too (a tab not chosen at first, a closed
    * disclosure), not only what shows at first.
@@ -405,7 +413,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
   // An entry's page: its feeds default to its collection and leave it out, as the generator writes them.
   const entry = visit.entry ?? entryTrees.get(tree);
   // A collection's archive layout: its lists connected to the current collection read that collection.
-  const archive = entry ? undefined : archiveTrees.get(tree);
+  const archive = entry ? undefined : (visit.archive ?? archiveTrees.get(tree));
   // A slot a definition renders once per list item shows the same content, in the same frame, each time: it is
   // walked once per frame, which keeps nested placements of such a component from multiplying the walk.
   const slotsWalked = new WeakMap<Frame, Set<string>>();
@@ -420,7 +428,8 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
     const key = `${frame.n}:${id}`;
     if (!n || path.has(key)) return;
     const kept = !!frame.kept?.has(id);
-    const shows = !frame.def || ((!n.when || lets(n.when, false, frame.scope, state)) && (!n.unless || lets(n.unless, true, frame.scope, state)));
+    // A page's own nodes always render, but for what a row of one of its lists decides (Visit.loops).
+    const shows = (!frame.def && !frame.scope.item) || ((!n.when || lets(n.when, false, frame.scope, state)) && (!n.unless || lets(n.unless, true, frame.scope, state)));
     if (!shows && !kept) {
       // An image its own condition leaves out while no image is chosen (a team member with no portrait yet).
       if (visit.hiddenImage && n.kind === 'image' && hidesWhileEmpty(n)) visit.hiddenImage(n, frame.scope, frame.reportId ?? n.id);
@@ -451,7 +460,13 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
         for (const c of n.children) walk(frame, c, inner);
         break;
       case 'repeat': {
-        if (!frame.def) break;
+        if (!frame.def) {
+          // A page's own list of a collection's entries, once per row, when the walk was given its rows.
+          const rows = visit.loops?.get(n.id);
+          const repeats = (frame.scope.repeats ?? 0) + 1;
+          for (const item of rows?.rows ?? []) for (const c of n.children) walk({ ...frame, scope: { ...frame.scope, item, fields: rows!.schema.fields, repeats, computed: true } }, c, inner);
+          break;
+        }
         const items = evaluate(n.list, frame.scope);
         const schema = isBinding(n.list) && '$prop' in n.list ? frame.def.properties[n.list.$prop] : undefined;
         const fields = schema?.type === 'list' ? schema.fields : undefined;

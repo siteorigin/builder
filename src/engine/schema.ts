@@ -10,6 +10,7 @@ import { isStylePropRef } from '@shared/styles';
 import { propBindingSchema } from '@shared/bindings';
 import { requiredGap } from '@shared/required';
 import { sampleDefaultProblem } from '@shared/sample-defaults';
+import { publishedProblem } from '@shared/table-cells';
 import { fail, findParent } from './tree';
 import { normalizeProp } from './values';
 import { declaredTokens } from './tokens';
@@ -145,6 +146,9 @@ export function normalizePropSchema(raw: unknown, state: ProjectState, name: str
     if (problem) fail(`${label}: ${problem}.`);
     out.sampleDefault = true;
   }
+  // A table shown to visitors in full (TableProp.published); false is the same as leaving it out.
+  const published = publishedProblem({ type, published: r.published });
+  if (published) fail(`${label}: ${published}.`);
   switch (type) {
     case 'string': {
       if (r.multiline !== undefined) out.multiline = !!r.multiline;
@@ -237,6 +241,7 @@ export function normalizePropSchema(raw: unknown, state: ProjectState, name: str
       break;
     }
     case 'table':
+      if (r.published === true) out.published = true;
       out.default = { columns: [{ label: 'Column 1' }, { label: 'Column 2' }], rows: [] };
       break;
     case 'list': {

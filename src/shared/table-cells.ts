@@ -28,3 +28,14 @@ export const columnAlign = (c: unknown): 'start' | TableAlign => {
   const a = c && typeof c === 'object' ? (c as { align?: unknown }).align : undefined;
   return a === 'center' || a === 'end' ? a : 'start';
 };
+
+/**
+ * Why a property schema's `published` mark (TableProp.published) cannot stand, or null when it can or there is none.
+ * Only a table property is shown in full or not. Asked for, `false` is the same as leaving it out; a `stored` schema
+ * (a theme's, or one in a component package), kept as it is written, has only `true` or nothing.
+ */
+export function publishedProblem(schema: { type?: unknown; published?: unknown }, stored = false): string | null {
+  if (schema.published === undefined || (schema.published === false && !stored)) return null;
+  if (schema.published !== true) return stored ? 'published must be true, or left out' : 'published must be true or false';
+  return schema.type === 'table' ? null : 'only a table property can be published';
+}

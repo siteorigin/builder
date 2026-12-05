@@ -18,6 +18,7 @@ import { FONT_FAMILY_RE } from '@shared/fonts';
 import { codeAxisProblems, variantIdsValid } from '@shared/variants';
 import { propBindingSchema } from '@shared/bindings';
 import { sampleDefaultProblem } from '@shared/sample-defaults';
+import { publishedProblem } from '@shared/table-cells';
 import { isCarouselTrack } from '@generator/card-links';
 import { boundSchema, shopifyDefaultProblem, styleBindingSites } from '@engine/schema';
 import { hasStylePropRef, styleBindingProblem } from '@shared/styles';
@@ -360,13 +361,16 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
     // A pack has no library of its own: a background image would name a picture no project it installs into has.
     if (def.kind === 'managed' && designHasMedia(def)) refuse(`${where} sets a background image, which can only name a picture in a project's own library.`);
     for (const [name, p] of Object.entries(def.properties)) {
-      const prop = p as { type: string; fields?: unknown; default?: unknown; options?: unknown; tokenGroup?: unknown; bindingKind?: unknown; sampleDefault?: unknown; feed?: unknown };
+      const prop = p as { type: string; fields?: unknown; default?: unknown; options?: unknown; tokenGroup?: unknown; bindingKind?: unknown; sampleDefault?: unknown; published?: unknown; feed?: unknown };
       // A computed list fills itself from a feed this version has: a collection's entries.
       if (prop.type === 'list' && prop.feed !== undefined && !(LIST_FEEDS as readonly unknown[]).includes(prop.feed))
         refuse(`${where}: the list property "${name}" fills itself from ${JSON.stringify(prop.feed)?.slice(0, 40)}, which this app does not have. A computed list's feed is ${LIST_FEEDS.map((f) => `"${f}"`).join(' or ')}.`);
       // A mark of sample content (shared/sample-defaults.ts) is kept as written, so it must be one the app reads.
       const sample = sampleDefaultProblem(prop);
       if (sample) refuse(`${where}: the property "${name}" is marked wrongly: ${sample}.`);
+      // So is a table's mark that it shows the whole table (TableProp.published).
+      const published = publishedProblem(prop, true);
+      if (published) refuse(`${where}: the property "${name}" is marked wrongly: ${published}.`);
       const isRecord = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v);
       if (prop.type === 'list' && (!isRecord(prop.fields) || !Array.isArray(prop.default))) refuse(`${where}: the list property "${name}" has no fields or no default items.`);
       // A token names its group and starts on a token; every field of a list or object is a typed value with a default.
@@ -383,6 +387,8 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
           if (r.type === 'enum' && !Array.isArray((field as { options?: unknown }).options)) refuse(`${where}: the choice field "${f}" of "${name}" has no options.`);
           const fieldSample = sampleDefaultProblem(field as { type?: unknown; sampleDefault?: unknown }, true);
           if (fieldSample) refuse(`${where}: the field "${f}" of "${name}" is marked wrongly: ${fieldSample}.`);
+          const fieldPublished = publishedProblem(field as { type?: unknown; published?: unknown }, true);
+          if (fieldPublished) refuse(`${where}: the field "${f}" of "${name}" is marked wrongly: ${fieldPublished}.`);
         }
       // Nor does a list's or an object's own default choose one for a field.
       const chosen = (prop.type === 'object' || prop.type === 'list') && isRecord(prop.fields) ? shopifyDefaultProblem(p, prop.default) : null;
