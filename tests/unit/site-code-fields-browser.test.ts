@@ -172,6 +172,8 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
   it('turns the consent banner on and off, says what waits, and warns where an added service sets cookies without it', async () => {
     await mount('integrations', site({ integrations: { googleAnalytics: { measurementId: 'G-AB12CD34EF' } } }));
     expect(await page.getByText('It sets cookies: where visitors must agree first, turn on Ask visitors for consent.').count()).toBe(1);
+    // Google counts the pages after the first only with the stream's history setting on, which it says to turn on (#3608).
+    expect(await page.getByText('To count every page of a visit, not only the first, turn on “Page changes based on browser history events” in Google Analytics').count()).toBe(1);
     await page.getByRole('switch', { name: 'Ask visitors for consent' }).click();
     expect(await patches()).toEqual([{ privacyConsent: true }]);
     await mount('integrations', site({ privacyConsent: true, headCode: '<script>1</script>', integrations: { googleAnalytics: { measurementId: 'G-AB12CD34EF' } } }));

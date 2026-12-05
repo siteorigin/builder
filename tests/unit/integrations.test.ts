@@ -14,7 +14,7 @@ import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { generateProject, publishedHead, STYLES_DIR } from '@generator/index';
 import { CONSENT_CSS, CONSENT_KEYS, CONSENT_TEMPLATE_ID, consentStorageKey, publishedHeadParts, showsConsent } from '@generator/privacy-consent';
-import { addedIntegrations, forgetOwnIntegrations, integrationHead, integrationProblem, integrationSettings, quietRequest, rememberOwnIntegrations } from '@shared/integrations';
+import { INTEGRATIONS, addedIntegrations, forgetOwnIntegrations, integration, integrationHead, integrationProblem, integrationSettings, quietRequest, rememberOwnIntegrations } from '@shared/integrations';
 import { headCodeChange } from '@engine/head-code-review';
 import { headCodeByConsent } from '@shared/site-code';
 import { projectSummary } from '../../src/agent/context';
@@ -70,10 +70,12 @@ describe('the analytics services', () => {
 
   it('writes each service’s own tags into the published head, in the order Site settings lists them', () => {
     const s = run(fresh(), integrations({ googleAnalytics: { measurementId: 'G-AB12CD34EF' }, cloudflare: { token: TOKEN }, umami: { websiteId: UUID }, plausible: { site: 'example.com' }, fathom: { siteId: 'ABCDEFGH' } }));
+    // Fathom counts the browser's address, not the canonical link SvelteKit has yet to change as it pushes the next
+    // page's; Umami leaves out a fragment, so a jump to an anchor is no new page (tests/e2e/published-analytics.ts).
     expect(integrationHead(s.site).split('\n')).toEqual([
-      '<script src="https://cdn.usefathom.com/script.js" data-site="ABCDEFGH" data-spa="auto" defer></script>',
+      '<script src="https://cdn.usefathom.com/script.js" data-site="ABCDEFGH" data-spa="auto" data-canonical="false" defer></script>',
       '<script defer data-domain="example.com" src="https://plausible.io/js/script.js"></script>',
-      `<script defer src="https://cloud.umami.is/script.js" data-website-id="${UUID}"></script>`,
+      `<script defer src="https://cloud.umami.is/script.js" data-website-id="${UUID}" data-exclude-hash="true"></script>`,
       `<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "${TOKEN}"}'></script>`,
       '<script async src="https://www.googletagmanager.com/gtag/js?id=G-AB12CD34EF"></script>',
       '<script>window.dataLayer = window.dataLayer || [];',
@@ -89,7 +91,18 @@ describe('the analytics services', () => {
     expect(own({ site: 'pa-AbC123xyz', host: 'https://stats.example.com' })).toContain('<script async src="https://stats.example.com/js/pa-AbC123xyz.js"></script>');
     expect(own({ site: 'pa-AbC123xyz', host: 'https://stats.example.com' })).toContain('plausible.init({ endpoint: "https://stats.example.com/api/event" });');
     expect(own({ site: 'example.com', host: 'https://stats.example.com' })).toBe('<script defer data-domain="example.com" src="https://stats.example.com/js/script.js"></script>');
-    expect(integrationHead(run(fresh(), integrations({ umami: { websiteId: UUID, host: 'https://umami.example.com:8443' } })).site)).toBe(`<script defer src="https://umami.example.com:8443/script.js" data-website-id="${UUID}"></script>`);
+    expect(integrationHead(run(fresh(), integrations({ umami: { websiteId: UUID, host: 'https://umami.example.com:8443' } })).site)).toBe(`<script defer src="https://umami.example.com:8443/script.js" data-website-id="${UUID}" data-exclude-hash="true"></script>`);
+  });
+
+  it('tells a Google Analytics author to turn on the history setting it needs to count the pages after the first', () => {
+    // The setting lives with Google's web stream, out of the page's reach (tests/e2e/published-analytics.ts): Site settings
+    // says it once the service is added, and the measurement ID's help says it while adding it.
+    const ga = integration('googleAnalytics');
+    const SETTING = '“Page changes based on browser history events”';
+    expect(ga.working).toContain(SETTING);
+    expect(ga.fields.find((f) => f.key === 'measurementId')!.info).toContain(SETTING);
+    // The services that follow the pages themselves ask for nothing.
+    for (const other of INTEGRATIONS.filter((i) => i.id !== 'googleAnalytics')) expect(other.working, other.id).toBe('Added. Counts visits to the published website, never the editor’s preview.');
   });
 
   it('refuses settings a service cannot use, saying which and why, and changes nothing in the batch', () => {

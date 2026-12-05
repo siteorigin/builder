@@ -421,7 +421,7 @@ describe('the website and the editor’s preview', () => {
     const tags = /\{#if !dev\}\{@html ("(?:[^"\\]|\\.)*")\}\{\/if\}/.exec(clean);
     expect(tags).not.toBeNull();
     // Fathom's script, following page changes made without a reload, then the head code without its comment.
-    expect(JSON.parse(tags![1])).toBe(`<script src="https://cdn.usefathom.com/script.js" data-site="ABCDEFGH" data-spa="auto" defer></script>\n${GA.replace('<!-- Google tag (gtag.js) -->\n', '')}`);
+    expect(JSON.parse(tags![1])).toBe(`<script src="https://cdn.usefathom.com/script.js" data-site="ABCDEFGH" data-spa="auto" data-canonical="false" defer></script>\n${GA.replace('<!-- Google tag (gtag.js) -->\n', '')}`);
     // The tags come last in the head, after everything the website writes there itself.
     expect(clean.indexOf('{#if !dev}')).toBeGreaterThan(clean.indexOf('og:site_name'));
     expect(clean.indexOf('{#if !dev}')).toBeLessThan(clean.indexOf('</svelte:head>'));

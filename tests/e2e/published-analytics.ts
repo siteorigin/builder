@@ -18,10 +18,15 @@
 // - a link to the same page with another query (`/about/?q=oak` from `/about/`): a new entry in the tab's history,
 //   showing what the query asks for (search results, a filtered list), so it counts, except for Plausible, whose pages
 //   are their paths alone: its script counts a change of path, and nothing it can be told makes it count a query;
-// - never a jump to a place on the same page (an in-page anchor, the skip link), nor Back from one. Two services'
-//   own scripts count one all the same, with nothing in their tags to stop it: Fathom counts every `popstate` (which a
-//   jump to an anchor fires), and Cloudflare's beacon every same-page navigation the Navigation API reports. The walk
-//   below holds both to what they do, so a change in either script shows.
+// - never a jump to a place on the same page (an in-page anchor, the skip link), nor Back from one, nor an address
+//   changed in place with no new history entry (a collection's list putting the filter, order or page a visitor chose
+//   in its address, through SvelteKit's replaceState): the page stays the one the visitor opened, and Back leaves it.
+// Some services' own scripts count these all the same, with nothing in their tags to stop it, and the walk below
+// holds each to what it does, so a change in any of them shows: Fathom counts every `popstate`, which a jump to an
+// anchor fires; Cloudflare's beacon counts every same-page navigation the Navigation API reports, a jump to an anchor
+// and an address changed in place among them; Umami and Google Analytics count an address changed in place (Umami's
+// one setting that would stop it, data-exclude-search, would also take every query, campaign tags among them, out of
+// the addresses it reports).
 // Google Analytics follows pages after the first only with its web stream's "Page changes based on browser history
 // events" setting on, which lives in Google's copy of the tag for that stream (gtag.js?id=…), never in the page: the
 // walk runs on a stream's tag with the setting on, and a stream's tag without it counts the first page alone, which
@@ -215,8 +220,9 @@ const json = (request: Request): Record<string, unknown> => JSON.parse(request.p
 
 /**
  * Each service: the hosts its script and reports use, whether a request is for its script, and the pageviews a report
- * carries. `source`: the script it is answered with. `query`: whether its pages tell queries apart. `anchors`: whether
- * its own script counts a jump to an anchor on the same page (see the file's comment). `titled`: whether it sends the
+ * carries. `source`: the script it is answered with. `query`: whether its pages tell queries apart. `replaces`: whether
+ * its own script counts an address changed in place. `anchors`: whether it counts a jump to an anchor on the same page
+ * (see the file's comment). `titled`: whether it sends the
  * page's title. `quiet`: how long after its last request nothing more is expected (Google's tag sends its events a
  * few at a time, seconds apart).
  */
@@ -226,6 +232,7 @@ interface Service {
   pageviews(request: Request, url: URL): Pageview[];
   source: Source;
   query: boolean;
+  replaces: boolean;
   anchors: boolean;
   titled: boolean;
   quiet: number;
@@ -246,6 +253,7 @@ const SERVICE: Record<IntegrationId, Service> = {
     source: 'fathom',
     query: true,
     anchors: true,
+    replaces: false,
     titled: false,
     quiet: 2_000
   },
@@ -260,6 +268,7 @@ const SERVICE: Record<IntegrationId, Service> = {
     source: 'plausible',
     query: false,
     anchors: false,
+    replaces: false,
     titled: false,
     quiet: 2_000
   },
@@ -277,6 +286,7 @@ const SERVICE: Record<IntegrationId, Service> = {
     source: 'umami',
     query: true,
     anchors: false,
+    replaces: true,
     titled: true,
     quiet: 2_000
   },
@@ -292,6 +302,7 @@ const SERVICE: Record<IntegrationId, Service> = {
     source: 'cloudflare',
     query: true,
     anchors: true,
+    replaces: true,
     titled: false,
     quiet: 2_000
   },
@@ -311,6 +322,7 @@ const SERVICE: Record<IntegrationId, Service> = {
     source: 'gtag-history',
     query: true,
     anchors: false,
+    replaces: true,
     titled: true,
     quiet: 6_000
   }
@@ -387,7 +399,7 @@ const read = (tab: Page) => tab.waitForTimeout(1_500);
 
 /** A page the tab shows after a step, and what kind of change brought it. */
 interface Shown {
-  kind: 'page' | 'query' | 'anchor';
+  kind: 'page' | 'query' | 'replace' | 'anchor';
   at: string;
   title: string;
 }
@@ -422,7 +434,7 @@ async function follow(tab: Page, route: Route): Promise<Shown> {
 function expected(service: IntegrationId, steps: readonly Shown[]): Pageview[] {
   const own = SERVICE[service];
   return steps
-    .filter((s) => s.kind === 'page' || (s.kind === 'query' && own.query) || (s.kind === 'anchor' && own.anchors))
+    .filter((s) => s.kind === 'page' || (s.kind === 'query' && own.query) || (s.kind === 'replace' && own.replaces) || (s.kind === 'anchor' && own.anchors))
     .map((s) => ({ at: service === 'cloudflare' ? new URL(s.at, ORIGIN).pathname : s.at, ...(own.titled ? { title: s.title } : {}), id: SITE_ID[service] }));
 }
 
@@ -473,6 +485,10 @@ async function routerWalk(browser: Browser, root: string, service: IntegrationId
   await tab.goBack();
   await tab.waitForURL(`${ORIGIN}/about/?q=oak`);
   steps.push(await shown(tab, 'anchor'));
+  // The address changed in place, with no new history entry, as a collection's list puts the view a visitor chose
+  // there (SvelteKit's replaceState, which calls the browser's).
+  await tab.evaluate(() => history.replaceState(history.state, '', '/about/?q=walnut'));
+  steps.push(await shown(tab, 'replace', TITLES['/about/']));
   steps.push(await follow(tab, '/contact/'));
   assert.equal(await tab.evaluate(() => (window as unknown as { soWalk?: boolean }).soWalk), true, 'the router showed every page in one document');
   await settled(tab, ledger, expected(service, steps).length);
