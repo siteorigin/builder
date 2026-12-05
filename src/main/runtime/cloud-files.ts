@@ -5,7 +5,7 @@ import { join } from 'node:path';
 /**
  * What a project's folder holds that the app can make again, kept out of a cloud drive's reach (macOS).
  *
- * Projects live in Documents by default, which iCloud syncs on many Macs ("Desktop & Documents Folders"), as it can
+ * A project can sit in a synced folder such as Documents, which iCloud syncs on many Macs ("Desktop & Documents Folders"), as it can
  * Dropbox, OneDrive or Google Drive. Synced, `node_modules` is thousands of files uploaded for nothing, and once the
  * drive frees space it leaves them in the cloud only: every file the preview then loads waits on a download of its
  * own, and its start stalls at "creating the server" with nothing said. So the tools are checked for files left in

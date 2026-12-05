@@ -322,7 +322,7 @@ describe('the app environment', () => {
       XDG_DATA_HOME: join('/r/home', '.local', 'share'),
       SITEORIGIN_USER_DATA: '/r/profile',
       SITEORIGIN_DOCUMENTS: '/r/workspace',
-      SITEORIGIN_HOME: '/r/home',
+      SITEORIGIN_HOME: '/r/workspace',
       OPENAI_API_KEY: '',
       ANTHROPIC_API_KEY: '',
       SITEORIGIN_HEADLESS: '1'
