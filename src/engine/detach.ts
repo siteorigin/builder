@@ -5,8 +5,8 @@
  * set of styles per element that cascades the same. Slot content moves into place. Components placed inside the
  * design stay placements, given the values and styles they were shown with.
  */
-import type { ComponentDefinition, DetachedFrom, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState, PropSchema, ResponsiveStyles, StyleValue, TokenProp } from '@shared/types';
-import { repeatProp, ELEMENT_ACTIONS, ELEMENT_TAGS, ICON_POSITIONS, TEXT_TAGS, isAppearPreset, isBinding, isBindingRef, slotChildren, slotFallback, stateInitial } from '@shared/types';
+import type { ComponentDefinition, DetachedFrom, ElementNode, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState, PropSchema, ResponsiveStyles, StyleValue, TextNode, TokenProp } from '@shared/types';
+import { repeatProp, ELEMENT_ACTIONS, ELEMENT_TAGS, ICON_POSITIONS, TEXT_TAGS, isAppearDelay, isAppearFrom, isAppearPreset, isBinding, isBindingRef, slotChildren, slotFallback, stateInitial } from '@shared/types';
 import { propBindingSchema } from '@shared/bindings';
 import type { Op } from '@shared/ops';
 import { newId } from '@shared/ids';
@@ -19,7 +19,7 @@ import { designLayers, selectedVariants } from '@shared/variants';
 import { liveItemStyles } from '@shared/item-styles';
 import { defKey, keepWeakerHides, naturalDisplay, nodeAxes } from '@generator/index';
 import { effectiveProps, evaluate, filterShowsAt, rendersIn, type Scope } from '@generator/checks';
-import { anchorsInUse, entranceCapable, fail, findParent, getNode, getTree, settledRoot, subtreeIds } from './tree';
+import { anchorsInUse, entranceCapable, entranceModifiers, fail, findParent, getNode, getTree, settledRoot, subtreeIds } from './tree';
 import { slotLandingProblem } from './slots';
 import { loopMembers, readsItem, showsCollection } from './collection-sources';
 import { repeatFilterProblem, wordsCapable } from './schema';
@@ -121,8 +121,18 @@ export function detachInstance(state: ProjectState, op: Op<'component.detachInst
   else if (appear && top.kind === 'instance' && entranceCapable(state, own(state.components, top.definitionId))) top.appear = appear;
   // A heading's own reveal gave way to the placement's choice (none, or a box entrance a heading cannot keep).
   else if (appear && top.kind === 'text') delete top.appear;
+  // So do its lift direction and wait, each where what replaces it takes one.
+  const from = isAppearFrom(inst.appearFrom) ? inst.appearFrom : undefined;
+  const delay = isAppearDelay(inst.appearDelay) ? inst.appearDelay : undefined;
+  const takes = top.kind === 'element' ? { from: true, delay: true } : top.kind === 'instance' ? entranceModifiers(state, own(state.components, top.definitionId)) : { from: false, delay: top.kind === 'text' };
+  if (from && takes.from) (top as ElementNode | InstanceNode).appearFrom = from;
+  if (delay !== undefined && takes.delay) (top as ElementNode | InstanceNode | TextNode).appearDelay = delay;
   // A choice of tags resolved to body text (a placement's paragraph) leaves no reveal behind on it.
-  for (const n of added) if (n.kind === 'text' && n.appear !== undefined && !wordsCapable(undefined, n)) delete n.appear;
+  for (const n of added)
+    if (n.kind === 'text' && (n.appear !== undefined || n.appearDelay !== undefined) && !wordsCapable(undefined, n)) {
+      delete n.appear;
+      delete n.appearDelay;
+    }
   // Named as the placement was in Layers: its own name, or the component's.
   top.name = inst.name ?? def.name;
   for (const n of added) tree.nodes[n.id] = n;

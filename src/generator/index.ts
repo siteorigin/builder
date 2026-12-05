@@ -7,6 +7,8 @@
  * portable project source.
  */
 import type {
+  AppearDelay,
+  AppearFrom,
   AppearPreset,
   AssetRecord,
   Binding,
@@ -48,7 +50,7 @@ import type {
 import { COPYRIGHT_PROP, copyrightYearParts } from '@shared/site-name';
 import { CODE_TEXT_HOOK, CODE_TEXT_HOOK_JS } from '@shared/code-text';
 import { audioAssetPath, audioUrlProblem, isAudioValue, type ResolvedAudio } from '@shared/audio';
-import { isCollectionLoop, isRowLoop, repeatProp, CONTAINER_SCOPES, DIVIDER_ICON, ELEMENT_TAGS, GENERATOR_VERSION, LIST_FEEDS, STYLE_SCOPES, STYLE_STATES, TEXT_TAGS, conditionRef, isAppearPreset, isImageAppearPreset, isBinding, isBindingRef, isHeadingTag, revealsWords, isComparison, isContainerScope, isEntryBinding, isGroupStyleState, isStateRef, parseStyleScopeKey, slotChildren, slotFallback, stateInitial, styleScopeKey, type Condition, type ContainerScope, type GroupStyleState, type StyleScope } from '@shared/types';
+import { isCollectionLoop, isRowLoop, repeatProp, CONTAINER_SCOPES, DIVIDER_ICON, ELEMENT_TAGS, GENERATOR_VERSION, LIST_FEEDS, STYLE_SCOPES, STYLE_STATES, TEXT_TAGS, conditionRef, isAppearDelay, isAppearFrom, isAppearPreset, isImageAppearPreset, isBinding, isBindingRef, isHeadingTag, revealsWords, isComparison, isContainerScope, isEntryBinding, isGroupStyleState, isStateRef, parseStyleScopeKey, slotChildren, slotFallback, stateInitial, styleScopeKey, type Condition, type ContainerScope, type GroupStyleState, type StyleScope } from '@shared/types';
 import { INTERACTION_GROUP_CLASS, groupLookup, isInteractionGroup, partInInteractionGroup } from '@shared/interaction-groups';
 import {
   CONTAINER_QUERIES,
@@ -162,7 +164,7 @@ import { LANGUAGE_SELECTOR_CSS, LANGUAGE_SELECTOR_MARKUP, languageChoice, type L
 import { HEADER_MENU_SCRIPT, HYDRATED_PAGE_JS, STATIC_HTML_DATA, STATIC_PAGE_JS, staticHeaderPageIds, staticPageIds, staticPageModule } from './static-pages';
 import { generateWebManifest, siteColors, HEAD_ASSET, HEAD_ASSET_SCRIPT, siteIconLinks, themeColorMeta } from './site-icons';
 import { WEB_MANIFEST } from '@shared/site-icons';
-import { SO_STAGGER_ATTR, childLists, elementKind, entranceCapable, isEmptyLayout, liveShell, shellMenus } from '@engine/tree';
+import { SO_STAGGER_ATTR, childLists, elementKind, entranceCapable, entranceModifiers, isEmptyLayout, liveShell, shellMenus } from '@engine/tree';
 import { menuItems } from '@engine/header-order';
 import { rendersAsShipped } from '@engine/shipped-copy';
 import { shellLanguage, shellLanguages, shellMarkFor, shownShellRoots } from '@shared/shell-languages';
@@ -300,14 +302,14 @@ const RESERVED_WORDS = new Set(
   ).split(' ')
 );
 /** Names a generated managed component declares itself. Properties never use them as local variables. */
-const INTERNAL_LOCALS = new Set(['variant', 'className', 'so_o', 'so_oi', 'so_id', 'so_appear', 'so_stagger', 'so_eager', 'so_pages', 'so_editing', 'globalThis', '__so', '__so_at', 'has', 'isDate', 'uid', 'children', 'SoImage', 'SoLink', 'SoRichText', 'SoIcon', 'SoAction', 'SoCarousel', 'richParagraphs', 'thumbnail', 'stepState', 'tabKey', 'activeItem', 'stepItem', 'itemKey', 'filterKey', 'filterCategories', 'so_text', 'so_fill', 'so_visitorText', 'so_rememberSearch', 'overlayOpen', 'overlayDismissal', 'overlayClosed', 'beforeNavigate', 'so_previewing', 'SoBrowse', 'so_address', 'browseAddress', 'so_bar', 'so_more', 'so_matches', 'so_m', 'so_e', 'so_i', 'soOnDay', 'soPickOnDay', 'soToday', 'soBuiltOn']);
+const INTERNAL_LOCALS = new Set(['variant', 'className', 'so_o', 'so_oi', 'so_id', 'so_appear', 'so_appear_from', 'so_appear_delay', 'so_stagger', 'so_eager', 'so_pages', 'so_editing', 'globalThis', '__so', '__so_at', 'has', 'isDate', 'uid', 'children', 'SoImage', 'SoLink', 'SoRichText', 'SoIcon', 'SoAction', 'SoCarousel', 'richParagraphs', 'thumbnail', 'stepState', 'tabKey', 'activeItem', 'stepItem', 'itemKey', 'filterKey', 'filterCategories', 'so_text', 'so_fill', 'so_visitorText', 'so_rememberSearch', 'overlayOpen', 'overlayDismissal', 'overlayClosed', 'beforeNavigate', 'so_previewing', 'SoBrowse', 'so_address', 'browseAddress', 'so_bar', 'so_more', 'so_matches', 'so_m', 'so_e', 'so_i', 'soOnDay', 'soPickOnDay', 'soToday', 'soBuiltOn']);
 /**
  * Svelte's runes, by the name a local would hide them under: a property local named `state` would make `$state(...)`
  * read it as a store, so properties never take these names as locals either.
  */
 const RUNE_NAMES = new Set(['state', 'derived', 'effect', 'props', 'bindable', 'inspect', 'host']);
 /** Prop keys a generated managed component already receives; a property with one of these names is renamed. */
-const INTERNAL_KEYS = new Set(['class', 'variant', 'so_o', 'so_oi', 'so_id', 'so_appear', 'so_stagger', 'so_eager', 'so_pages', '__so', '__so_at', 'children']);
+const INTERNAL_KEYS = new Set(['class', 'variant', 'so_o', 'so_oi', 'so_id', 'so_appear', 'so_appear_from', 'so_appear_delay', 'so_stagger', 'so_eager', 'so_pages', '__so', '__so_at', 'children']);
 
 /**
  * The key a managed component's property is passed under (instance attribute and `$props()` key). Names the
@@ -2085,7 +2087,7 @@ interface EmitCtx {
    * A design written as a code component of its own (generateStandaloneComponent): its root shows the entrance its one
    * placement chose (`appear`, or the design's own while that is unset), written in, since code takes none.
    */
-  standalone?: { appear?: AppearPreset | 'none' };
+  standalone?: PlacedEntrance;
   /** The definition's UI state, by name, with the `$state` local each one lives in (definitions only). */
   states?: Map<string, UiStateLocal>;
   /** The tab lists, disclosures and choice buttons the design's state makes (see stateWidgets). */
@@ -2995,9 +2997,29 @@ function siteAppearOf(ctx: EmitCtx, nodeId: string): AppearPreset | undefined {
 }
 
 /**
+ * The entrance a placement chose for its design's root, as a design converted to code writes it in (EmitCtx.standalone):
+ * its preset, the way its lift travels and its wait, each unset where the placement follows the design.
+ */
+export type PlacedEntrance = { appear?: AppearPreset | 'none'; from?: AppearFrom; delay?: AppearDelay };
+
+/** A node's own lift direction and wait (`appearFrom`, `appearDelay`), each only while it is one the editor knows. */
+function ownModifiers(node: GraphNode): { from?: AppearFrom; delay?: AppearDelay } {
+  const from = (node.kind === 'element' || node.kind === 'instance') && isAppearFrom(node.appearFrom) ? node.appearFrom : undefined;
+  const delay = (node.kind === 'element' || node.kind === 'instance' || node.kind === 'text' || node.kind === 'image') && isAppearDelay(node.appearDelay) ? node.appearDelay : undefined;
+  return { from, delay };
+}
+
+/** The data attributes a chosen preset's lift direction and wait add: only a lift travels, and no wait says nothing. */
+function modifierAttrs(preset: string | undefined, from: AppearFrom | undefined, delay: AppearDelay | undefined): string {
+  if (!preset) return '';
+  return `${preset === 'lift' && from === 'above' ? ' data-appear-from="above"' : ''}${delay ? ` data-appear-delay="${delay}"` : ''}`;
+}
+
+/**
  * The entrance as data attributes (see generator/appear.ts): the container's own preset (or, for a page's own
  * top-level section that chooses none, the site's), and, for an item of a staggered list, the item it belongs to. A
- * definition's root takes what its placement gives it first; `none` there turns the design's own entrance off.
+ * definition's root takes what its placement gives it first; `none` there turns the design's own entrance off. Its
+ * lift direction and wait follow the same way, each on its own.
  */
 function appearAttrs(ctx: EmitCtx, node: GraphNode): string {
   // A site no visitor can meet an entrance on (a design's only placement turned it off, nothing places it) shows none.
@@ -3006,7 +3028,7 @@ function appearAttrs(ctx: EmitCtx, node: GraphNode): string {
     // An image settles in by its own choice, at a design's root too, where its placements follow it (entranceCapable):
     // SoImage frames it, so the picture eases to its size inside a box that stays where it is.
     if (!isImageAppearPreset(node.appear)) return '';
-    const out = ` data-appear=${js(node.appear)}`;
+    const out = ` data-appear=${js(node.appear)}${modifierAttrs(node.appear, undefined, ownModifiers(node).delay)}`;
     if (isDefRoot(ctx, node)) return ctx.standalone ? out : `${out} data-appear-stagger={so_stagger}`;
     return ctx.staggered?.has(node.id) ? `${out} data-appear-stagger={${ctx.items[ctx.items.length - 1]}.id}` : out;
   }
@@ -3014,15 +3036,20 @@ function appearAttrs(ctx: EmitCtx, node: GraphNode): string {
   // rich text that is one heading (a link in it) fades in whole.
   const words = node.kind === 'text' && revealsWords(node) && (node.rich || tagChoices(ctx, node).tags.every(isHeadingTag));
   const own = node.kind === 'element' && isAppearPreset(node.appear) ? node.appear : words ? (node.kind === 'text' && node.rich ? 'fade' : 'words') : undefined;
+  const mods = ownModifiers(node);
   let out = '';
   if (isDefRoot(ctx, node) && ctx.standalone) {
     const chosen = ctx.standalone.appear === 'none' ? undefined : isAppearPreset(ctx.standalone.appear) ? ctx.standalone.appear : own;
-    if (chosen) out = ` data-appear=${js(chosen)}`;
+    if (chosen) out = ` data-appear=${js(chosen)}${modifierAttrs(chosen, ctx.standalone.from ?? mods.from, ctx.standalone.delay ?? mods.delay)}`;
   } else if (isDefRoot(ctx, node)) {
     out = ` data-appear={so_appear === 'none' ? undefined : so_appear${own ? ` ?? ${js(own)}` : ''}} data-appear-stagger={so_stagger}`;
+    // Its placement's lift direction and wait, else its own: the observer reads them only beside an entrance, and only
+    // a lift travels (a root heading has no direction of its own, but its placement's lift has one).
+    out += ` data-appear-from={so_appear_from${mods.from ? ` ?? ${js(mods.from)}` : ''}}`;
+    out += ` data-appear-delay={so_appear_delay${mods.delay !== undefined ? ` ?? ${js(mods.delay)}` : ''}}`;
   } else {
     const shown = own ?? siteAppearOf(ctx, node.id);
-    if (shown) out = ` data-appear=${js(shown)}`;
+    if (shown) out = ` data-appear=${js(shown)}${modifierAttrs(shown, mods.from, mods.delay)}`;
   }
   if (own && ctx.staggered?.has(node.id)) out += ` data-appear-stagger=${staggerKey(ctx)}`;
   return out;
@@ -4203,11 +4230,25 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
   else if (node.anchor) attrs.push(`so_id=${attrJs(node.anchor)}`);
   // So does its entrance, and its place in a staggered list, when the site has entrances.
   const ownAppear = node.appear === 'none' || isAppearPreset(node.appear) ? node.appear : undefined;
+  const mods = ownModifiers(node);
   const takesAppear = def.kind === 'managed' || !!design;
+  // Its lift direction and wait, as the props the design (or code placing them) takes: a written-in choice, or at a
+  // design's root what its own placement gives first.
+  const modifierProps = (from: boolean, delay: boolean, chosen?: { from?: AppearFrom; delay?: AppearDelay }) => {
+    const pass = (prop: string, own: unknown) => {
+      if (chosen) {
+        if (own !== undefined) attrs.push(`${prop}=${attrJs(own)}`);
+      } else if (isDefRoot(ctx, node)) attrs.push(own !== undefined ? `${prop}={${prop} ?? ${js(own)}}` : `${prop}={${prop}}`);
+      else if (own !== undefined) attrs.push(`${prop}=${attrJs(own)}`);
+    };
+    if (from) pass('so_appear_from', chosen ? chosen.from : mods.from);
+    if (delay) pass('so_appear_delay', chosen ? chosen.delay : mods.delay);
+  };
   if (takesAppear && isDefRoot(ctx, node) && ctx.standalone) {
     // Written in: the code copy passes its one placement's choice (or its root's own) straight to the design inside.
     const chosen = ctx.standalone.appear ?? ownAppear;
     if (chosen) attrs.push(`so_appear=${attrJs(chosen)}`);
+    modifierProps(true, true, { from: ctx.standalone.from ?? mods.from, delay: ctx.standalone.delay ?? mods.delay });
   } else if (takesAppear && (ctx.standalone || appearPlumbing(ctx.state))) {
     // A code copy writes in what every placement inside it chose, whatever the site uses today.
     const own = ownAppear;
@@ -4218,22 +4259,28 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
       if (placed) attrs.push(`so_appear=${attrJs(placed)}`);
       if (ctx.staggered?.has(node.id)) attrs.push(`so_stagger=${staggerKey(ctx)}`);
     }
+    const takes = entranceModifiers(ctx.state, def);
+    modifierProps(takes.from, takes.delay);
   } else if (code && (ctx.standalone || appearPlumbing(ctx.state)) && entranceCapable(ctx.state, def)) {
     // Code that places data-appear={so_appear} takes a preset only: it has no entrance of its own for `none` to turn
     // off, so `none` (the placement's, or a design's placement's for the code at its root) passes nothing. Its place
     // in a staggered list goes only to code that places that too (data-appear-stagger={so_stagger}).
     const own = isAppearPreset(node.appear) ? node.appear : undefined;
     const staggers = SO_STAGGER_ATTR.test(def.source ?? '');
+    const takes = entranceModifiers(ctx.state, def);
     if (isDefRoot(ctx, node) && ctx.standalone) {
       const chosen = ctx.standalone.appear ?? node.appear;
       if (isAppearPreset(chosen)) attrs.push(`so_appear=${attrJs(chosen)}`);
+      modifierProps(takes.from, takes.delay, { from: ctx.standalone.from ?? mods.from, delay: ctx.standalone.delay ?? mods.delay });
     } else if (isDefRoot(ctx, node)) {
       attrs.push(`so_appear={so_appear === 'none' ? undefined : so_appear${own ? ` ?? ${js(own)}` : ''}}`);
       if (staggers) attrs.push('so_stagger={so_stagger}');
+      modifierProps(takes.from, takes.delay);
     } else {
       const placed = own ?? siteAppearOf(ctx, node.id);
       if (placed) attrs.push(`so_appear=${attrJs(placed)}`);
       if (staggers && ctx.staggered?.has(node.id)) attrs.push(`so_stagger=${staggerKey(ctx)}`);
+      modifierProps(takes.from, takes.delay);
     }
   }
   // A design with a computed list somewhere inside gets the page's rows: worked out here for a page (or, in the
@@ -4849,7 +4896,7 @@ function managedComponent(state: ProjectState, def: ComponentDefinition, opts: G
   propDecls.push(`\t\tso_o = undefined,`);
   if (Object.keys(def.parts).some((pid) => repeatedPartList(def, pid))) propDecls.push(`\t\tso_oi = undefined,`);
   propDecls.push(`\t\tso_id = undefined,`);
-  if (appearPlumbing(state) && !standalone) propDecls.push(`\t\tso_appear = undefined,`, `\t\tso_stagger = undefined,`);
+  if (appearPlumbing(state) && !standalone) propDecls.push(`\t\tso_appear = undefined,`, `\t\tso_appear_from = undefined,`, `\t\tso_appear_delay = undefined,`, `\t\tso_stagger = undefined,`);
   // A converted copy is generated before its source exists, so its markup decides, not the source.
   if (treeTakesEager(state, def, new Map(), new Set())) propDecls.push(`\t\tso_eager = false,`);
   // A converted copy is generated before its source exists, so its tree decides, as for `so_eager`.
@@ -4889,8 +4936,8 @@ function managedComponent(state: ProjectState, def: ComponentDefinition, opts: G
  * to code, so the result keeps its appearance without the original definition's stylesheet. `appear` is the entrance
  * the placement being converted chose for the root (see EmitCtx.standalone), since a code component takes none.
  */
-export function generateStandaloneComponent(state: ProjectState, def: ComponentDefinition, appear?: AppearPreset | 'none'): string {
-  const body = generateManagedComponent(state, def, { instrument: false }, { appear });
+export function generateStandaloneComponent(state: ProjectState, def: ComponentDefinition, entrance: PlacedEntrance = {}): string {
+  const body = generateManagedComponent(state, def, { instrument: false }, entrance);
   // A category filter's hiding and print rules, and the decorative dividers' layout, come along, as the site's own
   // stylesheet has them only for designs.
   const css = [emitRules(definitionRules(state, def, true)), repeatFilters(def).length ? filterCss(true) : '', drawsBand(def.tree) ? bandCss(true) : '', saysWhenEmpty(def.tree) ? listEmptyCss(true) : ''].filter(Boolean).join('\n');

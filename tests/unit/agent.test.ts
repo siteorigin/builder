@@ -31,6 +31,7 @@ import { ICONS } from '@shared/icons';
 import { diagnosticKey, validateState, type Diagnostic } from '@engine/validate';
 import { isSampleFinding } from '@engine/sample-content';
 import { copyProjectSource } from '../../src/main/export';
+import { defFile, generateProject } from '@generator/index';
 import { missingPages, pageCreatesIn, savedPage, type WantedPage } from '@agent/completeness';
 import { turnState } from '@shared/turns';
 import { undoableId } from '../../src/renderer/src/lib/result';
@@ -10991,5 +10992,86 @@ describe('a copied component attached to a message (#3476)', () => {
     const ctx: ChatContext = { pageId: env.session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
     expect((await env.orch.send('Put this under the hero', { ...ctx, copiedComponent: { definitionId: 5 } as never })).ok).toBe(false);
     expect((await env.orch.send('Put this under the hero', { ...ctx, copiedComponent: 'def_card' as never })).ok).toBe(false);
+  });
+});
+
+describe('the AI sequencing a hero’s entrances (#3509)', () => {
+  const lastResult = (req: { items: unknown[] }) => JSON.parse((req.items.at(-1) as { content: string }).content);
+  /** A hero whose heading reveals its words, then its text fades in a step later, then its button comes down from above two steps later. */
+  const HERO_ARGS = {
+    name: 'Sequenced hero',
+    description: 'A heading, a line of text and a button that come in one after another.',
+    category: 'hero',
+    properties: [
+      { type: 'string', name: 'heading', label: 'Heading', default: 'Homes built around the way you live' },
+      { type: 'string', name: 'lead', label: 'Text', default: 'A calm studio for homes and workplaces.' },
+      { type: 'string', name: 'buttonLabel', label: 'Button text', default: 'Get in touch' },
+      { type: 'link', name: 'buttonLink', label: 'Button link', default: '' }
+    ],
+    nodes: [
+      { kind: 'element', id: 'root', tag: 'section', children: ['heading', 'copy', 'actions'] },
+      { kind: 'text', id: 'heading', tag: 'h1', text: { $prop: 'heading' }, appear: 'words' },
+      { kind: 'element', id: 'copy', children: ['lead'], appear: 'fade', appearDelay: 1 },
+      { kind: 'text', id: 'lead', tag: 'p', text: { $prop: 'lead' } },
+      { kind: 'element', id: 'actions', children: ['button'], appear: 'lift', appearFrom: 'above', appearDelay: 2 },
+      { kind: 'link', id: 'button', link: { $prop: 'buttonLink' }, label: { $prop: 'buttonLabel' }, appearance: 'primary' }
+    ]
+  };
+
+  it('builds a hero whose parts come in one after another, places it, and reads the sequence back', async () => {
+    let offered = '';
+    let built: Record<string, unknown> = {};
+    let placed = '';
+    let read: Record<string, unknown> = {};
+    const env = await setup([
+      (req) => {
+        offered = JSON.stringify(req.tools.find((t) => t.name === 'upsert_managed_component')!.parameters);
+        return [call('h1', 'upsert_managed_component', { ...HERO_ARGS, placeOnPage: { pageId: env.session.state.site.homePageId } })];
+      },
+      (req) => {
+        built = lastResult(req);
+        placed = (built.placed as { nodeId?: string } | undefined)?.nodeId ?? '';
+        return [call('h2', 'read_component', { definitionId: built.definitionId, structure: true })];
+      },
+      (req) => {
+        read = lastResult(req);
+        return finish('The hero’s heading comes in first, then its text, then its button from above.');
+      }
+    ]);
+    const { result } = await env.run('Build a hero whose heading, text and button come in one after another, the button dropping in from above');
+    expect(result?.status).toBe('completed');
+    // The full model is offered both.
+    expect(offered).toContain('"appearFrom"');
+    expect(offered).toContain('"appearDelay"');
+    expect(built).toMatchObject({ ok: true });
+    const s = env.session.state;
+    const def = s.components[built.definitionId as string];
+    expect(def.tree!.nodes.heading).toMatchObject({ appear: 'words' });
+    expect(def.tree!.nodes.copy).toMatchObject({ appear: 'fade', appearDelay: 1 });
+    expect(def.tree!.nodes.actions).toMatchObject({ appear: 'lift', appearFrom: 'above', appearDelay: 2 });
+    expect(placed || Object.values(s.pages[s.site.homePageId].nodes).some((n) => n.kind === 'instance' && n.definitionId === def.id)).toBeTruthy();
+    // Read back as written.
+    expect(JSON.stringify(read)).toMatch(/"appearFrom":"above"/);
+    expect(JSON.stringify(read)).toMatch(/"appearDelay":2/);
+    // And the site brings each part in after its own wait.
+    const file = generateProject(s).get(defFile(def))!;
+    expect(file).toMatch(/data-appear="fade" data-appear-delay="1"/);
+    expect(file).toMatch(/data-appear="lift" data-appear-from="above" data-appear-delay="2"/);
+  });
+
+  it('refuses a delay out of range by its path, and applies nothing', async () => {
+    let reply: Record<string, unknown> = {};
+    const env = await setup([
+      () => [call('h1', 'upsert_managed_component', { ...HERO_ARGS, nodes: HERO_ARGS.nodes.map((n) => (n.id === 'copy' ? { ...n, appearDelay: 5 } : n)) })],
+      (req) => {
+        reply = lastResult(req);
+        return finish('That delay is too long.');
+      }
+    ]);
+    const before = Object.keys(env.session.state.components).length;
+    await env.run('Build a hero whose text waits a long time');
+    expect(reply).toMatchObject({ ok: false });
+    expect(JSON.stringify(reply)).toMatch(/nodes\[2\]\.appearDelay/);
+    expect(Object.keys(env.session.state.components)).toHaveLength(before);
   });
 });

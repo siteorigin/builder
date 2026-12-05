@@ -306,6 +306,10 @@
   .insp-link-more > summary > .chev { padding: 0; margin-top: 5px; }
   .insp-link-more-state { flex: 1 1 auto; min-width: 0; text-align: right; color: var(--text-3); }
   .insp-link-more .link-rels { padding: 4px 0 0 14px; }
+  /* An entrance's advanced options: the house fold under the Entrance field, saying what is set beside its name. */
+  .insp-entrance-more > .disclosure-trigger { display: flex; width: calc(100% + 4px); }
+  .insp-entrance-more > .disclosure-trigger > span:first-of-type { flex: none; white-space: nowrap; }
+  .insp-entrance-more > :not(summary) + :not(summary) { margin-top: 8px; }
   /* The summary already names the group on screen; the legend stays for the fieldset's name. */
   .insp-link-more .link-rels legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   /* What a link to another site tells search engines: a quiet list of ticks, each row a 24px target, the app's checkbox. */

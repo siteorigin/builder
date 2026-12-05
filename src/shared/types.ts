@@ -290,6 +290,22 @@ export const isImageAppearPreset = (v: unknown): v is ImageAppearPreset => typeo
 export type TextAppear = 'words';
 export const TEXT_APPEAR_PRESETS: TextAppear[] = ['words'];
 export const isTextAppearPreset = (v: unknown): v is TextAppear => typeof v === 'string' && (TEXT_APPEAR_PRESETS as string[]).includes(v);
+/**
+ * Which way a lift travels as it enters (`appearFrom`): up from below, the default, or down from above, for content
+ * that sits low on the screen. Only a lift travels; the other entrances ignore it. Absent: what the design chooses for
+ * its root (a placement's), else from below.
+ */
+export type AppearFrom = 'below' | 'above';
+export const APPEAR_FROMS: AppearFrom[] = ['below', 'above'];
+export const isAppearFrom = (v: unknown): v is AppearFrom => typeof v === 'string' && (APPEAR_FROMS as string[]).includes(v);
+/**
+ * How many short steps an entrance waits before it starts (`appearDelay`), so a design can bring its parts in one after
+ * another (a hero's heading, then its text, then its button). It adds to a staggered item's own step, the total
+ * capped. Absent: what the design chooses for its root (a placement's), else none.
+ */
+export type AppearDelay = 0 | 1 | 2 | 3;
+export const APPEAR_DELAYS: AppearDelay[] = [0, 1, 2, 3];
+export const isAppearDelay = (v: unknown): v is AppearDelay => typeof v === 'number' && (APPEAR_DELAYS as number[]).includes(v);
 /** Any entrance, on a section or container (`AppearPreset`) or on a heading (`TextAppear`). */
 export type EntranceEffect = AppearPreset | TextAppear;
 export const HEADING_TAGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const;
@@ -668,6 +684,10 @@ export interface ElementNode extends NodeBase {
    * design's root, a placement's own choice comes first.
    */
   appear?: AppearPreset | 'none';
+  /** Which way its lift travels (see `AppearFrom`). Kept while it has no lift, which simply ignores it. */
+  appearFrom?: AppearFrom;
+  /** How many steps its entrance waits (see `AppearDelay`). Kept while it has no entrance, which simply ignores it. */
+  appearDelay?: AppearDelay;
   /**
    * Makes a list (a literal `ul` with no link or action of its own) a carousel track: it scrolls sideways and snaps
    * to each item, and the runtime helper adds Previous and Next buttons and a count of the slides showing once the
@@ -698,6 +718,8 @@ export interface TextNode extends NodeBase {
   rich?: boolean;
   /** A plain-text heading's entrance (see `TextAppear`). Absent: it is simply there. */
   appear?: TextAppear;
+  /** How many steps its entrance waits (see `AppearDelay`); on a design's root, a placement's own choice comes first. */
+  appearDelay?: AppearDelay;
   /**
    * Plain text only: the date (YYYY-MM-DD) the text states. The text then renders inside a `<time>` element with
    * this as its machine-readable `datetime`, while it is set.
@@ -711,6 +733,8 @@ export interface ImageNode extends NodeBase {
   fallbackAlt?: Bindable<string>;
   /** How the image enters when it first scrolls into view. Absent: it is simply there. */
   appear?: ImageAppearPreset;
+  /** How many steps its entrance waits (see `AppearDelay`). */
+  appearDelay?: AppearDelay;
 }
 export type ButtonAppearance = 'primary' | 'secondary' | 'text' | 'light' | 'link' | 'plain';
 export interface LinkNode extends NodeBase {
@@ -860,6 +884,13 @@ export interface InstanceNode extends NodeBase {
    * `data-appear={so_appear}` (see entranceCapable), which has no entrance of its own for `none` to turn off.
    */
   appear?: AppearPreset | 'none';
+  /**
+   * Which way the root's lift travels, and how many steps its entrance waits (see `AppearFrom`, `AppearDelay`). Absent:
+   * the design's own choice for its root. Managed components, and code that places them as
+   * `data-appear-from={so_appear_from}` and `data-appear-delay={so_appear_delay}` (see entranceModifiers).
+   */
+  appearFrom?: AppearFrom;
+  appearDelay?: AppearDelay;
   /**
    * For a contact form: the name and description it is declared to AI agents by while the site has WebMCP on
    * (src/shared/webmcp.ts), as the author typed them. Either left out takes the default.

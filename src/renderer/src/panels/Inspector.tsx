@@ -2068,7 +2068,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
           </Field>
         )}
         {/* One left from before the component changed shows, so it can be cleared. */}
-        {(entrance || node.appear !== undefined) && <EntranceField state={state} owner={owner} node={node} />}
+        {(entrance || node.appear !== undefined || node.appearFrom !== undefined || node.appearDelay !== undefined) && <EntranceField state={state} owner={owner} node={node} />}
         {webMcpOn(state.site) && isWebMcpForm(def) && <FormToolFields state={state} owner={owner} node={node} def={def} />}
         {dev && (
           <p className="mono faint insp-note" style={{ userSelect: 'text' }}>
@@ -2872,7 +2872,7 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
   const kind = elementKind(node);
   const iconId = useId();
   // A plain-text heading can reveal its words; one left with it after it stopped being a heading can still clear it.
-  const headingEntrance = node.kind === 'text' && (wordsCapable(owner.kind === 'component' ? state.components[owner.id] : undefined, node) || node.appear !== undefined);
+  const headingEntrance = node.kind === 'text' && (wordsCapable(owner.kind === 'component' ? state.components[owner.id] : undefined, node) || node.appear !== undefined || node.appearDelay !== undefined);
   // A button with no link is left out of the site: say so under its link, and offer to remove it.
   const unlinked = node.kind === 'link' && unlinkedAt(state, owner, node.id).some((b) => !b.defNodeId);
   // A button with an anchor may be where another link goes: removing it would take that target away.
@@ -3029,7 +3029,7 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
           <DraftInput value={node.anchor ?? ''} placeholder="e.g. services" onCommit={(v) => content('anchor', v)} />
         </Field>
         {(node.kind === 'element' || headingEntrance) && <EntranceField state={state} owner={owner} node={node as ElementNode | TextNode} />}
-        {node.kind === 'image' && <ImageEntranceField owner={owner} node={node} />}
+        {node.kind === 'image' && <ImageEntranceField state={state} owner={owner} node={node} />}
       </Section>
     </>
   );
@@ -3844,7 +3844,7 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
           <FormToolFields state={state} owner={owner} node={node} def={placedDef} />
         </Section>
       )}
-      {(node.kind === 'element' || node.kind === 'repeat' || node.kind === 'image' || (node.kind === 'text' && (wordsCapable(def, node) || node.appear !== undefined)) || (node.kind === 'instance' && (entranceCapable(state, placedDef) || node.appear !== undefined))) && (
+      {(node.kind === 'element' || node.kind === 'repeat' || node.kind === 'image' || (node.kind === 'text' && (wordsCapable(def, node) || node.appear !== undefined || node.appearDelay !== undefined)) || (node.kind === 'instance' && (entranceCapable(state, placedDef) || node.appear !== undefined || node.appearFrom !== undefined || node.appearDelay !== undefined))) && (
         <Section
           title="Entrance"
           id="def-entrance"
@@ -3855,7 +3855,7 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
           {node.kind === 'repeat' ? (
             <StaggerSwitch owner={owner} node={node} />
           ) : node.kind === 'image' ? (
-            <ImageEntranceField owner={owner} node={node} />
+            <ImageEntranceField state={state} owner={owner} node={node} />
           ) : (
             <EntranceField state={state} owner={owner} node={node} />
           )}
