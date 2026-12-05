@@ -1539,7 +1539,7 @@ function findParallaxNodes(state: ProjectState): ReadonlySet<string> {
  * How a node's picture is framed for parallax, when some style gives it parallax: an image always, and a box (an
  * element) unless it is a carousel's track, whose children are its slides. Undefined for every other node.
  */
-function parallaxFrame(state: ProjectState, def: ComponentDefinition | undefined, node: GraphNode | undefined): ParallaxFrame | undefined {
+function parallaxFrame(state: ProjectState, def: ComponentDefinition | null | undefined, node: GraphNode | undefined): ParallaxFrame | undefined {
   if (!node || (node.kind !== 'image' && node.kind !== 'element')) return undefined;
   if (!parallaxNodes(state).has(`${def?.id ?? ''}/${node.id}`)) return undefined;
   return node.kind === 'image' ? 'image' : isCarouselTrack(node) ? undefined : 'box';
