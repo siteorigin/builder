@@ -342,6 +342,10 @@ describe('requests and answers', () => {
     const col = (await c.getCollection({ handle: 'earthen-glow-vessels', first: 2, sortKey: 'PRICE' }))!;
     expect(sent[1].body.variables).toEqual({ handle: 'earthen-glow-vessels', first: 2, sortKey: 'PRICE' });
     expect(col.handle).toBe('earthen-glow-vessels');
+    // The collection's own page asks for its description's HTML, which its template shows (#3555); its lists never do.
+    expect(sent[1].body.query).toMatch(/collection\(handle: \$handle, id: \$id\) \{\s*\.\.\.CollectionSummaryFields\s*descriptionHtml\s*seo\b/);
+    expect(sent[0].body.query).not.toContain('descriptionHtml');
+    expect(col.descriptionHtml).toBe(`<p>${col.description}</p>`);
     expect(col.products.nodes).toHaveLength(2);
     expect(col.products.pageInfo.hasNextPage).toBe(true);
     expect(col.products.filters.map((f) => [f.label, f.type, f.values.map((v) => v.label)])).toEqual([

@@ -18,7 +18,6 @@ import { publishedState } from '@generator/index';
 import { api, getState, useStore } from '../store';
 import { hostingStageText, cancelHostingRun, forgetHostingOutcome, heldGone, hostingRunBusy, keepOutcome, keptOutcome, keptRefusal, nextReport, releaseHeldGone, settleHeldGone, publishModeOf, releaseDialogRun, startHostingRun, targetChanges, targetPublishable, type GoneTarget, type HostingRunView, type PublishOutcome, type ShownOutcome } from '../lib/hosting-run';
 import { openEditorDestination } from '../lib/open-destination';
-import { openSiteSettings, siteSectionShown, siteSettingsGroups, SITE_TYPE_CONTROL } from '../lib/site-settings';
 import { Segmented } from '../components/ui';
 import { Disclosure } from '../components/Disclosure';
 import { HostAllowMore } from '../components/HostSignIn';
@@ -870,6 +869,9 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   // Static site: unavailable while an endpoint of the site's own needs a server. Full site: only at a host that takes one,
   // the host shown below (a target already chosen at another still says for itself whether it can be published to).
   const staticBlocked = choice.staticRoutes.length > 0;
+  // Why Static site is unavailable is said when the author tries to choose it, not as a standing line.
+  const [staticTried, setStaticTried] = useState(false);
+  useEffect(() => setStaticTried(false), [mode]);
   // Full site is unavailable only when no destination takes one: choosing it moves the hosts shown to one that does.
   // A Git repository takes either: the host builds it.
   const fullOff = !gitChosen && HOSTING_PROVIDERS.every((p) => !!fullSiteUnavailable(p, connection(p), connections ? '' : problem)) ? fullSiteUnavailable(shown, shownConnection, connections ? '' : problem) : null;
@@ -1035,19 +1037,13 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   // nobody has to open the list to learn it.
   // The web server needs nothing connected, so it always counts as connected: it doesn't make a first run a later one.
   const firstRun = !binding && !connections?.some((c) => c.connected && c.provider !== 'web-server') && !gitConnected;
-  // What the way it publishes now means, the way SiteOrigin Builder picks marked on it when it is that one.
-  const modeAbout = (
-    <>
-      {DEPLOY_TARGET_DETAILS[mode === 'full' ? 'node' : 'static']}
-      {picked === mode && <span className="publish-mode-pick"> Recommended for this site.</span>}
-    </>
-  );
+  // What the way it publishes now means; the way SiteOrigin Builder picks is tagged on its own segment.
+  const modeAbout = DEPLOY_TARGET_DETAILS[mode === 'full' ? 'node' : 'static'];
+  const recommendedTag = (m: HostingPublishMode) => (picked === m ? <span className="publish-mode-tag">Recommended</span> : null);
   // Only a developer can add server code, so only a developer has a choice to make (#2798). Outside Developer mode the
   // way it publishes is picked from what the site contains and Deployment follows it: a static site says nothing, and
   // one with a server (or a change of the pick, or one Deployment can't follow yet) says so in one line.
   const modeChoice = choice.developer;
-  // Deployment, where this setting is kept, when Site settings shows it (Developer mode, or a site that runs on a server).
-  const deploymentReachable = useStore((s) => siteSettingsGroups(s).includes('deployment') && siteSectionShown('site-deployment', s));
   const shownMode = choice.pending ?? mode;
   const modeShown = modeChoice || shownMode === 'full' || picked === 'full' || !!flippedText || staticBlocked;
   return (
@@ -1496,18 +1492,21 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               <fieldset className="publish-mode-control" role="presentation" disabled={choice.disabled || locked || working || hosting.held}>
                 <Segmented<HostingPublishMode>
                   radio
+                  onRefused={(m) => m === 'static' && staticBlocked && setStaticTried(true)}
                   labelledBy={`${targetId}-mode`}
                   describedBy={`${targetId}-mode-hint`}
                   value={mode}
                   onChange={(m) => {
+                    // Pressing Static site is the moment to say why it is unavailable, once endpoints are known to block it.
+                    setStaticTried(m === 'static');
                     if (choice.disabled || choice.saving || locked || working || hosting.held || (m === 'static' ? staticBlocked : fullOff)) return;
                     // The host shown is the one the author is looking at: if this way of publishing moves it, that is said.
                     if (!chosen && !gitChosen) setChosen(shown);
                     choice.onChange(m);
                   }}
                   options={[
-                    { value: 'static', label: PUBLISH_MODE_LABELS.static, disabled: staticBlocked, ...(staticBlocked ? { title: staticBlockedText(choice.staticRoutes) } : {}) },
-                    { value: 'full', label: PUBLISH_MODE_LABELS.full, disabled: !!fullOff, ...(fullOff ? { title: fullOff } : {}) }
+                    { value: 'static', label: <>{PUBLISH_MODE_LABELS.static}{recommendedTag('static')}</>, disabled: staticBlocked, ...(staticBlocked ? { title: staticBlockedText(choice.staticRoutes) } : {}) },
+                    { value: 'full', label: <>{PUBLISH_MODE_LABELS.full}{recommendedTag('full')}</>, disabled: !!fullOff, ...(fullOff ? { title: fullOff } : {}) }
                   ]}
                 />
               </fieldset>
@@ -1548,7 +1547,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
             )}
             {/* Said here too, where the choice was made: the destination above changed with it. */}
             {movedFrom && mode === 'full' && <span className="publish-mode-reason">{HOSTING_PROVIDER_LABELS[shown]} is shown above instead of {HOSTING_PROVIDER_LABELS[movedFrom]}.</span>}
-            {modeChoice && staticBlocked && (
+            {modeChoice && staticBlocked && (staticTried || mode === 'static') && (
               <span className="publish-mode-reason" id={`${targetId}-static`} data-testid="publish-static-blocked" tabIndex={-1}>
                 {staticBlockedText(choice.staticRoutes)} Choose Site with server, or add <code>export const prerender = true</code> to an endpoint that answers the same every time.
               </span>
@@ -1559,14 +1558,6 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               </span>
             )}
             {choice.reason && <span className="publish-mode-reason">{choice.reason}</span>}
-            {/* The same setting, under the same name, where it is kept: Site settings › Deployment (#2896). */}
-            {deploymentReachable && (
-              <span className="publish-mode-reason">
-                <button type="button" className="link-btn" data-testid="publish-open-deployment" disabled={locked || working || hosting.held} onClick={() => void openSiteSettings(null, { section: 'site-deployment', control: SITE_TYPE_CONTROL })}>
-                  Open Deployment settings
-                </button>
-              </span>
-            )}
           </div>
         </section>
       )}

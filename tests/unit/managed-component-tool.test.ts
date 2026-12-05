@@ -10,10 +10,12 @@ import { join } from 'node:path';
 import { compile } from 'svelte/compiler';
 import type { ElementNode, InstanceNode, ListItem, ListProp, ObjectProp, ProjectState, RepeatNode } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
+import { catalogueComponent } from '@catalogue/index';
 import { validateState } from '@engine/validate';
 import { drafts } from '@engine/draft';
 import { defFile, generateComponentsCss, generateManagedComponent, nestedOverrideClass } from '@generator/index';
 import { renderedContent } from '@generator/checks';
+import { tableOccurrences } from '@generator/table-content';
 import { executeTool, FOCUSED_WINDOW_TOKENS, toolsForRun, type ToolHost } from '@agent/tools';
 import { newMacroMemory } from '@agent/macros';
 import { managedComponentSchema, MANAGED_COMPONENT_ARGS, MANAGED_COMPONENT_FOCUSED_DESCRIPTION } from '@agent/managed-component';
@@ -824,6 +826,38 @@ describe('upsert_managed_component: building in one call (#359)', () => {
 });
 
 describe('component blueprints (#359)', () => {
+  it('retrieve the table blueprint for a table, a comparison, a schedule, hours, specs or a price list, and keep plan cards for pricing alone (#3456)', () => {
+    const state = createStarterState('blank', 'Test', false);
+    const ids = (request: string) => retrieveBlueprints(state, request).map((b) => b.id);
+    // Asked for outright, the table comes first even beside a card keyword ("features").
+    expect(ids('a comparison table like the Features section')).toEqual(['table', 'card-grid']);
+    expect(ids('Compare our plans')[0]).toBe('table');
+    for (const request of ['A table of our fees', 'Our weekly class schedule', 'Opening hours', 'Product specs', 'A price list for the salon', 'Price-list'])
+      expect(ids(request)[0], request).toBe('table');
+    expect(ids('A component for opening hours')).toEqual(['table']);
+    expect(ids('A pricing section with our plans')).toEqual(['card-grid']);
+    // "list" alone is a card word, not half of "price list", nor is a "price" and a "list" apart or in two clauses.
+    for (const request of ['A list of prices and plans', 'A price and feature list', 'A list of price options', 'Price. List the plans as cards', 'Three columns of cards'])
+      expect(ids(request), request).toEqual(['card-grid']);
+    expect(retrieveBlueprints(state, 'A comparison table like the Features section', 1).map((b) => b.id)).toEqual(['table']);
+  });
+
+  it('offer the table blueprint only where the theme has a Table block that takes its table (#3456)', () => {
+    const state = createStarterState('blank', 'Test', false);
+    expect(retrieveBlueprints(state, 'A comparison table').map((b) => b.id)).toContain('table');
+    const table = COMPONENT_BLUEPRINTS.find((b) => b.id === 'table')!;
+    const block = table.args.nodes!.find((n) => n.kind === 'instance')!;
+    // An installed copy without the bound property is the one the engine would place: the blueprint is left out.
+    const themed = catalogueComponent(state.site.themeId, 'block.table')!;
+    const { table: _t, ...rest } = themed.properties;
+    const old = { ...state, components: { ...state.components, [themed.id]: { ...themed, properties: rest } } };
+    expect(retrieveBlueprints(old, 'A comparison table').map((b) => b.id)).not.toContain('table');
+    // So is one whose "table" is not a table: the binding would be refused.
+    const text = { ...state, components: { ...state.components, [themed.id]: { ...themed, properties: { ...themed.properties, table: { type: 'string', label: 'Table', default: '' } } } } } as ProjectState;
+    expect(retrieveBlueprints(text, 'A comparison table').map((b) => b.id)).not.toContain('table');
+    expect(block).toMatchObject({ kind: 'instance', componentId: 'block.table', props: [{ name: 'table', value: { $prop: 'comparison' } }, { name: 'rowHeaders', value: true }] });
+  });
+
   it('each builds a component that renders, from its arguments as they are', async () => {
     for (const blueprint of COMPONENT_BLUEPRINTS) {
       const { s, call, home } = await session('business');
@@ -837,9 +871,12 @@ describe('component blueprints (#359)', () => {
       expect(Object.values(def.tree!.nodes).some((n) => n.styles && Object.keys(n.styles).some((k) => k !== 'base'))).toBe(true);
       expect(errors(s.state)).toEqual([]);
       // Followed as it is, a blueprint leaves nothing to warn about, on its design or its placement: nothing the
-      // reusability check would send the model back for, and no button hidden for want of a link.
+      // reusability check would send the model back for, and no button hidden for want of a link. Rows marked as a
+      // sample default are the one thing an author is meant to be told about: they are placeholders to replace.
       const mine = (d: { owner?: { kind: string; id: string }; nodeId?: string }) => (d.owner?.kind === 'component' && d.owner.id === def.id) || d.nodeId === out.content.placed.nodeId;
-      expect(validateState(s.state).filter((d) => d.severity === 'warning' && mine(d)).map((d) => d.message), blueprint.id).toEqual([]);
+      const warned = validateState(s.state).filter((d) => d.severity === 'warning' && mine(d));
+      expect(warned.filter((d) => d.code !== 'SAMPLE_DEFAULT').map((d) => d.message), blueprint.id).toEqual([]);
+      expect(warned.filter((d) => d.code === 'SAMPLE_DEFAULT'), blueprint.id).toHaveLength(blueprint.id === 'table' ? 1 : 0);
       compiles(s.state, out.content.definitionId);
     }
   });
@@ -862,10 +899,95 @@ describe('component blueprints (#359)', () => {
     expect(retrieveBlueprints(state, 'Create a component with team member cards').map((b) => b.id)).toEqual(['card-grid']);
     expect(retrieveBlueprints(state, 'A newsletter signup banner component').map((b) => b.id)).toEqual(['callout']);
     expect(retrieveBlueprints(state, 'Cards in a grid, and a banner').map((b) => b.id)).toEqual(['card-grid', 'callout']);
-    expect(retrieveBlueprints(state, 'A component for opening hours').map((b) => b.id)).toEqual(['card-grid']);
+    expect(retrieveBlueprints(state, 'A section with a quote').map((b) => b.id)).toEqual(['card-grid']);
     expect(blueprintSection(COMPONENT_BLUEPRINTS[0])).toEqual({ for: COMPONENT_BLUEPRINTS[0].description, upsert_managed_component: COMPONENT_BLUEPRINTS[0].args });
   });
 
+});
+
+describe('a table shown by the theme\'s Table block (#3456)', () => {
+  const blueprint = () => structuredClone(COMPONENT_BLUEPRINTS.find((b) => b.id === 'table')!.args) as Record<string, any>;
+  const TABLE = 'foundation.block.table';
+
+  it('fits the schema a full and a small model are held to, the block placed by componentId', () => {
+    for (const focused of [false, true]) {
+      const strict = toStrictSchema(managedComponentSchema(focused));
+      expect(accepts(strict, JSON.parse(JSON.stringify({ ...blueprint(), placeOnPage: { pageId: '/' } }))), String(focused)).toBe(true);
+      const marked = (mark: unknown) => {
+        const args = blueprint();
+        args.properties[2].sampleDefault = mark;
+        return args;
+      };
+      expect(accepts(strict, marked(false)), String(focused)).toBe(true);
+      expect(accepts(strict, marked('true')), String(focused)).toBe(false);
+    }
+  });
+
+  it('installs and binds the block in a fresh project in one step, its rows shown as page content by row and column ID', async () => {
+    const { s, host, call, home } = await session();
+    expect(s.state.components[TABLE]).toBeUndefined();
+    const before = s.historyInfo().entries.length;
+    const out = await call({ ...blueprint(), placeOnPage: { pageId: home } });
+    expect(out.ok, JSON.stringify(out.content)).toBe(true);
+    expect(out.content.repairHint).toBeUndefined();
+    expect(s.historyInfo().entries.length).toBe(before + 1);
+    const def = s.state.components[out.content.definitionId];
+    expect(def.properties.comparison).toMatchObject({ type: 'table', sampleDefault: true });
+    expect(def.tree!.nodes.table).toMatchObject({ kind: 'instance', definitionId: TABLE, props: { table: { $prop: 'comparison' } } });
+    expect(s.state.components[TABLE]).toBeDefined();
+    expect(s.state.themeLock.components[TABLE]).toBeDefined();
+    expect(errors(s.state)).toEqual([]);
+    compiles(s.state, def.id);
+    const nodeId = out.content.placed.nodeId as string;
+    const [shown] = tableOccurrences(s.state).filter((o) => o.nodeId === nodeId);
+    expect(shown).toMatchObject({ owner: { kind: 'page', id: home }, prop: 'comparison' });
+    expect(shown.value.columns.map((c) => c.label)).toEqual(['Feature', 'Basic', 'Plus']);
+    expect(shown.value.rows.map((r) => shown.value.columns.map((c) => r.cells[c.id]?.[0]?.text))).toEqual([
+      ['Projects', '3', 'Unlimited'],
+      ['Storage', '10 GB', '100 GB'],
+      ['Support', 'Email', 'Priority email and phone']
+    ]);
+    expect(def.tree!.nodes.table).toMatchObject({ props: { rowHeaders: true } });
+    expect(shown.rendersAt.map((r) => [r.at.instancePath, r.definitionId, r.prop])).toEqual([[[nodeId], TABLE, 'table']]);
+    // One cell of the placement, edited by its row and column ID, and nothing else.
+    const [row] = shown.value.rows;
+    const col = shown.value.columns[2].id;
+    const edited = await host.apply([{ type: 'instance.editTable', owner: { kind: 'page', id: home }, nodeId, prop: 'comparison', action: 'setCell', rowId: row.id, columnId: col, value: '5' }], s.revision, 'Edit a cell', 'edit');
+    expect(edited.ok, JSON.stringify(edited.error)).toBe(true);
+    const [after] = tableOccurrences(s.state).filter((o) => o.nodeId === nodeId);
+    const expected = structuredClone(shown.value);
+    expected.rows[0].cells[col] = [{ text: '5' }];
+    expect(after.value).toEqual(expected);
+    expect(s.state.components[def.id].properties.comparison).toEqual(def.properties.comparison);
+    // The build was one step: undone, the design, the block and its lock entry go together.
+    await s.undo();
+    expect(s.state.components[def.id]).toBeDefined();
+    await s.undo();
+    expect(s.state.components[def.id]).toBeUndefined();
+    expect(s.state.components[TABLE]).toBeUndefined();
+    expect(s.state.themeLock.components[TABLE]).toBeUndefined();
+  });
+
+  it('builds a table property nothing shows, with a hint to bind the block rather than a refusal, and drops the hint once it is bound', async () => {
+    const { s, call } = await session();
+    const args = blueprint();
+    const unbound = { ...args, nodes: args.nodes.filter((n: { id: string }) => n.id !== 'table').map((n: { id: string; children?: string[] }) => (n.id === 'inner' ? { ...n, children: ['heading', 'intro'] } : n)) };
+    const made = await call(unbound);
+    expect(made.ok, JSON.stringify(made.content)).toBe(true);
+    expect(made.content.repairHint).toMatch(/"comparison"/);
+    expect(made.content.repairHint).toMatch(/componentId "block\.table"/);
+    expect(s.state.components[made.content.definitionId].properties.comparison).toBeDefined();
+    const bound = await call({ ...args, definitionId: made.content.definitionId });
+    expect(bound.ok, JSON.stringify(bound.content)).toBe(true);
+    expect(bound.content.repairHint).toBeUndefined();
+    // With a second table beside it, only the one nothing shows is named.
+    const second = { type: 'table', name: 'extras', label: 'Extras', default: { columns: ['Extra', 'Price'], rows: [['Setup', '$50']] } };
+    const two = await call({ ...args, definitionId: made.content.definitionId, properties: [...args.properties, second] });
+    expect(two.ok, JSON.stringify(two.content)).toBe(true);
+    expect(two.content.repairHint).toMatch(/"extras"/);
+    expect(two.content.repairHint).not.toMatch(/"comparison"/);
+    expect(two.content.repairHint).toContain('{"name": "table", "value": {"$prop": name}}');
+  });
 });
 
 describe('UI state in one call (#377)', () => {
@@ -1318,14 +1440,15 @@ describe('upsert_managed_component: placing and styling a theme block the projec
     expect(accepts(strict, JSON.parse(JSON.stringify(band({ componentId: undefined, definitionId: BLOCK }))))).toBe(true);
   });
 
-  it("keeps theme blocks and part styles out of a focused model's schema, which places only the site's components", () => {
+  it("keeps part styles out of a focused model's schema, which places a theme block by componentId styled as a whole (#3456)", () => {
     const focused = toStrictSchema(managedComponentSchema(true));
-    const whole = band({ componentId: undefined, definitionId: BLOCK, styles: [{ property: 'marginBlockStart', value: tok('space.md') }] });
-    expect(accepts(focused, JSON.parse(JSON.stringify(whole)))).toBe(true);
+    const whole = (ref: Record<string, unknown>) => band({ ...ref, styles: [{ property: 'marginBlockStart', value: tok('space.md') }] });
+    expect(accepts(focused, JSON.parse(JSON.stringify(whole({ componentId: undefined, definitionId: BLOCK }))))).toBe(true);
+    expect(accepts(focused, JSON.parse(JSON.stringify(whole({}))))).toBe(true);
     expect(accepts(focused, JSON.parse(JSON.stringify(band())))).toBe(false);
     const partStyled = band({ componentId: undefined, definitionId: BLOCK, styles: [{ part: 'value', property: 'color', value: tok('color.text') }] });
     expect(accepts(focused, JSON.parse(JSON.stringify(partStyled)))).toBe(false);
-    expect(JSON.stringify(managedComponentSchema(true))).not.toContain('componentId (search_components)');
-    expect(MANAGED_COMPONENT_FOCUSED_DESCRIPTION).not.toContain('componentId');
+    expect(MANAGED_COMPONENT_FOCUSED_DESCRIPTION).not.toContain('a style row may name one of its parts');
+    expect(MANAGED_COMPONENT_FOCUSED_DESCRIPTION).toContain('componentId "block.table"');
   });
 });

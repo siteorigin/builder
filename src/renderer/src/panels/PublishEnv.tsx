@@ -23,6 +23,7 @@ import { api, confirmDialog, useStore, withdrawConfirm } from '../store';
 import { siteSectionShown } from '../lib/site-settings';
 import type { HostingState } from './PublishPanel';
 import { Tooltip } from '../components/Tooltip';
+import { Disclosure } from '../components/Disclosure';
 import { HostAllowMore } from '../components/HostSignIn';
 
 /** Where a variable is set, as the dialog says it. */
@@ -724,15 +725,27 @@ export function PublishEnvSection({ env, disabled }: { env: HostingEnvState; dis
     );
   }
   const setup = env.setup;
+  const read = setup ? setup.names : variables;
+  const said = env.changed.length > 0 || env.removed.length > 0;
+  // The site's code reads none: nothing to set, so nothing to explain, on any host (#3515).
+  if (!env.problem && read && !read.length && !said) return null;
   return (
     <section className="publish-env" aria-labelledby={titleId} data-testid="publish-env" data-setup={setup?.at}>
       <h4 id={titleId}>Variables on {host}</h4>
       {setup ? (
         setup.names.length > 0 && <SetupIntro at={setup.at} />
       ) : (
-        <p className="publish-env-intro">
-          The site’s code reads these. Values stay hidden once entered: SiteOrigin Builder only says where each one is set{env.provider === 'web-server' ? ', and restarts the app after each change so the live site uses it' : ''}. A value in .env on this computer goes to {host} only when you send it. A public one’s value is sent to every visitor’s browser.
-        </p>
+        // Not beside a problem: rows kept from an earlier read may be out of date.
+        !env.problem && !!variables?.length && (
+          <>
+            <p className="publish-env-intro">The site’s code reads these. Values stay hidden once entered.</p>
+            <Disclosure className="publish-env-how" summary="How variables work" testId="publish-env-how">
+              <p className="publish-env-intro">
+                SiteOrigin Builder only says where each one is set{env.provider === 'web-server' ? ', and restarts the app after each change so the live site uses it' : ''}. A value in .env on this computer goes to {host} only when you send it. A public one’s value is sent to every visitor’s browser.
+              </p>
+            </Disclosure>
+          </>
+        )
       )}
       {env.problem ? (
         <>
@@ -745,9 +758,7 @@ export function PublishEnvSection({ env, disabled }: { env: HostingEnvState; dis
           {env.need && env.provider && <HostAllowMore key={env.problem} provider={env.provider} need={env.need} disabled={disabled} onAllowed={() => env.refresh()} />}
         </>
       ) : setup ? (
-        !setup.names.length ? (
-          <p className="publish-env-intro">The site’s code reads no variables.</p>
-        ) : (
+        setup.names.length > 0 && (
           <ul className="publish-env-list">
             {setup.names.map((name) => (
               <li key={name} className="publish-env-row" data-testid="publish-env-row" data-name={name}>
@@ -761,14 +772,14 @@ export function PublishEnvSection({ env, disabled }: { env: HostingEnvState; dis
         )
       ) : !variables ? (
         <p className="publish-env-intro">Checking {host}…</p>
-      ) : !variables.length ? (
-        <p className="publish-env-intro">The site’s code reads no variables.</p>
       ) : (
-        <ul className="publish-env-list">
-          {variables.map((v) => (
-            <EnvRow key={v.name} variable={v} env={env} disabled={disabled} />
-          ))}
-        </ul>
+        variables.length > 0 && (
+          <ul className="publish-env-list">
+            {variables.map((v) => (
+              <EnvRow key={v.name} variable={v} env={env} disabled={disabled} />
+            ))}
+          </ul>
+        )
       )}
       {(env.changed.length > 0 || env.removed.length > 0) && (
         <p className="publish-env-changed" role="status" data-testid="publish-env-changed">

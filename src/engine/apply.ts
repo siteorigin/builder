@@ -50,7 +50,7 @@ import { STYLE_PROP_MAP, canonicalStyleValue, containerStyleError, hasStylePropR
 import { normalizeFileAddress, normalizeRoute, slugify, suggestRoute, validateRoute } from '@shared/routes';
 import { newPageAt, pageParents, pageRows, parentFirstOrder, planRouteMove, routeFolder, routeWithin, sectionEnd as sectionEndOf, type RouteMove } from '@shared/page-tree';
 import { CACHE_SECONDS } from '@shared/storefront/cache';
-import { customTemplate, defaultTemplate, hasStorefront, setTemplate } from './storefront-templates';
+import { customTemplate, customizedDefault, hasStorefront, setTemplate } from './storefront-templates';
 import { VISITOR_TEXT_KEYS, isVisitorTextKey, ownVisitorText, ownVisitorTextFor, visitorTextLanguage } from '@shared/visitor-text';
 import { settleTranslationReview } from './translation-review';
 import { LANGUAGE_CODE_ERROR, collectionClashMessage, collectionLanguage, collectionTranslationClashes, isLanguageCode, languageKey, linkedGroup, pageLanguage, siteLanguage, siteLanguageProblem, translationClash, translationClashMessage, translationGroup, translationMembers } from '@shared/languages';
@@ -4799,7 +4799,7 @@ function storefrontCustomize(state: ProjectState, op: Op<'storefront.customize'>
   if (!hasStorefront(state.site)) fail('The site is not connected to a Shopify store, so it has no storefront templates.');
   const own = customTemplate(state, op.kind);
   if (own) return { definitionId: own.id, rootNodeId: own.tree!.rootIds[0] };
-  const def = defaultTemplate(op.kind);
+  const def = customizedDefault(state, op.kind);
   do def.id = projectDefId(def.name);
   while (Object.hasOwn(state.components, def.id));
   state.components[def.id] = def;

@@ -26,6 +26,7 @@ import { applyOperations, assetUsages } from '@engine/apply';
 import { developerModeReason } from '@engine/developer-mode';
 import { drafts } from '@engine/draft';
 import { COMPONENT_BLUEPRINTS } from '@agent/examples';
+import { tableOccurrences } from '@generator/table-content';
 import { styleToCss, validateStyleValue } from '@shared/styles';
 import { ICONS } from '@shared/icons';
 import { diagnosticKey, validateState, type Diagnostic } from '@engine/validate';
@@ -3221,8 +3222,8 @@ describe('page scope (#513)', () => {
     ['a large model', undefined],
     ['a small model', { toolCalling: 'constrained-json' as const }],
     // Under the focused tools' window (FOCUSED_WINDOW_TOKENS), with room for the theme catalogue's property signatures and the site
-    // and page settings the focused macro tools carry (#1950), request_tools' menu of what the request may ask for (#2342), and
-    // the brand tool's site motion fields (#3499).
+    // and page settings the focused macro tools carry (#1950), request_tools' menu of what the request may ask for (#2342),
+    // the brand tool's site motion fields (#3499), and the heroes' Heading entrance in their signatures (#3503).
     ['a native model with a small window', { contextWindowTokens: 28_000 }],
     ['a small model asked for Svelte by name', { toolCalling: 'constrained-json' as const }, 'Write a custom Svelte countdown']
   ])('lets %s write the code component a page run asked to widen for (#1143)', async (_, capabilities, asks = 'Create a countdown as a custom code component') => {
@@ -5841,6 +5842,84 @@ describe('building a new component from Create component (#172)', () => {
     expect(env.session.state.components[made.definitionId]).toBeUndefined();
     expect(env.session.state.pages[home].rootIds).not.toContain(made.placed.nodeId);
   });
+
+  // A table, asked for from Create component, at the window sizes that get the full and the focused tool (#3456).
+  /** The latest <editor_context> a request carries, as the model reads it. */
+  const editorContext = (req: CanonicalModelRequest): Record<string, any> => {
+    const text = [...req.items].reverse().map((i) => (i as { text?: unknown }).text).find((c): c is string => typeof c === 'string' && c.includes('<editor_context>'))!;
+    return JSON.parse(/<editor_context>\s*([\s\S]*?)\s*<\/editor_context>/.exec(text)![1]);
+  };
+  for (const [label, capabilities, focused] of [
+    ['a model with a large window', { contextWindowTokens: 200_000, maxOutputTokens: 4096 }, false],
+    ['a native model with a small window', { contextWindowTokens: 32_000, contextWindowKnown: true, maxOutputTokens: 4096 }, true],
+    ['a small constrained model', { toolCalling: 'constrained-json' as const, contextWindowTokens: 32_768, contextWindowKnown: true, maxOutputTokens: 4096 }, true]
+  ] as const) {
+    it(`builds a comparison table on the theme's Table block from its blueprint, installed and bound, then edits one cell by ID, for ${label} (#3456)`, async () => {
+      const TABLE = 'foundation.block.table';
+      let blueprints: Array<{ upsert_managed_component: Record<string, any> }> = [];
+      let offered = '';
+      let made: { definitionId?: string; placed?: { nodeId: string }; repairHint?: string } = {};
+      let edit: { rowId?: string; columnId?: string } = {};
+      let edited: Record<string, unknown> = {};
+      const env = await setup(
+        [
+          (req) => {
+            blueprints = editorContext(req).componentBlueprints;
+            const tool = req.tools.find((t) => t.name === 'upsert_managed_component')!;
+            offered = JSON.stringify(tool);
+            // The worked call shown first, sent as it is.
+            return [call('m1', 'upsert_managed_component', { ...blueprints[0].upsert_managed_component, placeOnPage: { pageId: '/' } })];
+          },
+          (req) => {
+            made = lastTool(req);
+            return finish('Made Comparison table and put it on the home page.');
+          },
+          (req) => {
+            expect(req.tools.map((t) => t.name)).toContain('edit_selected_table');
+            // The IDs of the cell asked for, found by the names the model was shown.
+            const shown = editorContext(req).selection.node.props.comparison as { columns: Array<{ id: string; label: string }>; rows: Array<{ id: string; cells: Record<string, Array<{ text: string }>> }> };
+            const feature = shown.columns.find((c) => c.label === 'Feature')!.id;
+            edit = { rowId: shown.rows.find((r) => r.cells[feature]?.[0]?.text === 'Storage')!.id, columnId: shown.columns.find((c) => c.label === 'Plus')!.id };
+            return [call('t1', 'edit_selected_table', { prop: 'comparison', action: 'setCell', ...edit, value: '1 TB' })];
+          },
+          (req) => {
+            edited = lastTool(req);
+            return finish('Changed the Plus storage to 1 TB.');
+          }
+        ],
+        { codeEnabled: false, capabilities }
+      );
+      expect(env.session.state.components[TABLE]).toBeUndefined();
+      const home = env.session.state.site.homePageId;
+      const { result } = await env.run('Create a comparison table like the Features section and put it on the home page.', task);
+      expect(result?.status).toBe('completed');
+      // The table blueprint is shown first, ahead of the card grid "Features" also matches.
+      expect(blueprints.map((b) => b.upsert_managed_component.name)).toEqual(['Comparison table', 'Feature cards']);
+      // The tool this window is offered takes a theme block by componentId; only the full one names its parts.
+      expect(offered).toContain('componentId');
+      expect(offered).toContain('block.table');
+      expect(offered.includes('a style row may name one of its parts')).toBe(!focused);
+      // Built as it is: the block installed with it and bound to the design's table property, with nothing to repair.
+      expect(made.repairHint).toBeUndefined();
+      const def = env.session.state.components[made.definitionId!];
+      expect(def.tree!.nodes.table).toMatchObject({ kind: 'instance', definitionId: TABLE, props: { table: { $prop: 'comparison' } } });
+      expect(env.session.state.components[TABLE]).toBeDefined();
+      const nodeId = made.placed!.nodeId;
+      const [before] = tableOccurrences(env.session.state).filter((o) => o.nodeId === nodeId);
+      expect(before.rendersAt.map((r) => [r.definitionId, r.prop])).toEqual([[TABLE, 'table']]);
+
+      // A follow-up with the placement selected changes that one cell, by the row and column IDs it was shown.
+      await env.run('Make Plus storage 1 TB', { pageId: home, selection: { owner: { kind: 'page', id: home }, instancePath: [], nodeId }, selectionLabel: 'Comparison table' });
+      expect(edited).not.toHaveProperty('error');
+      const [after] = tableOccurrences(env.session.state).filter((o) => o.nodeId === nodeId);
+      const expected = structuredClone(before.value);
+      expected.rows.find((r) => r.id === edit.rowId)!.cells[edit.columnId!] = [{ text: '1 TB' }];
+      expect(after.value).toEqual(expected);
+      expect(after.value).not.toEqual(before.value);
+      expect(env.session.state.components[def.id].properties.comparison).toEqual(def.properties.comparison);
+    });
+  }
+
 });
 
 describe('values the assistant commonly gets wrong', () => {

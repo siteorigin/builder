@@ -3232,6 +3232,36 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await publishButton().getAttribute('aria-disabled')).toBe(null);
   });
 
+  it('sets each Setup Node.js App hint right under its own value, well apart from the next row (#3515)', async () => {
+    const server = { protocol: 'ftps', host: 'ftp.example.com', port: 21, username: 'books', folder: 'apps/books', publicUrl: 'https://books.example', auth: 'password', trustedFingerprint: null };
+    const app = { id: 'hb_5a5a5a5a5a5a5a5a5a5a5a5a', provider: 'web-server', connectionId: 'hc_5a5a5a5a5a5a5a5a5a5a5a5a', accountId: 'ftps://books@ftp.example.com:21', kind: 'app', siteId: 'apps/books', siteName: 'books.example', mode: 'full', receipt: null, replaces: null, server, app: { root: 'apps/books', startupFile: 'app.cjs', minNode: '22.17.0', manualSetup: { confirmed: true }, nodeUnavailable: null } };
+    const state = blank();
+    state.site.deployTarget = 'node';
+    await open({ state, setup: `window.__binding = ${JSON.stringify(app)}; window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } };` });
+    const values = page.getByTestId('publish-target').getByTestId('web-server-app-values');
+    await values.locator('summary').click();
+    await expect.poll(() => values.getAttribute('open')).toBe('');
+    type Measured = { top: number; copyBottom: number | null; valueH: number; textH: number; valueBottom: number; hint: { top: number; bottom: number } | null };
+    const rows = await page.evaluate<Measured[]>(`[...document.querySelectorAll('[data-testid="publish-target"] [data-testid="web-server-app-field"]')].map((el) => {
+      const box = (sel) => el.querySelector(sel)?.getBoundingClientRect() ?? null;
+      const value = box('.web-server-app-value');
+      const text = box('.web-server-app-value > code, .web-server-app-value > .faint');
+      const hint = box('.web-server-app-hint');
+      return { top: Math.min(box('dt').top, value.top), copyBottom: box('.copy-text')?.bottom ?? null, valueH: value.height, textH: text.height, valueBottom: value.bottom, hint: hint && { top: hint.top, bottom: hint.bottom } };
+    })`);
+    expect(rows.length).toBe(6);
+    for (const [i, row] of rows.entries()) {
+      // The Copy button adds no height to the value's line, and stays clear of its hint.
+      expect(row.valueH).toBeLessThanOrEqual(row.textH + 1);
+      if (row.copyBottom !== null && row.hint) expect(row.copyBottom).toBeLessThanOrEqual(row.hint.top);
+      if (!row.hint || i === rows.length - 1) continue;
+      const own = row.hint.top - row.valueBottom;
+      const next = rows[i + 1].top - row.hint.bottom;
+      expect(own).toBeLessThanOrEqual(3);
+      expect(next).toBeGreaterThanOrEqual(own + 10);
+    }
+  });
+
   it('publishes nothing on trusting a changed identity of a server whose Node.js app the author set up: the step is asked for again (#3343)', async () => {
     const was = 'SHA256:' + 'k'.repeat(43);
     const next = 'SHA256:' + 'n'.repeat(43);
@@ -4050,24 +4080,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await page.locator('.export-card:not(.secondary)').innerText()).toContain('Node.js server, ready to run');
   });
 
-  it('names Site type as Deployment names it, and leads to Deployment in Site settings (#2896)', async () => {
+  it('names Site type as Deployment names it, with no link out of the dialog (#2896, #3517)', async () => {
     await open({ state: full(), setup: "window.__binding = { ...window.__binding, mode: 'full' };" });
     expect(await page.getByTestId('publish-mode').innerText()).toContain('Site type');
-    const go = page.getByTestId('publish-open-deployment');
-    expect(await go.innerText()).toBe('Open Deployment settings');
-    await go.click();
-    await expect.poll(() => page.evaluate('window.__modal')).toBeNull();
-    expect(await page.evaluate('window.__site')).toEqual(['site', 'deployment']);
-    // A site that runs on a server has its Deployment without Developer mode, and the link with it.
-    await page.context().close();
-    await open({ developer: false, setup: "window.__hook = 'src/hooks.server.ts';" });
-    await page.getByTestId('publish-open-deployment').click();
-    expect(await page.evaluate('window.__site')).toEqual(['site', 'deployment']);
-    // Outside Developer mode a static site has no Deployment section to lead to.
-    await page.context().close();
-    await open({ developer: false });
-    await page.getByTestId('publish-lock-in').waitFor();
     expect(await page.getByTestId('publish-open-deployment').count()).toBe(0);
+    expect(await page.getByTestId('publish-mode').locator('button.link-btn, a').count()).toBe(0);
   });
 
   describe('a static website’s public variables on this computer (#3041)', () => {
@@ -4493,6 +4510,25 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await page.getByRole('dialog', { name: /on your web server|couldn’t say/ }).count()).toBe(0);
     });
 
+    it('leaves the section off the card where the site’s code reads no variables, whether the app’s are read or set in cPanel (#3515)', async () => {
+      await open({ state: full(), setup: `${APP} window.__env = [];` });
+      await expect.poll(() => page.evaluate("window.__calls.filter((c) => c[0] === 'env').length")).toBeGreaterThan(0);
+      await page.waitForTimeout(200);
+      expect(await section().count()).toBe(0);
+      await page.context().close();
+      await open({ state: full(), setup: `${APP} window.__envAnswer = { ok: true, setup: 'cpanel', names: [] };` });
+      await expect.poll(() => page.evaluate("window.__calls.filter((c) => c[0] === 'env').length")).toBeGreaterThan(0);
+      await page.waitForTimeout(200);
+      expect(await section().count()).toBe(0);
+      expect(await page.getByText('The site’s code reads no variables.').count()).toBe(0);
+      await page.context().close();
+      // The same on any host: a Netlify site whose code reads none.
+      await open({ state: full(), setup: "window.__binding = { ...window.__binding, mode: 'full' }; window.__env = [];" });
+      await expect.poll(() => page.evaluate("window.__calls.filter((c) => c[0] === 'env').length")).toBeGreaterThan(0);
+      await page.waitForTimeout(200);
+      expect(await section().count()).toBe(0);
+    });
+
     it('says to publish first where the app isn’t set up for the site yet, and offers each one to set once it is', async () => {
       await open({ state: full(), setup: `${APP} window.__envAnswer = { ok: true, setup: 'publish-first', names: ['API_KEY'] };` });
       await expect.poll(() => section().getAttribute('data-setup')).toBe('publish-first');
@@ -4527,7 +4563,15 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     it('sets and removes one on the app, saying the app is restarted, and what to do when it couldn’t be', async () => {
       await open({ state: full(), setup: `${APP} window.__env = [{ name: 'API_KEY', host: true, local: false }, { name: 'MAIL_KEY', host: false, local: false }];` });
       await expect.poll(() => row('API_KEY').getAttribute('data-place')).toBe('host');
-      expect(await section().locator('.publish-env-intro').first().innerText()).toContain('restarts the app after each change so the live site uses it');
+      // Only what to know before setting one is said; the rest waits under How variables work (#3515).
+      expect(await section().locator('.publish-env-intro').first().innerText()).toBe('The site’s code reads these. Values stay hidden once entered.');
+      const how = section().getByTestId('publish-env-how');
+      expect(await how.getAttribute('open')).toBe(null);
+      await how.locator('summary').click();
+      expect(await how.locator('summary').innerText()).toBe('How variables work');
+      expect(await how.innerText()).toContain('restarts the app after each change so the live site uses it');
+      expect(await how.innerText()).toContain('A value in .env on this computer goes to your web server only when you send it.');
+      expect(await how.innerText()).toContain('A public one’s value is sent to every visitor’s browser.');
       expect(await row('API_KEY').textContent()).toContain('Set on your web server');
       await row('API_KEY').getByRole('button', { name: 'Remove API_KEY from your web server' }).click();
       const question = page.getByRole('dialog', { name: 'Remove API_KEY from your web server?' });
@@ -4625,9 +4669,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   it('makes Static site unavailable while an endpoint needs a server, naming it (#2525)', async () => {
     await open({ developer: true, state: full(), setup: "window.__routes = ['/api/hello']; window.__binding = { ...window.__binding, mode: 'full' };" });
     await expect.poll(() => radio('Static site').getAttribute('aria-disabled')).toBe('true');
+    // The reason is not a standing line: it is said when Static site is pressed (#3517).
+    expect(await page.getByTestId('publish-static-blocked').count()).toBe(0);
+    await radio('Static site').click({ force: true });
     const why = page.getByTestId('publish-static-blocked');
     expect(await why.innerText()).toContain('Static site isn’t available: the API endpoint /api/hello isn’t set to prerender, so it needs a server.');
-    await radio('Static site').click({ force: true });
     expect(await page.evaluate('window.__applied.length')).toBe(0);
     // The full site still publishes.
     await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
@@ -4833,6 +4879,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => picked().innerText()).toBe('Your site has its own server hook, src/hooks.server.ts, so Site with server is recommended for it.');
       expect(await radio('Static site').getAttribute('aria-checked')).toBe('true');
       expect(await radio('Site with server').getAttribute('aria-checked')).toBe('false');
+      expect(await radio('Site with server').innerText()).toContain('Recommended');
       // The chosen one is explained under the compact row (#2866), unmarked: the line above recommends the other.
       expect(await page.getByTestId('publish-mode-about').innerText()).toBe('Pages built ahead of time, which any host can serve. Right for business sites, blogs and portfolios.');
       expect(await mode.innerText()).not.toContain('The same setting as Deployment');
@@ -4845,7 +4892,10 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => radio('Site with server').getAttribute('aria-checked')).toBe('true');
       await expect.poll(() => picked().innerText()).toBe('Your site has its own server hook, src/hooks.server.ts, so it publishes with a server.');
       // The picked one, chosen, is marked.
-      expect(await page.getByTestId('publish-mode-about').innerText()).toBe('Also runs your site’s own code on each visit, for the API endpoints and server hooks it has. Recommended for this site.');
+      expect(await page.getByTestId('publish-mode-about').innerText()).toBe('Also runs your site’s own code on each visit, for the API endpoints and server hooks it has.');
+      // The picked one is tagged on its segment, not in the line.
+      expect(await radio('Site with server').innerText()).toContain('Recommended');
+      expect(await radio('Static site').innerText()).not.toContain('Recommended');
       // A developer may still choose Static site for it: kept as chosen.
       await radio('Static site').click();
       await expect.poll(() => page.evaluate('window.__applied.length')).toBe(2);

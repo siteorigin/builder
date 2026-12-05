@@ -574,6 +574,15 @@ export const RICHTEXT_SVELTE = `<script>
 		{/each}
 	</div>
 {/if}
+
+<style>
+	/* A wide table or a long line of code scrolls in its own box, wherever the text is, and never widens the page. */
+	:global(.so-rich__table),
+	:global(.so-rich__code) {
+		max-inline-size: 100%;
+		overflow-x: auto;
+	}
+</style>
 `;
 
 export function iconSvelte(): string {
