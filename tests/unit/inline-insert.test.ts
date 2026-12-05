@@ -516,7 +516,7 @@ describe('what each Add button offers', () => {
     const [inside] = addPoints(p.state, p.owner, ref(p.owner, p.empty));
     const at = resolvePoint(p.state, inside)!;
     const offered = offeredAt(p.state, at, 'element').filter((it) => it.kind === 'block');
-    expect(offered).toHaveLength(16);
+    expect(offered).toHaveLength(17);
     for (const it of offered) {
       const { state } = applyOperations(p.state, insertOps(at, it.spec, 'element', 'n_block'));
       expect((home(state).nodes[p.empty] as ElementNode).children).toEqual(['n_block']);
