@@ -420,6 +420,11 @@ describe('pasting a theme’s component into another project (#3480)', () => {
     expect(Object.keys(s.state.components)).toHaveLength(before);
     expect(themeUpdates(s.state).available).toEqual([{ id: PRICING, name: 'Pricing' }]);
     expect(s.state.pages[home(s).id].nodes[r.nodeId!]).toMatchObject({ kind: 'instance', definitionId: PRICING });
+    // The theme update reaches the pasted placement too: it is the theme's Pricing, brought up to date.
+    ok(await s.apply({ operations: [{ type: 'theme.refresh' }] }, { label: 'Update' }));
+    expect(s.state.components[PRICING]).toEqual(findTheme('foundation')!.components.find((d) => d.id === PRICING));
+    expect(s.state.themeLock.components[PRICING]).toMatchObject({ version: held.copy.theme!.version });
+    expect(s.state.pages[home(s).id].nodes[r.nodeId!]).toMatchObject({ kind: 'instance', definitionId: PRICING });
   });
 
   it('refuses where the project doesn’t use the theme, or has changed its version outside the theme', async () => {
@@ -434,6 +439,13 @@ describe('pasting a theme’s component into another project (#3480)', () => {
     expect(await c.pasteComponent(held, atEnd(s), c.openingKey!, at)).toEqual({ ok: false, message: 'Nothing was pasted. Pricing comes with the Foundation theme, which this project doesn’t use.' });
     expect(s.revision).toBe(at);
     expect(Object.values(s.state.components).some((d) => d.componentId === 'pricing.plans')).toBe(false);
+    // Another theme's site that already places Foundation's Pricing uses that theme for it: the one there is placed.
+    const mixed = await projectFrom('Mixed', 'foundation-alt', (state) => void installComponent(state, 'pricing.plans', 'foundation'));
+    expect((await c.trustAndOpen(mixed)).ok).toBe(true);
+    s = c.session!;
+    const placed = await c.pasteComponent(held, atEnd(s), c.openingKey!, s.revision);
+    expect(placed).toMatchObject({ ok: true, definitionId: PRICING });
+    expect(placed.notes).toBeUndefined();
     // The theme's Pricing here was changed outside the theme: it is no longer the original, and isn't placed as one.
     const changed = await projectFrom('Changed', undefined, (state) => {
       installComponent(state, 'pricing.plans');

@@ -98,7 +98,7 @@ describe('a component as the app’s clipboard holds it', () => {
     const changed = structuredClone(state);
     const gallery = Object.values(changed.components).find((d) => d.componentId === 'media.gallery')!;
     gallery.description = 'Edited by hand.';
-    expect(componentCopy(changed, '/sites/studio', gallery.id)).toMatchObject({ ok: true, copy: { theme: { componentId: 'media.gallery' }, stays: `Its design was changed outside the Foundation theme, so it is no longer the theme’s own ${gallery.name}.` } });
+    expect(componentCopy(changed, '/sites/studio', gallery.id)).toMatchObject({ ok: true, copy: { theme: { componentId: 'media.gallery', hash: definitionHash(gallery) }, stays: `Its design was changed outside the Foundation theme, so it is no longer the theme’s own ${gallery.name}.` } });
     // One the project has no record of installing is no theme original either.
     delete changed.themeLock.components[gallery.id];
     gallery.description = placed('media.gallery').description;

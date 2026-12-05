@@ -337,43 +337,66 @@ describe('Copy component', () => {
   });
 
   it('pastes a theme’s component into another project through the app, placed as that project’s version of it (#3480)', async () => {
-    const gallery = sectionOf('media.gallery');
-    const definitionId = nodeOf(homeId(), gallery).definitionId;
+    // The theme's Callout box, a block: placed into a section, as Insert places one.
+    const page = { kind: 'page' as const, id: homeId() };
+    const made = await bridge.project.apply(
+      {
+        operations: [
+          { type: 'node.insert', newNodeId: 'n_calloutsection', owner: page, parentId: null, componentId: 'layout.section' },
+          { type: 'node.insert', owner: page, parentId: 'n_calloutsection', slot: 'content', componentId: 'block.callout' },
+          { type: 'node.insert', newNodeId: 'n_targetsection', owner: contact(), parentId: null, index: 0, componentId: 'layout.section' }
+        ]
+      },
+      { label: 'Callout' }
+    );
+    expect(made.ok).toBe(true);
+    const definitionId = 'foundation.block.callout';
+    expect(session.state.components[definitionId]).toMatchObject({ owner: 'theme', name: 'Callout box' });
     expect(clipboard.copyComponent(definitionId)).toBe(true);
-    await vi.waitFor(() => expect(lastToast()?.text).toBe('Copied Gallery. Paste it on any page with ⌘V, in this project or another using the Foundation theme.'));
+    await vi.waitFor(() => expect(lastToast()?.text).toBe('Copied Callout box. Paste it on any page with ⌘V, in this project or another using the Foundation theme.'));
     const held = app.get() as ComponentCopy;
-    expect(held.theme).toMatchObject({ packId: 'foundation', componentId: 'media.gallery' });
-    // Another project using the theme, which hasn't placed Gallery yet: on offer, and planned for the theme's own.
+    expect(held.theme).toMatchObject({ packId: 'foundation', componentId: 'block.callout' });
+    // Another project using the theme, which hasn't placed the Callout box yet: on offer, and planned for the theme's
+    // own, a block, so it goes into the selected section rather than after it.
     clipboard.forgetCopy();
-    const another = (installed: boolean) =>
-      setState({ snapshot: { ...getState().snapshot!, state: { ...session.state, manifest: { ...session.state.manifest, projectId: 'another' }, components: Object.fromEntries(Object.entries(session.state.components).filter(([id]) => installed || id !== definitionId)) } } as ProjectSnapshot });
+    const another = (installed: boolean, themeId = session.state.site.themeId) =>
+      setState({ snapshot: { ...getState().snapshot!, state: { ...session.state, site: { ...session.state.site, themeId }, manifest: { ...session.state.manifest, projectId: 'another' }, components: Object.fromEntries(Object.entries(session.state.components).filter(([id]) => installed || id !== definitionId)) } } as ProjectSnapshot });
     actions.selectPage(contactId());
     another(false);
-    expect(items().paste).toMatchObject({ label: 'Paste Gallery', disabled: false });
+    expect(items().paste).toMatchObject({ label: 'Paste Callout box', disabled: false });
     const first = roots(contactId())[0];
+    expect(first).toBe('n_targetsection');
     setState({ selection: ref(contact(), first) });
     expect(clipboard.pasteCopy()).toBe(true);
     await vi.waitFor(() => expect(bridge.project.pasteComponent).toHaveBeenCalledTimes(1));
-    // Where Insert puts the theme's Gallery, a section: after the one selected, with no other place to choose from.
-    expect(vi.mocked(bridge.project.pasteComponent).mock.calls[0]).toEqual([held.id, { owner: contact(), parentId: null, index: 1 }, opening, expect.any(Number), undefined]);
-    await vi.waitFor(() => expect(nodeOf(contactId(), roots(contactId())[1]).definitionId).toBe(definitionId));
+    const [copyId, place, key, , again] = vi.mocked(bridge.project.pasteComponent).mock.calls[0];
+    expect([copyId, key, again]).toEqual([held.id, opening, undefined]);
+    expect(place).toMatchObject({ owner: contact(), parentId: first, slot: expect.any(String) });
+    await vi.waitFor(() => expect(placementsOf(definitionId, contactId())).toHaveLength(1));
+    const pasted = placementsOf(definitionId, contactId())[0].id;
     // Selected, with what main said; never a note that it took another name.
     another(true);
-    await vi.waitFor(() => expect(getState().selection).toEqual(ref(contact(), roots(contactId())[1])));
+    await vi.waitFor(() => expect(getState().selection).toEqual(ref(contact(), pasted)));
     expect(lastToast()).toMatchObject({ kind: 'info', text: 'A link was left out.' });
-    // A refusal (another theme, say) is said where it was pasted, and nothing lands.
-    bridge.project.pasteComponent.mockResolvedValueOnce({ ok: false, message: 'Nothing was pasted. Gallery comes with the Foundation theme, which this project doesn’t use.' } as never);
-    const count = roots(contactId()).length;
+    // A refusal from main is said where it was pasted, and nothing lands.
+    bridge.project.pasteComponent.mockResolvedValueOnce({ ok: false, message: 'Nothing was pasted. This project’s Callout box was changed outside the Foundation theme, so it is no longer the theme’s own Callout box.' } as never);
+    const count = placementsOf(definitionId, contactId()).length;
     expect(clipboard.pasteCopy()).toBe(true);
-    await vi.waitFor(() => expect(lastToast()).toMatchObject({ kind: 'error', text: 'Nothing was pasted. Gallery comes with the Foundation theme, which this project doesn’t use.' }));
-    expect(roots(contactId())).toHaveLength(count);
+    await vi.waitFor(() => expect(lastToast()).toMatchObject({ kind: 'error', text: expect.stringMatching(/changed outside the Foundation theme/) }));
+    expect(placementsOf(definitionId, contactId())).toHaveLength(count);
+    // A project using another theme, without the Callout box, is told so before any place is planned.
+    another(false, 'foundation-alt');
+    const calls = bridge.project.pasteComponent.mock.calls.length;
+    expect(clipboard.pasteCopy()).toBe(true);
+    await vi.waitFor(() => expect(lastToast()).toMatchObject({ kind: 'info', text: 'Nothing was pasted. Callout box comes with the Foundation theme, which this project doesn’t use.' }));
+    expect(bridge.project.pasteComponent).toHaveBeenCalledTimes(calls);
     // Taken up again when the editor loads, still on offer elsewhere.
     await loadEditor();
     setState({ toasts: [], selection: null, layerSet: null, slotTarget: null, pageId: contactId(), definitionMode: null, templateMode: null, mode: 'edit' });
     refresh(null);
     another(true);
     clipboard.restoreHeldCopy();
-    await vi.waitFor(() => expect(clipboard.copiedHere()).toMatchObject({ kind: 'component', label: 'Gallery', travels: true }));
+    await vi.waitFor(() => expect(clipboard.copiedHere()).toMatchObject({ kind: 'component', label: 'Callout box', travels: true }));
   });
 
   it('says why a copy the app no longer holds is not pasted into another project (#3475)', async () => {

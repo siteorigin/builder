@@ -19,7 +19,7 @@ import { api, applyOps, commitOps, getState, setState, shownAt, toast, undoActio
 import { currentOwner, focusInLayers, focusSelectedRow, groupName, insertionPoint, planLayers, type InsertAt, type LayersPlan } from './actions';
 import { markArrival } from './arrival';
 import { isRemoteShell } from './remote-session';
-import { originOf } from '@shared/component-lineage';
+import { originOf, themeCopyHere, themeCopyRefusal } from '@shared/component-lineage';
 import { insertAt, insertOps, insertRole, insertSelection, listPlace, placementOf, slotRefusal } from './insert-at';
 import { layerRef } from './layer-set';
 import type { InsertSpec } from './insert-search';
@@ -400,8 +400,10 @@ async function pasteElsewhere(copy: ComponentCopy, pressed: State, follow: boole
   let again: { definitionId: string; place: ReturnType<typeof placeOf> } | undefined;
   if (copy.theme) {
     // A theme's component (#3480) goes in as this project's own version of it, placed as Insert places that one: by its
-    // role here, beside a selected placement of it. Main says why when this project doesn't use the theme.
-    const spec = Object.hasOwn(snap.state.components, copy.definitionId) ? { definitionId: copy.definitionId } : { componentId: copy.theme.componentId };
+    // role here, beside a selected placement of it. A project using another theme is told so before any place is.
+    const refusal = themeCopyRefusal(snap.state, copy);
+    if (refusal) return void toast(refusal, 'info');
+    const spec = themeCopyHere(snap.state, copy) ? { definitionId: copy.definitionId } : { componentId: copy.theme.componentId };
     const planned = componentPastePlace(copy.definitionId, pressed, spec);
     if (planned.refusal) return void toast(`${copy.label} can’t go here. ${planned.refusal}`, 'error');
     at = planned.at;

@@ -62,3 +62,25 @@ export function originOf(def: Pick<ComponentDefinition, 'id' | 'owner' | 'proven
   const o = originFields(def, projectId);
   return o && `${o.importedFromProject ?? ''}/${o.importedFrom}`;
 }
+
+/** What a copy of a theme's component names (#3480; shared/api ThemeOrigin), as far as these checks read it. */
+type ThemeCopy = { definitionId: string; label: string; theme?: { packId: string; packName: string; componentId: string } };
+
+/**
+ * The theme component a copy names (#3480) as the project `state` has it: installed from that same theme, under the
+ * same ID (a theme's definition IDs carry the theme's), whichever theme the site itself uses.
+ */
+export function themeCopyHere(state: ProjectState, copy: ThemeCopy): ComponentDefinition | undefined {
+  const theme = copy.theme;
+  const def = theme && Object.hasOwn(state.components, copy.definitionId) ? state.components[copy.definitionId] : undefined;
+  return def && theme && def.componentId === theme.componentId && (def.provenance?.pack ?? state.site.themeId) === theme.packId ? def : undefined;
+}
+
+/**
+ * Why a theme component's copy can't be pasted in the project `state` (#3480): it uses another theme, and has none of
+ * this one's version of the component already. Null when it can, or the copy is not a theme's.
+ */
+export function themeCopyRefusal(state: ProjectState, copy: ThemeCopy): string | null {
+  if (!copy.theme || state.site.themeId === copy.theme.packId || themeCopyHere(state, copy)) return null;
+  return `Nothing was pasted. ${copy.label} comes with the ${copy.theme.packName} theme, which this project doesn’t use.`;
+}

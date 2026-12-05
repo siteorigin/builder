@@ -289,8 +289,8 @@ import { packFileInfo, readPackFile, readRegularFile } from './packs/files';
 import { sampleAssetId } from '@engine/theme-content';
 import { carryOver } from '@engine/redesign';
 import { codeBrought, collectionsRead, importedCode, missingFontNote, packagedDefinitions, planComponentPackage, reusedComponent, reusedDefinitions, updatableComponent, type ImportPlacement } from '@engine/component-package';
-import { lineageOf } from '@shared/component-lineage';
-import { catalogueRole, definitionRole } from '@engine/insert-role';
+import { lineageOf, themeCopyHere, themeCopyRefusal } from '@shared/component-lineage';
+import { definitionRole } from '@engine/insert-role';
 import { definitionHash } from '@shared/definition-hash';
 import { findSaved, hasSavedThumb, keepSavedThumb, listSaved, readSavedThumb, removeSaved, renameSaved, SaveCanceled, SaveStale, saveToLibrary, savedPackagePath } from './saved-components';
 import { buildComponentPackage, importRefusedUnsaved, packComponent, preparePackageImport, readComponentPackage, type PreparedImport } from './project/component-package';
@@ -5208,17 +5208,20 @@ export class Controller {
    */
   private async pasteThemeComponent(s: ProjectSession, copy: ComponentCopy, theme: ThemeOrigin, place: SavedInsertPlace, revision: number): Promise<SavedInsertResult & LandingFailure> {
     const state = s.state;
-    if (state.site.themeId !== theme.packId) return { ok: false, message: `Nothing was pasted. ${copy.label} comes with the ${theme.packName} theme, which this project doesn’t use.` };
-    const source = findTheme(theme.packId)?.components.find((c) => c.componentId === theme.componentId);
-    if (!source) return { ok: false, message: `Nothing was pasted. The ${theme.packName} theme in this app has no ${copy.label}.` };
-    const here = Object.hasOwn(state.components, source.id) ? state.components[source.id] : undefined;
+    const refusal = themeCopyRefusal(state, copy);
+    if (refusal) return { ok: false, message: refusal };
+    // The one this project has is placed, whatever the theme in this app has now; the theme's only on first use.
+    const here = Object.hasOwn(state.components, copy.definitionId) ? state.components[copy.definitionId] : undefined;
     const lock = here && Object.hasOwn(state.themeLock.components, here.id) ? state.themeLock.components[here.id] : undefined;
-    if (here && (here.owner !== 'theme' || lock?.hash !== definitionHash(here))) return { ok: false, message: `Nothing was pasted. This project’s ${here.name} was changed outside the ${theme.packName} theme, so it is no longer the theme’s own ${copy.label}.` };
+    if (here && (!themeCopyHere(state, copy) || here.owner !== 'theme' || lock?.hash !== definitionHash(here))) return { ok: false, message: `Nothing was pasted. This project’s ${here.name} was changed outside the ${theme.packName} theme, so it is no longer the theme’s own ${copy.label}.` };
+    const source = here ? undefined : findTheme(theme.packId)?.components.find((c) => c.componentId === theme.componentId);
     const def = here ?? source;
+    if (!def) return { ok: false, message: `Nothing was pasted. The ${theme.packName} theme in this app has no ${copy.label}.` };
     const nodeId = newId('n');
     const what = here ? { definitionId: here.id } : { componentId: theme.componentId };
     // An element going straight onto a page goes in a new section of its own, as Insert puts one (renderer insertOps).
-    const loose = catalogueRole(state, theme.componentId) === 'element' && place.owner.kind === 'page' && !place.parentId;
+    const role = here ? definitionRole(state, here.id) : def.insertAs === 'element' ? 'element' : 'section';
+    const loose = role === 'element' && place.owner.kind === 'page' && !place.parentId;
     const sectionId = newId('n');
     const operations: EditOperation[] = loose
       ? [
