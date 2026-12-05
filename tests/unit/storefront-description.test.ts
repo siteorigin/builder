@@ -1,0 +1,165 @@
+/**
+ * A product's and a collection's description as their templates show it (#3555): the merchant's paragraphs, lists and
+ * links, read from `descriptionHtml` without trusting it, the same as Product details shows them. The page's
+ * description for search engines stays plain text.
+ */
+import { afterAll, describe, expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { compile } from 'svelte/compiler';
+import { render } from 'svelte/server';
+import type { Component } from 'svelte';
+import type { ProjectState } from '@shared/types';
+import type { Collection, Product } from '@shared/shopify/operations';
+import { createStarterState } from '@catalogue/starters';
+import { defFile, generateProject } from '@generator/index';
+import { storefrontTemplate } from '@engine/storefront-templates';
+import { listProps, productProps, shownDescription, storefrontHead, type StorefrontSite } from '@shared/storefront';
+import collectionAnswer from './fixtures/shopify/collection.json';
+import productAnswer from './fixtures/shopify/product.multi-variant.json';
+
+const SITE: StorefrontSite = { name: 'Harbour Lane', description: 'A shop by the sea.', url: 'https://harbour.example', image: null, locale: 'en-US', noindex: false };
+const WORDS = { home: 'Home', storeShop: 'Shop', storeInStock: 'In stock', storeSoldOut: 'Sold out', storeFrom: 'From {price}', storeWas: 'Was {price}', storeEmpty: 'Nothing yet', storeNone: 'None match “{query}”', storeMore: 'More', searchButton: 'Search' };
+
+/** The issue's description: two paragraphs, a bulleted list and a link, as Shopify gives it with its plain text. */
+const HTML = '<p>Crafted from organic cotton, with a relaxed fit.</p>\n<ul>\n<li>100% organic cotton</li>\n<li>Crew neckline</li>\n<li>Machine wash cold</li>\n</ul>\n<p><a href="https://harbour.example/pages/size-guide">See the size guide</a>.</p>';
+const PLAIN = 'Crafted from organic cotton, with a relaxed fit. 100% organic cotton Crew neckline Machine wash cold See the size guide.';
+const LINK = { href: 'https://harbour.example/pages/size-guide', rel: 'noopener nofollow' };
+const SHOWN = [
+  { type: 'p', spans: [{ text: 'Crafted from organic cotton, with a relaxed fit.' }] },
+  { type: 'ul', items: [[{ text: '100% organic cotton' }], [{ text: 'Crew neckline' }], [{ text: 'Machine wash cold' }]] },
+  { type: 'p', spans: [{ text: 'See the size guide', link: LINK }, { text: '.' }] }
+];
+
+const product = { ...productAnswer.data.product, seo: { title: null, description: null }, description: PLAIN, descriptionHtml: HTML } as unknown as Product;
+const collection = { ...collectionAnswer.data.collection, seo: { title: null, description: null }, description: PLAIN, descriptionHtml: HTML } as unknown as Collection;
+
+describe('a description as a template shows it', () => {
+  it('keeps the paragraphs, the list and the link', () => {
+    expect(shownDescription(HTML, PLAIN)).toEqual(SHOWN);
+  });
+
+  it('is plain text as one paragraph when the HTML is too large to read, and nothing when it says nothing', () => {
+    expect(shownDescription('<b>'.repeat(60), ' Plain words ')).toEqual([{ type: 'p', spans: [{ text: 'Plain words' }] }]);
+    expect(shownDescription('<b>'.repeat(60), '')).toEqual([]);
+    expect(shownDescription('', 'Plain')).toEqual([]);
+    expect(shownDescription(' \n<p> </p>\n<ul> </ul><p><br></p>', 'x')).toEqual([]);
+    expect(shownDescription(null, 'x')).toEqual([]);
+  });
+
+  it('never keeps a link the website would not open, nor anything that runs', () => {
+    expect(shownDescription('<p><a href="javascript:alert(1)">Click</a> <script>x()</script><b onclick="y()">now</b></p>', '')).toEqual([{ type: 'p', spans: [{ text: 'Click ' }, { text: 'now', strong: true }] }]);
+  });
+
+  it('keeps marks, line breaks and HTML’s spacing within a line', () => {
+    expect(shownDescription('Loose   <em>intro</em>\n<u>under</u><br> next&nbsp;line<p>Para <strong>bold <em>both</em></strong> <code>c</code></p>', '')).toEqual([
+      { type: 'p', spans: [{ text: 'Loose ' }, { text: 'intro', em: true }, { text: ' under\nnext line' }] },
+      { type: 'p', spans: [{ text: 'Para ' }, { text: 'bold ', strong: true }, { text: 'both', strong: true, em: true }, { text: ' ' }, { text: 'c', code: true }] }
+    ]);
+  });
+
+  it('nests a list inside an item one level deeper, keeping the item’s words and links, and loose words in a list', () => {
+    const html = '<p>Overview</p><ul>Care<li>Wash<ol><li>Cold</li></ol> then read <a href="https://example.test/guide">the guide</a></li><li>Fold</li></ul><p>Done</p>';
+    expect(shownDescription(html, '')).toEqual([
+      { type: 'p', spans: [{ text: 'Overview' }] },
+      { type: 'ul', items: [[{ text: 'Care' }], [{ text: 'Wash\nthen read ' }, { text: 'the guide', link: { href: 'https://example.test/guide', rel: 'noopener nofollow' } }]] },
+      { type: 'ol', items: [[{ text: 'Cold' }]], depth: 1 },
+      { type: 'ul', items: [[{ text: 'Fold' }]] },
+      { type: 'p', spans: [{ text: 'Done' }] }
+    ]);
+    // A list straight inside a list belongs to the item before it.
+    expect(shownDescription('<ul><li>a</li><ul><li>b</li></ul><li>c</li></ul>', '')).toEqual([
+      { type: 'ul', items: [[{ text: 'a' }]] },
+      { type: 'ul', items: [[{ text: 'b' }]], depth: 1 },
+      { type: 'ul', items: [[{ text: 'c' }]] }
+    ]);
+  });
+
+  it('keeps headings, quotes, code, rules, tables and definition lists as rich text can show them', () => {
+    const html = '<h2>Care</h2><h6>Small print</h6><blockquote><p>One</p><p>Two</p></blockquote><pre>a  b\n  c</pre><hr><table><caption>Sizes</caption><tr><th>Size</th><th>Chest</th></tr><tr><td colspan="2">S</td></tr></table><dl><dt>Fit</dt><dd>Relaxed</dd></dl>';
+    expect(shownDescription(html, '')).toEqual([
+      { type: 'h3', spans: [{ text: 'Care' }] },
+      { type: 'h5', spans: [{ text: 'Small print' }] },
+      { type: 'blockquote', spans: [{ text: 'One\nTwo' }] },
+      { type: 'pre', spans: [{ text: 'a  b\n  c' }] },
+      { type: 'hr' },
+      { type: 'p', spans: [{ text: 'Sizes' }] },
+      { type: 'table', rows: [[[{ text: 'Size' }], [{ text: 'Chest' }]], [[{ text: 'S' }], []]], head: true },
+      { type: 'p', spans: [{ text: 'Fit', strong: true }] },
+      { type: 'p', spans: [{ text: 'Relaxed' }] }
+    ]);
+  });
+});
+
+describe('the templates’ description', () => {
+  it('is the product’s and the collection’s rich description, while search engines read the plain text', () => {
+    expect(productProps({ kind: 'product', product }, SITE, WORDS).description).toEqual(SHOWN);
+    expect(listProps({ kind: 'collection', collection }, SITE, WORDS).description).toEqual(SHOWN);
+    expect(listProps({ kind: 'search', query: '', results: null }, SITE, WORDS).description).toEqual([]);
+    for (const data of [{ kind: 'product', product }, { kind: 'collection', collection }] as const) {
+      const head = storefrontHead(data, SITE, WORDS);
+      expect(head.description).toBe(PLAIN);
+      expect(head.graph).not.toMatch(/<|size-guide/);
+    }
+    const graph = JSON.parse(storefrontHead({ kind: 'product', product }, SITE, WORDS).graph!)['@graph'][0];
+    expect(graph.description).toBe(PLAIN);
+  });
+});
+
+const roots: string[] = [];
+afterAll(() => roots.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+
+/** A site connected to a store, with each template as the website is made from it. */
+function connected(): ProjectState {
+  const s = createStarterState('blank', 'Harbour Lane', false);
+  s.site.shopify = { connectionId: 'demo', provider: 'shopify', mode: 'mock', shopDomain: 'candles.mock.shop', apiVersion: '2026-10' };
+  return s;
+}
+
+/** A template as the website renders it, given `props`: the description part of its body. */
+async function renderTemplate(s: ProjectState, kind: 'product' | 'collection', props: Record<string, unknown>): Promise<string> {
+  mkdirSync(resolve('.tmp'), { recursive: true });
+  const dir = mkdtempSync(join(resolve('.tmp'), 'storefront-description-'));
+  roots.push(dir);
+  const paths = join(dir, 'app-paths.js');
+  writeFileSync(paths, 'export const resolve = (p) => p; export const asset = (p) => "/" + p; export const base = "";\n');
+  const navigation = join(dir, 'app-navigation.js');
+  writeFileSync(navigation, 'export const beforeNavigate = () => {}; export const afterNavigate = () => {};\n');
+  const files = generateProject(s);
+  const file = defFile(storefrontTemplate(s, kind));
+  expect(files.has(file)).toBe(true);
+  for (const [path, source] of files) {
+    if (!path.startsWith('src/') || !/\.(svelte|js)$/.test(path)) continue;
+    const out = join(dir, path.endsWith('.svelte') ? `${path}.js` : path);
+    mkdirSync(dirname(out), { recursive: true });
+    const code = path.endsWith('.svelte') ? compile(source, { filename: path, generate: 'server', runes: true }).js.code : source;
+    writeFileSync(
+      out,
+      code
+        .replace(/(["'])([^"'\n]+?\.svelte)\1/g, '$1$2.js$1')
+        .replace(/(["'])\$app\/paths\1/g, JSON.stringify(paths))
+        .replace(/(["'])\$app\/navigation\1/g, JSON.stringify(navigation))
+    );
+  }
+  const Template = (await import(/* @vite-ignore */ join(dir, `${file}.js`))).default as Component<Record<string, unknown>>;
+  const body = render(Template, { props }).body.replace(/<!--[\s\S]*?-->/g, '');
+  // The description alone: the collection's products are a list of their own.
+  const at = body.indexOf('so-rich');
+  expect(at, body).toBeGreaterThan(-1);
+  const start = body.lastIndexOf('<div', at);
+  const end = body.indexOf('</div>', at) + '</div>'.length;
+  return body.slice(start, end);
+}
+
+describe('a template’s description on the website', () => {
+  for (const kind of ['product', 'collection'] as const) {
+    it(`shows the ${kind}’s paragraphs, list and link as the merchant wrote them`, async () => {
+      const props = kind === 'product' ? productProps({ kind, product }, SITE, WORDS) : listProps({ kind, collection }, SITE, WORDS);
+      const shown = await renderTemplate(connected(), kind, props);
+      expect(shown.match(/<p>/g)).toHaveLength(2);
+      expect(shown).toMatch(/<ul class="so-rich--bullet"><li>100% organic cotton<\/li><li>Crew neckline<\/li><li>Machine wash cold<\/li><\/ul>/);
+      expect(shown).toMatch(/<a href="https:\/\/harbour\.example\/pages\/size-guide" class="so-link"[^>]*rel="noopener nofollow"[^>]*>See the size guide<\/a>\./);
+      expect(shown).not.toContain(PLAIN);
+    });
+  }
+});

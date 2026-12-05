@@ -60,13 +60,13 @@ const productProperties: Record<string, PropSchema> = {
   compareAtPrice: P.str('Price before the sale', ''),
   availability: P.str('Availability', 'In stock'),
   soldOut: P.bool('Sold out', false),
-  description: P.text('Description', 'The product’s own description shows here.')
+  description: P.rich('Description', ['The product’s own description shows here.'])
 };
 
 const collectionProperties: Record<string, PropSchema> = {
   trail: trail(['Home', 'Shop']),
   title: P.str('Title', 'Collection title'),
-  description: P.text('Description', 'The collection’s own description shows here.'),
+  description: P.rich('Description', ['The collection’s own description shows here.']),
   image: P.image('Picture'),
   products: P.list(
     'Products',
@@ -119,14 +119,14 @@ export function defaultTemplate(kind: CatalogueKind): ComponentDefinition {
                 b.text('compare', 'p', prop('compareAtPrice'), { when: prop('compareAtPrice'), styles: { color: tok('color.muted') } }),
                 b.text('availability', 'p', prop('availability'))
               ]),
-              b.text('description', 'p', prop('description'), { when: prop('description') })
+              b.rich('description', prop('description'), { when: prop('description') })
             ])
           ])
         ])
       : b.el('root', 'section', { styles: container }, [
           crumb(b),
           b.text('title', 'h1', prop('title'), { styles: { textStyle: tok('text.h1') } }),
-          b.text('description', 'p', prop('description'), { when: prop('description') }),
+          b.rich('description', prop('description'), { when: prop('description') }),
           b.el('products', 'ul', { styles: { base: { layout: 'grid', columns: 3, gap: tok('space.lg') }, phone: { columns: 1 } } }, [
             b.repeat('product-rows', 'products', [
               b.el('product', 'li', { styles: { layout: 'stack', gap: tok('space.sm') } }, [
