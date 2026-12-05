@@ -123,6 +123,8 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
   const released = () => page.evaluate<string[]>('window.__released.slice().sort()');
   const answer = (i: number, ok = true) => page.evaluate(`window.__answer(${i}, ${ok})`);
   const frames = () => page.locator('[data-studio-board-option] iframe');
+  /** Each board frame's address, width and whether it is a measuring frame, read in the page (no DOM types here). */
+  const frameFacts = () => page.evaluate<Array<[string, string, boolean]>>(`[...document.querySelectorAll('[data-studio-board-option] iframe')].map((el) => [el.getAttribute('src'), el.style.width, (el.getAttribute('name') ?? '').startsWith('so-measure-')])`);
 
   it('prepares a frame for each option at the editor’s width, and choosing one edits it with the board closed', async () => {
     await open();
@@ -131,7 +133,7 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     expect(await asked()).toEqual([{ definitionId: def.id }, { definitionId: def.id, variants: { tone: 'o1' } }, { definitionId: def.id, variants: { tone: 'o2' } }]);
     for (const i of [0, 1, 2]) await answer(i);
     await expect.poll(() => frames().count()).toBe(3);
-    expect(await frames().evaluateAll((els) => els.map((el) => [el.getAttribute('src'), (el as HTMLIFrameElement).style.width, el.getAttribute('name')?.startsWith('so-measure-')]))).toEqual([
+    expect(await frameFacts()).toEqual([
       [`${PREVIEW}/__siteorigin/component/k0/`, '1280px', true],
       [`${PREVIEW}/__siteorigin/component/k1/`, '1280px', true],
       [`${PREVIEW}/__siteorigin/component/k2/`, '1280px', true]
@@ -170,7 +172,7 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     await page.evaluate('window.store.setState((s) => ({ snapshot: { ...s.snapshot, revision: 2 } }))');
     await expect.poll(async () => (await asked()).length).toBe(6);
     for (const i of [3, 4, 5]) await answer(i);
-    await expect.poll(() => frames().evaluateAll((els) => els.map((el) => el.getAttribute('src')!.split('/').at(-2)))).toEqual(['k3', 'k4', 'k5']);
+    await expect.poll(async () => (await frameFacts()).map(([src]) => src.split('/').at(-2))).toEqual(['k3', 'k4', 'k5']);
     await expect.poll(released).toEqual(['k0aaaaaaaaaaaaaaaa', 'k1aaaaaaaaaaaaaaaa', 'k2aaaaaaaaaaaaaaaa']);
   });
 });
