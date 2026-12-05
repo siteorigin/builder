@@ -120,9 +120,13 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
     return { ...base, target: `layout-tree:${owner.kind}:${owner.id}:${args.nodeId ? String(args.nodeId) : ''}` };
   }
   if (item.name === 'read_component') {
-    const id = args.definitionId ?? args.componentId ?? body?.definitionId;
-    // A design read part by part: each part is its own read, and a contract alone never stands in for the design.
-    const design = args.structure ? `:structure:${Number(args.offset ?? 0)}` : '';
+    // Keyed by the definition the read resolved to: a catalogue ID and a definition ID may name different components,
+    // or the same one.
+    const id = body?.definitionId ?? args.definitionId ?? args.componentId;
+    // A design read part by part: each part is its own read, and a contract alone never stands in for the design. A theme
+    // code section's markup, CSS and tokens go on separately (#3447), and a placement's choices come with its first part.
+    const placement = typeof args.placement === 'string' ? `:placement:${args.placement}` : '';
+    const design = args.structure ? `:structure:${typeof args.section === 'string' ? `${args.section}:` : ''}${Number(args.offset ?? 0)}${placement}` : '';
     return id ? { ...base, target: `component:${id}${design}` } : null;
   }
   if (item.name === 'read_project') {
@@ -272,7 +276,13 @@ export function tombstoneFor(read: Pick<ReadInfo, 'name'>, content: string, args
     return `read_page ${id}${title}${rev}.${sections ? ` Sections: ${sections}${more}.` : ''} Read it again before relying on its content.`;
   }
   if (readsBriefNotes(read.name, args)) return `update_project_brief read_notes from offset ${Number(body?.offset ?? args.offset ?? 0)}${rev}. Read the notes again before copying find from them.`;
-  if (read.name === 'read_component') return `read_component ${args.definitionId ?? args.componentId ?? body?.definitionId}. Read it again if you need its contract.`;
+  if (read.name === 'read_component') {
+    const part = typeof args.section === 'string' ? ` (${args.section} from ${Number(args.offset ?? 0)})` : '';
+    const placement = typeof args.placement === 'string' ? ` and placement ${args.placement.slice(0, 80)}` : '';
+    // Named as the read named it: a catalogue component not yet installed is read by its componentId alone.
+    const named = typeof args.componentId === 'string' ? `componentId ${args.componentId}` : `definitionId ${args.definitionId ?? body?.definitionId}`;
+    return `read_component ${named}${args.structure ? ` with structure${part}${placement}` : ''}. Read it again if you need it.`;
+  }
   // The hash is left out: only a fresh read gives one a patch can use.
   if (read.name === 'read_source') {
     const lines = typeof body?.source === 'string' ? ` lines ${body.startLine}–${body.endLine} of ${body.totalLines}` : '';

@@ -221,12 +221,13 @@ describe('upsert_managed_component: its schema (#359)', () => {
     ]) {
       const base = { state, selection: null, capabilities, codeEnabled: false, definitionOps: true };
       const small = capabilities.toolCalling === 'constrained-json' || capabilities.contextWindowTokens < FOCUSED_WINDOW_TOKENS;
-      // A small site run keeps its window for pages unless the request asks for a component; then it can also read a
-      // design whole, to rebuild it.
+      // A small site run keeps its window for pages unless the request asks for a component. Every site run can read how
+      // a design is built (#3447): "a table like the Features section" is a page request.
       expect(names(toolsForRun(base)).includes('upsert_managed_component')).toBe(!small);
       expect(names(toolsForRun({ ...base, componentRequest: true }))).toContain('upsert_managed_component');
       expect(reads(toolsForRun({ ...base, componentRequest: true }))).toContain('"structure"');
-      if (small) expect(reads(toolsForRun(base))).not.toContain('"structure"');
+      expect(reads(toolsForRun(base))).toContain('"structure"');
+      expect(reads(toolsForRun({ ...base, ask: true }))).toContain('"placement"');
       expect(names(toolsForRun({ ...base, task: 'component' }))[0]).toBe('upsert_managed_component');
       expect(names(toolsForRun({ ...base, ask: true }))).not.toContain('upsert_managed_component');
       expect(names(toolsForRun({ ...base, page: { route: home.route } }))).not.toContain('upsert_managed_component');
