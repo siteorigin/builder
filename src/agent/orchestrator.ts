@@ -55,6 +55,7 @@ import { checkTextFiles } from '@shared/chat-text-files';
 import { compactProjectSummary, describeSelection, layoutGlance, diagnosticRank, diagnosticsChars, diagnosticsContext, pageGlance, pageGlanceChars, projectSummary, withoutSlotInfo, withThemeUpdates } from './context';
 import { outsideOffer, themeUpdateNote } from './theme-update';
 import { mentionedNow, MENTION_GUIDANCE } from './mentions';
+import { siteMotion } from '@shared/motion';
 import { maskMentions, plainMentions, readMentions } from '@shared/chat-mentions';
 import { assetUseLoss, type AssetRemovalChoice } from './asset-removal';
 import { authorityCheck, authorityLabel, canEditContracts, checkAuthority, layoutLabel, liveEntry, liveLayout, pageLabel, requestAuthority, requestedAuthority, selectionGroupProblem, selectionRoots, singlePageChoice, widenChoices, type Authority } from './scope';
@@ -1072,7 +1073,7 @@ ${shared}
 ${themeGuidance(theme)}`;
   return `You build and edit websites made of ready-made section components.
 - upsert_page_with_sections creates or updates a whole page in one call, with all its sections; addToHeaderNav / addToFooterNav ask for its menu links. Build one page per call; from a short request, give it several sections: an opening section, the content the page is for, and usually a closing call to action. ${PAGE_FROM_COPY} ${REPLACE_PLACEHOLDERS}
-- update_site_brand sets the site name, tagline, contact details, colors, fonts and type scale everywhere at once, and the dark palette (colorScheme), favicon, text direction, header menu order and not-found page wording.
+- update_site_brand sets the site name, tagline, contact details, colors, fonts, type scale and motion style everywhere at once, and the dark palette (colorScheme), favicon, text direction, header menu order and not-found page wording.
 - update_page_seo sets a page's search settings, and its structuredData (Event, Product or Service JSON-LD, built in: never custom head code) from dates, venues or prices the author gave or the page already shows, never invented; update_site_seo the site's address, language, favicon, publisher identity, crawler policy, llms.txt and Site search service.
 - delete_page deletes a page, pointing links to it at replacementPageId; manage_pages duplicates a page, reorders the pages or makes one the Home page; manage_redirects adds, changes or removes a redirect from an old address.
 - ${SEO_GUIDANCE_SHORT}
@@ -1418,7 +1419,18 @@ function editorGuidance(run: RunTools): string {
 /** The instructions for a run, by what it may do and the model it goes to. */
 function instructions(state: ProjectState, run: RunTools, constrained: boolean, destination: string): string {
   const offered = (name: string) => run.tools.some((t) => t.name === name);
-  return modeInstructions(state, run, constrained, destination) + (run.mode !== 'ask' && projectHasLocks(state) ? LOCK_GUIDANCE : '') + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? openEditorGuidance(opensSourceViews(run)) : '') + (offered('connect_external_source') ? CONNECT_SOURCE_GUIDANCE : '') + (run.importAsked ? IMPORT_AGAIN_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('list_versions') ? VERSION_READ_GUIDANCE : '') + (offered('restore_version') ? RESTORE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '') + (offered('replace_site_text') ? CONTENT_REPLACE_GUIDANCE : offered('search_site_content') ? CONTENT_SEARCH_GUIDANCE : '') + (offered('list_notes') ? noteGuidance(offered('resolve_notes') || offered('pin_note')) : '') + (run.webPageAsked && !offered('fetch_web_page') ? WEB_PAGE_ADDRESS_GUIDANCE : '');
+  return modeInstructions(state, run, constrained, destination) + (run.mode !== 'ask' && projectHasLocks(state) ? LOCK_GUIDANCE : '') + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? openEditorGuidance(opensSourceViews(run)) : '') + (offered('connect_external_source') ? CONNECT_SOURCE_GUIDANCE : '') + (run.importAsked ? IMPORT_AGAIN_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('list_versions') ? VERSION_READ_GUIDANCE : '') + (offered('restore_version') ? RESTORE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '') + (offered('replace_site_text') ? CONTENT_REPLACE_GUIDANCE : offered('search_site_content') ? CONTENT_SEARCH_GUIDANCE : '') + (offered('list_notes') ? noteGuidance(offered('resolve_notes') || offered('pin_note')) : '') + (run.webPageAsked && !offered('fetch_web_page') ? WEB_PAGE_ADDRESS_GUIDANCE : '') + (run.mode !== 'ask' && (offered('update_site_brand') || siteMotion(state.tokens)) ? motionGuidance(offered('update_site_brand')) : '');
+}
+
+/**
+ * The motion rulebook (#3499): how requests about animation map onto entrances and the site's motion style. Told to a
+ * run that can set the style, or that edits a site which has one.
+ */
+function motionGuidance(siteWide: boolean): string {
+  const site = siteWide
+    ? 'Motion for the whole site ("add subtle animation", "tone the animation down") is one update_site_brand call with motionEntrance and motionSpeed, never an edit to each section. '
+    : 'The site\'s motion style is a site-wide change. ';
+  return `\n\nMotion: an entrance is fade, lift, scale-subtle or none, at a brisk, standard or leisurely speed. ${site}Subtle or calmer means fade, or a leisurely speed; livelier means lift at a brisk speed. To stop one section animating ("no animation on the gallery"), set that section's appear to "none" and keep the site's style. Never animate the header, footer, navigation or long-form text. Stagger only short lists, and keep each section's own entrance choice unless the author asks to change it. read_page and the selection give a section's entrance and its source (own, design or site).`;
 }
 
 /** Sections and elements the author locked (#2404): only told to a run that can change the site while the project has one. */

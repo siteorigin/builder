@@ -4,11 +4,12 @@
  * site settings, the shared header and footer, and the derived color tokens in step.
  */
 import { z } from 'zod';
-import { COLOR_SCHEME_MODES, type InstanceNode, type LinkValue, type ListItem, type ProjectState } from '@shared/types';
+import { APPEAR_PRESETS, COLOR_SCHEME_MODES, MOTION_SPEEDS, type InstanceNode, type MotionSpeed, type SiteMotion, type LinkValue, type ListItem, type ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { importedFontStack, projectFontFamilies, stackLeadsWith } from '@shared/fonts';
 import { contrastBetween, evaluatePairs, isFailing, pairsOf, relativeLuminance } from '@shared/contrast';
 import { colorSchemeMode, hasDarkPalette } from '@shared/color-scheme';
+import { siteMotion } from '@shared/motion';
 import { parseColor } from '@shared/color';
 import { PALETTE_MOODS, PALETTE_MOOD_INFO, darkPins, darkSection, harmonizePalette, onBrandFor, paletteChanges, paletteSeed, strongShade } from '@shared/palette';
 import { fontFamilies, installedFonts, resolveFontStack } from '@catalogue/fonts';
@@ -30,6 +31,9 @@ import type { JsonSchema } from './propschema';
 import type { ToolHost, ToolOutcome } from './tools';
 import { applyFailure, toolError } from './result';
 
+/** The site's motion style (#3499): an entrance for its pages' top-level sections, or "" to remove the style. */
+const MOTION_ENTRANCE_CHOICES = ['', 'none', ...APPEAR_PRESETS] as ['', 'none', ...string[]];
+
 export const BRAND_ARGS = z.object({
   theme: z.string().max(40).optional(),
   siteName: z.string().min(1).max(80).optional(),
@@ -49,6 +53,8 @@ export const BRAND_ARGS = z.object({
   socialImage: z.string().max(200).optional(),
   colorScheme: z.enum(['single', 'system', 'toggle']).optional(),
   regenerateDarkPalette: z.boolean().optional(),
+  motionEntrance: z.enum(MOTION_ENTRANCE_CHOICES).optional(),
+  motionSpeed: z.enum(MOTION_SPEEDS as [MotionSpeed, ...MotionSpeed[]]).optional(),
   favicon: z.string().max(200).optional(),
   direction: z.enum(['auto', 'ltr', 'rtl']).optional(),
   headerMenuOrder: z.enum(['own', 'follow']).optional(),
@@ -65,13 +71,13 @@ export type BrandArgs = z.infer<typeof BRAND_ARGS>;
  * general tool set stays inside the room its window keeps for reads.
  */
 export const BRAND_DESCRIPTION =
-  'Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, and the type scale (the size of every heading and text style at once), and the site\'s public address, language and link preview image. Send only what changes. Fonts are the installed ones or the font library\'s, which choosing adds; an error lists the choices.';
+  'Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, the type scale (the size of every heading and text style at once), the site\'s motion style (how page sections enter and how quickly), and the site\'s public address, language and link preview image. Send only what changes. Fonts are the installed ones or the font library\'s, which choosing adds; an error lists the choices.';
 
 /** A focused run's description, with the site settings its tool also sets (#1950). */
 export const BRAND_FOCUSED_DESCRIPTION =
-  'Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, and the type scale (the size of every heading and text style at once), the site\'s public address, language, text direction and link preview image, whether visitors get a dark palette (colorScheme), the favicon, the header menu\'s order and the not-found page\'s wording. Send only what changes. Fonts are the installed ones or the font library\'s, which choosing adds; an error lists the choices.';
+  'Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, the type scale (the size of every heading and text style at once), the site\'s motion style (how page sections enter and how quickly), the site\'s public address, language, text direction and link preview image, whether visitors get a dark palette (colorScheme), the favicon, the header menu\'s order and the not-found page\'s wording. Send only what changes. Fonts are the installed ones or the font library\'s, which choosing adds; an error lists the choices.';
 
-export const BRAND_BRIEF = 'Switch the theme (the whole design; content stays), set the site name, tagline and contact details everywhere they appear, the brand color with its derived colors (paletteMood re-colors the whole site from it, or from the current brand; an accentColor sent stays), installed fonts, the type scale (every heading and text size at once), the site address, language, text direction and link preview image, the dark palette (colorScheme; regenerateDarkPalette remakes its colors), favicon, header menu order and not-found page wording. Send only what changes.';
+export const BRAND_BRIEF = 'Switch the theme (the whole design; content stays), set the site name, tagline and contact details everywhere they appear, the brand color with its derived colors (paletteMood re-colors the whole site from it, or from the current brand; an accentColor sent stays), installed fonts, the type scale (every heading and text size at once), the motion style (motionEntrance, motionSpeed), the site address, language, text direction and link preview image, the dark palette (colorScheme; regenerateDarkPalette remakes its colors), favicon, header menu order and not-found page wording. Send only what changes.';
 
 /** The themes a site can switch to: every installed pack but its own theme and development fixtures. */
 export function brandThemes(state: Pick<ProjectState, 'site'>) {
@@ -122,6 +128,12 @@ export function brandToolSchema(state: ProjectState, focused = false): JsonSchem
         enum: [...TYPE_SCALE_CHOICES],
         description: "Sizes of every heading and text style at once; fonts are kept. compact: modest and dense. balanced: clear steps, for most sites. editorial: large headings, roomy reading text. bold-display: dramatic headlines. theme: the theme's own sizes."
       },
+      motionEntrance: {
+        type: 'string',
+        enum: [...MOTION_ENTRANCE_CHOICES],
+        description: 'Site motion: how every page\'s top-level sections enter unless a section or its design chooses its own. none: no entrance. "" removes the motion style.'
+      },
+      motionSpeed: { type: 'string', enum: [...MOTION_SPEEDS], description: 'How quickly every entrance plays.' },
       contactEmail: { type: 'string', maxLength: 120 },
       contactPhone: { type: 'string', maxLength: 30 },
       copyright: { type: 'string', maxLength: 200, description: 'Footer copyright line; {year} is this year. Follows the site name if omitted.' },
@@ -407,6 +419,18 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
   }
   // After every light color the call sets, so a dark palette made now (the first time, or remade) is made from them.
   if (nextMode !== mode || args.regenerateDarkPalette) ops.push({ type: 'token.setColorScheme', mode: nextMode, ...(args.regenerateDarkPalette ? { regenerate: true } : {}) });
+  // The site's motion style, the one Site styles sets (#3499): what the call leaves out stays as it is, so a speed alone
+  // keeps the entrance, and a new style without one changes no section's entrance.
+  if (args.motionEntrance !== undefined || args.motionSpeed !== undefined) {
+    const current = siteMotion(state.tokens);
+    if (args.motionEntrance === '') {
+      if (args.motionSpeed !== undefined) issues.push({ field: 'motionSpeed', message: 'leave it out when motionEntrance is "", which removes the whole motion style' });
+      else if (state.tokens.motion !== undefined) ops.push({ type: 'token.setMotion', motion: null });
+    } else {
+      const next: SiteMotion = { entrance: (args.motionEntrance as SiteMotion['entrance'] | undefined) ?? current?.entrance ?? 'none', speed: args.motionSpeed ?? current?.speed ?? 'standard' };
+      if (next.entrance !== current?.entrance || next.speed !== current?.speed) ops.push({ type: 'token.setMotion', motion: next });
+    }
+  }
   // A dark palette turned on again brings back the colors it had (src/engine/apply.ts tokenSetColorScheme).
   const darkKept = state.tokens.darkOverrides;
   if (mode === 'single' && nextMode !== 'single' && !args.regenerateDarkPalette && !state.tokens.darkPending && darkKept && typeof darkKept === 'object' && Object.keys(darkKept).length)

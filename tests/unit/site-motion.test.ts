@@ -165,18 +165,19 @@ describe('the site’s motion style', () => {
     }
   });
 
-  it('is held back from the assistant until it reaches the website', async () => {
+  it('reaches the assistant through update_site_brand, never a raw operation (#3499)', async () => {
     const s = createStarterState('business', 'Motion Studio', false);
     const { tools } = toolsForRun({ state: s, selection: null, capabilities: { toolCalling: 'native', contextWindowTokens: 400000 }, codeEnabled: true, definitionOps: true });
     const offered = JSON.stringify(tools.find((t) => t.name === 'apply_operations')!.parameters);
     expect(offered).toContain('token.setColorScheme');
     expect(offered).not.toContain('token.setMotion');
+    expect(Object.keys((tools.find((t) => t.name === 'update_site_brand')!.parameters as { properties: object }).properties)).toEqual(expect.arrayContaining(['motionEntrance', 'motionSpeed']));
     let applied = 0;
     const host = { state: () => s, revision: () => 7, apply: async () => (applied++, { ok: true }) } as unknown as ToolHost;
     // Anywhere in the batch, after an operation it may send.
     const operations = [{ type: 'site.update', tagline: 'Calm rooms' }, motion({ entrance: 'lift', speed: 'standard' })];
     const sent = (await executeTool('apply_operations', JSON.stringify({ expectedRevision: 7, operations }), host, 'c1')).content as { error?: { message: string } };
-    expect(sent.error?.message).toMatch(/token\.setMotion is not available here/);
+    expect(sent.error?.message).toMatch(/token\.setMotion is not available here\. Set the site's motion style with update_site_brand/);
     expect(applied).toBe(0);
   });
 });

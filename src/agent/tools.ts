@@ -634,7 +634,7 @@ const NEVER_OFFERED = new Set<OperationType>([
   'node.paste',
   // A lock is the author's (#2404): the assistant leaves locked content as it is, and never unlocks it.
   'node.setLocked',
-  // The site's motion style reaches the assistant with its guidance and the entrances it reads (#3499).
+  // The site's motion style is set with the rest of the site's styles, through update_site_brand (#3499).
   'token.setMotion',
   'collection.create',
   'collection.update',
@@ -2618,7 +2618,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       if (a.nodeId) {
         const page = state.pages[a.pageId];
         if (!page.nodes[a.nodeId]) return toolError('INVALID_ARGUMENT', `No node "${a.nodeId}" on this page.`);
-        return { ok: true, content: { revision: host.revision(), owner: detail.owner, node: compactNode(state, page, a.nodeId), ...insideLock(state, page, a.nodeId) } };
+        return { ok: true, content: { revision: host.revision(), owner: detail.owner, node: compactNode(state, page, a.nodeId, 0, { kind: 'page', id: page.id }), ...insideLock(state, page, a.nodeId) } };
       }
       return { ok: true, content: { revision: host.revision(), ...detail } };
     }
@@ -2818,7 +2818,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       // A list or loop is connected through its own tool, whose query is checked closed.
       if (ops.some((o) => o.type === 'instance.setListSource' || o.type === 'node.setRepeatSource'))
         return toolError('INVALID_ARGUMENT', 'instance.setListSource and node.setRepeatSource are not available here. Connect a list, or change a collection loop\'s entries, with connect_collection_list.');
-      if (ops.some((o) => o.type === 'token.setMotion')) return toolError('INVALID_ARGUMENT', 'token.setMotion is not available here: the site-wide entrance and speed can\'t be set yet. A section\'s own entrance is node.setContent with field "appear".');
+      if (ops.some((o) => o.type === 'token.setMotion')) return toolError('INVALID_ARGUMENT', 'token.setMotion is not available here. Set the site\'s motion style with update_site_brand motionEntrance and motionSpeed. A section\'s own entrance is node.setContent with field "appear".');
       // A theme update is one component the request needs, through its own tool: never every outdated one at once.
       if (ops.some((o) => o.type === 'theme.refresh'))
         return toolError('INVALID_ARGUMENT', 'theme.refresh is not available here. Update one installed theme component the request needs with update_theme_component, then make the change.');
