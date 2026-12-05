@@ -19,7 +19,7 @@ import { findVariant } from '@shared/variants';
 import { PROJECT_DEFINITION_ID, projectDefinitionId } from '@shared/component-ids';
 import { isCarouselTrack } from '@generator/card-links';
 import { EngineError, RESERVED_ANCHORS, enclosingRepeatProp, fail, getTree, instancesOf } from './tree';
-import { clone, makeInstance } from './install';
+import { clone, installComponent, makeInstance } from './install';
 import { formDefaults, settleFormKeys } from './form-keys';
 import { namesFormFields } from '@shared/form-contract';
 import { iconProblem, normalizeImage, normalizeLink, normalizeProp, normalizeRichText } from './values';
@@ -78,6 +78,7 @@ export function componentUpsert(state: ProjectState, given: UpsertOp, helpers: U
   const was = op.definitionId !== undefined ? rebuildTarget(state, op.definitionId) : undefined;
   const name = op.name.trim();
   if (!name) fail('A component needs a name.');
+  installPlaced(state, op.nodes);
   // Everything is checked as the finished component first, so nothing changes until all of it holds.
   const tree = designTree(state, op.nodes, { ownerId: op.definitionId ?? op.newDefinitionId, was, dependsOn: helpers.dependsOn, placesClass: helpers.placesClass });
   const rootId = tree.rootIds[0];
@@ -124,10 +125,42 @@ export function componentUpsert(state: ProjectState, given: UpsertOp, helpers: U
   moveToContract(state, def, op.properties, slots);
   // Styles go through node.setStyle, so each rule is checked and stored as one set by hand would be.
   for (const n of op.nodes) if ('styles' in n && n.styles) applyStyles(state, id, n.id, n.styles, helpers);
+  // A placement's parts are styled as the Inspector styles them, over what a rebuild's placement already holds.
+  for (const n of op.nodes)
+    if (n.kind === 'instance')
+      for (const [partId, styles] of Object.entries(n.overrides ?? {})) {
+        if (isProtoKey(partId)) fail(`${quoted(n.id)}: "${partId}" cannot be a part ID.`);
+        if (!styles || typeof styles !== 'object' || Array.isArray(styles)) fail(`${quoted(n.id)}: the overrides of "${partId}" are not style rules.`);
+        const placed = own(state.components, n.definitionId ?? '');
+        if (placed && partId !== 'root' && !own(placed.parts, partId)) fail(`${quoted(n.id)}: "${placed.name}" has no part "${partId}". Parts: ${Object.keys(placed.parts).join(', ')}.`);
+        applyStyles(state, id, n.id, styles as Record<string, unknown>, helpers, undefined, partId);
+      }
   for (const [axis, a] of Object.entries(op.variantAxes ?? {}))
     for (const [option, o] of Object.entries(a.options)) for (const [nodeId, styles] of Object.entries(o.styles ?? {})) applyStyles(state, id, nodeId, styles, helpers, { variant: option, axis });
   if (before) settlePlacements(state, before, def, shownBefore);
   return { definitionId: id, rootNodeId: rootId };
+}
+
+/**
+ * A design names a placed component by its definitionId, or a theme component by its componentId. A theme component
+ * the project does not have yet is installed here, with its own dependencies, as node.insert installs one, so the
+ * description and the install are one change and one undo. From here on every placement names its definitionId.
+ */
+function installPlaced(state: ProjectState, nodes: DesignNode[]) {
+  for (const s of nodes) {
+    if (s.kind !== 'instance') continue;
+    const label = quoted(s.name?.trim() || s.id);
+    if ((s.definitionId === undefined) === (s.componentId === undefined)) fail(`${label}: name the component it places by its definitionId or by its componentId, one of them.`);
+    if (s.componentId === undefined) continue;
+    if (isProtoKey(s.componentId)) fail(`${label}: "${s.componentId}" cannot be a componentId.`);
+    try {
+      s.definitionId = installComponent(state, s.componentId);
+    } catch (e) {
+      if (e instanceof EngineError) throw e;
+      fail(`${label}: ${(e as Error).message} search_components finds the theme's components.`);
+    }
+    delete s.componentId;
+  }
 }
 
 /**
@@ -361,7 +394,7 @@ function designTree(state: ProjectState, specs: DesignNode[], ctx: DesignContext
   const root = roots[0] ?? fail('Every node of the design is inside another, so it has no root. Leave the root out of every node\'s children.');
   if (root.kind === 'repeat' || root.kind === 'slot') fail(`The root "${root.id}" is a ${root.kind}, which shows no element of its own to carry the component. Put it inside a container.`);
   // Code that plainly never places the classes it is handed would drop the design's root styles and anchor.
-  const rootDef = root.kind === 'instance' ? own(state.components, root.definitionId) : undefined;
+  const rootDef = root.kind === 'instance' && root.definitionId !== undefined ? own(state.components, root.definitionId) : undefined;
   if (rootDef?.kind === 'code' && !ctx.placesClass(rootDef)) fail(`The root "${root.id}" is a code component that never places the classes it is given, so it cannot carry the component. Put it inside a container.`);
   // Each node has one parent and the root none, so a node the root never reaches sits inside itself.
   const reached = new Set<string>();
@@ -538,7 +571,7 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
  * its single-item styles, its entrance, its list connections) and the values and options it leaves out.
  */
 function placedComponent(state: ProjectState, s: Extract<DesignNode, { kind: 'instance' }>, base: Partial<GraphNode>, ctx: DesignContext, bound: (v: unknown) => v is Binding, refuse: (message: string) => never): InstanceNode {
-  const childId = s.definitionId;
+  const childId = s.definitionId ?? refuse('it names no component to place.');
   if (ctx.ownerId !== undefined && (childId === ctx.ownerId || (Object.hasOwn(state.components, childId) && ctx.dependsOn(state, childId, ctx.ownerId))))
     refuse(`a component cannot contain itself, and "${own(state.components, childId)?.name ?? childId}" ${childId === ctx.ownerId ? 'is this component' : 'already places this component inside it'}.`);
   const def = own(state.components, childId) ?? refuse(`"${childId}" is not an installed component. Use a definitionId from read_project or read_component.`);
@@ -729,9 +762,12 @@ function checkBindings(state: ProjectState, def: ComponentDefinition, sites: Bin
   }
 }
 
-/** One node's described styles (plain rules, or rules by size and state), set rule by rule with node.setStyle. */
-function applyStyles(state: ProjectState, defId: string, nodeId: string, raw: Record<string, unknown>, helpers: UpsertHelpers, variant?: { variant: string; axis: string }) {
-  const at = variant ? `The ${variant.axis} option "${variant.variant}" on "${nodeId}"` : quoted(nodeId);
+/**
+ * One node's described styles (plain rules, or rules by size and state), set rule by rule with node.setStyle: a
+ * placement's part's when `partId` names one.
+ */
+function applyStyles(state: ProjectState, defId: string, nodeId: string, raw: Record<string, unknown>, helpers: UpsertHelpers, variant?: { variant: string; axis: string }, partId?: string) {
+  const at = variant ? `The ${variant.axis} option "${variant.variant}" on "${nodeId}"` : partId !== undefined ? `${quoted(nodeId)} part "${partId}"` : quoted(nodeId);
   const keys = Object.keys(raw);
   const rules = keys.length && keys.every((k) => parseStyleScopeKey(k)) ? raw : { base: raw };
   for (const [key, props] of Object.entries(rules)) {
@@ -745,7 +781,7 @@ function applyStyles(state: ProjectState, defId: string, nodeId: string, raw: Re
       const token = !!value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).every((k) => k === 'token' || k === 'alpha') && typeof (value as { token?: unknown }).token === 'string';
       if (!token && !isStylePropRef(value) && !isBackgroundImageValue(value) && !['string', 'number', 'boolean'].includes(typeof value)) fail(`${at}: "${property}" needs a value, {"token": "..."} or {"$prop": "..."}.`);
       try {
-        helpers.setStyle(state, { type: 'node.setStyle', owner: { kind: 'component', id: defId }, nodeId, scope: scope!.scope, ...(scope!.state ? { state: scope!.state } : {}), property, value: value as StyleValue, ...(variant ?? {}) });
+        helpers.setStyle(state, { type: 'node.setStyle', owner: { kind: 'component', id: defId }, nodeId, scope: scope!.scope, ...(scope!.state ? { state: scope!.state } : {}), property, value: value as StyleValue, ...(variant ?? {}), ...(partId !== undefined ? { partId } : {}) });
       } catch (e) {
         if (e instanceof EngineError) e.message = `${at}: ${e.message}`;
         throw e;

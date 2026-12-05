@@ -97,7 +97,7 @@ import { PROJECT_SECTIONS } from './budget';
 import { hasCode } from '@shared/site-code';
 import { runsOnNode } from '@shared/deploy-target';
 import { hasCollections } from '@shared/entry-feed';
-import { MANAGED_COMPONENT_ARGS, MANAGED_COMPONENT_BRIEF, MANAGED_COMPONENT_DESCRIPTION, managedComponentSchema, runManagedComponent } from './managed-component';
+import { MANAGED_COMPONENT_ARGS, MANAGED_COMPONENT_BRIEF, MANAGED_COMPONENT_DESCRIPTION, MANAGED_COMPONENT_FOCUSED_DESCRIPTION, managedComponentSchema, runManagedComponent } from './managed-component';
 import { contentModeOn, contentModeRefusal } from '@engine/content-mode';
 import { runSelectionTool, SELECTION_ARGS, SELECTION_BRIEFS, SELECTION_DESCRIPTIONS, selectionHasList, selectionTakesBackground, selectionTools, type SelectionTarget } from './selection';
 import { DEFINITION_ARGS, DEFINITION_BRIEFS, DEFINITION_DESCRIPTIONS, definitionAbridged, definitionTools, runDefinitionTool, type DefinitionTarget, type DefinitionToolName } from './definition';
@@ -1517,7 +1517,7 @@ function runTools(opts: {
   if (opts.task === 'component') {
     const tools = focused ? toolDefinitions({ codeEnabled, definitionOps, operations: COMPONENT_BUILD_OPERATIONS }).filter((t) => COMPONENT_BUILD_TOOLS.has(t.name as ToolName)) : toolDefinitions({ codeEnabled, definitionOps });
     // The whole component in one call comes first: the operations stay for finer changes to what it built.
-    return { tools: [managedComponentTool(), ...tools], mode: 'general', focused, task: 'component' };
+    return { tools: [managedComponentTool(focused), ...tools], mode: 'general', focused, task: 'component' };
   }
   // A code component's design is its source (#1410): every model reads and patches that one component, and asks the
   // author before anything else. Without Developer mode its source cannot change, so the run only asks.
@@ -1602,7 +1602,7 @@ function runTools(opts: {
     // Deleting, copying and arranging pages and their old addresses: a large model sends page.remove, page.duplicate,
     // page.reorder, page.setHome and redirect.* as operations, which a small model is never offered (#1909, #1950).
     ...(focused ? (['delete_page', 'manage_pages', 'manage_redirects'] as const).map(plainTool) : []),
-    ...(!focused || opts.componentRequest ? [managedComponentTool()] : []),
+    ...(!focused || opts.componentRequest ? [managedComponentTool(focused)] : []),
     // A new kind of content (a Team, Projects) is a collection, made and shown with these: a small model gets them when
     // the request asks for one or names one the project has, so its window stays for pages otherwise.
     // Offered define_collection, the run fills, shows and lays out what it makes with the rest from its first step,
@@ -1779,7 +1779,13 @@ export function asksForBlocks(text: string, state?: ProjectState): boolean {
 /** Whether a request typed into the chat asks for a component, which a small site run then builds whole. */
 export const asksForComponent = (text: string): boolean => /\b(?:components?|reusable|re-usable)\b/i.test(text);
 
-const managedComponentTool = (): ToolDefinition => ({ name: 'upsert_managed_component', ...describe('upsert_managed_component'), parameters: managedComponentSchema() });
+/** A focused run's places only components the site has, styled as a whole: theme blocks and their parts take more room. */
+const managedComponentTool = (focused: boolean): ToolDefinition => ({
+  name: 'upsert_managed_component',
+  ...describe('upsert_managed_component'),
+  ...(focused ? { description: MANAGED_COMPONENT_FOCUSED_DESCRIPTION } : {}),
+  parameters: managedComponentSchema(focused)
+});
 
 /** The theme update tool, while the project has an installed theme component this run can update. */
 const themeUpdateTools = (state: ProjectState, reach: UpdateReach): ToolDefinition[] => {

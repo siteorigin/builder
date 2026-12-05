@@ -268,12 +268,22 @@ const DESIGN_NODE = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('instance'),
       ...DESIGN_NODE_BASE,
-      definitionId: z.string().min(1).max(120).describe('An installed component to place in the design, such as a project component of the site.'),
+      definitionId: z.string().min(1).max(120).optional().describe('An installed component to place in the design, such as a project component of the site.'),
+      componentId: z
+        .string()
+        .min(1)
+        .max(120)
+        .optional()
+        .describe('Or a theme component by componentId, installed with it as node.insert installs one.'),
       props: z
         .record(z.string(), z.unknown())
         .optional()
         .describe('Its property values by name, each a literal or the property ({"$prop"}) or list item field ({"$item"}) of this design it shows. Left out, a property starts at its default (or, on a rebuild, keeps what the placement holds).'),
-      variants: z.record(z.string(), z.string()).optional().describe('The option it shows on each of its variant axes, by axis. An axis left out uses its default (or, on a rebuild, keeps the option the placement shows).')
+      variants: z.record(z.string(), z.string()).optional().describe('The option it shows on each of its variant axes, by axis. An axis left out uses its default (or, on a rebuild, keeps the option the placement shows).'),
+      overrides: z
+        .record(z.string(), designStyles)
+        .optional()
+        .describe('Styles of its parts by part ID, as node.setStyle with partId sets them; a rebuild sets them over what it holds.')
     })
     .strict()
 ]);
