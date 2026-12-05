@@ -6,7 +6,7 @@
 import { createRequire } from 'node:module';
 import { readFileSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Plugin } from 'vite';
 import { maskSecrets, serializeBuildError } from './build-diagnostics';
@@ -16,6 +16,7 @@ import { routeDebugOutput } from './debug-output';
 import { devPlugin } from './dev-plugin';
 import { firstPagePlugin } from './first-page';
 import { guardProjectFolder } from './folder-guard';
+import { viteNativeBinaries } from './native-binaries';
 import { canonicalDir, frameAncestorsCsp, framePolicyPlugin, liveGuestPlugin, previewFsPolicy, unwatched } from './policy';
 import { collectGarbage, createIdleCollector, heapGrowth, IDLE_COLLECT, idleCollectPlugin, type IdleCollector } from './idle-collect';
 import { createPublicationGate, type GateServer, type PublicationGate } from './publication-gate';
@@ -90,6 +91,24 @@ const mark = (name: string) => {
 const count = (name: string, by = 1) => {
   if (marks) post({ type: 'perf-count', name: `preview.${name}`, by });
 };
+
+/**
+ * Load the native binaries importing Vite loads (native-binaries.ts), as a step of their own before Vite's JavaScript
+ * (#3439), through the project's own require: Vite's load of each is then the module already loaded, not a second one.
+ * Each is named to the editor as its load begins, so a start held up by one (macOS's security check of it) can say
+ * which. One that fails to load is left to Vite's own load to report.
+ */
+function loadNativeBinaries(dir: string) {
+  const req = createRequire(join(dir, 'package.json'));
+  for (const file of viteNativeBinaries(dir)) {
+    post({ type: 'native', file: relative(dir, file) });
+    try {
+      req(file);
+    } catch {
+      /* Vite's own load of it says what is wrong */
+    }
+  }
+}
 
 async function loadVite(dir: string) {
   const req = createRequire(join(dir, 'package.json'));
@@ -195,6 +214,8 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
   guardProjectFolder(dir);
   const site = JSON.parse(await readFile(join(dir, 'siteorigin/site.json'), 'utf8')) as { homePageId: string };
   const home = JSON.parse(await readFile(join(dir, 'siteorigin/pages', `${site.homePageId}.json`), 'utf8')) as { route: string };
+  step('natives');
+  loadNativeBinaries(dir);
   step('loading');
   post({ type: 'trace', message: `loading Vite for ${dir}` });
   const vite = await loadVite(dir);

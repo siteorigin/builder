@@ -1,15 +1,17 @@
 /**
  * The steps a preview start goes through (#3264), in order: the main process forks the preview's process, which then
+ * loads the native binaries Vite loads (#3439: on macOS each one's first load waits on the system's security check),
  * loads the project's Vite, creates the dev server, starts it listening, and waits for the home page to answer
  * (src/runtime/worker.ts). Each step is reported as it begins, so the canvas can say which one a slow start is on and
  * that it is still moving, and a start that stops can say where.
  */
-export const PREVIEW_START_STEPS = ['process', 'loading', 'creating', 'listening', 'first-page'] as const;
+export const PREVIEW_START_STEPS = ['process', 'natives', 'loading', 'creating', 'listening', 'first-page'] as const;
 export type PreviewStartStep = (typeof PREVIEW_START_STEPS)[number];
 
 /** Each step as the canvas lists it. */
 export const PREVIEW_START_LABELS: Record<PreviewStartStep, string> = {
   process: 'Starting the preview process',
+  natives: 'Loading native binaries',
   loading: 'Loading Vite',
   creating: 'Creating the dev server',
   listening: 'Starting the dev server',
