@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { pauseStallWatch, resumeStallWatch, startTrace, stopTrace, trace, traced, tracing } from '../../src/main/trace';
+import { startTrace, stopTrace, trace, traced, tracing } from '../../src/main/trace';
 
 const dirs: string[] = [];
 const scratch = () => {
@@ -95,20 +95,12 @@ describe('the app trace (logs/trace-<launch>.log)', () => {
     expect(readdirSync(dir)).toHaveLength(4);
   });
 
-  it('does not count the time the computer slept as a stall', () => {
-    vi.useFakeTimers();
-    let now = 0;
-    const file = startTrace(scratch(), { clock: () => now });
-    pauseStallWatch();
-    expect(vi.getTimerCount()).toBe(0);
-    now += 60_000;
-    resumeStallWatch();
-    now += 50;
-    vi.advanceTimersByTime(50);
-    expect(said(file)).toEqual(['trace: started']);
-    stopTrace();
-    resumeStallWatch();
-    expect(vi.getTimerCount()).toBe(0);
+  it('gives an empty trace no place among the launches kept', () => {
+    const dir = scratch();
+    for (const hour of ['10', '11']) startTrace(dir, { now: on(`${hour}:00:00.000`) });
+    writeFileSync(join(dir, 'trace-2026-11-28T12-00-00-000Z.log'), '');
+    startTrace(dir, { now: on('13:00:00.000') });
+    expect(readdirSync(dir).sort()).toEqual(['10', '11', '13'].map((hour) => `trace-2026-11-28T${hour}-00-00-000Z.log`));
   });
 
   it('says how late the main process ran its timers, past the threshold only', () => {

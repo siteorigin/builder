@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, protocol, net, powerMonitor, safeStorage, session as electronSession, shell, Menu, utilityProcess, webFrameMain } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, protocol, net, safeStorage, session as electronSession, shell, Menu, utilityProcess, webFrameMain } from 'electron';
 import type { BaseWindow, KeyboardEvent, MenuItem, SaveDialogOptions } from 'electron';
 import { join, dirname, normalize, relative, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -31,7 +31,7 @@ import { createMenuPopups } from './app-menu-popup';
 import { opensMenuKey, popupPoint, titleBarOverlay, windowChrome, windowChromeOptions } from '@shared/window-chrome';
 import { buildDetailsText, buildLabel, buildVersion, type BuildStamp } from './build-info';
 import { captureMainErrors, createMainLog } from './main-log';
-import { pauseStallWatch, resumeStallWatch, startTrace, stopTrace, trace, traced, tracing } from './trace';
+import { startTrace, stopTrace, trace, traced, tracing } from './trace';
 import { writingMenuTemplate } from './writing-menu';
 import { credentialProtection, credentialWritesBusy, credentialWritesSettled, CredentialsLockedError, MOCK_KEYCHAIN, osCredentialKeys, resumeCredentialProtection, setCredentialProtection, useCredentialKeys } from './credential-protection';
 import { currentShortcuts, loadSettings, localCheckEpoch, localCheckRecorder, localEndpoint, pinRecent, providerStatuses, recents, recordKeyCheck, removeRecent, setKey, settingsPatch, updateSettings, getKey } from './settings';
@@ -2389,18 +2389,6 @@ function beginTrace() {
   if (!onlyInstance) return;
   startTrace(TRACE_DIR, { resumed: traceBegun });
   if (!traceBegun) trace('app', launchLine(), headless ? '(headless)' : '(window shown)', DEV_URL ? `editor from ${DEV_URL}` : 'editor from the build');
-  // A computer asleep is not a stalled main process. powerMonitor can be heard only once the app is ready.
-  if (!traceBegun)
-    void app.whenReady().then(() => {
-      powerMonitor.on('suspend', () => {
-        trace('power', 'suspending');
-        pauseStallWatch();
-      });
-      powerMonitor.on('resume', () => {
-        resumeStallWatch();
-        trace('power', 'resumed');
-      });
-    });
   traceBegun = true;
 }
 if (logging) {
