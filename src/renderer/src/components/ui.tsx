@@ -1,7 +1,7 @@
 import { isImeComposing } from '../lib/ime';
 import { oneLine } from '../lib/one-line';
 import { shortcutLabel } from '../lib/shortcut-keys';
-import { Children, cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { Children, cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactNode, type Ref, type RefObject, type TextareaHTMLAttributes } from 'react';
 import { ContentLanguageContext } from '../lib/content-language';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { createPortal, flushSync } from 'react-dom';
@@ -11,7 +11,7 @@ import { useTransitionAnnouncement } from '../lib/announce';
 import { afterLanding, isLeaving, isSettling, registerUnsent, reportRefused, retainRefused, type Refocusable } from '../lib/pending';
 import { fieldLabel } from '../lib/edit-label';
 import { heldHeading, heldPrompt, type HeldAction } from '../lib/held';
-import { dropKeptDraft, goneReport, keepDraft, keptDraft, keptDraftKey, keptField, keptOnLeave, keptRefusal, limitNote, notSentReport, tooLongReport, unsavedReport } from '../lib/kept-drafts';
+import { dropKeptDraft, goneReport, grouped as groupedCount, keepDraft, keptDraft, keptDraftKey, keptField, keptOnLeave, keptRefusal, limitNote, notSentReport, tooLongReport, unsavedReport } from '../lib/kept-drafts';
 import { runPhase } from '../lib/savestate';
 import { POST_SAVE_DELAY, POST_SAVE_MAX_WAIT } from '../lib/post-draft';
 import type { ProjectSnapshot } from '@shared/api';
@@ -986,7 +986,7 @@ export function Field({ label, children, hint, info, infoLabel, error, extra, ac
   const id = explicitId ?? generated;
   const noteId = `${id}-note`;
   const infoId = `${id}-info`;
-  const labelable = (t: unknown) => t === 'input' || t === 'select' || t === 'textarea' || t === DraftInput;
+  const labelable = (t: unknown) => t === 'input' || t === 'select' || t === 'textarea' || t === DraftInput || t === CodeArea;
   const only = Children.count(children) === 1 && isValidElement(children) && labelable(children.type) ? (children as ReactElement<Record<string, unknown>>) : null;
   // A composite child (a field plus its buttons) passes controlId and wires `${controlId}-note` itself. A single control
   // keeps an ID of its own, and the label names that one.
@@ -1371,8 +1371,157 @@ function unsentLabel(el: Element | null, name: string): string {
 const AutosaveFieldsContext = createContext<{ saved?: () => void } | null>(null);
 export const AutosaveFields = AutosaveFieldsContext.Provider;
 
+/** A code field's line height and the space above its first line (.code-field in primitives.css): where line N sits. */
+const CODE_LINE = 18;
+const CODE_PAD = 8;
+/** A code field counts against its limit only from this share of it: a limit as long as code's is otherwise never near. */
+const CODE_COUNT_AT = 0.8;
+
+/** How many lines `text` has: an empty field has one. */
+function codeLines(text: string): number {
+  let n = 1;
+  for (let at = text.indexOf('\n'); at >= 0; at = text.indexOf('\n', at + 1)) n++;
+  return n;
+}
+
+/** Where `line` and `column` (both from 1) fall in `text`, kept inside the line and the text. */
+function codeOffset(text: string, line: number, column = 1): number {
+  let at = 0;
+  for (let l = 1; l < line; l++) {
+    const next = text.indexOf('\n', at);
+    if (next < 0) return text.length;
+    at = next + 1;
+  }
+  const end = text.indexOf('\n', at);
+  return Math.min(at + Math.max(0, column - 1), end < 0 ? text.length : end);
+}
+
+let codeRuler: CanvasRenderingContext2D | null | undefined;
+/** How wide `text` is in a field's code face, its tabs at the field's tab stops: where a column sits along its line. */
+function codeWidth(el: HTMLElement, text: string): number {
+  const style = getComputedStyle(el);
+  const tab = Number.parseInt(style.tabSize, 10) || 2;
+  let shown = '';
+  for (const ch of text) shown += ch === '\t' ? ' '.repeat(tab - (shown.length % tab)) : ch;
+  codeRuler ??= document.createElement('canvas').getContext('2d');
+  if (!codeRuler) return shown.length * 7.2;
+  codeRuler.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  return codeRuler.measureText(shown).width;
+}
+
+/**
+ * Puts the caret in a field of code at `line` and `column`, scrolled so the caret is in view both ways: where a check
+ * found a problem, however far down or along its line.
+ */
+export function goToCode(el: HTMLTextAreaElement | null | undefined, line: number, column = 1): void {
+  if (!el) return;
+  el.focus();
+  const at = codeOffset(el.value, line, column);
+  el.setSelectionRange(at, at);
+  const top = (line - 1) * CODE_LINE;
+  if (top < el.scrollTop || top + CODE_LINE + 2 * CODE_PAD > el.scrollTop + el.clientHeight) el.scrollTop = Math.max(0, top - el.clientHeight / 3);
+  // Along the line, as wide as the text before the caret shows.
+  const x = codeWidth(el, el.value.slice(el.value.lastIndexOf('\n', at - 1) + 1, at));
+  const room = el.clientWidth - 48;
+  if (x < el.scrollLeft || x > el.scrollLeft + room) el.scrollLeft = Math.max(0, x - room / 2);
+}
+
+/**
+ * The frame every field of code shares (DraftInput's `code`, CodeArea), in the code editor's own look (.code-frame): one
+ * bordered surface holding a line-number gutter and the text, whose lines stay as written and run on past the edge as
+ * the editor's do, rather than wrap, so each number stays beside its line. Pressing a number puts the caret at the start
+ * of its line. A foot shows only when there is something to say: that the code is read-only, or the count once the text
+ * nears the limit; pressing there keeps the caret in the text, as pressing anywhere in a field does. `mark`: a line a
+ * check found a problem on. Which language the field takes is said beside its label (`.code-lang`), not in the frame.
+ */
+function CodeFrame({ input, text, rows, mark, status, readOnly, count, children }: { input: RefObject<HTMLTextAreaElement | null>; text: string; rows?: number; mark?: number; status?: string; readOnly?: boolean; count?: ReactNode; children: ReactNode }) {
+  const lines = codeLines(text);
+  const numbers = useMemo(() => Array.from({ length: lines }, (_, i) => i + 1).join('\n'), [lines]);
+  const marked = mark && mark <= lines ? mark : 0;
+  const gutter = useRef<HTMLSpanElement>(null);
+  const band = useRef<HTMLSpanElement>(null);
+  // The gutter and the marked line move with the text.
+  const follow = useCallback(() => {
+    const el = input.current;
+    if (!el) return;
+    const shift = `translateY(${-el.scrollTop}px)`;
+    if (gutter.current) gutter.current.style.transform = shift;
+    if (band.current) band.current.style.transform = shift;
+  }, [input]);
+  useLayoutEffect(follow, [follow, text, marked]);
+  useEffect(() => {
+    const el = input.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(follow);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [input, follow]);
+  const press = (e: React.MouseEvent<HTMLElement>) => {
+    const el = input.current;
+    if (!el || el.disabled || e.target === el || e.button !== 0) return;
+    e.preventDefault();
+    const numbered = (e.target as HTMLElement).closest('.code-gutter');
+    if (!numbered) return el.focus();
+    const line = Math.floor((e.clientY - numbered.getBoundingClientRect().top - CODE_PAD + el.scrollTop) / CODE_LINE) + 1;
+    goToCode(el, Math.min(lines, Math.max(1, line)));
+  };
+  const at = (line: number) => ({ top: CODE_PAD + (line - 1) * CODE_LINE });
+  return (
+    <span className={`code-field${readOnly ? ' readonly' : ''}`} style={{ '--code-rows': rows ?? 4, '--code-digits': String(lines).length } as CSSProperties} onMouseDown={press} onScrollCapture={follow}>
+      <span className="code-body">
+        {marked > 0 && <span className="code-band" ref={band} style={at(marked)} aria-hidden="true" />}
+        <span className="code-gutter" aria-hidden="true">
+          <span className="code-gutter-lines" ref={gutter}>
+            {numbers}
+            {marked > 0 && (
+              <span className="code-gutter-mark" style={at(marked)}>
+                {marked}
+              </span>
+            )}
+          </span>
+        </span>
+        {children}
+      </span>
+      {(status || count) && (
+        <span className="code-foot">
+          {status && <span className="badge">{status}</span>}
+          {count}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
+ * A field of code that is not a DraftInput (a request's headers and body, a pasted key): a textarea in the frame every
+ * field of code shares (CodeFrame), kept exactly as typed. A Field labels and describes it as it would a textarea.
+ */
+export function CodeArea({ ref, value, rows, className, ...rest }: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value'> & { ref?: Ref<HTMLTextAreaElement>; value: string }) {
+  const input = useRef<HTMLTextAreaElement | null>(null);
+  const setInput = useCallback(
+    (el: HTMLTextAreaElement | null) => {
+      input.current = el;
+      if (typeof ref === 'function') ref(el);
+      else if (ref) ref.current = el;
+    },
+    [ref]
+  );
+  return (
+    <CodeFrame input={input} text={value} rows={rows} readOnly={!!rest.readOnly}>
+      <textarea ref={setInput} className={className ? `code-input ${className}` : 'code-input'} rows={rows} spellCheck={false} autoCorrect="off" autoCapitalize="off" autoComplete="off" value={value} {...rest} />
+    </CodeFrame>
+  );
+}
+
 interface DraftInputProps {
   id?: string;
+  /**
+   * Code (HTML, CSS, an ID or a verification code): kept exactly as typed, with no spelling check, correction or
+   * capitals, in the app's code face. A multi-line field is drawn in the frame every field of code shares (CodeFrame):
+   * `line` marks a line a check found a problem on, and its count shows only once the text nears the limit
+   * (CODE_COUNT_AT).
+   */
+  code?: { line?: number };
   /** Inside AutosaveFields: saved as the author pauses (POST_SAVE_DELAY idle, POST_SAVE_MAX_WAIT at most), still
    *  focused. A function says whether this text may be saved before the field is left (a title not yet empty). Text the
    *  field refuses (too long, or its `check`) waits for the field to be left, as it always has. */
@@ -1496,6 +1645,7 @@ function DraftField({
   type,
   limit,
   quietCount,
+  code,
   keep,
   keepWhile,
   'aria-describedby': describedBy,
@@ -2026,18 +2176,23 @@ function DraftField({
       }
     };
   const note = limit !== undefined ? limitNote(draft.length, limit, tooLong) : null;
+  // A box of code: its count is only there (to see and to hear) once the text nears the limit.
+  const codeBox = !!code && !!multiline && !wrap;
+  const counted = !!note && (!codeBox || note.over || draft.length >= limit! * CODE_COUNT_AT);
   const noteId = `${generatedKey}-limit`;
   const common = {
     ref: setInput,
     value: draft,
     readOnly: readOnly || undefined,
     'aria-readonly': readOnly || undefined,
-    spellCheck,
+    spellCheck: code ? false : spellCheck,
+    autoCorrect: code ? 'off' : undefined,
+    autoCapitalize: code ? 'off' : undefined,
     lang,
     dir,
     placeholder,
     'aria-label': ariaLabel,
-    'aria-describedby': [describedBy, note ? noteId : null].filter(Boolean).join(' ') || undefined,
+    'aria-describedby': [describedBy, counted ? noteId : null].filter(Boolean).join(' ') || undefined,
     'aria-invalid': invalid || note?.over || undefined,
     id,
     autoFocus,
@@ -2122,19 +2277,41 @@ function DraftField({
       }
     }
   };
-  const control = multiline || wrap ? <textarea className={className === 'input' ? 'textarea' : className} rows={rows ?? (wrap ? 1 : 3)} {...common} /> : <input className={className} type={type} {...common} />;
-  if (!note) return control;
-  const count = (
+  const control = codeBox ? (
+    <textarea className="code-input" rows={rows} {...common} />
+  ) : multiline || wrap ? (
+    <textarea className={className === 'input' ? 'textarea' : className} rows={rows ?? (wrap ? 1 : 3)} {...common} />
+  ) : (
+    <input className={code ? `${className} code` : className} type={type} {...common} />
+  );
+  const count = note && (
     <div className={`field-count${note.over ? ' field-error' : quietCount && !tooLong && draft.length < limit! * 0.8 ? ' quiet' : ''}`} id={noteId}>
       {note.text}
     </div>
   );
+  // Code's frame holds its count in its foot, near the limit; over it, the count is the error sentence under the frame.
+  // Always wrapped the same way, so the field is not remounted (and focus lost) when the count comes or goes.
+  if (codeBox)
+    return (
+      <span className="code-counted">
+        <CodeFrame input={input} text={draft} rows={rows} mark={code.line} status={readOnly ? 'Read-only' : undefined} readOnly={readOnly} count={counted && !note?.over ? count : null}>
+          {control}
+        </CodeFrame>
+        {note?.over && count}
+        {/* Said once as the text goes over the limit, by a paste or typing, without leaving the field: the count's
+            changing sentence describes the field from then on. */}
+        <span className="sr-only" role="status">
+          {note?.over ? `Too long to save. This field holds up to ${groupedCount(limit!)} characters.` : ''}
+        </span>
+      </span>
+    );
+  if (!note) return control;
   // The count sits inside the field, so a hint under it stays with it (#1186). A box keeps it in a footer inside its
   // border, below the text's scroll area, so no line ever passes under it; a single line keeps it at its right end,
   // in padding the text never enters. Over the limit it is the error sentence under the field. Always wrapped the same
   // way, so the field is not remounted (and focus lost) when the count changes place.
   const box = multiline && !wrap;
-  const room = { '--count-ch': `${limit} / ${limit}`.length, '--field-rows': limit! >= 300 ? 4 : 3 } as CSSProperties;
+  const room = { '--count-ch': limitNote(limit!, limit!, false).text.length, '--field-rows': limit! >= 300 ? 4 : 3 } as CSSProperties;
   // The box's footer is inside its border but outside the textarea: pressing there keeps the caret in the text, as
   // pressing anywhere else in a field does, rather than leaving the field (which saves it). The grip, in the corner
   // right of the count, still resizes a box that can be resized.

@@ -602,10 +602,10 @@
   .so-redirects:not(:has(> .so-redirect:last-child:is(.has-warning, .has-error, .is-editing))) + .so-redirects-node { margin-top: -10px; }
 
   /* ---------- Integrations and Custom code (SiteCode.tsx) ---------- */
-  /* Code reads as code: monospaced, its lines as written, scrolled sideways rather than wrapped. */
-  .site-code-input { min-height: 120px; resize: vertical; font-family: var(--mono); font-size: 12px; line-height: 1.55; tab-size: 2; white-space: pre; overflow-wrap: normal; overflow-x: auto; }
-  .site-code-id { font-family: var(--mono); font-size: 12px; }
+  /* The fields themselves are the app's code fields (primitives.css, Code fields). */
   .site-code-note { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-2); }
+  /* What the website does meanwhile, on a line of its own under the reason. */
+  .site-code-saved { display: block; margin-top: 2px; }
   .site-integration { display: flex; flex-direction: column; gap: 10px; padding: 10px; border-radius: var(--r-md); background: var(--panel-2); }
   .site-integration-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
   .site-integration-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 13px; font-weight: 500; color: var(--text); }
