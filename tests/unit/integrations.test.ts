@@ -14,7 +14,7 @@ import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { generateProject, publishedHead, STYLES_DIR } from '@generator/index';
 import { CONSENT_CSS, CONSENT_KEYS, CONSENT_TEMPLATE_ID, consentStorageKey, publishedHeadParts, showsConsent } from '@generator/privacy-consent';
-import { addedIntegrations, forgetOwnIntegrations, integrationHead, integrationProblem, integrationSettings, quietRequest, rememberOwnIntegrations } from '@shared/integrations';
+import { addedIntegrations, forgetOwnIntegrations, INTEGRATIONS, integrationHead, integrationKeywords, integrationMatches, integrationProblem, integrationSettings, quietRequest, rememberOwnIntegrations } from '@shared/integrations';
 import { headCodeChange } from '@engine/head-code-review';
 import { headCodeByConsent } from '@shared/site-code';
 import { projectSummary } from '../../src/agent/context';
@@ -423,5 +423,22 @@ describe('asking visitors for consent', () => {
     (s.site as { privacyConsent?: unknown }).privacyConsent = 'yes';
     expect(validateState(s).filter((d) => d.site === 'privacyConsent').map((d) => d.code)).toEqual(['INTEGRATION_INVALID']);
     expect(publishedHead(s)).toContain(`<template id="${CONSENT_TEMPLATE_ID}">`);
+  });
+});
+
+describe('finding a service', () => {
+  const found = (query: string) => INTEGRATIONS.filter((i) => integrationMatches(i, query)).map((i) => i.id);
+
+  it('matches the start of a word of its name or terms, in any case, every word typed', () => {
+    expect(found('')).toHaveLength(INTEGRATIONS.length);
+    expect(found('ga')).toEqual(['googleAnalytics']);
+    expect(found('Self-Host')).toEqual(['plausible', 'umami']);
+    expect(found('web vitals cloud')).toEqual(['cloudflare']);
+    expect(found('lytics')).toEqual([]);
+    expect(found('---')).toEqual([]);
+  });
+
+  it('gives the Command Menu every service’s name and terms', () => {
+    for (const { name, terms } of INTEGRATIONS) for (const word of [name, ...terms]) expect(integrationKeywords()).toContain(word);
   });
 });

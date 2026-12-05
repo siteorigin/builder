@@ -1,9 +1,10 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Search } from 'lucide-react';
 import type { SiteDoc } from '@shared/types';
 import { GLOBAL_CSS_MAX, globalCssProblem, hasCode, HEAD_CODE_MAX, headCodeByConsent, headCodeProblem, siteHeadCode, type CodeProblem } from '@shared/site-code';
-import { addedIntegrations, asksConsent, INTEGRATIONS, integrationFieldProblem, integrationProblem, integrationSettings, usableIntegrations, type Integration, type IntegrationField } from '@shared/integrations';
+import { addedIntegrations, asksConsent, INTEGRATION_CATEGORIES, INTEGRATIONS, integrationFieldProblem, integrationMatches, integrationProblem, integrationSettings, usableIntegrations, type Integration, type IntegrationCategory, type IntegrationField } from '@shared/integrations';
 import { readVerification, VERIFICATION_INPUT_MAX, VERIFICATION_SERVICES, verificationCode, verificationProblem, verificationSet, type VerificationService } from '@shared/site-verification';
-import { DraftInput, Field, SwitchRow, type DraftProblem } from '../components/ui';
+import { DraftInput, Field, Segmented, SwitchRow, type DraftProblem } from '../components/ui';
 import type { SiteSettingsSection } from '@shared/api';
 import { revealSiteSection } from '../lib/site-settings';
 import { setState } from '../store';
@@ -167,12 +168,25 @@ function placeholderFor(field: IntegrationField, site: SiteDoc): string {
 /** The settings typed in an integration's Add form, as the operation takes them: what is typed, kept as its setting keeps it. */
 const typedSettings = ({ fields }: Integration, typed: Record<string, string>) => Object.fromEntries(fields.map((f) => [f.key, f.text(typed[f.key] ?? '')]));
 
+/** The services as they are listed: group by group, the most used first in each. */
+const LISTED: readonly Integration[] = INTEGRATION_CATEGORIES.flatMap((c) => INTEGRATIONS.filter((i) => i.category === c.id).sort((a, b) => a.rank - b.rank));
+
+type CategoryFilter = 'all' | IntegrationCategory;
+
+/** The filters offered: All, then each group that has a service. */
+const FILTERS: Array<{ value: CategoryFilter; label: string }> = [{ value: 'all', label: 'All' }, ...INTEGRATION_CATEGORIES.filter((c) => LISTED.some((i) => i.category === c.id)).map((c) => ({ value: c.id, label: c.label }))];
+
 /**
  * Site settings' Integrations section: services the website works with, each added from what it needs (its site ID,
  * domain or token, and any address of the author's own) and removed with one button (shared/integrations.ts). A new
  * one's settings stay in its form until Add saves them, so putting it back (Cancel, or Escape) adds nothing; an added
  * one's settings save one by one as they are changed, as other settings do. `turnstile`: a form on the website shows
  * Turnstile's check. `onChange` gives null when the change is refused.
+ *
+ * The added ones are listed first, then the rest by what they are for, both narrowed by a search and a category filter.
+ * A row filtered out is hidden, never unmounted, and every row and heading is a keyed sibling, so what is typed in a
+ * row stays with it as the list is narrowed or the row moves. A service being added, one with a setting typed or
+ * refused and not saved, and the one just added or removed stay in view whatever the filter says.
  */
 export function IntegrationFields({ site, turnstile = false, onChange }: { site: SiteDoc; turnstile?: boolean; onChange: (patch: Record<string, unknown>) => unknown }) {
   const added = addedIntegrations(site);
@@ -185,6 +199,39 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
   // Refused text in an added integration's field, by `${id}.${key}`.
   const [problems, setProblems] = useState<Record<string, DraftProblem | null>>({});
   const stopAdding = () => (setAdding(null), setTyped({}), setAddProblem(null));
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<CategoryFilter>('all');
+  // Typed in an added integration's field and not saved yet, by `${id}.${key}`.
+  const [unsaved, setUnsaved] = useState<Record<string, boolean>>({});
+  // The service just added or removed, kept in view until the search or filter next changes.
+  const [kept, setKept] = useState<string | null>(null);
+  const search = (q: string) => (setQuery(q), setKept(null));
+  const narrow = (f: CategoryFilter) => (setFilter(f), setKept(null));
+  const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  // Added or removed from its button or form, a row moves in the list: focus goes with it.
+  const follow = useRef<{ id: string; added: boolean } | null>(null);
+  useLayoutEffect(() => {
+    const to = follow.current;
+    if (!to || added.includes(to.id as Integration['id']) !== to.added) return;
+    follow.current = null;
+    const row = listRef.current?.querySelector<HTMLElement>(`[data-integration="${to.id}"]`);
+    const active = document.activeElement;
+    // Only focus the move took, or left behind in the row: never from where the author has gone since.
+    if (!row || (active && active !== document.body && !row.contains(active))) return;
+    row.querySelector<HTMLElement>(to.added ? 'input' : 'button.site-integration-toggle')?.focus();
+  });
+  const matches = (i: Integration) => (filter === 'all' || i.category === filter) && integrationMatches(i, query);
+  const busy = (id: string) => adding === id || kept === id || (added.includes(id as Integration['id']) && (Object.entries(unsaved).some(([k, v]) => v && k.startsWith(`${id}.`)) || Object.entries(problems).some(([k, v]) => v && k.startsWith(`${id}.`))));
+  const shows = (i: Integration) => matches(i) || busy(i.id);
+  const found = LISTED.filter(matches).length;
+  const forget = <T,>(all: Record<string, T>, id: string) => Object.fromEntries(Object.entries(all).filter(([k]) => !k.startsWith(`${id}.`)));
+  const mine = LISTED.filter((i) => added.includes(i.id));
+  // The headings and rows in order, as one list of siblings.
+  const groups = [
+    { key: 'added', heading: 'Added', note: null as string | null, items: mine },
+    ...INTEGRATION_CATEGORIES.map((c) => ({ key: c.id as string, heading: c.heading as string, note: c.note as string | null, items: LISTED.filter((i) => i.category === c.id && !added.includes(i.id)) }))
+  ].filter((g) => g.items.length);
   const asks = asksConsent(site);
   const waiting = waitingFor(site, turnstile);
   return (
@@ -198,8 +245,49 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
         info="Integrations, the forms’ Cloudflare Turnstile checks, and the head code’s scripts and outside resources wait until a visitor accepts; with Reject, none loads. A Privacy settings button after the footer changes the choice, and Visitor text changes the banner’s words."
       />
       {/* The services, one row each: a list under the switch that governs them all. */}
-      <div className="site-integrations">
-      {INTEGRATIONS.map((integration) => {
+      <div className="site-integration-tools">
+        <label className="site-integration-search">
+          <Search aria-hidden="true" />
+          <input
+            ref={searchRef}
+            id="site-integration-search"
+            className="input"
+            type="search"
+            aria-label="Search integrations"
+            placeholder="Search integrations"
+            autoComplete="off"
+            spellCheck={false}
+            value={query}
+            onChange={(e) => search(e.target.value)}
+            onKeyDown={(e) => {
+              // Escape clears what is typed; with nothing typed it goes on, as from any other field.
+              if (e.key !== 'Escape' || !query || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              e.stopPropagation();
+              search('');
+            }}
+          />
+        </label>
+        <Segmented label="Filter integrations by category" value={filter} options={FILTERS} onChange={narrow} />
+      </div>
+      <p className="sr-only" role="status">
+        {query.trim() || filter !== 'all' ? `${found || 'No'} ${found === 1 ? 'service matches' : 'services match'}.` : ''}
+      </p>
+      {!found && (
+        <div className="site-integration-none">
+          <p>{query.trim() ? `No services match “${query.trim()}”${filter === 'all' ? '' : ' in this category'}.` : 'No services in this category.'}</p>
+          <button type="button" className="btn btn-sm" onClick={() => (search(''), narrow('all'), searchRef.current?.focus())}>
+            Show all services
+          </button>
+        </div>
+      )}
+      <div className="site-integrations" ref={listRef}>
+      {groups.flatMap((group) => [
+        <div className="site-integration-group" key={`group-${group.key}`} hidden={!group.items.some(shows)}>
+          <h4>{group.heading}</h4>
+          {group.note && <p>{group.note}</p>}
+        </div>,
+        ...group.items.map((integration) => {
         const { id, name, summary, working: workingText, fields } = integration;
         const on = added.includes(id);
         const own = on ? ((site.integrations as Record<string, unknown> | undefined)?.[id] as Record<string, unknown> | undefined) : undefined;
@@ -219,12 +307,16 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
           // The form keeps what was typed until the change is taken: refused (the AI is changing the site), it is still there.
           setSaving(true);
           const settings = Object.fromEntries(Object.entries(typedSettings(integration, typed)).filter(([, v]) => v !== ''));
+          // Both before the change is sent: the project can show the service added before the call returns.
+          follow.current = { id, added: true };
+          setKept(id);
           const done = await onChange({ integrations: { [id]: settings } });
           setSaving(false);
           if (done !== null) stopAdding();
+          else follow.current = null;
         };
         return (
-          <div className={`site-integration${on ? ' on' : ''}`} key={id} role="group" aria-labelledby={`integration-${id}`}>
+          <div className={`site-integration${on ? ' on' : ''}`} key={id} data-integration={id} hidden={!shows(integration)} role="group" aria-labelledby={`integration-${id}`}>
             <div className="site-integration-head">
               <div className="site-integration-name">
                 <span id={`integration-${id}`}>{name}</span>
@@ -234,12 +326,24 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
                 </span>
               </div>
               {on ? (
-                <button type="button" className="btn btn-sm" aria-describedby={`integration-${id}-summary`} onClick={() => (setProblems((all) => Object.fromEntries(Object.entries(all).filter(([k]) => !k.startsWith(`${id}.`)))), onChange({ integrations: { [id]: null } }))}>
+                <button
+                  type="button"
+                  className="btn btn-sm site-integration-toggle"
+                  aria-describedby={`integration-${id}-summary`}
+                  onClick={async () => {
+                    follow.current = { id, added: false };
+                    setKept(id);
+                    // Refused, the row stays added, with what is typed in it.
+                    if ((await onChange({ integrations: { [id]: null } })) === null) return void (follow.current = null);
+                    setProblems((all) => forget(all, id));
+                    setUnsaved((all) => forget(all, id));
+                  }}
+                >
                   Remove<span className="sr-only"> {name}</span>
                 </button>
               ) : (
                 adding !== id && (
-                  <button type="button" className="btn btn-sm" aria-describedby={`integration-${id}-summary`} disabled={saving} onClick={() => (setAdding(id), setTyped({}), setAddProblem(null))}>
+                  <button type="button" className="btn btn-sm site-integration-toggle" aria-describedby={`integration-${id}-summary`} disabled={saving} onClick={() => (setAdding(id), setTyped({}), setAddProblem(null))}>
                     Add<span className="sr-only"> {name}</span>
                   </button>
                 )
@@ -263,11 +367,13 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
                       spellCheck={false}
                       value={value}
                       placeholder={placeholderFor(field, site)}
+                      reveal={revealSection('site-integrations')}
                       check={(v) => {
                         const p = integrationFieldProblem(field, v);
                         return p ? { message: p } : null;
                       }}
                       onProblem={(p) => setProblems((all) => ({ ...all, [`${id}.${field.key}`]: p }))}
+                      onDirty={(dirty) => setUnsaved((all) => (!!all[`${id}.${field.key}`] === dirty ? all : { ...all, [`${id}.${field.key}`]: dirty }))}
                       onCommit={(v) => ((typeof stored === 'string' ? field.text(v) === value : stored === undefined && field.text(v) === '') ? undefined : onChange({ integrations: { [id]: { [field.key]: field.text(v) } } }))}
                     />
                   </Field>
@@ -307,7 +413,8 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
             )}
           </div>
         );
-      })}
+        })
+      ])}
       </div>
     </>
   );
