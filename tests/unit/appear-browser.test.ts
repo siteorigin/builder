@@ -148,8 +148,20 @@ function listsSite(): ProjectState {
 
 let body = '';
 let listsBody = '';
+let inheritedBody = '';
 let css = '';
 let listsCss = '';
+let inheritedCss = '';
+
+/**
+ * The business starter with the site's motion style only (#3497): no section or design chooses an entrance, so each
+ * of Home's sections (Foundation's code, which places the entrance its placement gives it) fades in as the site says,
+ * at its brisk speed.
+ */
+function inheritedSite(): ProjectState {
+  const s = createStarterState('business', 'Entrance Studio', false);
+  return applyOperations(s, [{ type: 'token.setMotion', motion: { entrance: 'fade', speed: 'brisk' } }]).state;
+}
 
 beforeAll(async () => {
   const s = site();
@@ -160,6 +172,10 @@ beforeAll(async () => {
   const listFiles = generateProject(lists);
   listsCss = ['tokens', 'theme', 'components', 'site'].map((n) => listFiles.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
   listsBody = await renderRoute(listFiles, pageFile(lists.pages[lists.site.homePageId]));
+  const inherited = inheritedSite();
+  const inheritedFiles = generateProject(inherited);
+  inheritedCss = ['tokens', 'theme', 'components', 'site'].map((n) => inheritedFiles.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
+  inheritedBody = await renderRoute(inheritedFiles, pageFile(inherited.pages[inherited.site.homePageId]));
 }, 60_000);
 
 describe('a theme section’s entrance, prerendered (#1790)', () => {
@@ -439,6 +455,39 @@ describe.each(ENGINES)('entrances in %s', { timeout: 20_000 }, (name, engine) =>
       await page.evaluate(`document.activeElement.blur()`);
       await page.waitForTimeout(50);
       expect(await read(page, '#focusable')).toMatchObject({ state: null, opacity: '1', animation: 'none' });
+    } finally {
+      await close();
+    }
+  });
+
+  it('plays the site’s entrance on a section that leaves it to the site, at the site’s speed (#3497)', async () => {
+    // Every section of Home takes the site's fade, and its rules play it briskly.
+    expect(inheritedBody.match(/<section\b[^>]*data-appear="fade"/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(inheritedBody).not.toMatch(/data-appear="(?!fade")/);
+    expect(inheritedCss).toContain(':root { --so-appear-duration: 400ms; --so-appear-step: 60ms; }');
+    // The last section's own fade, read as it starts and as it ends: other sections may come in on the way down.
+    // Listened for before the observer starts, so each is heard before the observer lets go of the section.
+    const before = `{ const all = document.querySelectorAll('[data-appear]'); all[0].id = 'first'; all[all.length - 1].id = 'inherited'; }
+      window.__fade = { start: null, end: null, cancelled: false };
+      const mine = (e) => e.target.id === 'inherited' && e.animationName === 'so-appear-fade';
+      document.addEventListener('animationstart', (e) => { if (mine(e)) window.__fade.start = getComputedStyle(e.target).animationDuration; }, true);
+      document.addEventListener('animationend', (e) => { if (mine(e)) window.__fade.end = e.elapsedTime; }, true);
+      document.addEventListener('animationcancel', (e) => { if (mine(e)) window.__fade.cancelled = true; }, true);`;
+    const { page, close } = await open({ html: inheritedBody, styles: inheritedCss, before });
+    try {
+      // The first section is on screen from the start, and stays as it is; the last waits below the screen.
+      expect(await read(page, '#first')).toMatchObject({ state: null, opacity: '1', animation: 'none' });
+      const waiting = await read(page, '#inherited');
+      expect(waiting.top).toBeGreaterThan(720);
+      expect(waiting).toMatchObject({ state: 'waiting', opacity: '0' });
+      await page.evaluate(`${q('#inherited')}.scrollIntoView({ block: 'center', behavior: 'instant' })`);
+      await page.waitForFunction('window.__fade.end !== null || window.__fade.cancelled', undefined, { timeout: 5_000 });
+      const fade = await page.evaluate<{ start: string | null; end: number | null; cancelled: boolean }>('window.__fade');
+      // It played whole, at the brisk speed.
+      expect(fade).toMatchObject({ start: '0.4s', cancelled: false });
+      expect(fade.end).toBeCloseTo(0.4, 2);
+      await page.waitForFunction(`${stateOf('#inherited')} === null`);
+      expect(await read(page, '#inherited')).toMatchObject({ state: null, opacity: '1', animation: 'none' });
     } finally {
       await close();
     }
