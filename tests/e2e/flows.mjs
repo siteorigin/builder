@@ -1159,7 +1159,8 @@ assert.equal(await activeLabel(), 'Move column Start time left', 'focus stays on
 await tableEd.getByLabel('Column 3 name').fill('Class');
 await win.keyboard.press('Enter');
 await eventually(async () => assert.deepEqual(await headers(), ['Day', 'Start time', 'Class'], 'a renamed column keeps its cells'));
-// Remove row takes the row out and focus moves to the next row; Undo brings it back.
+// Remove row (in the open row's tools) takes the row out and focus moves to the next row; Undo brings it back.
+await tableEd.getByRole('button', { name: 'Wednesday · 18:30', exact: true }).click();
 await tableEd.getByRole('button', { name: 'Remove row Wednesday · 18:30' }).click();
 await eventually(async () => assert.equal(await previewRows().count(), 3, 'Remove row takes the row out'));
 await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.textContent?.trim()), 'Saturday · 09:30', 'focus moves to the next row'));

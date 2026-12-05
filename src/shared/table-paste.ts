@@ -21,11 +21,14 @@ export const MAX_PASTE_CHARS = 512 * 1024;
 /** The largest file read: that much text in whatever characters it is written in. */
 export const MAX_TABLE_FILE_BYTES = 4 * MAX_PASTE_CHARS;
 
-export type PastedRows = { ok: true; format: PasteFormat; rows: string[][] } | { ok: false; format: PasteFormat; message: string };
+/** `lines` has each row's line in the text, from 1, so a problem with a row can name where it was pasted. */
+export type PastedRows = { ok: true; format: PasteFormat; rows: string[][]; lines: number[] } | { ok: false; format: PasteFormat; message: string };
 
 const SEPARATOR = { tab: '\t', comma: ',', semicolon: ';' } as const;
 
 const textLines = (text: string) => text.split(/\r\n|\r|\n/).filter((l) => l.trim() !== '');
+/** The line numbers of `text`'s lines that have something on them. */
+const textLineNumbers = (text: string) => text.split(/\r\n|\r|\n/).flatMap((l, i) => (l.trim() !== '' ? [i + 1] : []));
 
 /** The line under a Markdown table's header: `| --- | :--: |`. Read cell by cell, so a long line costs no more than its length. */
 const isDelimiterRow = (line: string) => line.includes('-') && markdownCells(line).every((c) => /^:?-+:?$/.test(c.trim()));
@@ -114,24 +117,32 @@ export function readPastedRows(text: string, chosen?: PasteFormat, max = Infinit
   const format = chosen ?? pasteFormat(text);
   const src = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
   let rows: string[][];
-  if (format === 'lines') rows = textLines(src).map((l) => [l]);
-  else if (format === 'markdown') rows = markdownLines(src).filter((l, i) => !(i === 1 && isDelimiterRow(l))).map(markdownCells);
-  else {
+  let at: number[] = [];
+  if (format === 'lines') (rows = textLines(src).map((l) => [l])), (at = textLineNumbers(src));
+  else if (format === 'markdown') {
+    // Counted from the table's first line, past any blank lines before it.
+    const skipped = src.slice(0, src.length - src.trimStart().length).split(/\r\n|\r|\n/).length - 1;
+    const lines = markdownLines(src).map((l, i) => ({ l, n: skipped + i + 1 })).filter(({ l }, i) => !(i === 1 && isDelimiterRow(l)));
+    rows = lines.map(({ l }) => markdownCells(l));
+    at = lines.map(({ n }) => n);
+  } else {
     try {
-      rows = parseCsv(src, { separator: SEPARATOR[format] });
+      rows = parseCsv(src, { separator: SEPARATOR[format], at });
     } catch (e) {
       // Tabs part cells whatever the quotes around them say: a spreadsheet copies `"Best" seller` as it is.
       if (format !== 'tab') return { ok: false, format, message: `These rows can’t be read: ${(e as Error).message}.` };
       rows = textLines(src).map((l) => l.split('\t'));
+      at = textLineNumbers(src);
     }
   }
   const out: string[][] = [];
-  for (const row of rows) {
+  const lines: number[] = [];
+  for (const [i, row] of rows.entries()) {
     const cells = row.map(tidy);
     // A spreadsheet's empty cells past the last column: the table fills in any a row is short of.
     while (cells.length && !cells[cells.length - 1]) cells.pop();
-    if (cells.length) out.push(cells);
+    if (cells.length) (out.push(cells), lines.push(at[i] ?? i + 1));
     if (out.length >= max) break;
   }
-  return { ok: true, format, rows: out };
+  return { ok: true, format, rows: out, lines };
 }

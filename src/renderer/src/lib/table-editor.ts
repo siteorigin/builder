@@ -36,9 +36,68 @@ export function addRowNote(rows: number): string | null {
   return rows >= TABLE_LIMITS.rows ? `Limit reached: a table holds at most ${TABLE_LIMITS.rows} rows. Remove one to add another.` : null;
 }
 
-/** Whether a pasted first row is this table's header: its column names, in order. */
+const nameKey = (name: unknown) => (typeof name === 'string' ? name.trim().toLowerCase() : '');
+
+/**
+ * Whether a pasted first row is this table's header: each of its cells names a different one of the table's columns,
+ * in any order and leaving any out, as the top row of a sheet with the same columns (or some of them) does. So is a
+ * row of several names, at least half of them the table's, whose others hold no figures, as a sheet with a column
+ * renamed or added has. A row of values seldom consists of column names, and a blank cell or a name twice is a row of
+ * values.
+ */
 export function namesColumns(cells: string[], t: TableValue): boolean {
-  return cells.length === t.columns.length && t.columns.every((c, i) => cells[i].trim().toLowerCase() === (typeof c.label === 'string' ? c.label.trim().toLowerCase() : ''));
+  const own = new Set(t.columns.map((c) => nameKey(c.label)).filter(Boolean));
+  const all = cells.map(nameKey);
+  const named = all.filter(Boolean);
+  if (!named.length || new Set(named).size !== named.length) return false;
+  const known = named.filter((n) => own.has(n)).length;
+  // Every cell a name of the table's; or, with a cell renamed, added or left blank, most of them, the rest no figures.
+  if (known === all.length) return true;
+  return known >= 2 && known * 2 >= all.length && named.every((n) => own.has(n) || !/\d/.test(n));
+}
+
+/**
+ * Rows added under a header that names the table's columns in another order (or only some of them), put in the
+ * table's own order under its own names, each value in the column its header names. A row with more cells than the
+ * header names comes back as that row (from 1) and its count, since its extra values have no column to go to. Null
+ * when the header already names the columns in order, or doesn't name them: the import says why itself.
+ */
+export function rowsByName(headers: string[], rows: string[][], t: TableValue): { headers: string[]; rows: string[][] } | { row: number; cells: number } | null {
+  const own = t.columns.map((c) => nameKey(c.label));
+  const at = headers.map((h) => own.indexOf(nameKey(h)));
+  if (own.some((n) => !n) || at.some((i) => i < 0) || new Set(at).size !== at.length) return null;
+  if (at.length === own.length && at.every((i, k) => i === k)) return null;
+  const over = rows.findIndex((r) => r.length > at.length);
+  if (over >= 0) return { row: over + 1, cells: rows[over].length };
+  return { headers: t.columns.map((c) => String(c.label)), rows: rows.map((r) => own.map((_, ci) => r[at.indexOf(ci)] ?? '')) };
+}
+
+/**
+ * A refused import's reason as the import dialog says it: the table's name taken off the front, and a row of what was
+ * pasted named by its line (`line` gives an imported row's line in the pasted text), with what to do about a row too
+ * wide for the table, or for the columns the first row names when they become the table's.
+ */
+export function importProblem(message: string, label: string, line: (row: number) => number, names: 'none' | 'append' | 'replace' = 'none'): string {
+  const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const row = new RegExp(`^${escaped} → imported row (\\d+)(?: → ([^:]+))?: (.*)$`, 's').exec(message);
+  if (row) {
+    const at = line(Number(row[1]));
+    let rest = row[3];
+    let wide = '';
+    if (/^has \d+ cells, but the table has/.test(rest)) {
+      if (names === 'replace') rest = rest.replace('but the table has', 'but the first row names');
+      // Where the extra cells could go: the first row's names become the columns, or must name the table's.
+      wide =
+        names === 'replace'
+          ? ' Remove the extra cells, or name every column in the first row.'
+          : names === 'append'
+            ? ' Remove the extra cells, or add their columns to the table and name them in the first row.'
+            : ' Remove the extra cells, or add columns to the table first.';
+    }
+    return row[2] ? `Line ${at}, ${row[2]}: ${rest}` : `Line ${at} ${rest}${wide}`;
+  }
+  const own = message.startsWith(`${label}: `) ? message.slice(label.length + 2) : message;
+  return own.charAt(0).toUpperCase() + own.slice(1);
 }
 
 /** What a screen reader hears after rows were imported or one was duplicated. */
