@@ -136,7 +136,7 @@ describe('the website', () => {
   it('writes each tag into the published layout’s head, first, and never into the editor’s preview', () => {
     const clean = generateProject(verified()).get(LAYOUT)!;
     const tags = /\{#if !dev\}\{@html ("(?:[^"\\]|\\.)*")\}\{\/if\}/.exec(clean);
-    expect(JSON.parse(tags![1])).toBe(`<meta name="google-site-verification" content="${GOOGLE}">\n<meta name="msvalidate.01" content="${BING}">\n<script src="https://cdn.usefathom.com/script.js" data-site="ABCDEFGH" data-spa="auto" defer></script>`);
+    expect(JSON.parse(tags![1])).toBe(`<meta name="google-site-verification" content="${GOOGLE}">\n<meta name="msvalidate.01" content="${BING}">\n<script src="https://cdn.usefathom.com/script.js" data-site="ABCDEFGH" data-spa="auto" data-canonical="false" defer></script>`);
     for (const generate of ['server', 'client'] as const) expect(() => compile(clean, { generate, filename: '+layout.svelte' })).not.toThrow();
     const preview = generateProject(verified(), { instrument: true }).get(LAYOUT)!;
     expect(preview).not.toContain('google-site-verification');
