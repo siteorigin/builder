@@ -353,6 +353,10 @@ describe('Copy component', () => {
     expect(clipboard.pasteCopy()).toBe(true);
     await vi.waitFor(() => expect(lastToast()).toMatchObject({ kind: 'error', text: expect.stringMatching(/Something else has been copied since/) }));
     expect(roots(contactId())).toHaveLength(count);
+    // Another computer's project, shown as a guest in its live session, is not offered it.
+    expect(clipboard.copiedHere()).toMatchObject({ kind: 'component', label: 'Pricing card' });
+    (store.setState as (p: object) => void)({ remote: { ...(getState() as unknown as { remote: object }).remote, phase: 'admitted', joinId: 'j1' }, snapshot: { ...getState().snapshot!, workspaceKey: 'remote:j1' } });
+    expect(clipboard.copiedHere()).toBeNull();
   });
 
   it('is taken up again when the editor loads, from the app’s clipboard', async () => {

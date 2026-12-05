@@ -17,6 +17,7 @@ import type { ElementRef } from '@shared/types';
 import { api, applyOps, commitOps, getState, setState, shownAt, toast, undoAction, type State } from '../store';
 import { currentOwner, focusInLayers, focusSelectedRow, groupName, insertionPoint, planLayers, type InsertAt, type LayersPlan } from './actions';
 import { markArrival } from './arrival';
+import { isRemoteShell } from './remote-session';
 import { insertAt, insertOps, insertRole, insertSelection, listPlace, slotRefusal } from './insert-at';
 import { layerRef } from './layer-set';
 import { refLabel, treeFor } from './model';
@@ -66,12 +67,12 @@ function publish() {
 const sameProject = (copy: { dir: string; projectId: string }, snap: ProjectSnapshot | null | undefined) => !!snap && copy.dir === snap.dir && copy.projectId === snap.state.manifest?.projectId;
 
 /** What a Paste would paste here, for a menu: the latest copy, made in the opening of the project open now (content),
- *  or a component: in this project, or one of its own project's in any (#3475). Null when there is none, or content
- *  was copied before the project was closed and opened again. */
+ *  or a component: in this project, or one of its own project's in any other of this computer's (#3475). Null when
+ *  there is none, or content was copied before the project was closed and opened again. */
 export function copiedHere(s = getState()): State['copyNote'] {
   const note = s.copyNote;
   if (!note || !s.snapshot) return null;
-  return (note.kind === 'element' ? note.opening === s.snapshot.workspaceKey : !note.theme || sameProject(note, s.snapshot)) ? note : null;
+  return (note.kind === 'element' ? note.opening === s.snapshot.workspaceKey : sameProject(note, s.snapshot) || (!note.theme && !isRemoteShell(s))) ? note : null;
 }
 
 /**
@@ -373,6 +374,8 @@ async function pasteComponent(copy: ComponentCopy, pressed: State, opening: stri
  * it went, with its Undo. A theme's component goes only into the project it was copied in, for now.
  */
 async function pasteElsewhere(copy: ComponentCopy, pressed: State, snap: ProjectSnapshot, follow: boolean) {
+  // The app holds what was captured on this computer: another computer's project, shown in its live session, never takes it.
+  if (isRemoteShell(pressed)) return void toast(`Nothing was pasted. ${copy.label} was copied in a project on this computer, which a live session’s project can’t take.`, 'info');
   if (copy.theme) return void toast(`Nothing was pasted. ${copy.label} comes with the theme of the project it was copied in, and a theme’s component can only be pasted in that project for now.`, 'info');
   const opening = snap.workspaceKey;
   const owner = currentOwner(pressed);
