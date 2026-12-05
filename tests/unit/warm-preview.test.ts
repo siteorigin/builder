@@ -558,17 +558,23 @@ describe('a project whose open would not start its preview without asking', () =
     const dir = await recentProject(c, 'offloaded');
     const looked: string[] = [];
     const downloaded: string[] = [];
+    // Some of its files in the cloud only, then a folder whose look stalls (null), as a drive that cannot be reached.
+    let answer: string[] | null = [join(dir, 'vite.config.js')];
     setCloudFiles({
       cloudOnly: async () => false,
       keepLocal: async () => true,
-      cloudOnlyFiles: async (at, opts) => (looked.push(`${at}${opts?.first ? ' first' : ''}`), [join(at, 'vite.config.js')]),
+      cloudOnlyFiles: async (at, opts) => (looked.push(`${at}${opts?.first ? ' first' : ''}`), answer),
       download: async (file) => (downloaded.push(file), true)
     });
     const read = vi.spyOn(fsp, 'readFile');
     try {
       c.warm(dir);
       await until(() => !c.isWarm, 'the warm start to give up');
-      expect(looked).toEqual([`${dir} first`]);
+      answer = null;
+      c.warm(null);
+      c.warm(dir);
+      await until(() => looked.length === 2 && !c.isWarm, 'the second warm start to give up');
+      expect(looked).toEqual([`${dir} first`, `${dir} first`]);
       expect(downloaded).toEqual([]);
       expect(forkedIn(dir)).toHaveLength(1);
       expect(existsSync(lockPath(dir))).toBe(false);

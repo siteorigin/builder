@@ -794,12 +794,12 @@ export function DownloadingModal() {
   const [downloading, setDownloading] = useState<Downloading | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [since, setSince] = useState<number | null>(null);
-  // The project the dialog is showing: progress on it keeps the dialog as it is, another one starts it afresh.
-  const current = useRef<string | null>(null);
+  // The download the dialog is showing: progress on it keeps the dialog as it is, another one starts it afresh.
+  const current = useRef<number | null>(null);
   useEffect(
     () =>
       api.on('projects:downloading', (d) => {
-        const key = d?.dir ?? null;
+        const key = d?.id ?? null;
         if (key !== current.current) {
           current.current = key;
           setCancelling(false);
@@ -822,7 +822,7 @@ export function DownloadingModal() {
   const cancel = () => {
     keepFocusInDialog(document.activeElement);
     setCancelling(true);
-    void api.projects.cancelOpen().catch(() => setCancelling(false));
+    void api.projects.cancelOpen(downloading.id).catch(() => setCancelling(false));
   };
   return (
     <Modal
@@ -830,6 +830,7 @@ export function DownloadingModal() {
       describedBy="download-status"
       icon={<CloudDownload />}
       onClose={cancel}
+      closeLabel="Cancel opening"
       busy={cancelling}
       dismissOnBackdrop={false}
       footer={
@@ -840,7 +841,7 @@ export function DownloadingModal() {
     >
       <div className="unpack-body" data-testid="downloading-project">
         <p id="download-status" className="unpack-status" role="status">
-          {cancelling ? 'The project isn’t opened, and its folder is left as it was.' : 'Some of this project’s files are stored only in the cloud, so they’re downloaded before it opens.'}
+          {cancelling ? 'The project isn’t opened. The files already downloaded stay on this Mac.' : 'Some of this project’s files are stored only in the cloud, so they’re downloaded before it opens.'}
         </p>
         <div className="sr-only" role="status">
           {told.current?.text ?? ''}

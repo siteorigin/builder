@@ -5,7 +5,7 @@
  * The drive is a stand-in (setCloudFiles): a file it holds reads as a placeholder until it is downloaded.
  */
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -104,11 +104,14 @@ const PLACEHOLDER = '\0 in the cloud only \0';
 /**
  * A cloud drive standing in for iCloud. Evicting a folder leaves every file in it (website tools aside) as a placeholder,
  * its bytes held "in the cloud"; downloading one puts its bytes back. Each download takes a moment, or waits for
- * `release` while `held`; one named in `refuses` fails, as one does offline.
+ * `release` while held (settling at once when called off); one named in `refuses` fails, as one does offline. Every
+ * read of one of its files through `fs.promises.readFile` is noted in `events`, beside each download as it lands.
  */
 function cloudDrive() {
   const drive = {
     cloud: new Map<string, Buffer>(),
+    /** Every file it ever held, so a read of one is noted whether or not it is down yet. */
+    held: new Set<string>(),
     looks: [] as string[],
     downloads: [] as string[],
     events: [] as string[],
@@ -116,7 +119,6 @@ function cloudDrive() {
     signals: [] as AbortSignal[],
     inFlight: 0,
     most: 0,
-    held: false,
     /** Stops answering looks, as a drive that cannot be reached does. */
     unanswered: false,
     /** The files downloaded, in the order they landed. */
@@ -124,24 +126,38 @@ function cloudDrive() {
     /** Called after each download lands. */
     after: () => {},
     release: () => {},
+    /** Called when a look is held (holdLook), and to let it answer. */
+    looking: () => {},
+    answer: () => {},
     evict(dir: string) {
       for (const file of projectFiles(dir)) {
         drive.cloud.set(file, readFileSync(file));
+        drive.held.add(file);
         writeFileSync(file, PLACEHOLDER);
       }
       return [...drive.cloud.keys()].filter((f) => f.startsWith(dir + sep));
     }
   };
   let gate = Promise.resolve();
-  const hold = () => {
-    drive.held = true;
-    gate = new Promise<void>((r) => (drive.release = r));
+  let heldLook = 0;
+  let lookGate = Promise.resolve();
+  const hold = () => (gate = new Promise<void>((r) => (drive.release = r)));
+  /** Hold the `n`th look (from 1) until `answer`, telling `looking` when it begins. */
+  const holdLook = (n: number) => {
+    heldLook = n;
+    lookGate = new Promise<void>((r) => (drive.answer = r));
   };
+  const stopped = (signal: AbortSignal) => new Promise<void>((r) => (signal.aborted ? r() : signal.addEventListener('abort', () => r(), { once: true })));
   setCloudFiles({
     cloudOnly: async () => false,
     keepLocal: async () => true,
     cloudOnlyFiles: async (dir, opts) => {
       drive.looks.push(opts?.first ? 'first' : 'all');
+      if (drive.looks.length === heldLook) {
+        drive.looking();
+        await Promise.race([lookGate, ...(opts?.signal ? [stopped(opts.signal)] : [])]);
+        if (opts?.signal?.aborted) return null;
+      }
       if (drive.unanswered) return null;
       const found = [...drive.cloud.keys()].filter((f) => f.startsWith(dir + sep));
       return opts?.first ? found.slice(0, 1) : found;
@@ -152,8 +168,10 @@ function cloudDrive() {
       drive.most = Math.max(drive.most, ++drive.inFlight);
       try {
         await new Promise((r) => setTimeout(r, 2));
-        await gate;
-        if (signal.aborted || drive.refuses.has(file)) return false;
+        // Refused at once, held or not.
+        if (drive.refuses.has(file)) return false;
+        await Promise.race([gate, stopped(signal)]);
+        if (signal.aborted) return false;
         writeFileSync(file, drive.cloud.get(file)!);
         drive.cloud.delete(file);
         drive.events.push('downloaded');
@@ -165,7 +183,12 @@ function cloudDrive() {
       }
     }
   });
-  return Object.assign(drive, { hold });
+  const real = fsp.readFile.bind(fsp);
+  vi.spyOn(fsp, 'readFile').mockImplementation(((path: Parameters<typeof fsp.readFile>[0], ...rest: unknown[]) => {
+    if (typeof path === 'string' && drive.held.has(path)) drive.events.push('read');
+    return (real as (...a: unknown[]) => Promise<unknown>)(path, ...rest);
+  }) as typeof fsp.readFile);
+  return Object.assign(drive, { hold, holdLook });
 }
 
 /** A controller whose dialog messages (`projects:downloading`) are recorded. */
@@ -184,13 +207,22 @@ async function until(check: () => boolean, what: string) {
   if (!check()) throw new Error(`Timed out waiting for ${what}`);
 }
 
+/** A project opened once (so trusted, and in Recent projects) and closed again. */
+async function openedOnce(name: string) {
+  const dir = await makeProject(name);
+  const { c } = controller();
+  expect(await c.trustAndOpen(dir)).toEqual({ ok: true });
+  expect((await c.closeProject()).ok).toBe(true);
+  return dir;
+}
+
 describe('opening a project a cloud drive left in the cloud only (#3413)', () => {
   it('downloads every file there, many at once, before anything of the project is read, and counts them for the dialog', async () => {
     const dir = await makeProject('offloaded');
     const drive = cloudDrive();
     const evicted = drive.evict(dir);
     // More than are downloaded at once, the project's documents and its configuration among them.
-    expect(evicted.length).toBeGreaterThan(DOWNLOADS_AT_ONCE);
+    expect(evicted.length).toBeGreaterThan(16);
     for (const rel of ['siteorigin.project.json', 'siteorigin/site.json', 'package.json', 'vite.config.js']) expect(evicted).toContain(join(dir, rel));
     // When the session first reads the project, against the downloads.
     const real = ProjectSession.open.bind(ProjectSession);
@@ -198,25 +230,40 @@ describe('opening a project a cloud drive left in the cloud only (#3413)', () =>
     const { c, sent } = controller();
     const r = await c.trustAndOpen(dir);
     expect(r).toEqual({ ok: true });
-    // All of it came down, at most DOWNLOADS_AT_ONCE at a time and more than one at a time, before the session read any of it.
+    // All of it came down, sixteen at a time and never more, before anything of the project was read.
     expect([...drive.downloads].sort()).toEqual([...evicted].sort());
-    expect(drive.most).toBeGreaterThan(1);
-    expect(drive.most).toBeLessThanOrEqual(DOWNLOADS_AT_ONCE);
-    expect(drive.events.indexOf('session')).toBe(evicted.length);
+    expect(DOWNLOADS_AT_ONCE).toBe(16);
+    expect(drive.most).toBe(16);
+    const downloaded = drive.events.lastIndexOf('downloaded');
+    expect(downloaded).toBe(evicted.length - 1);
+    expect(drive.events.indexOf('read')).toBeGreaterThan(downloaded);
+    expect(drive.events.indexOf('session')).toBeGreaterThan(downloaded);
     // Looked at once more once they were down, finding nothing left in the cloud.
     expect(drive.looks).toEqual(['all', 'all']);
     // The project opened as it is, read from its real files.
     expect(c.snapshot()?.dir).toBe(dir);
     // The dialog counted them: none down at first, then up to all of them, then it was taken away.
     const total = evicted.length;
-    expect(sent[0]).toEqual({ name: dir.split(sep).pop(), dir, done: 0, total });
-    expect(sent.at(-2)).toEqual({ name: dir.split(sep).pop(), dir, done: total, total });
+    const name = dir.split(sep).pop();
+    expect(sent[0]).toEqual({ id: expect.any(Number), name, dir, done: 0, total });
+    expect(sent.at(-2)).toEqual({ id: sent[0]!.id, name, dir, done: total, total });
     expect(sent.at(-1)).toBeNull();
     const dones = sent.slice(0, -1).map((d) => d!.done);
     expect(dones).toEqual([...dones].sort((a, b) => a - b));
     // Trust was given to the configuration as it is, not to its placeholders: opened again, it is trusted.
     expect((await c.closeProject()).ok).toBe(true);
     expect(await c.open(dir)).toEqual({ ok: true });
+  });
+
+  it('downloads a trusted project’s files before its configuration is read for the trust check', async () => {
+    const dir = await openedOnce('trusted');
+    const drive = cloudDrive();
+    const evicted = drive.evict(dir);
+    const { c } = controller();
+    // Read as placeholders, its configuration would not be the one trusted, and the open would ask again.
+    expect(await c.open(dir)).toEqual({ ok: true });
+    expect([...drive.downloads].sort()).toEqual([...evicted].sort());
+    expect(drive.events.indexOf('read')).toBeGreaterThan(drive.events.lastIndexOf('downloaded'));
   });
 
   it('looks once more once they are down, and downloads what the drive let go again meanwhile', async () => {
@@ -236,8 +283,29 @@ describe('opening a project a cloud drive left in the cloud only (#3413)', () =>
     expect(drive.looks).toEqual(['all', 'all']);
     expect(drive.landed.filter((f) => f === again)).toHaveLength(2);
     expect(readFileSync(again, 'utf8')).not.toBe(PLACEHOLDER);
-    // The dialog counted it too.
-    expect(sent.at(-2)).toEqual(expect.objectContaining({ done: evicted.length + 1, total: evicted.length + 1 }));
+    // The dialog was told of the one more as soon as it was found, then counted it down.
+    const total = evicted.length;
+    expect(sent).toContainEqual(expect.objectContaining({ done: total, total: total + 1 }));
+    expect(sent.at(-2)).toEqual(expect.objectContaining({ done: total + 1, total: total + 1 }));
+    expect(sent.at(-1)).toBeNull();
+  });
+
+  it('is called off by Cancel during its second look, and never opens', async () => {
+    const dir = await makeProject('second-look');
+    const drive = cloudDrive();
+    drive.evict(dir);
+    drive.holdLook(2);
+    let looking = false;
+    drive.looking = () => (looking = true);
+    const opening = vi.spyOn(ProjectSession, 'open');
+    const { c, sent } = controller();
+    const r = c.trustAndOpen(dir);
+    await until(() => looking, 'the second look');
+    c.cancelDownload(sent[0]!.id);
+    // Settled without the look ever answering.
+    expect(await r).toEqual({ ok: false });
+    expect(opening).not.toHaveBeenCalled();
+    expect(drive.events).not.toContain('read');
     expect(sent.at(-1)).toBeNull();
   });
 
@@ -250,33 +318,41 @@ describe('opening a project a cloud drive left in the cloud only (#3413)', () =>
     const r = await c.trustAndOpen(dir);
     expect(r.ok).toBe(false);
     expect(r.message).toContain('couldn’t check whether this project’s files are on this Mac');
-    expect(r.message).toContain('connected to the internet');
+    expect(r.message).toContain('then open the project again');
     expect(r.message).toContain(dir);
     expect(drive.downloads).toEqual([]);
+    expect(drive.events).toEqual([]);
     expect(sent).toEqual([]);
     expect(existsSync(join(dir, '.siteorigin/lock.json'))).toBe(false);
     expect(c.snapshot()).toBeNull();
   });
 
-  it('begins no check of the picture kept of a project with files in the cloud only, and still hands over its bytes', async () => {
+  it('begins the check of a kept picture only once a look finds nothing in the cloud only, and still hands over its bytes', async () => {
     const dir = await makeProject('pictured');
     const drive = cloudDrive();
     const { c } = controller();
     c.keepPages({ store: new KeptPageStore(temp('kept')), shoot: async () => ({ ok: false }) as never, build: () => 'build' });
-    const check = vi.spyOn(KeptPages.prototype, 'check');
+    const check = vi.spyOn(KeptPages.prototype, 'check').mockResolvedValue(null);
     const peek = vi.spyOn(KeptPages.prototype, 'peek');
+    const picture = { token: 'kept-1', format: 'png' as const, bytes: Buffer.from('picture') };
+    const handed = { token: 'kept-1', type: 'image/png', bytes: new Uint8Array(Buffer.from('picture')) };
+    // No picture kept: nothing is looked at, and no check begins.
+    peek.mockResolvedValue(null);
+    expect(await c.keptPicture(dir)).toBeNull();
+    expect(peek).toHaveBeenLastCalledWith(dir, expect.any(Number), { check: false });
     // On the disk as it is: its check begins, once the look has found nothing in the cloud only.
-    await c.keptPicture(dir);
+    peek.mockResolvedValue(picture);
+    expect(await c.keptPicture(dir)).toEqual(handed);
     await until(() => check.mock.calls.length === 1, 'the check to begin');
     expect(drive.looks).toEqual(['first']);
-    // Some of it in the cloud only: the picture is still asked for, and no check begins.
+    // Some of it in the cloud only, or a folder that does not answer: the picture is still handed over, and no check begins.
     drive.evict(dir);
-    check.mockClear();
-    await c.keptPicture(dir);
-    await until(() => drive.looks.length === 2, 'the look');
+    expect(await c.keptPicture(dir)).toEqual(handed);
+    drive.unanswered = true;
+    expect(await c.keptPicture(dir)).toEqual(handed);
+    await until(() => drive.looks.length === 3, 'the looks');
     await new Promise((r) => setTimeout(r, 20));
-    expect(check).not.toHaveBeenCalled();
-    expect(peek).toHaveBeenCalledTimes(2);
+    expect(check).toHaveBeenCalledTimes(1);
   });
 
   it('pays only for the look when nothing is in the cloud only', async () => {
@@ -292,7 +368,7 @@ describe('opening a project a cloud drive left in the cloud only (#3413)', () =>
     expect(sent).toEqual([]);
   });
 
-  it('downloads them before asking for trust, which then reads the real configuration', async () => {
+  it('downloads them before asking for trust, which then reads the real manifest', async () => {
     const dir = await makeProject('untrusted');
     const drive = cloudDrive();
     const evicted = drive.evict(dir);
@@ -302,6 +378,7 @@ describe('opening a project a cloud drive left in the cloud only (#3413)', () =>
     // The prompt names the project from its real manifest.
     expect(r.needsTrust?.name).toBe('untrusted');
     expect([...drive.downloads].sort()).toEqual([...evicted].sort());
+    expect(drive.events.indexOf('read')).toBeGreaterThan(drive.events.lastIndexOf('downloaded'));
     expect(sent.at(-1)).toBeNull();
   });
 
@@ -309,27 +386,30 @@ describe('opening a project a cloud drive left in the cloud only (#3413)', () =>
     const dir = await makeProject('offline');
     const drive = cloudDrive();
     const evicted = drive.evict(dir);
-    drive.refuses.add(join(dir, 'siteorigin.project.json'));
+    // The first file asked for fails while the other fifteen are still on their way, held by the drive.
+    drive.hold();
+    drive.refuses.add(evicted[0]);
     const { c, sent } = controller();
-    const r = await c.trustAndOpen(dir);
-    expect(r.ok).toBe(false);
-    expect(r.message).toContain('could not be downloaded');
-    expect(r.message).toContain('connected to the internet');
-    expect(r.message).toContain(dir);
-    // Nothing of the project was read or written: no lock taken, no project open, nothing trusted.
+    const answer = await c.trustAndOpen(dir);
+    expect(answer.ok).toBe(false);
+    expect(answer.message).toContain('could not be downloaded');
+    expect(answer.message).toContain('connected to the internet, then open the project again');
+    expect(answer.message).toContain(dir);
+    // The rest were stopped where they were, and none was begun after: nothing of the project was read or written.
+    expect(drive.signals.every((s) => s.aborted)).toBe(true);
+    expect(drive.downloads).toHaveLength(DOWNLOADS_AT_ONCE);
+    expect(drive.events).not.toContain('read');
     expect(existsSync(join(dir, '.siteorigin/lock.json'))).toBe(false);
     expect(c.snapshot()).toBeNull();
-    // Every download still under way when it failed was stopped, and the dialog was taken away.
-    expect(drive.signals.every((s) => s.aborted)).toBe(true);
-    expect(drive.downloads.length).toBeLessThanOrEqual(evicted.length);
     expect(sent.at(-1)).toBeNull();
     // Opened again once the drive can be reached, it downloads what is still in the cloud and opens.
     drive.refuses.clear();
+    drive.release();
     expect(await c.trustAndOpen(dir)).toEqual({ ok: true });
     expect([...drive.cloud.keys()].filter((f) => f.startsWith(dir + sep))).toEqual([]);
   });
 
-  it('is called off by the dialog’s Cancel, which leaves the folder as it was and says nothing', async () => {
+  it('is called off by the dialog’s Cancel at once, and only by a Cancel of the download it shows', async () => {
     const dir = await makeProject('cancelled');
     const drive = cloudDrive();
     drive.evict(dir);
@@ -338,10 +418,16 @@ describe('opening a project a cloud drive left in the cloud only (#3413)', () =>
     const opening = c.trustAndOpen(dir);
     await until(() => drive.inFlight === DOWNLOADS_AT_ONCE, 'the downloads to start');
     expect(sent).toEqual([expect.objectContaining({ done: 0 })]);
+    const id = sent[0]!.id;
+    // A Cancel for a download that has ended (another id), or the unpacking dialog's, calls nothing off.
+    c.cancelDownload(id - 1);
     c.cancelUnpacking();
-    drive.release();
+    expect(drive.signals.some((s) => s.aborted)).toBe(false);
+    // Its own does, without waiting for the files on their way.
+    c.cancelDownload(id);
     expect(await opening).toEqual({ ok: false });
     expect(drive.signals.every((s) => s.aborted)).toBe(true);
+    expect(drive.events).not.toContain('read');
     expect(sent.at(-1)).toBeNull();
     expect(existsSync(join(dir, '.siteorigin/lock.json'))).toBe(false);
     expect(c.snapshot()).toBeNull();

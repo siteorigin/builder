@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 
@@ -23,9 +23,10 @@ export interface CloudFiles {
   /**
    * The files under `dir` in the cloud only, by path, never through a link, and none of its website tools
    * (`node_modules`, looked at and set up again on their own: dependenciesReady). With `first`, at most the first one
-   * found. Null when they could not be looked at: a look that stalls is a drive not answering.
+   * found. Null when they could not be looked at: a look that stalls is a drive not answering. Ending `signal` stops
+   * the look (its answer is then of no use).
    */
-  cloudOnlyFiles(dir: string, opts?: { first?: boolean }): Promise<string[] | null>;
+  cloudOnlyFiles(dir: string, opts?: { first?: boolean; signal?: AbortSignal }): Promise<string[] | null>;
   /** Download `file`, in the cloud only, by reading it through: whether it was read. Ending `signal` stops it. */
   download(file: string, signal: AbortSignal): Promise<boolean>;
 }
@@ -46,38 +47,71 @@ const run = (cmd: string, args: string[]) =>
     execFile(cmd, args, { timeout: LIMIT_MS, encoding: 'utf8' }, (error, stdout) => resolve({ ok: !error, out: String(stdout ?? '') }));
   });
 
-/** find's look for files in the cloud only under `dir`, as cloudOnlyFiles describes it. */
-const listCloudOnly = (dir: string, first: boolean) =>
-  new Promise<string[] | null>((resolve) => {
-    const args = ['-P', dir, '-mindepth', '1', '(', '-type', 'd', '-name', 'node_modules', '-prune', ')', '-o', '(', '-type', 'f', '-flags', '+dataless', '-print0', ...(first ? ['-quit'] : []), ')'];
-    execFile('/usr/bin/find', args, { timeout: first ? LIMIT_MS : LIST_LIMIT_MS, killSignal: 'SIGKILL', maxBuffer: 32 * 1024 * 1024, encoding: 'utf8' }, (error, stdout) => {
-      // Each path ends in a NUL: whatever follows the last one is a path cut off by a stop, or nothing.
-      const found = String(stdout ?? '').split('\0');
-      found.pop();
-      // Stopped at its deadline: the walk stalled on a folder the drive was asked for and did not send.
-      if (error?.killed && error.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return resolve(null);
-      // A folder it may not enter is passed over and the rest still walked (find exits 1 then); a listing too long to
-      // take whole is taken as far as it goes; a find that could not run looked at nothing.
-      resolve(!error || typeof error.code === 'number' || found.length > 0 ? found : null);
-    });
+/**
+ * A child process run for an answer by `deadline`, or until `signal` ends: either way, `stopped` is the answer then,
+ * at once, and the process is killed. A process held in a read the drive never answers may outlive the kill (macOS
+ * waits for the drive); it is not waited for.
+ */
+function bounded<T>(start: (settle: (answer: T) => void) => ChildProcess, opts: { deadline: number; signal?: AbortSignal; stopped: T }): Promise<T> {
+  return new Promise<T>((resolve) => {
+    if (opts.signal?.aborted) return resolve(opts.stopped);
+    let child: ChildProcess | null = null;
+    let settled = false;
+    const settle = (answer: T) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      opts.signal?.removeEventListener('abort', stop);
+      if (child && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      resolve(answer);
+    };
+    const stop = () => settle(opts.stopped);
+    const timer = setTimeout(stop, opts.deadline);
+    opts.signal?.addEventListener('abort', stop, { once: true });
+    try {
+      child = start(settle);
+      child.once('error', stop);
+    } catch {
+      stop();
+    }
   });
+}
+
+/** find's look for files in the cloud only under `dir`, as cloudOnlyFiles describes it. */
+const listCloudOnly = (dir: string, first: boolean, signal?: AbortSignal) =>
+  bounded<string[] | null>(
+    (settle) => {
+      const args = ['-P', dir, '-mindepth', '1', '(', '-type', 'd', '-name', 'node_modules', '-prune', ')', '-o', '(', '-type', 'f', '-flags', '+dataless', '-print0', ...(first ? ['-quit'] : []), ')'];
+      return execFile('/usr/bin/find', args, { killSignal: 'SIGKILL', maxBuffer: 32 * 1024 * 1024, encoding: 'utf8' }, (error, stdout) => {
+        // Each path ends in a NUL: whatever follows the last one is a path cut off by a stop, or nothing.
+        const found = String(stdout ?? '').split('\0');
+        found.pop();
+        // A folder it may not enter is passed over and the rest still walked (find exits 1 then); a listing too long to
+        // take whole is taken as far as it goes; a find that could not run looked at nothing.
+        settle(!error || typeof error.code === 'number' || found.length > 0 ? found : null);
+      });
+    },
+    // Past its deadline the walk has stalled on a folder the drive was asked for and did not send.
+    { deadline: first ? LIMIT_MS : LIST_LIMIT_MS, signal, stopped: null }
+  );
 
 const darwin: CloudFiles = {
   // find reads each file's flags without opening it, so it downloads nothing; it stops at the first one found.
   cloudOnly: async (dir) => (await run('/usr/bin/find', [dir, '-flags', '+dataless', '-print', '-quit'])).out.trim() !== '',
   // -s: a link is marked itself, never what it points at.
   keepLocal: async (...dirs) => (await run('/usr/bin/xattr', ['-w', '-s', SYNC_IGNORE_ATTRIBUTE, '1', ...dirs])).ok,
-  cloudOnlyFiles: (dir, opts = {}) => listCloudOnly(dir, opts.first === true),
+  cloudOnlyFiles: (dir, opts = {}) => listCloudOnly(dir, opts.first === true, opts.signal),
   // Read to its end by a process of its own: a read waits for the whole file to come down, and one in this process
   // would hold a thread every file read here shares (libuv's few) for that long, with no way to call it off.
   download: (file, signal) =>
-    new Promise<boolean>((resolve) => {
-      if (signal.aborted) return resolve(false);
-      const child = spawn('/bin/cat', [file], { stdio: 'ignore', timeout: DOWNLOAD_LIMIT_MS, killSignal: 'SIGKILL', signal });
-      // Stopped (the signal, or too long): an error, or an exit with no code.
-      child.once('error', () => resolve(false));
-      child.once('exit', (code) => resolve(code === 0 && !signal.aborted));
-    })
+    bounded<boolean>(
+      (settle) => {
+        const child = spawn('/bin/cat', [file], { stdio: 'ignore' });
+        child.once('exit', (code) => settle(code === 0));
+        return child;
+      },
+      { deadline: DOWNLOAD_LIMIT_MS, signal, stopped: false }
+    )
 };
 
 const elsewhere: CloudFiles = { cloudOnly: async () => false, keepLocal: async () => false, cloudOnlyFiles: async () => [], download: async () => true };
@@ -141,14 +175,17 @@ export type CloudDownload = { state: 'none' } | { state: 'done'; total: number }
 export async function downloadCloudOnly(dir: string, opts: { signal: AbortSignal; onProgress?: (done: number, total: number) => void }): Promise<CloudDownload> {
   // The checks this download began with, whatever a test stands in with meanwhile.
   const drive = current;
-  const gone = (file: string) => fs.lstat(file).then(() => false, () => true);
+  // Gone means not there: any other failure to look (no permission, the drive) is a file not downloaded.
+  const gone = (file: string) => fs.lstat(file).then(() => false, (e: NodeJS.ErrnoException) => e.code === 'ENOENT' || e.code === 'ENOTDIR');
   let done = 0;
   let total = 0;
   for (let look = 0; look < 2; look++) {
-    const files = await drive.cloudOnlyFiles(dir);
+    const files = await drive.cloudOnlyFiles(dir, { signal: opts.signal });
+    // Called off while the first look was still going, nothing was shown: the open goes on as before. Called off
+    // after that, the author was told the project would not open.
+    if (opts.signal.aborted) return total ? { state: 'cancelled' } : { state: 'none' };
     if (!files) return { state: 'unanswered' };
     if (!files.length) break;
-    if (opts.signal.aborted) return { state: 'cancelled' };
     total += files.length;
     const stop = new AbortController();
     const off = () => stop.abort();
@@ -158,7 +195,10 @@ export async function downloadCloudOnly(dir: string, opts: { signal: AbortSignal
     const lane = async () => {
       while (!stop.signal.aborted && next < files.length) {
         const file = files[next++];
-        const ok = (await drive.download(file, stop.signal)) || (!stop.signal.aborted && (await gone(file)));
+        const ok = await drive.download(file, stop.signal).then(
+          async (read) => read || (!stop.signal.aborted && (await gone(file))),
+          () => false
+        );
         if (stop.signal.aborted) return;
         if (!ok) {
           failed = file;

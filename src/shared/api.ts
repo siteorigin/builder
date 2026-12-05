@@ -724,9 +724,9 @@ export type Unpacking = { name: string; dir: string; folder: string; done: numbe
 
 /**
  * The files of the project in `dir` (its folder named `name`) that a cloud drive left in the cloud only, being
- * downloaded before it opens (#3413): `done` of `total` so far.
+ * downloaded before it opens (#3413): `done` of `total` so far, by the download's `id` (what its Cancel names).
  */
-export type Downloading = { name: string; dir: string; done: number; total: number };
+export type Downloading = { id: number; name: string; dir: string; done: number; total: number };
 
 /**
  * What creating a project does about its website tools: install them from copies already on this computer, download
@@ -2378,10 +2378,11 @@ export interface BuilderApi {
      */
     keptPicture(dir: string): Promise<{ token: string; type: string; bytes: Uint8Array } | null>;
     /**
-     * Call off a project ZIP file being unpacked, or the open whose project's files are being downloaded from a cloud
-     * drive: the open then answers { ok: false } and nothing is left behind.
+     * Call off a project ZIP file being unpacked: the open then answers { ok: false } and nothing is left behind. With
+     * the `id` of a download of a project's files from a cloud drive (Downloading), call off that open instead, if it
+     * is still downloading: it answers { ok: false }, and what was downloaded stays on this computer.
      */
-    cancelOpen(): Promise<void>;
+    cancelOpen(download?: number): Promise<void>;
     /**
      * The recent project whose card the pointer or keyboard focus has come to rest on, or null once none is (#1767): its
      * preview starts, for an open of it to take over. Only one is ever started, and only when its open would start it.

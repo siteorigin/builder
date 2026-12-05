@@ -1023,7 +1023,8 @@ function registerIpc() {
   });
   // The picture kept of a project's first page, decoded while it opens (#1766): asked for with the click on its card.
   handle('projects:keptPicture', (dir: unknown) => controller.keptPicture(dir));
-  handle('projects:cancelOpen', () => controller.cancelUnpacking());
+  // The unpacking dialog's Cancel, or the downloading dialog's, which names the download it shows (#3413).
+  handle('projects:cancelOpen', (download?: unknown) => (typeof download === 'number' ? controller.cancelDownload(download) : controller.cancelUnpacking()));
   // A recent project's card pointed at or focused on Welcome, or none any more (#1767): a folder path, or null.
   handle('projects:warm', (dir?: unknown) => controller.warm(typeof dir === 'string' && dir ? dir : null));
   handle('projects:trustAndOpen', (dir: string, opts?: unknown) => controller.trustAndOpen(dir, { replaces: replacing(opts) }));

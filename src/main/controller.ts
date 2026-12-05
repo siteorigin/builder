@@ -1232,8 +1232,10 @@ export class Controller {
   private openAborts = new Set<AbortController>();
   /** The open whose ZIP file is being unpacked now: the one the unpacking dialog's Cancel means. */
   private unpacking: AbortController | null = null;
-  /** The open whose project's files are being downloaded from a cloud drive now (#3413): the one the downloading dialog's Cancel means. */
-  private downloading: AbortController | null = null;
+  /** The open whose project's files are being downloaded from a cloud drive now (#3413), by the id its dialog shows. */
+  private downloading: { id: number; abort: AbortController } | null = null;
+  /** The last id given a download, so a Cancel pressed for one that has ended never calls off another. */
+  private downloads = 0;
   /** Project ZIP files are opened one at a time, each after the last has finished or cleaned up. */
   private zipOpens: Promise<unknown> = Promise.resolve();
   /** Previews of the open project's exported websites, one per export. */
@@ -2393,13 +2395,14 @@ export class Controller {
     return { ok: false, needsTrust: { dir: unpacked, name, reason: 'unpacked', summary: await trustSummary(unpacked) } };
   }
 
-  /**
-   * The unpacking or downloading dialog's Cancel: call off the ZIP file being unpacked, or the open whose project's
-   * files are being downloaded (any other open waiting goes on).
-   */
+  /** The unpacking dialog's Cancel: call off the ZIP file being unpacked (any other open waiting goes on). */
   cancelUnpacking() {
     this.unpacking?.abort();
-    this.downloading?.abort();
+  }
+
+  /** The downloading dialog's Cancel: call off the open whose files download `id` is (#3413), if it still is. */
+  cancelDownload(id: number) {
+    if (this.downloading?.id === id) this.downloading.abort.abort();
   }
 
   /**
@@ -2410,23 +2413,27 @@ export class Controller {
    */
   private async downloadOffloaded(dir: string, abort: AbortController): Promise<OpenResult | null> {
     const began = Date.now();
-    // Sent a few times a second at most, as unpacking is; only this open's own dialog is ever taken away by it.
+    // The dialog is this download's from its first count; one that began since takes it over, and only the download
+    // it shows ever takes it away. Counts are sent a few times a second at most, as unpacking's are, but a change in
+    // the total (more found by a second look) and the last of a look always go.
+    const mine = { id: ++this.downloads, abort };
     let sent = 0;
     let found = 0;
     const progress = (done: number, total: number) => {
-      if (total !== found) trace('open', `${total - found} ${total - found === 1 ? 'file is' : 'files are'} in the cloud only: downloading ${found ? 'them too' : 'them first'}`);
-      if (done === 0) this.downloading = abort;
+      const more = total !== found;
+      if (more) trace('open', `${total - found} ${total - found === 1 ? 'file is' : 'files are'} in the cloud only: downloading ${found ? 'them too' : 'them first'}`);
+      if (!found) this.downloading = mine;
       found = total;
       const now = Date.now();
-      if (this.downloading !== abort || (done !== 0 && done !== total && now - sent < 150)) return;
+      if (this.downloading !== mine || (!more && done !== total && now - sent < 150)) return;
       sent = now;
-      this.send('projects:downloading', { name: basename(dir), dir, done, total } satisfies Downloading);
+      this.send('projects:downloading', { id: mine.id, name: basename(dir), dir, done, total } satisfies Downloading);
     };
     let r: Awaited<ReturnType<typeof downloadCloudOnly>>;
     try {
       r = await downloadCloudOnly(dir, { signal: abort.signal, onProgress: progress });
     } finally {
-      if (this.downloading === abort) {
+      if (this.downloading === mine) {
         this.downloading = null;
         this.send('projects:downloading', null);
       }
@@ -3591,18 +3598,19 @@ export class Controller {
     const at = canonicalDir(dir);
     const settleMs = this.session?.settleMs ?? 3000;
     const kept = this.kept;
+    const found = await kept.peek(at, settleMs, { check: false }).catch(() => null);
     // Its check begins too, unless a cloud drive left some of the project's files in the cloud only (#3413): each read
     // would then wait on a download of its own, holding one of the few threads every file read here shares. The open
     // downloads them first, many at once, and begins the check itself.
-    void cloudFiles()
-      .cloudOnlyFiles(at, { first: true })
-      .then(
-        (offloaded) => {
-          if (offloaded?.length === 0) void kept.check(at, settleMs);
-        },
-        () => undefined
-      );
-    const found = await kept.peek(at, settleMs, { check: false }).catch(() => null);
+    if (found)
+      void cloudFiles()
+        .cloudOnlyFiles(at, { first: true })
+        .then(
+          (offloaded) => {
+            if (offloaded?.length === 0) void kept.check(at, settleMs);
+          },
+          () => undefined
+        );
     return found ? { token: found.token, type: found.format === 'png' ? 'image/png' : 'image/jpeg', bytes: new Uint8Array(found.bytes) } : null;
   }
 
