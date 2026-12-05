@@ -133,7 +133,7 @@ vi.mock('node:child_process', async (importOriginal) => {
 
 const { WARMER_LIMITS, dependenciesReady, keepToolsLocal, prepareDependencies, stageDependencies, starterTools, stopWarmers } = await import('../../src/main/runtime/manager');
 const { ToolsDownloadError, lockedPackages } = await import('../../src/main/runtime/availability');
-const { darwinCloudFiles, setCloudFiles, SYNC_IGNORE_ATTRIBUTE } = await import('../../src/main/runtime/cloud-files');
+const { darwinCloudFiles, keepGeneratedLocal, setCloudFiles, SYNC_IGNORE_ATTRIBUTE } = await import('../../src/main/runtime/cloud-files');
 
 const require = createRequire(import.meta.url);
 const npmDir = dirname(require.resolve('npm/package.json'));
@@ -385,7 +385,7 @@ describe('tools a cloud drive left in the cloud only (macOS)', () => {
     drive.refuses = false;
     setCloudFiles({
       cloudOnly: async (dir) => (drive.looks++, drive.evicted.has(dir) && !drive.kept.has(dir)),
-      keepLocal: async (dir) => (drive.refuses ? false : (drive.kept.add(dir), true))
+      keepLocal: async (...dirs) => (drive.refuses ? false : (dirs.forEach((d) => drive.kept.add(d)), true))
     });
   });
   afterEach(() => setCloudFiles(null));
@@ -434,14 +434,37 @@ describe('tools a cloud drive left in the cloud only (macOS)', () => {
     expect(readFileSync(marker(), 'utf8')).toBe(before);
   });
 
+  it('marks every generated folder the project has, again each time, and none of its sources', async () => {
+    const generated = ['node_modules', '.svelte-kit', '.siteorigin/cache', 'build', '.vercel/output', '.netlify/v1'];
+    for (const d of [...generated, 'siteorigin', 'src', 'static', '.siteorigin/history', '.wrangler/state']) mkdirSync(join(project, d), { recursive: true });
+    await keepGeneratedLocal(project);
+    expect([...drive.kept].sort()).toEqual(generated.map((d) => join(project, d)).sort());
+    // Made afresh (a build removes its output first), it is marked again.
+    drive.kept.clear();
+    await keepGeneratedLocal(project);
+    expect(drive.kept.size).toBe(generated.length);
+  });
+
+  it('marks nothing reached through a link, nor what is not there', async () => {
+    const outside = join(root, 'outside');
+    mkdirSync(join(outside, 'cache'), { recursive: true });
+    symlinkSync(outside, join(project, '.siteorigin'), 'junction');
+    symlinkSync(outside, join(project, 'build'), 'junction');
+    writeFileSync(join(project, '.svelte-kit'), 'a file, not a folder');
+    await keepGeneratedLocal(project);
+    expect([...drive.kept]).toEqual([]);
+  });
+
   it.runIf(process.platform === 'darwin')('marks a folder with the attribute macOS leaves unsynced, and finds no file in the cloud only in a local one', async () => {
     const dir = join(root, 'node_modules');
     mkdirSync(join(dir, 'vite'), { recursive: true });
     writeFileSync(join(dir, 'vite', 'package.json'), '{}');
     expect(await darwinCloudFiles.cloudOnly(dir)).toBe(false);
-    expect(await darwinCloudFiles.keepLocal(dir)).toBe(true);
+    const other = join(root, '.svelte-kit');
+    mkdirSync(other);
+    expect(await darwinCloudFiles.keepLocal(dir, other)).toBe(true);
     const { execFileSync } = await import('node:child_process');
-    expect(execFileSync('/usr/bin/xattr', ['-p', SYNC_IGNORE_ATTRIBUTE, dir], { encoding: 'utf8' }).trim()).toBe('1');
+    for (const d of [dir, other]) expect(execFileSync('/usr/bin/xattr', ['-p', SYNC_IGNORE_ATTRIBUTE, d], { encoding: 'utf8' }).trim()).toBe('1');
   });
 });
 

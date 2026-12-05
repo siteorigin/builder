@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -40,6 +40,7 @@ vi.mock('electron', () => ({
 }));
 
 const { BUILD_LIMITS, BUILD_V8_FLAGS, DEV_SERVER_V8_FLAGS, HOLD_ACK_MS, START_LIMITS, STOP_LIMITS, DevServer, buildProject, prepareDependencies, projectEnv } = await import('../../src/main/runtime/manager');
+const { setCloudFiles } = await import('../../src/main/runtime/cloud-files');
 
 afterEach(() => {
   FakeWorker.pipesOpen = false;
@@ -910,6 +911,25 @@ describe('projectEnv', () => {
     } finally {
       if (descriptor) Object.defineProperty(process, 'platform', descriptor);
       vi.unstubAllEnvs();
+    }
+  });
+});
+
+describe('the generated folders and a cloud drive (#3414)', () => {
+  it('has its output folder made as the preview is forked, and marked never to be synced', async () => {
+    const kept: string[] = [];
+    setCloudFiles({ cloudOnly: async () => false, keepLocal: async (...dirs) => (kept.push(...dirs), true) });
+    const dir = mkdtempSync(join(tmpdir(), 'so-generated-'));
+    try {
+      const dev = new DevServer(dir);
+      void dev.start().catch(() => undefined);
+      // There already as the process is forked.
+      expect(existsSync(join(dir, '.svelte-kit'))).toBe(true);
+      await vi.waitFor(() => expect(kept).toEqual([join(dir, '.svelte-kit')]));
+      workers[0].emit('exit', 1);
+    } finally {
+      setCloudFiles(null);
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });
