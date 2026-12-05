@@ -271,6 +271,8 @@ export interface HistoryInfo {
     revertsRunId?: string;
     /** The live-session guest who made this step, by the name the host let them in under (#765). */
     guestName?: string;
+    /** On an AI run's step, how many components it changed in place: each pictured before and after it (#3477). */
+    components?: number;
   }>;
   /** AI runs whose step History has let go, and whether it was applied or undone when it went (issue 276). */
   droppedRuns?: Record<string, 'applied' | 'undone'>;

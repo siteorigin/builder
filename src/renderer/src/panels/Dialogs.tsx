@@ -15,6 +15,7 @@ import { planSwap, type SwapCarry, type SwapPlan } from '@engine/swap';
 import type { LinkHolder, PageLinkUse } from '@engine/page-links';
 import { shellPageLinks, type ShellPageLink } from '@generator/checks';
 import { isDraftPage } from '@generator/index';
+import { TurnPictures } from '../components/TurnPictures';
 import { applyOps, api, commitOps, errorText, getState, projectHistory, revertAiTurn, saveLocal, setState, shownAt, stepHistory, toast, useStore } from '../store';
 import { Field, Modal, openMenus, openSection, Tabs } from '../components/ui';
 import { Tooltip, untruncated } from '../components/Tooltip';
@@ -2380,6 +2381,8 @@ function TurnReview({
           ) : (
             !review.changes.length && <p className="muted">Nothing it changed can be described here.</p>
           )}
+          {/* The components it changed, as they looked before it and after it (#3477). */}
+          {entries.some((e) => e.id === entryId && !!e.components) && <TurnPictures entryId={entryId} workspaceKey={snap.workspaceKey} load={api.project.aiTurnCaptures} />}
           {review.later.length > 0 && (
             <>
               <h4>Changes made after it</h4>
