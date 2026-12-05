@@ -423,6 +423,8 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await show(onServer(connected(LIVE)));
     await expect.poll(() => button('Install the missing endpoints').count()).toBe(1);
     expect(await button('Replace token').count()).toBe(1);
+    // The list says which routes are not there.
+    expect((await page.locator('.shopify-endpoints').getByRole('listitem').allInnerTexts()).map((t) => /not there$/.test(t.trim()))).toEqual([false, true, true]);
     await answer('project.shopifyInstallEndpoints', { ok: true, files: FILES.slice(1) });
     await button('Install the missing endpoints').click();
     await expect.poll(() => calls('project.shopifyInstallEndpoints')).toEqual([[{ connectionId: 'shop-live1' }, 'w1']]);
@@ -483,6 +485,8 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     const box = async (selector: string) => (await section.locator(selector).boundingBox())!;
     const [list, field, actions] = [await box('.shopify-files'), await box('.field'), await box('.shopify-actions')];
     const about = await box('.shopify-endpoints-about > p');
+    // The explanation leads, with its list close under it.
+    expect(list.y).toBeGreaterThanOrEqual(about.y + about.height);
     expect(list.y - (about.y + about.height)).toBeLessThan(10);
     expect(field.y - (list.y + list.height)).toBeGreaterThanOrEqual(10);
     expect(actions.y - (field.y + field.height)).toBeGreaterThanOrEqual(10);
@@ -492,6 +496,10 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await expect.poll(() => section.getByRole('listitem').count()).toBe(3);
     await expect.poll(() => section.locator('.field').count()).toBe(0);
     expect(await section.locator('.shopify-actions').count()).toBe(0);
+    // One with a repair to make keeps its button.
+    await answer('project.shopifyStatus', endpoints({ installed: [FILES[0]], missing: FILES.slice(1), domain: DEMO.shopDomain }));
+    await show(onServer(connected({ ...DEMO, connectionId: 'shop-demo2' })));
+    await expect.poll(() => button('Install the missing endpoints').count()).toBe(1);
   });
 
 });
