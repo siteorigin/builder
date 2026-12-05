@@ -1,0 +1,222 @@
+/**
+ * The Components tab (#3469), in a real browser with the editor's stylesheets: its four groups, search, each filter
+ * (Code only in Developer mode), both empty states, and selecting a card, which selects nothing on the page.
+ */
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import type { SavedComponent } from '@shared/api';
+import type { OwnerRef, ProjectState } from '@shared/types';
+import { listThemes } from '@catalogue/index';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://components-panel.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+
+const ENTRY = [
+  `import ${renderer('styles/index.css')};`,
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { ComponentsPanel } from ${renderer('panels/ComponentsPanel')};`,
+  `import { useStore } from ${renderer('store')};`,
+  `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
+  'registerPacks(window.__packs);',
+  "const snapshot = { state: window.__project, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], savedCopies: [], assetUsage: {}, diagnostics: [], readOnly: null };",
+  "flushSync(() => useStore.setState({ screen: 'editor', snapshot, pageId: window.__project.site.homePageId, leftTab: 'components', modal: null, selection: null, settings: { ...(useStore.getState().settings ?? {}), developerMode: window.__dev, ai: { enabled: true } } }));",
+  'window.store = useStore;',
+  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'side-panel', style: { width: '320px', height: '100vh', display: 'flex' } }, h(ComponentsPanel))));"
+].join('\n');
+
+/**
+ * The preload bridge: every call answers nothing, as a function or a promise alike, except the personal library,
+ * which answers what the test saved.
+ */
+const BRIDGE = `
+  const answer = (path) => (path === 'project.savedComponents' ? window.__saved : null);
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: () => { const r = () => undefined; r.then = (ok, no) => Promise.resolve(answer(path)).then(ok, no); return r; }
+  });
+  window.builder = any('');
+`;
+
+async function bundle(): Promise<{ script: string; styles: string }> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [{ name: 'components-panel', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
+    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const files = (Array.isArray(out) ? out[0] : out).output;
+  const chunk = files.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('the panel did not bundle');
+  return { script: chunk.code, styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n') };
+}
+
+const page$ = (id: string): OwnerRef => ({ kind: 'page', id });
+
+/** A business site with a Promo design placed on Home, an AI-made Hero band placed nowhere, and a Badge code component. */
+function withComponents(): ProjectState {
+  const s0 = createStarterState('business', 'Acme', false);
+  const home = page$(s0.site.homePageId);
+  let r = applyOperations(s0, [{ type: 'node.insert', owner: home, parentId: null, componentId: 'layout.section' }]);
+  r = applyOperations(r.state, [{ type: 'component.createFromNode', owner: home, nodeId: r.results[0].nodeId as string, name: 'Promo' }]);
+  const promo = r.results[0].definitionId as string;
+  r = applyOperations(r.state, [{ type: 'component.createCode', name: 'Badge', source: '<span class="badge">New</span>\n' }]);
+  const s = structuredClone(r.state);
+  s.components.pc_ai = { ...structuredClone(s.components[promo]), id: 'pc_ai', name: 'Hero band', description: 'A tall opening band', tags: ['banner'], provenance: { createdBy: 'ai' } };
+  return s;
+}
+
+const SAVED: SavedComponent[] = [{ id: 'sc_zebra0001', digest: 'a'.repeat(24), name: 'Zebra band', role: 'section', kind: 'managed', code: false, savedAt: '2026-11-01T00:00:00.000Z', from: 'Old site', tags: ['pricing'] }];
+
+describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let built: { script: string; styles: string };
+  let page: Page;
+  let errors: string[];
+  const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
+
+  beforeAll(async () => {
+    [built, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 180_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+  afterEach(async () => {
+    await page.context().close();
+    expect(errors).toEqual([]);
+  });
+
+  const load = async (state: ProjectState, { dev = false, saved = SAVED }: { dev?: boolean; saved?: SavedComponent[] } = {}) => {
+    page = await (await browser.newContext({ viewport: { width: 1200, height: 900 }, reducedMotion: 'reduce' })).newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
+      if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(state)}; window.__packs = ${json(listThemes())}; window.__saved = ${json(saved)}; window.__dev = ${json(dev)};</script><script src="/app.js"></script>`
+      });
+    });
+    await page.goto(`${SITE}/`);
+    await page.getByRole('heading', { name: 'Components', exact: true }).waitFor();
+  };
+
+  const groupNames = () => page.locator('.cmp-group h4').allTextContents();
+  const cards = (group: string) => page.getByRole('list', { name: group, exact: true }).locator('.cmp-card strong').allTextContents();
+  const filter = (name: string) => page.getByRole('radiogroup', { name: 'Show' }).getByRole('radio', { name, exact: true });
+  const search = () => page.getByRole('searchbox', { name: 'Search components' });
+
+  it('lists the four groups, each card with its reach and at most one badge', async () => {
+    await load(withComponents());
+    await expect.poll(groupNames).toEqual(['Your components', 'Header and footer', 'Theme components', 'Saved across projects']);
+    expect(await cards('Your components')).toEqual(['Badge', 'Hero band', 'Promo']);
+    expect((await cards('Header and footer')).length).toBeGreaterThan(0);
+    expect((await cards('Theme components')).length).toBeGreaterThan(5);
+    expect(await cards('Saved across projects')).toEqual(['Zebra band']);
+    const card = (name: string) => page.locator('.cmp-card', { has: page.locator('strong', { hasText: new RegExp(`^${name}$`) }) });
+    await expect.poll(() => card('Promo').locator('.cmp-reach').textContent()).toBe('1 placement on 1 page');
+    expect(await card('Promo').locator('.badge').count()).toBe(0);
+    expect(await card('Hero band').locator('.badge').allTextContents()).toEqual(['Made with AI']);
+    expect(await card('Badge').locator('.badge').allTextContents()).toEqual(['Code']);
+    expect(await card('Zebra band').locator('.cmp-reach').textContent()).toBe('Saved from Old site');
+    // Every card has one badge at most.
+    for (const n of await page.locator('.cmp-card').evaluateAll((all) => all.map((c) => c.querySelectorAll('.badge').length))) expect(n).toBeLessThanOrEqual(1);
+    // Pictures: a project component's thumbnail, the theme's preview (or its sketch) for the theme's.
+    expect(await card('Promo').locator('.component-thumb[data-definition-id]').count()).toBe(1);
+    expect(await page.getByRole('list', { name: 'Theme components' }).locator('.component-thumb').count()).toBeGreaterThan(0);
+  });
+
+  it('searches names, descriptions and tags, the personal library’s included', async () => {
+    await load(withComponents());
+    await search().fill('opening band');
+    await expect.poll(groupNames).toEqual(['Your components']);
+    expect(await cards('Your components')).toEqual(['Hero band']);
+    await search().fill('pricing');
+    await expect.poll(() => cards('Saved across projects')).toEqual(['Zebra band']);
+    expect(await cards('Your components')).toEqual([]);
+  });
+
+  it('filters by In use, Unused and Made with AI, and offers Code only in Developer mode', async () => {
+    await load(withComponents());
+    expect(await page.getByRole('radiogroup', { name: 'Show' }).getByRole('radio').allTextContents()).toEqual(['All', 'In use', 'Unused', 'Made with AI']);
+    await filter('In use').click();
+    await expect.poll(() => filter('In use').getAttribute('aria-checked')).toBe('true');
+    await expect.poll(() => cards('Your components')).toEqual(['Promo']);
+    expect(await groupNames()).not.toContain('Saved across projects');
+    await filter('Unused').click();
+    await expect.poll(() => cards('Your components')).toEqual(['Badge', 'Hero band']);
+    expect(await cards('Saved across projects')).toEqual(['Zebra band']);
+    await filter('Made with AI').click();
+    await expect.poll(groupNames).toEqual(['Your components']);
+    expect(await cards('Your components')).toEqual(['Hero band']);
+    await filter('All').click();
+    await expect.poll(groupNames).toEqual(['Your components', 'Header and footer', 'Theme components', 'Saved across projects']);
+    await page.context().close();
+
+    await load(withComponents(), { dev: true });
+    await filter('Code').click();
+    await expect.poll(groupNames).toEqual(['Your components']);
+    expect(await cards('Your components')).toEqual(['Badge']);
+  });
+
+  it('narrows the theme’s components to those in use with the group’s own toggle', async () => {
+    await load(withComponents());
+    const all = (await cards('Theme components')).length;
+    const toggle = page.locator('.cmp-group[data-group="theme"]').getByRole('button', { name: 'In use', exact: true });
+    await toggle.click();
+    await expect.poll(() => toggle.getAttribute('aria-pressed')).toBe('true');
+    await expect.poll(async () => (await cards('Theme components')).length).toBeLessThan(all);
+    expect((await cards('Theme components')).length).toBeGreaterThan(0);
+    expect(await page.locator('.cmp-group[data-group="theme"] .cmp-card[data-source="catalog"]').count()).toBe(0);
+    // The other groups stay as they were.
+    expect(await cards('Your components')).toEqual(['Badge', 'Hero band', 'Promo']);
+  });
+
+  it('selects a card, and nothing on the page', async () => {
+    await load(withComponents());
+    const promo = page.locator('.cmp-card[data-source="own"]', { hasText: 'Promo' });
+    await promo.click();
+    await expect.poll(() => promo.getAttribute('aria-pressed')).toBe('true');
+    expect(await page.locator('.cmp-card[aria-pressed="true"]').count()).toBe(1);
+    expect(await page.evaluate(() => (window as never as { store: { getState: () => { selection: unknown; modal: unknown } } }).store.getState().selection)).toBeNull();
+    // Kept through a search that hides it, and there again after.
+    await search().fill('zebra');
+    await search().fill('');
+    await expect.poll(() => promo.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('offers New component and Ask the AI when the site has none of its own', async () => {
+    await load(createStarterState('business', 'Acme', false), { saved: [] });
+    const empty = page.locator('.cmp-group[data-group="own"] .cmp-empty');
+    await expect.poll(() => empty.isVisible()).toBe(true);
+    expect(await groupNames()).toEqual(['Your components', 'Header and footer', 'Theme components']);
+    await empty.getByRole('button', { name: 'Ask the AI to build one' }).click();
+    expect(await page.evaluate(() => (window as never as { store: { getState: () => { aiOpen: boolean } } }).store.getState().aiOpen)).toBe(true);
+    await empty.getByRole('button', { name: 'New component' }).click();
+    expect(await page.evaluate(() => (window as never as { store: { getState: () => { modal: { kind: string } | null } } }).store.getState().modal?.kind)).toBe('new-component');
+  });
+
+  it('says when a search finds nothing, and Clear brings everything back', async () => {
+    await load(withComponents());
+    await filter('Made with AI').click();
+    await search().fill('nothing like this');
+    const empty = page.locator('.cmp-empty[data-empty="search"]');
+    await expect.poll(() => empty.textContent()).toContain('No components match “nothing like this”.');
+    expect(await groupNames()).toEqual([]);
+    await empty.getByRole('button', { name: 'Clear' }).click();
+    await expect.poll(() => search().inputValue()).toBe('');
+    await expect.poll(() => filter('All').getAttribute('aria-checked')).toBe('true');
+    await expect.poll(groupNames).toEqual(['Your components', 'Header and footer', 'Theme components', 'Saved across projects']);
+  });
+});

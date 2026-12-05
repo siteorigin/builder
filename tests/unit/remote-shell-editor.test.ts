@@ -950,7 +950,7 @@ describe('the host’s AI (#769)', () => {
 
   it('offers each guest only the Command Menu’s commands its role reaches (#1853)', () => {
     const offered = (role: string, writable: boolean, ids: string[]) => ids.filter((id) => session.guestCommand(id, role, writable));
-    const ALL = ['page:p_home', 'find', 'preview', 'edit', 'desktop', 'tablet', 'phone', 'outline', 'sidebar', 'dock', 'settings', 'health', 'close', 'styles', 'redirects', 'ai', 'newpage', 'ins:e:heading', 'panel:pages', 'panel:layers', 'panel:insert', 'panel:posts', 'panel:assets', 'panel:seo', 'undo', 'redo', 'copy', 'paste', 'export', 'history', 'save-version', 'brief', 'newcomponent', 'studio:c1', 'newproject', 'openproject', 'getstarted', 'code-workspace', 'client-review', 'share'];
+    const ALL = ['page:p_home', 'find', 'preview', 'edit', 'desktop', 'tablet', 'phone', 'outline', 'sidebar', 'dock', 'settings', 'health', 'close', 'styles', 'redirects', 'ai', 'newpage', 'ins:e:heading', 'panel:pages', 'panel:layers', 'panel:insert', 'panel:components', 'panel:posts', 'panel:assets', 'panel:seo', 'undo', 'redo', 'copy', 'paste', 'export', 'history', 'save-version', 'brief', 'newcomponent', 'studio:c1', 'newproject', 'openproject', 'getstarted', 'code-workspace', 'client-review', 'share'];
     const EVERY_GUEST = ['page:p_home', 'find', 'preview', 'edit', 'desktop', 'tablet', 'phone', 'outline', 'sidebar', 'dock', 'settings', 'health', 'close'];
     expect(offered('collaborator', true, ALL)).toEqual([...EVERY_GUEST, 'styles', 'redirects', 'ai', 'newpage', 'ins:e:heading', 'panel:pages', 'panel:layers', 'panel:insert', 'panel:posts', 'panel:seo']);
     // Site styles' site sections go where Site styles goes (#1858).

@@ -1471,6 +1471,22 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'components.tab',
+    area: 'components',
+    intent: 'See every component my site has or can use in one place, and find one',
+    start: 'Business site Home, the Components tab showing',
+    routes: ['tab:components'],
+    outcome: 'Your components (copies nested under their originals), the header and footer, the theme’s whole catalogue and the personal library, each card with its picture, one badge at most and its reach; search and the filters narrow them; selecting a card changes nothing on the page; with none of its own the site is offered New component and Ask the AI',
+    scenario: 'Business starter · none',
+    proof: [
+      { test: 'tests/e2e/components-view.mjs', kind: 'e2e', step: 'the Components tab sits beside Insert and Assets, and lists the theme’s components the site uses' },
+      { test: 'tests/e2e/components-view.mjs', kind: 'e2e', step: 'a component of the author’s own is listed under Your components, and selecting it changes nothing else' },
+      { test: 'tests/e2e/components-view.mjs', kind: 'e2e', step: 'the command menu shows the Components panel' },
+      { test: 'tests/unit/components-view.test.ts', kind: 'unit' },
+      { test: 'tests/unit/components-panel-browser.test.ts', kind: 'unit' }
+    ]
+  },
+  {
     id: 'components.duplicate',
     area: 'components',
     intent: 'Copy a component under a new name to make a variant, without moving any placement onto the copy',
