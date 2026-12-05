@@ -113,14 +113,15 @@ export class MediaTable {
     const download = this.offerDownloads && !local ? where.download : undefined;
     if ('problem' in where) media.problem = local && where.offSite ? localAddressProblem(local, true) : where.problem;
     const candidates = 'candidates' in where ? where.candidates : [];
-    // The address a download would ask, offered or not; else where it was looked for; else the reference as written there.
-    const picture = where.download ? `url:${where.download}` : candidates.length ? `path:${candidates[0].join('/')}` : `ref:${id}`;
+    // The address a download would ask, offered or not; else the file it names, as written (a resized copy is a file of
+    // its own where there is no original); else the reference, which one with a scheme means alike from any folder.
+    const picture = where.download ? `url:${where.download}` : 'file' in where && where.file ? `path:${where.file}` : `ref:${/^[a-z][a-z0-9+.-]*:/i.test(ref.trim()) ? ref.trim() : id}`;
     if (media.problem) media.picture = picture;
     this.pending.push({ media, candidates, picture, ...(download ? { download } : {}), ...(local ? { local } : {}) });
     return key;
   }
 
-  private locate(ref: string, dir: string[]): ({ candidates: string[][] } | { problem: string }) & { download?: string; offSite?: true } {
+  private locate(ref: string, dir: string[]): ({ candidates: string[][]; file: string } | { problem: string }) & { download?: string; offSite?: true } {
     if (!ref) return { problem: 'it names no file' };
     let path = ref;
     const web = /^(https?:)?\/\//i.test(ref);
@@ -136,7 +137,7 @@ export class MediaTable {
       download = downloadAddress(url);
       const segs = segmentsWithin([], path);
       const at = segs ? segs.findIndex((s, i) => s === 'wp-content' && segs[i + 1] === 'uploads') : -1;
-      if (segs && at >= 0) return { candidates: uploads(segs.slice(at + 2)), download };
+      if (segs && at >= 0) return { candidates: uploads(segs.slice(at + 2)), file: ['uploads', ...segs.slice(at + 2)].join('/'), download };
       if (!this.siteOrigin || url.origin !== this.siteOrigin) return { problem: `it is on the web (${url.host}), and only pictures in the chosen folder are imported`, download, offSite: true };
     } else if (/^[a-z][a-z0-9+.-]*:/i.test(ref)) return { problem: 'it is not a file in the chosen folder' };
     // A path from the site's root (`/wp-content/uploads/...`) is on the old site too.
@@ -150,9 +151,9 @@ export class MediaTable {
     const segs = segmentsWithin(dir, path.split(/[?#]/)[0]);
     if (!segs) return { problem: 'its address leads outside the chosen folder', download };
     const at = segs.findIndex((s, i) => s === 'wp-content' && segs[i + 1] === 'uploads');
-    if (at >= 0) return { candidates: uploads(segs.slice(at + 2)), download };
+    if (at >= 0) return { candidates: uploads(segs.slice(at + 2)), file: ['uploads', ...segs.slice(at + 2)].join('/'), download };
     // A path from the site's root: the folder itself, or a static site's static/ or public/ folder.
-    return { candidates: path.startsWith('/') ? [segs, ['static', ...segs], ['public', ...segs]] : [segs], download };
+    return { candidates: path.startsWith('/') ? [segs, ['static', ...segs], ['public', ...segs]] : [segs], file: `${path.startsWith('/') ? '/' : ''}${segs.join('/')}`, download };
   }
 
   /** Find each picture's file. */

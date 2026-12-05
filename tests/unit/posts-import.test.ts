@@ -1824,6 +1824,12 @@ describe('reading a WordPress export: galleries (#1513)', () => {
     expect(post.notes).toEqual(['Left out 4 pictures of 2 galleries (1 of 2, 3 of 3): the export does not include them. Export All content to bring pictures’ details along.']);
   });
 
+  it('counts a picture two galleries go without once (#3647)', async () => {
+    const path = withUploads(wxr([item(1, published, '[gallery ids="7,8"]\n\n[gallery ids="8"]')]), []);
+    const [post] = (await readWordPress(path, {})).posts;
+    expect(post.notes).toEqual(['Left out 2 pictures of 2 galleries (2 of 2, 1 of 1): the export does not include them. Export All content to bring pictures’ details along.']);
+  });
+
   it('shows a gallery that names no pictures with the pictures attached to its post, in their order', async () => {
     const path = withUploads(
       wxr([
@@ -3987,6 +3993,18 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
       'A picture it shows was not found in the chosen folder, so it was left out.',
       'A picture it shows (diagram.svg) was left out: it is an SVG drawing, which is added in Assets rather than with posts.'
     ]);
+  });
+
+  it('tells missing files and inline pictures apart by what each names (#3647)', async () => {
+    const inline = '![i](data:image/png;base64,AAAA)';
+    const dir = mdFolder({
+      'a/one.md': post('title: One\ndate: 2020-01-01', `${inline}\n\n![s](/wp-content/uploads/a-300x200.jpg)`),
+      'b/two.md': post('title: Two\ndate: 2020-01-02', `${inline}\n\n![l](/wp-content/uploads/a-600x400.jpg)`)
+    });
+    const preview = postImportPreview('r', planPostImport(site(), await readMarkdownFolder(dir, {})));
+    expect(preview.missing).toHaveLength(4);
+    // The inline picture once, and each resized file for itself.
+    expect(preview.missingCount).toBe(3);
   });
 
   it('counts pictures left out for the same reason together', async () => {
