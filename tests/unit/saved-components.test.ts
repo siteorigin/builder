@@ -499,11 +499,20 @@ describe('the library through the app (#372)', () => {
       const n = count();
       const revision = s.revision;
 
-      // Canceled: nothing changes.
+      // The same file again: the component here is it, so nothing is asked, added or recorded (#3468).
+      const entries = s.historyInfo();
+      expect(await b.importComponent()).toMatchObject({ ok: true, reused: true, definitionId: id, name: 'Suite card' });
+      expect(env.asked).toEqual([]);
+      expect(s.revision).toBe(revision);
+      expect(s.historyInfo()).toEqual(entries);
+      // Changed here since, the author is asked. Canceled: nothing changes.
+      const describe = async (defId: string, name: string, description: string) => ok(await s.apply({ operations: [{ type: 'component.rename', definitionId: defId, name, description }] }, { label: 'Describe' }));
+      await describe(id, 'Suite card', 'Ours now.');
+      const changed = s.revision;
       env.answers = [0];
       expect(await b.importComponent()).toEqual({ ok: false });
       expect(env.asked).toEqual(['Update “Suite card”?']);
-      expect(s.revision).toBe(revision);
+      expect(s.revision).toBe(changed);
 
       // Updated: the same component, with the placement it had, and the toast says so.
       env.answers = [2];
@@ -512,19 +521,26 @@ describe('the library through the app (#372)', () => {
       expect(count()).toBe(n);
       expect((s.state.pages[home(s).id].nodes[placed] as { definitionId: string }).definitionId).toBe(id);
 
-      // A separate copy: a new component beside it.
+      // A separate copy: a new component beside it, under a name of its own.
+      await describe(id, 'Suite card', 'Ours again.');
       env.answers = [1];
       const copy = await b.importComponent();
-      expect(copy.ok).toBe(true);
+      expect(copy).toMatchObject({ ok: true, name: 'Suite card 2' });
       expect(copy.updated).toBeUndefined();
       expect(copy.definitionId).not.toBe(id);
       expect(count()).toBe(n + 1);
 
-      // A test's own path asks nothing, and updates only when told to.
+      // A test's own path asks nothing: the same file again is the copy it landed as; with that changed too, the file
+      // lands as another copy, and updates only when told to.
       env.asked = [];
-      expect((await b.importComponent(file)).updated).toBeUndefined();
+      expect(await b.importComponent(file)).toMatchObject({ ok: true, reused: true, definitionId: copy.definitionId });
+      await describe(copy.definitionId!, 'Suite card 2', 'Ours as well.');
+      const third = await b.importComponent(file);
+      expect(third).toMatchObject({ ok: true, name: 'Suite card 3' });
+      expect(third.updated).toBeUndefined();
       expect(count()).toBe(n + 2);
-      expect(await b.importComponent(file, true)).toMatchObject({ ok: true, updated: true });
+      await describe(third.definitionId!, 'Suite card 3', 'Ours, all of them.');
+      expect(await b.importComponent(file, true)).toMatchObject({ ok: true, updated: true, definitionId: id });
       expect(env.asked).toEqual([]);
     } finally {
       env.open = '';
@@ -657,8 +673,18 @@ describe('the library through the app (#372)', () => {
     expect(env.asked).toHaveLength(2);
     expect(s.state.components[code.definitionId!]).toMatchObject({ kind: 'code', owner: 'project' });
 
-    // Without Developer mode, code is refused before anything is asked.
+    // The same badge again is code this project has now (#3468): placed, with nothing asked, even without Developer mode.
     await updateSettings({ developerMode: false });
+    const components = Object.keys(s.state.components).length;
+    const again = await b.insertSavedComponent(badge.id, badge.digest, place, b.openingKey!, s.revision);
+    expect(again).toMatchObject({ ok: true, definitionId: code.definitionId });
+    expect(Object.keys(s.state.components)).toHaveLength(components);
+    expect(env.asked).toHaveLength(2);
+
+    // Without Developer mode, code it doesn't have is refused before anything is asked.
+    ok(await s.undo());
+    ok(await s.undo());
+    expect(Object.hasOwn(s.state.components, code.definitionId!)).toBe(false);
     expect(await b.insertSavedComponent(badge.id, badge.digest, place, b.openingKey!, s.revision)).toMatchObject({ ok: false, message: expect.stringMatching(/Developer mode/) });
     expect(env.asked).toHaveLength(2);
 
@@ -932,16 +958,25 @@ describe('the library through the app (#372)', () => {
     const code = await lib.insert('run_lib', badge.id, badge.digest, place, s.revision, live());
     expect(code).toMatchObject({ ok: true, name: 'Badge' });
     expect(s.state.components[code.definitionId!]).toMatchObject({ kind: 'code', owner: 'project' });
-    // Without Developer mode, code is refused before anything is asked.
+    // The same badge again is code the project has now (#3468): placed, with nothing asked, even without Developer mode.
     await updateSettings({ developerMode: false });
-    expect(await lib.insert('run_lib', badge.id, badge.digest, place, s.revision, live())).toMatchObject({ ok: false, message: expect.stringMatching(/Developer mode/) });
+    const again = await lib.insert('run_lib', badge.id, badge.digest, place, s.revision, live());
+    expect(again).toMatchObject({ ok: true, definitionId: code.definitionId });
     expect(env.asked).toHaveLength(3);
 
-    // The run is one History step: one Undo takes back both inserts, their components and placements.
+    // The run is one History step: one Undo takes back every insert, their components and placements.
     expect(await s.completeRun('AI: Insert from my library')).toBe(true);
     running = null;
     expect(s.historyInfo().entries.length).toBe(entries + 1);
     ok(await s.undo());
     expect(documents(s)).toEqual(before);
+
+    // Without Developer mode, code the project doesn't have is refused before anything is asked.
+    expect(await s.beginRun('run_lib_again')).toBeNull();
+    running = 'run_lib_again';
+    expect(await lib.insert('run_lib_again', badge.id, badge.digest, place, s.revision, live())).toMatchObject({ ok: false, message: expect.stringMatching(/Developer mode/) });
+    expect(env.asked).toHaveLength(3);
+    await s.abortRun();
+    running = null;
   });
 });
