@@ -12,6 +12,7 @@ import { api, commitOps, getState, setState, toast, undoAction, useStore } from 
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '../lib/bridge';
 import { perfMark, perfOn, picturesOf } from '../lib/perf';
 import { copyComponent } from '../lib/clipboard';
+import { isRemoteShell } from '../lib/remote-session';
 import { insert, insertionPoint, insertPattern, insertPlan, openComponentStudio, openLayout, selectPage, type InsertSpec, type Where } from '../lib/actions';
 import { patternsOffered } from '../lib/theme-content';
 import { canDuplicate } from '../lib/duplicate-component';
@@ -1826,7 +1827,7 @@ export function InsertPanel() {
       { label: 'Rename', icon: <Pencil />, onSelect: () => setState({ modal: { kind: 'rename-component', definitionId: def.id } }) },
       ...(canDuplicate(def, dev) ? [{ label: 'Duplicate…', icon: <Copy />, onSelect: () => setState({ modal: { kind: 'duplicate-component', definitionId: def.id, workspaceKey: getState().snapshot?.workspaceKey } }) }] : []),
       // The component itself, for a Paste to add another placement of it where Insert would put one (#3467).
-      { label: 'Copy component', icon: <ClipboardCopy />, hint: 'Then paste it', onSelect: () => void copyComponent(def.id) },
+      ...(isRemoteShell(getState()) ? [] : [{ label: 'Copy component', icon: <ClipboardCopy />, hint: 'Then paste it', onSelect: () => void copyComponent(def.id) }]),
       ...edit,
       { label: 'Save to personal library', icon: <BookmarkPlus />, hint: 'For every project', onSelect: () => void saveToLibrary(def) },
       { label: 'Export component…', icon: <Download />, hint: 'As a file', onSelect: () => void exportComponentFile(def) },

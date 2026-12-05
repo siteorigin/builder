@@ -314,22 +314,24 @@ export function componentPastePlace(definitionId: string, s: State = getState())
 
 /**
  * Paste a copied component as one fresh placement of the same definition (#3467), with its starting content, where
- * Insert would put it as the author was when they pressed it (`s`), as one change, and select it. Only in the project
- * it was copied in: the definition is never copied, so one of the theme's goes in as the installed original. One
- * deleted since it was copied, or copied in another project, is said, rather than nothing happening.
+ * Insert would put it from where the author was when they pressed it (`s`: the page, selection and picked slot), as one
+ * change, and select it. Placed in the project as it is once the copy is in hand, and refused rather than put somewhere
+ * else if the project changes before it lands. Only in the project it was copied in: the definition is never copied, so
+ * one of the theme's goes in as the installed original. One deleted since it was copied, or copied in another project,
+ * is said, rather than nothing happening.
  */
-async function pasteComponent(copy: ComponentCopy, s: State, opening: string, follow: boolean) {
-  const snap = s.snapshot;
-  if (!snap) return;
+async function pasteComponent(copy: ComponentCopy, pressed: State, opening: string, follow: boolean) {
+  const snap = getState().snapshot;
+  if (!snap || snap.workspaceKey !== opening) return;
   if (!sameProject(copy, snap)) return void toast(`Nothing was pasted. ${copy.label} was copied in another project, and a component can only be pasted in the project it was copied in for now.`, 'info');
   if (!Object.hasOwn(snap.state.components, copy.definitionId)) return void toast(`Nothing was pasted. ${copy.label} has been deleted from this project since it was copied.`, 'info');
-  const { at, refusal } = componentPastePlace(copy.definitionId, s);
+  const { at, refusal } = componentPastePlace(copy.definitionId, { ...pressed, snapshot: snap });
   if (refusal) return void toast(`${copy.label} can’t go here. ${refusal}`, 'error');
   if (!at) return void toast(`Nothing was pasted. There is no place here for ${copy.label}.`, 'info');
   const named = newId('n');
   const ops = insertOps(at, { definitionId: copy.definitionId }, insertRole(snap.state, { definitionId: copy.definitionId }), named);
-  const r = await commitOps(ops, `Paste ${copy.label}`);
-  if (!r?.ok || !r.results?.some((x) => x?.nodeId === named) || !stillWhere(s, opening, at.owner)) return;
+  const r = await commitOps(ops, `Paste ${copy.label}`, undefined, snap.revision);
+  if (!r?.ok || !r.results?.some((x) => x?.nodeId === named) || !stillWhere(pressed, opening, at.owner)) return;
   const ref: ElementRef = { owner: at.owner, instancePath: [], nodeId: insertSelection(ops, named) };
   markArrival(ref);
   setState({ selection: ref, layerSet: null, rightTab: 'inspect' });

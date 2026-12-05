@@ -291,10 +291,11 @@ const placementsOf = (title, name) =>
     [title, name]
   );
 const definitionsBefore = await definitionCount();
-const [servicesId] = await placementsOf('Home', 'Services grid');
-assert.ok(servicesId, 'Home has the Services grid');
+// The project's own Services grid, made above (the theme has one of that name too, which Home also places).
+const servicesId = await win.evaluate(async () => Object.values((await window.builder.project.snapshot()).state.components).find((d) => d.owner === 'project' && d.name === 'Services grid')?.id);
+assert.ok(servicesId, 'the project has its own Services grid');
 assert.deepEqual(await placementsOf('Contact', 'Services grid'), [], 'Contact starts without one');
-await panel.locator('.insert-tile', { hasText: 'Services grid' }).first().click({ button: 'right' });
+await panel.locator(`.insert-tile[data-key="c:${servicesId}"]`).click({ button: 'right' });
 await win.locator('[role="menu"]').waitFor();
 await win.locator('[role="menu"]').getByRole('menuitem', { name: /^Copy component/ }).click();
 await win.locator('.toast', { hasText: 'Copied Services grid' }).waitFor();

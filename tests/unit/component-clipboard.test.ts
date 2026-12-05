@@ -60,7 +60,7 @@ interface Item {
   onSelect?: () => void;
 }
 const load = (path: string) => import(/* @vite-ignore */ path);
-let actions: { selectPage: (pageId: string) => void; insertPlan: (spec: { definitionId: string }) => { at: unknown } };
+let actions: { selectPage: (pageId: string) => void; insertPlan: (spec: { definitionId: string }) => { at: unknown }; insert: (spec: { definitionId: string }, label: string) => Promise<unknown> };
 let store: { getState: () => EditorState; setState: (p: Partial<EditorState>) => void };
 let clipboard: {
   copySelection: () => boolean;
@@ -172,7 +172,8 @@ describe('Copy component', () => {
     const pasted = nodeOf(contactId(), roots(contactId()).at(-1)!);
     expect(pasted.definitionId).toBe(definitionId);
     expect(pasted.id).not.toBe(placed);
-    expect(pasted.props.plan).not.toBe('Business');
+    // The placement's own copy of the design's content holds nothing set of its own.
+    expect(pasted.props.plan ?? 'Starter').toBe('Starter');
     expect(nodeOf(homeId(), placed).props.plan).toBe('Business');
     expect(definitions()).toEqual(before);
     expect(entries()).toBe(n + 1);
@@ -195,6 +196,50 @@ describe('Copy component', () => {
     expect(clipboard.pasteCopy()).toBe(true);
     await vi.waitFor(() => expect(nodeOf(contactId(), roots(contactId())[1]).definitionId).toBe(definitionId));
     expect(roots(contactId())[0]).toBe(first);
+  });
+
+  it('pastes a block beside the selected one, in the same container, as Insert puts a block', async () => {
+    const made = await bridge.project.apply(
+      {
+        operations: [
+          {
+            type: 'component.upsert',
+            name: 'Price tag',
+            insertAs: 'element',
+            properties: {},
+            nodes: [
+              { kind: 'element', id: 'root', tag: 'div', children: ['t'] },
+              { kind: 'text', id: 't', tag: 'p', text: '£20' }
+            ]
+          }
+        ]
+      },
+      { label: 'Make a price tag' }
+    );
+    expect(made.ok).toBe(true);
+    const definitionId = made.results![0].definitionId as string;
+    // Inserted on Contact with nothing selected: a block goes into a new section at the end of the page.
+    actions.selectPage(contactId());
+    await actions.insert({ definitionId }, 'Price tag');
+    await pending;
+    const first = getState().selection!;
+    expect(first.owner).toEqual(contact());
+    const parentOf = (nodeId: string) => Object.values(session.state.pages[contactId()].nodes).find((n) => n.kind === 'instance' && Object.values(n.slots ?? {}).some((ids) => ids.includes(nodeId))) as InstanceNode;
+    const section = parentOf(first.nodeId);
+    expect(section).toBeTruthy();
+    const before = definitions();
+    const rootCount = roots(contactId()).length;
+    await copyComponent(definitionId, 'Price tag');
+    expect(clipboard.componentPastePlace(definitionId).at).toEqual(actions.insertPlan({ definitionId }).at);
+    expect(clipboard.pasteCopy()).toBe(true);
+    await vi.waitFor(() => expect(placementsOf(definitionId, contactId())).toHaveLength(2));
+    // Right after the selected one, in its section: no new section, and no new definition.
+    const list = Object.values(parentOf(first.nodeId).slots ?? {}).find((ids) => ids.includes(first.nodeId))!;
+    const pasted = list[list.indexOf(first.nodeId) + 1];
+    expect(nodeOf(contactId(), pasted).definitionId).toBe(definitionId);
+    expect(parentOf(pasted).id).toBe(section.id);
+    expect(roots(contactId())).toHaveLength(rootCount);
+    expect(definitions()).toEqual(before);
   });
 
   it('pastes a theme component as the installed theme original, never a new definition', async () => {

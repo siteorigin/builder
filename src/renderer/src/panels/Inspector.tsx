@@ -1481,6 +1481,8 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
     const s = getState();
     if (s.styleState && s.styleStatePart !== (partStyled === 'root' ? null : partStyled)) setState({ styleState: null, styleStatePart: null });
   }, [partStyled]);
+  // A live session's guest copies nothing of the host's to paste elsewhere.
+  const guest = useStore((s) => isRemoteShell(s));
   if (!def) return null;
   const title = node.name ?? def.name;
   const shell = owner.kind === 'shell';
@@ -1501,8 +1503,8 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   const canMakeUnique = def.kind === 'managed' || dev;
   // Whether the Component section has anything to offer beyond its name and use count.
   // The component itself, for a Paste to add another placement of it (#3467). Not the shared header or footer, which
-  // no page places.
-  const copyable = def.category !== 'shell';
+  // no page places, nor for a live session's guest.
+  const copyable = def.category !== 'shell' && !guest;
   const componentActions = copyable || def.kind === 'managed' || canMakeUnique || canDuplicate(def, dev) || dev;
   // An entrance lands on the design's root element, or where code places data-appear={so_appear}.
   const entrance = entranceCapable(state, def);
