@@ -4,7 +4,7 @@
  * keeps and refuses, the tags the published website gets, what Builder's hidden windows leave out, and the consent
  * banner a site can ask with: what waits for it, and where the layout puts it.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { compile } from 'svelte/compiler';
 import type { ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
@@ -14,7 +14,8 @@ import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { generateProject, publishedHead, STYLES_DIR } from '@generator/index';
 import { CONSENT_CSS, CONSENT_KEYS, CONSENT_TEMPLATE_ID, consentStorageKey, publishedHeadParts, showsConsent } from '@generator/privacy-consent';
-import { addedIntegrations, forgetOwnIntegrations, integrationHead, integrationProblem, integrationSettings, quietRequest, rememberOwnIntegrations } from '@shared/integrations';
+import { addedIntegrations, forgetOwnIntegrations, integration, integrationHead, integrationProblem, integrationSettings, INTEGRATIONS, PAGE_CHANGE_EVENT, quietRequest, rememberOwnIntegrations, tellsPageChanges } from '@shared/integrations';
+import { PAGE_CHANGES_JS } from '@generator/runtime-files';
 import { headCodeChange } from '@engine/head-code-review';
 import { headCodeByConsent } from '@shared/site-code';
 import { projectSummary } from '../../src/agent/context';
@@ -423,5 +424,91 @@ describe('asking visitors for consent', () => {
     (s.site as { privacyConsent?: unknown }).privacyConsent = 'yes';
     expect(validateState(s).filter((d) => d.site === 'privacyConsent').map((d) => d.code)).toEqual(['INTEGRATION_INVALID']);
     expect(publishedHead(s)).toContain(`<template id="${CONSENT_TEMPLATE_ID}">`);
+  });
+});
+
+describe('telling a service of each page a visitor moves to (#3607)', () => {
+  const PAGE_CHANGES = 'src/lib/siteorigin/runtime/page-changes.js';
+  // No service Builder offers asks yet (GoatCounter and Matomo will): Fathom and Google Analytics stand in for ones that do.
+  const stub = integration('fathom');
+  const second = integration('googleAnalytics');
+  const TELL = '(view) => window.views.push(view)';
+  let code = TELL;
+  beforeEach(() => {
+    code = TELL;
+    stub.pageChanges = () => code;
+  });
+  afterEach(() => {
+    delete stub.pageChanges;
+    delete second.pageChanges;
+  });
+  const withStub = (...ops: EditOperation[]) => run(fresh(), integrations({ fathom: { siteId: 'ABCDEFGH' }, googleAnalytics: { measurementId: 'G-AB12CD34EF' } }), ...ops);
+  const listener = (id: string, tell: string, held = false) =>
+    `<script>(() => {\n\tconst mark = Symbol.for("so-page-changes:${id}");\n\tif (window[mark]) return;\n\twindow[mark] = true;\n\tconst tell = ${tell};\n\taddEventListener("${PAGE_CHANGE_EVENT}", (e) => {${held ? `\n\t\tif (document.documentElement.getAttribute("data-so-consent-choice") !== 'accept') return;` : ''}\n\t\ttell({ url: e.detail.url, title: e.detail.title });\n\t});\n})();</script>`;
+
+  it('adds nothing to a site whose services follow page changes themselves', () => {
+    delete stub.pageChanges;
+    const s = run(fresh(), integrations({ fathom: { siteId: 'ABCDEFGH' }, plausible: { site: 'example.com' }, umami: { websiteId: UUID }, cloudflare: { token: TOKEN }, googleAnalytics: { measurementId: 'G-AB12CD34EF' } }));
+    expect(INTEGRATIONS.filter((i) => i.pageChanges)).toEqual([]);
+    expect(tellsPageChanges(s.site)).toBe(false);
+    const files = generateProject(s);
+    expect(files.has(PAGE_CHANGES)).toBe(false);
+    expect(files.get(LAYOUT)).not.toContain('tellPageChanges');
+    expect(integrationHead(s.site)).not.toContain(PAGE_CHANGE_EVENT);
+  });
+
+  it('hands each page change to a service that asks, from the published layout alone', () => {
+    const s = withStub();
+    expect(tellsPageChanges(s.site)).toBe(true);
+    // Its listener comes first, before any service's own tags, and once however many services there are.
+    const head = integrationHead(s.site);
+    expect(head.startsWith(`${listener('fathom', TELL)}\n<script src="https://cdn.usefathom.com/script.js"`)).toBe(true);
+    expect(head.split(PAGE_CHANGE_EVENT)).toHaveLength(2);
+    const files = generateProject(s);
+    const layout = files.get(LAYOUT)!;
+    // Called once, as the layout starts (its instance script's own statements), and never under `vite dev`.
+    const script = layout.slice(layout.indexOf('<script>'), layout.indexOf('</script>'));
+    expect(script).toContain(`\n\timport { dev } from '$app/env';\n\timport { tellPageChanges } from '../lib/siteorigin/runtime/page-changes.js';\n`);
+    expect(script).toContain('\n\tif (!dev) tellPageChanges();\n');
+    expect(layout.split('tellPageChanges();')).toHaveLength(2);
+    for (const generate of ['server', 'client'] as const) expect(() => compile(layout, { generate, filename: '+layout.svelte' })).not.toThrow();
+    expect(files.get(PAGE_CHANGES)).toBe(PAGE_CHANGES_JS);
+    expect(PAGE_CHANGES_JS).toContain(`new CustomEvent("${PAGE_CHANGE_EVENT}", { detail: { url: location.href, title: document.title } })`);
+    // The editor's preview has none of it, nor its tags.
+    const preview = generateProject(s, { instrument: true });
+    expect(preview.has(PAGE_CHANGES)).toBe(false);
+    expect(preview.get(LAYOUT)).not.toContain('tellPageChanges');
+    expect(preview.get(LAYOUT)).not.toContain(PAGE_CHANGE_EVENT);
+  });
+
+  it('puts every service’s listener before the first service’s own tags', () => {
+    second.pageChanges = () => '(view) => window.later.push(view)';
+    const head = integrationHead(withStub().site);
+    expect(head.startsWith(`${listener('fathom', TELL)}\n${listener('googleAnalytics', '(view) => window.later.push(view)')}\n<script src="https://cdn.usefathom.com/script.js"`)).toBe(true);
+  });
+
+  it('adds nothing for a service whose settings a hand edit left unusable, or that asks with nothing', () => {
+    const s = withStub();
+    (s.site.integrations as Record<string, unknown>).fathom = { siteId: '!' };
+    expect(tellsPageChanges(s.site)).toBe(false);
+    expect(generateProject(s).has(PAGE_CHANGES)).toBe(false);
+    expect(integrationHead(s.site)).not.toContain(PAGE_CHANGE_EVENT);
+    code = '';
+    const empty = withStub();
+    expect(tellsPageChanges(empty.site)).toBe(false);
+    expect(generateProject(empty).has(PAGE_CHANGES)).toBe(false);
+    expect(generateProject(empty).get(LAYOUT)).not.toContain('tellPageChanges');
+    expect(integrationHead(empty.site)).not.toContain(PAGE_CHANGE_EVENT);
+  });
+
+  it('holds the listener for the visitor’s consent, first of what waits, hears nothing but a yes, and asks again when it changes', () => {
+    const s = withStub({ type: 'site.update', privacyConsent: true });
+    const head = publishedHead(s);
+    expect(head.startsWith(`<template id="${CONSENT_TEMPLATE_ID}">\n${listener('fathom', TELL, true)}\n`)).toBe(true);
+    expect(head.slice(0, head.indexOf('<template')).match(/<script/g)).toBeNull();
+    const policy = () => /POLICY = "([0-9a-f]+)"/.exec(publishedHead(s))![1];
+    const before = policy();
+    code = '(view) => window.views.push(view.url)';
+    expect(policy()).not.toBe(before);
   });
 });
