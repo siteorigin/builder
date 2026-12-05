@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { MAX_BROWSE_KEYS } from '@shared/collection-browse';
 import type { Collection, CollectionFieldSchema, CollectionFieldValue, EntryDoc, ListFieldSchema, ListItem, ProjectState } from '@shared/types';
 import { COLLECTION_FIELD_TYPES, LIST_FIELD_CELL_TYPES, LINK_RELS, MAX_GALLERY_PHOTOS, MAX_LIST_FIELD_CELLS, MAX_LIST_FIELD_ROWS, type LinkValue } from '@shared/types';
+import { LINK_EVENT_MAX, countable, linkCount } from '@shared/link-count';
 import { GALLERY_CAPTION_MAX, galleryRows } from '@shared/gallery-field';
 import { listFieldRows } from '@shared/list-field';
 import { TEXT_LIMITS } from '@shared/text-limits';
@@ -61,7 +62,12 @@ const LINK_OPTIONS = z
   .object({
     link: z.string().min(1).max(MAX_ENTRY_CHARS),
     newTab: z.boolean().optional(),
-    rel: z.array(z.enum(LINK_RELS)).max(LINK_RELS.length).optional().describe('Web addresses only.')
+    rel: z.array(z.enum(LINK_RELS)).max(LINK_RELS.length).optional().describe('Web addresses only.'),
+    count: z
+      .object({ event: z.string().max(LINK_EVENT_MAX).optional() })
+      .strict()
+      .optional()
+      .describe('Web addresses and documents only: each click records one event in the site\'s analytics, named event, or the link\'s own words without one. Left out, clicks are not counted.')
   })
   .strict();
 type LinkOptions = z.infer<typeof LINK_OPTIONS>;
@@ -84,7 +90,7 @@ const LIST_ROW = z
 type ListRowArg = z.infer<typeof LIST_ROW>;
 const FIELD_VALUE = z.union([z.string().max(MAX_ENTRY_CHARS), z.number(), z.boolean(), z.array(z.string().max(MAX_ENTRY_CHARS)).max(50), z.array(GALLERY_PHOTO).max(MAX_GALLERY_PHOTOS), z.array(LIST_ROW).max(MAX_LIST_FIELD_ROWS), LINK_OPTIONS, AUDIO_VALUE, z.null()]);
 const VALUE_FORMAT =
-  'Each value as its field\'s type takes it: text, number or true/false; an enum field one of its options; a date "YYYY-MM-DD" ("" for none); an image field a library image\'s assetId ("" for none; the one it shows, sent back, keeps its alt text); a link "https://…", a page route, "mailto:…", "tel:…", "entry:en_…", "collection:<ID>" (a category\'s or tag\'s archive "collection:<ID>/<grouping>/<termId>"), "/rss.xml" (the site\'s RSS feed) or "document:<assetId>", or { link, newTab? (not for a document), rel? }; richtext Markdown; a reference an entry ID of its collection ("" for none), a list of them when it takes several; a gallery every photo in order, each { id?, assetId, alt?, caption? } ([] for none); a list field every row in order, each { id?, cells?: [{ field, value }] } with each cell\'s value as its own type takes it (a row sent with its id keeps its place and every cell not sent; one without an id is new; null for a cell keeps it; [] for no rows); an audio field a library recording\'s assetId or a recording\'s "https://…" address ("" for none), or { assetId } or { url } as values shows it, which the RSS feed carries as the entry\'s enclosure. null goes back to the field\'s default.';
+  'Each value as its field\'s type takes it: text, number or true/false; an enum field one of its options; a date "YYYY-MM-DD" ("" for none); an image field a library image\'s assetId ("" for none; the one it shows, sent back, keeps its alt text); a link "https://…", a page route, "mailto:…", "tel:…", "entry:en_…", "collection:<ID>" (a category\'s or tag\'s archive "collection:<ID>/<grouping>/<termId>"), "/rss.xml" (the site\'s RSS feed) or "document:<assetId>", or { link, newTab? (not for a document), rel?, count? }; richtext Markdown; a reference an entry ID of its collection ("" for none), a list of them when it takes several; a gallery every photo in order, each { id?, assetId, alt?, caption? } ([] for none); a list field every row in order, each { id?, cells?: [{ field, value }] } with each cell\'s value as its own type takes it (a row sent with its id keeps its place and every cell not sent; one without an id is new; null for a cell keeps it; [] for no rows); an audio field a library recording\'s assetId or a recording\'s "https://…" address ("" for none), or { assetId } or { url } as values shows it, which the RSS feed carries as the entry\'s enclosure. null goes back to the field\'s default.';
 const entryId = z.string().min(1).max(40).describe('en_… from list_collection_entries.');
 const offset = z.number().int().min(0).optional().describe('Go on from the next a previous call returned.');
 
@@ -242,7 +248,7 @@ function valueText(schema: CollectionFieldSchema, v: CollectionFieldValue, pages
 /**
  * A link as values writes it back: a page by its route (with its section), an entry as "entry:en_…", a collection's
  * index as "collection:<ID>" (a term's archive "collection:<ID>/<grouping>/<term>"), a document as "document:<assetId>", an address as itself; one opening in a new tab, or a
- * web address with a rel, as { link, newTab?, rel? } (#1953). Null for one the tool cannot write as it is (an entry
+ * web address with a rel, or one whose clicks are counted, as { link, newTab?, rel?, count? } (#1953, #3614). Null for one the tool cannot write as it is (an entry
  * link with a section, which no write makes): the author sets those in the editor.
  */
 function linkShown(v: CollectionFieldValue, pages: ProjectState['pages']): string | LinkOptions | null {
@@ -251,7 +257,8 @@ function linkShown(v: CollectionFieldValue, pages: ProjectState['pages']): strin
   const link = linkAddress(l, pages);
   if (link === null) return null;
   const rel = l.type === 'url' && Array.isArray(l.rel) && l.rel.length ? l.rel : undefined;
-  return l.newTab || rel ? { link, ...(l.newTab ? { newTab: true } : {}), ...(rel ? { rel: [...rel] } : {}) } : link;
+  const count = linkCount(l);
+  return l.newTab || rel || count ? { link, ...(l.newTab ? { newTab: true } : {}), ...(rel ? { rel: [...rel] } : {}), ...(count ? { count } : {}) } : link;
 }
 
 /** A link's address as a plain link value writes it, or null for one no write makes. */
@@ -698,7 +705,7 @@ function entryValue(field: string, schema: CollectionFieldSchema, v: string | nu
   if (v && typeof v === 'object' && !Array.isArray(v)) {
     const recording = 'assetId' in v || 'url' in v;
     if (schema.type === 'audio' && recording) return v;
-    if (schema.type !== 'link' || recording) return (issues.push({ field: at, message: `“${field}” is a ${schema.type} field: ${recording ? '{ assetId } or { url } is an audio field\'s value' : "{ link, newTab?, rel? } is a link field's value"}` }), undefined);
+    if (schema.type !== 'link' || recording) return (issues.push({ field: at, message: `“${field}” is a ${schema.type} field: ${recording ? '{ assetId } or { url } is an audio field\'s value' : "{ link, newTab?, rel?, count? } is a link field's value"}` }), undefined);
   }
   const wrong = (wants: string) => (issues.push({ field: at, message: `“${field}” is a ${schema.type} field: ${wants}` }), undefined);
   switch (schema.type) {
@@ -806,8 +813,9 @@ function listRows(field: string, schema: ListFieldSchema, rows: ListRowArg[], is
 }
 
 /**
- * A link sent with its options (#1953) as the operation takes it: its address read as a plain value is, then a new tab
- * and its rel. The engine checks the address; a document opens no tab, and only a web address has a rel.
+ * A link sent with its options (#1953) as the operation takes it: its address read as a plain value is, then a new tab,
+ * its rel and its count. The engine checks the address and the count's name; a document opens no tab, only a web
+ * address has a rel, and only a web address or a document has its clicks counted.
  */
 function linkWithOptions(field: string, v: LinkOptions, plain: (s: string) => unknown, issues: FieldIssue[], at: string, state?: ProjectState): unknown {
   if (!v.link.trim()) return (issues.push({ field: `${at}.link`, message: 'send an address; null goes back to the field\'s default and "" empties it' }), undefined);
@@ -824,7 +832,8 @@ function linkWithOptions(field: string, v: LinkOptions, plain: (s: string) => un
   }
   if (v.newTab && link.type === 'document') issues.push({ field: `${at}.newTab`, message: 'a document downloads, so it opens no tab: leave newTab out' });
   if (v.rel?.length && link.type !== 'url') issues.push({ field: `${at}.rel`, message: 'only a web address (https://…) says what it is with rel' });
-  return { ...link, ...(v.newTab ? { newTab: true } : {}), ...(v.rel?.length ? { rel: [...new Set(v.rel)] } : {}) };
+  if (v.count && !countable(link.type)) issues.push({ field: `${at}.count`, message: 'only a web address (https://…) or a document has its clicks counted' });
+  return { ...link, ...(v.newTab ? { newTab: true } : {}), ...(v.rel?.length ? { rel: [...new Set(v.rel)] } : {}), ...(v.count ? { count: v.count } : {}) };
 }
 
 /** The custom field values a call sends, by field name, as entry.create and entry.update take them. */

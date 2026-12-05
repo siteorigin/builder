@@ -3,8 +3,9 @@
  * links on selected words, subheadings and quotes, bulleted and numbered lists, and adding, removing and moving list items. Each command
  * is one replacement of part of the text, so the field can apply it as one step its own Undo can take back.
  */
-import type { LinkRel, LinkValue } from '@shared/types';
+import type { LinkCount, LinkRel, LinkValue } from '@shared/types';
 import { canonicalRels, linkTitle } from '@shared/link-rel';
+import { countable, linkCount, withCount, eventText } from '@shared/link-count';
 import { cleanBlocks, endsWithBreak, escapeLineStart, isImageBlock, isListBlock, linkFromTarget, mapRuns, linkTokens, linkToTarget, mergeLists, parseRichText, richTextToMarkdown, sameRichText, spanRuns, targetToMarkdown, type LinkToken, type RichBlock, type RichListType, type RichPages, type RichSpan } from '@shared/richtext';
 import type { RichText } from '@shared/types';
 
@@ -425,7 +426,9 @@ export function linkAt({ text, start, end, plainAs }: TextAt, pages: RichPages):
     // Which marks a link's words carry: one link over words with the same marks is a single token, so neighbouring
     // tokens with the same marks are two links.
     const marks = (t: LinkToken) => l.text.slice(t.labelStart, t.labelEnd).replace(/\\./g, '').replace(/[^*]/g, '');
-    const same = (a: LinkToken, b: LinkToken, gap: string) => a.target === b.target && a.newTab === b.newTab && a.rel.join() === b.rel.join() && !gap.trim() && marks(a) !== marks(b);
+    // Names compared as they are kept: one spaced differently is the same name.
+    const counted = (t: LinkToken) => (t.count ? `count=${eventText(t.count.event)}` : '');
+    const same = (a: LinkToken, b: LinkToken, gap: string) => a.target === b.target && a.newTab === b.newTab && a.rel.join() === b.rel.join() && counted(a) === counted(b) && !gap.trim() && marks(a) !== marks(b);
     let a = i;
     let b = i;
     while (a > 0 && same(tokens[a - 1], tokens[a], l.text.slice(tokens[a - 1].end, tokens[a].start))) a--;
@@ -459,18 +462,21 @@ function lineEdit(l: Line, from: number, to: number, insert: string, pages: Rich
  * The selected words linked to `link`, or the link the selection is in pointed at `link` instead (its words and
  * "new tab" kept). `rel` is what the link says about the site it goes to: without it, a link that is re-pointed keeps
  * its own; either way only a web address has any. `newTab`, when given, is whether the link opens a new tab: without
- * it, a link that is re-pointed keeps its own and a new one opens in the same tab. A string says why it can't be done.
+ * it, a link that is re-pointed keeps its own and a new one opens in the same tab. `count` is how its clicks are
+ * counted (null: they are not): without it, a link that is re-pointed keeps its own; either way only a link that can
+ * be counted (shared/link-count.ts) is. A string says why it can't be done.
  */
-export function setLink(at: TextAt, pages: RichPages, link: LinkValue, rel?: readonly LinkRel[], newTab?: boolean): TextEdit | string {
+export function setLink(at: TextAt, pages: RichPages, link: LinkValue, rel?: readonly LinkRel[], newTab?: boolean, count?: LinkCount | null): TextEdit | string {
   const found = linkAt(at, pages);
   if (!found) return 'Select the words to link first.';
   const target = targetToMarkdown(linkToTarget(link, pages));
-  const options = (own: boolean, ownRel: LinkRel[]) => linkTitle(newTab ?? own, link.type !== 'url' ? [] : rel ? canonicalRels(rel) : ownRel);
+  const options = (own: boolean, ownRel: LinkRel[], ownCount?: LinkCount) =>
+    linkTitle(newTab ?? own, link.type !== 'url' ? [] : rel ? canonicalRels(rel) : ownRel, countable(link.type) ? linkCount(withCount(link, count === undefined ? ownCount : (count ?? undefined))) : undefined);
   const ls = lines(at.text, at.plainAs);
   if (found.kind === 'link') {
     const l = ls[found.line];
     const run = found.tokens;
-    const insert = run.map((t, k) => `${k ? l.text.slice(run[k - 1].end, t.start) : ''}${l.text.slice(t.start, t.labelEnd)}](${target}${options(t.newTab, t.rel)})`).join('');
+    const insert = run.map((t, k) => `${k ? l.text.slice(run[k - 1].end, t.start) : ''}${l.text.slice(t.start, t.labelEnd)}](${target}${options(t.newTab, t.rel, t.count)})`).join('');
     return lineEdit(l, run[0].start, run[run.length - 1].end, insert, pages, at.plainAs) ?? 'That link can’t be changed here. Edit its text instead.';
   }
   const l = lineAt(ls, found.from);

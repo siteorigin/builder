@@ -21,6 +21,7 @@ import { validateOperation } from '@shared/ops';
 import { archiveRouteOwner, assignedTermIds, isSyncedCollection, orderedEntries, pagesPrefix, routeOwners, termIdFor } from '@shared/collections';
 import { addressSlug, isDeviceName, normalizeRoute, numberedSlug, validateSegment } from '@shared/routes';
 import { DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, entryTarget, linkToTarget, richTextToMarkdown } from '@shared/richtext';
+import { linkCount } from '@shared/link-count';
 import { isCalendarDate } from '@shared/dates';
 import { CURRENCY_CODES } from '@shared/page-structured-data';
 import { columnName, recordName, type RecordTable } from '@shared/record-table';
@@ -772,11 +773,13 @@ export function planRecordImport(
       try {
         given = cellValue(state, schema, v);
         let kept = fieldValue(state, schema, given, schema.label, stored);
-        // A link given by its address alone keeps the settings the entry's link had (a new tab, its rel).
+        // A link given by its address alone keeps the settings the entry's link had (a new tab, its rel, its count
+        // while it is still the same kind of link).
         if (schema.type === 'link' && stored && typeof stored === 'object') {
           const was = stored as LinkValue;
           const now = kept as LinkValue;
-          const carried = { ...(was.newTab && now.type !== 'none' ? { newTab: true } : {}), ...(was.rel && was.type === 'url' && now.type === 'url' && !now.rel ? { rel: was.rel } : {}) };
+          const count = was.type === now.type ? linkCount(was) : undefined;
+          const carried = { ...(was.newTab && now.type !== 'none' ? { newTab: true } : {}), ...(was.rel && was.type === 'url' && now.type === 'url' && !now.rel ? { rel: was.rel } : {}), ...(count && !now.count ? { count } : {}) };
           if (Object.keys(carried).length && typeof v === 'string') kept = fieldValue(state, schema, { ...now, ...carried }, schema.label, stored);
         }
         if (stored === undefined || JSON.stringify(kept) !== JSON.stringify(stored)) values[name] = kept;

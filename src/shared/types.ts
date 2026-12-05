@@ -130,6 +130,17 @@ export interface LinkValue {
    * itself when the link opens a new tab; those are never stored.
    */
   rel?: LinkRel[];
+  /**
+   * Each click on the link records one event in the site's analytics (#3614, shared/link-count.ts): kept on `url` and
+   * `document` links only, and left out when they are not counted. `event` names it; without one, the event is named
+   * by the link's own words as a visitor sees them.
+   */
+  count?: LinkCount;
+}
+/** How a link's clicks are counted (LinkValue.count). */
+export interface LinkCount {
+  /** The event's name, at most LINK_EVENT_MAX characters; left out for the link's own words. */
+  event?: string;
 }
 
 export interface ImageValue {
@@ -576,6 +587,11 @@ export interface ResolvedLink {
   newTab?: boolean;
   rel?: string;
   download?: string;
+  /**
+   * Present when each click is counted in the site's analytics (LinkValue.count): the event's name, or "" for the
+   * link's own words. A component that draws its own anchor gives it as `data-siteorigin-event={link.event}`.
+   */
+  event?: string;
 }
 /** A cell's span as a component receives it: its link resolved, or dropped (the words kept) when it goes nowhere now. */
 export type ResolvedTableSpan = Omit<RichSpan, 'link'> & { link?: ResolvedLink };

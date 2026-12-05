@@ -5,9 +5,10 @@
  * destinations (a page by its address, a post as `entry:` and its ID). Pictures are single blocks the text flows
  * around: they are chosen and described in a dialog, never typed into.
  */
-import type { LinkValue, ProjectState, RichBlock, RichImageBlock, RichListBlock, RichSpan, RichText, RichTextBlock } from '@shared/types';
+import type { LinkCount, LinkValue, ProjectState, RichBlock, RichImageBlock, RichListBlock, RichSpan, RichText, RichTextBlock } from '@shared/types';
 import { codeLang, fenceLang, isImageBlock, isListBlock, isTableBlock, isTextBlock, linkQuery, MAX_LIST_DEPTH, MAX_LINK_QUERY, MAX_TABLE_CELLS, linkToTarget, spanRuns, tableFits, cleanBlocks, mapRuns, type RichIndexes, type RichPages, type RichRoutes } from '@shared/richtext';
 import { linkRels, relsFromAttribute } from '@shared/link-rel';
+import { LINK_EVENT_ATTR, eventText, linkCount, linkEventProblem } from '@shared/link-count';
 import { blocksFromDom, type ArticleRead, type RichDomNode } from './richtext';
 import { CODE_LINES } from '@shared/richtext-tree';
 import { collectionIndexRoutes } from '@shared/archives';
@@ -32,6 +33,105 @@ function appendText(parent: Node, text: string) {
   });
 }
 
+/** How a counted anchor's clicks are counted, as its LINK_EVENT_ATTR says: under a name it can keep, or its words. */
+export function anchorCount(a: Element): LinkCount {
+  const event = eventText(a.getAttribute(LINK_EVENT_ATTR));
+  return event && !linkEventProblem(event) ? { event } : {};
+}
+
+/**
+ * The first and last anchor of the link `a` is part of: one link whose words are partly bold, italic or code is drawn
+ * as an anchor for each part, as the site draws it, so its neighbours (past spaces) that go to the same place and say
+ * the same about it, counted the same, but are marked differently, are the same link. The canvas reads a link the same
+ * way.
+ */
+export function linkParts(a: HTMLElement): [HTMLElement, HTMLElement] {
+  const marks = (x: Element) => {
+    const kinds = new Set<string>();
+    const walker = document.createTreeWalker(x, NodeFilter.SHOW_TEXT);
+    for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+      if (!t.nodeValue?.trim()) continue;
+      const inside = (sel: string) => {
+        const m = t.parentElement?.closest(sel);
+        return !!m && x.contains(m);
+      };
+      kinds.add(`${inside('strong, b') ? 'S' : ''}${inside('em, i') ? 'E' : ''}${inside('code') ? 'C' : ''}`);
+    }
+    return [...kinds].sort().join();
+  };
+  const said = (x: Element) => JSON.stringify(['href', 'target', 'rel', LINK_EVENT_ATTR, 'data-link', 'data-href'].map((k) => x.getAttribute(k)));
+  const next = (n: HTMLElement, back: boolean): HTMLElement | null => {
+    let m = back ? n.previousSibling : n.nextSibling;
+    while (m && (m.nodeType === Node.COMMENT_NODE || (m.nodeType === Node.TEXT_NODE && !m.nodeValue?.trim()))) m = back ? m.previousSibling : m.nextSibling;
+    return m instanceof HTMLElement && m.tagName === 'A' && said(m) === said(a) && marks(m) !== marks(n) ? m : null;
+  };
+  let first = a;
+  let last = a;
+  for (let m = next(first, true); m; m = next(first, true)) first = m;
+  for (let m = next(last, false); m; m = next(last, false)) last = m;
+  return [first, last];
+}
+
+/**
+ * The anchors the browser's createLink left on the words `range` holds, going to `href`, each cut to those words: a new
+ * link it joined to a neighbour going to the same place gives the neighbour's words back to an anchor of their own,
+ * as they were, so what the link dialog sets on the link (its count) is set on the chosen words only.
+ */
+export function linkedWords(root: HTMLElement, range: Range, href: string): HTMLAnchorElement[] {
+  const out: HTMLAnchorElement[] = [];
+  for (const a of root.querySelectorAll<HTMLAnchorElement>('a[href]')) {
+    if (a.getAttribute('href') !== href || !range.intersectsNode(a)) continue;
+    const away = (from: [Node, number], to: [Node, number], before: boolean) => {
+      const part = document.createRange();
+      part.setStart(...from);
+      part.setEnd(...to);
+      // Nothing but the empty halves of marks the range cut through: no words, no break or picture.
+      if (!part.toString() && !part.cloneContents().querySelector('br, img, picture, svg, video')) return;
+      const b = a.cloneNode(false) as HTMLAnchorElement;
+      b.append(part.extractContents());
+      if (before) a.before(b);
+      else a.after(b);
+    };
+    // A range's end inside the anchor, or on it between two of its children.
+    if (a.contains(range.endContainer)) away([range.endContainer, range.endOffset], [a, a.childNodes.length], false);
+    if (a.contains(range.startContainer)) away([a, 0], [range.startContainer, range.startOffset], true);
+    out.push(a);
+  }
+  return out;
+}
+
+/**
+ * The link the Link command edits: the one holding the caret, or all of the chosen words. Words reaching past a link,
+ * whichever way they were chosen, get a link of their own instead.
+ */
+export function heldLink(root: HTMLElement, range: Range | null): HTMLAnchorElement | null {
+  // Only spaces chosen: no words to say which link, so they take a link of their own.
+  if (!range || (!range.collapsed && !range.toString().trim())) return null;
+  const holder = range.collapsed ? range.startContainer : range.commonAncestorContainer;
+  const a = (holder instanceof Element ? holder : holder.parentElement)?.closest<HTMLAnchorElement>('a[href]');
+  if (a) return root.contains(a) ? a : null;
+  if (range.collapsed) return null;
+  // Words chosen from just outside a link's edge: every word they cover is in that one link.
+  let only: HTMLAnchorElement | null = null;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+    if (!coveredText(range, t).trim()) continue;
+    const at = t.parentElement?.closest<HTMLAnchorElement>('a[href]') ?? null;
+    // The parts of one link split by bold or italic are that one link.
+    const first = at && (linkParts(at)[0] as HTMLAnchorElement);
+    if (!first || (only && first !== only)) return null;
+    only = first;
+  }
+  return only && root.contains(only) ? only : null;
+}
+
+/** The part of a text node's words a range covers: a range that only reaches an element's edge covers none of it. */
+export function coveredText(range: Range, t: Node): string {
+  if (!range.intersectsNode(t)) return '';
+  const text = t.nodeValue ?? '';
+  return text.slice(t === range.startContainer ? range.startOffset : 0, t === range.endContainer ? range.endOffset : text.length);
+}
+
 function keepLink(a: HTMLElement, link: LinkValue, href: string) {
   a.dataset.link = JSON.stringify(link);
   a.dataset.href = href;
@@ -48,6 +148,9 @@ function appendSpans(parent: HTMLElement, spans: RichSpan[], state: ProjectState
       if (s.link.newTab) a.setAttribute('target', '_blank');
       const rels = linkRels(s.link);
       if (rels.length) a.setAttribute('rel', rels.join(' '));
+      // Whether its clicks are counted is its anchor's to say, as it is on the site: the link dialog changes it there.
+      const count = linkCount(s.link);
+      if (count) a.setAttribute(LINK_EVENT_ATTR, count.event ?? '');
       host.appendChild(a);
       host = a;
     }
@@ -230,6 +333,7 @@ function toDom(n: Node): RichDomNode | null {
     if (el.getAttribute('target') === '_blank') out.newTab = true;
     const rel = relsFromAttribute(el.getAttribute('rel'));
     if (rel.length) out.rel = rel;
+    if (el.hasAttribute(LINK_EVENT_ATTR)) out.event = anchorCount(el).event ?? '';
   }
   if (tag === 'ul' && el.classList.contains(CHECK_CLASS)) out.check = true;
   if (tag === 'pre' && el.dataset.lang) out.lang = el.dataset.lang;

@@ -1,6 +1,7 @@
-import type { AudioValue, ChoiceOption, Collection, ImageValue, LinkRel, LinkValue, ListItem, ProjectState, PropSchema, RichBlock, RichListType, RichSpan, RichText, ScalarPropSchema, VideoValue } from '@shared/types';
+import type { AudioValue, ChoiceOption, Collection, ImageValue, LinkCount, LinkRel, LinkValue, ListItem, ProjectState, PropSchema, RichBlock, RichListType, RichSpan, RichText, ScalarPropSchema, VideoValue } from '@shared/types';
 import { MAX_FILE_URL } from '@shared/video';
 import { canonicalRels } from '@shared/link-rel';
+import { eventText, linkEventProblem, readCount, withCount } from '@shared/link-count';
 import { MAX_AUDIO_URL, audioUrlProblem } from '@shared/audio';
 import { asPlainLine, articleLines, articleOnly, cleanBlocks, cleanSpans, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, isTableBlock, startsAfresh, tableFits, type ArticleLinesState, COLLECTION_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, STOREFRONT_LINK_PREFIX, linkQuery, entryTarget, MAX_LINK_QUERY, isImageBlock, isListBlock, isRichBlock, isTelephone, linkFromTarget, mergeLists, parseRichText, spanRuns, type RichRoutes } from '@shared/richtext';
 import { collectionRoutes, findEntry, isArchiveGrouping, isTermId } from '@shared/collections';
@@ -34,6 +35,8 @@ export interface LinkScope {
   article?: boolean;
   /** Whether a link may download a library document: a table cell's can, where text elsewhere cannot yet. */
   documents?: boolean;
+  /** The link as it is stored, while an edit changes it: a count sent back as it was is read for what it can say. */
+  was?: unknown;
 }
 
 /**
@@ -65,6 +68,27 @@ function collectionTerm(c: Collection, raw: unknown, label: string): { taxonomy:
   if (typeof taxonomy !== 'string' || typeof id !== 'string') fail(`${label}: a link to a term's archive names its grouping and term as { taxonomy, id }.`);
   const t = isArchiveGrouping(taxonomy) && c.settings.taxonomies && Object.hasOwn(c.settings.taxonomies, taxonomy) ? c.settings.taxonomies[taxonomy] : undefined;
   return t?.terms && Object.hasOwn(t.terms, id as string) && isTermId(id) ? { taxonomy: taxonomy as string, id: id as string } : undefined;
+}
+
+/**
+ * Whether a link is counted, and under what name: `count` as a value, or as the text form says it (`"count"`,
+ * `"count=Name"`). What an edit writes is checked, so a name that cannot be used is refused, saying why, never cut
+ * short or swapped for the link's words. A link an edit leaves as it was is not written again (normalizeScalar keeps an
+ * unchanged one), a count sent back as it was while the edit changes the rest of its link (LinkScope.was) and the links
+ * of rich text, which every edit of its words sends back, are read as a rel is, for what they can say (readCount).
+ * Whether the link can be counted at all is its kind's to say (withCount).
+ */
+function linkCountOf(raw: unknown, label: string): LinkCount | undefined {
+  if (raw === undefined || raw === null || raw === false) return undefined;
+  if (raw === true) return {};
+  const shape = `${label}: count is { event?: "name" } (the event's name, or left out for the link's own words), or left out when clicks are not counted.`;
+  if (typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).some((k) => k !== 'event')) fail(shape);
+  const given: unknown = (raw as LinkCount).event;
+  if (given !== undefined && given !== null && typeof given !== 'string') fail(shape);
+  const event = eventText(given);
+  const problem = event ? linkEventProblem(event) : null;
+  if (problem) fail(`${label}: ${problem}`);
+  return event ? { event } : {};
 }
 
 export function normalizeLink(v: unknown, state: ProjectState, label: string, scope: LinkScope = {}): LinkValue {
@@ -106,6 +130,11 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
   }
   if (typeof v !== 'object') fail(`${label}: expected a link object.`);
   const l = v as Partial<LinkValue>;
+  const old = scope.was && typeof scope.was === 'object' ? (scope.was as LinkValue).count : undefined;
+  // The same as stored, or a plain { event? } whose name only had its spacing made tidy, as the link field sends it.
+  const plain = (c: unknown) => !!c && typeof c === 'object' && !Array.isArray(c) && Object.keys(c).every((k) => k === 'event') && ['string', 'undefined'].includes(typeof (c as LinkCount).event);
+  const kept = l.count !== undefined && old !== undefined && (JSON.stringify(l.count) === JSON.stringify(old) || (plain(l.count) && plain(old) && eventText((l.count as LinkCount).event) === eventText((old as LinkCount).event)));
+  const count = kept ? readCount(l.count) : linkCountOf(l.count, label);
   const type = l.type ?? 'none';
   const target = String(l.target ?? '').trim();
   // A page or web link whose target is really an internal address (`pg_x#team`, `/about/#team`, `/#team`, `#team`) is
@@ -143,7 +172,7 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
     case 'document':
       if (own(state.assets.assets, target)?.kind !== 'document') fail(`${label}: document "${target.slice(0, 60)}" is not in the library.`);
       // A download goes nowhere else: it has no section and opens no tab of its own.
-      return { type, target };
+      return withCount({ type, target }, count);
     case 'collection': {
       const c = own(state.collections ?? {}, target);
       if (!c) fail(`${label}: collection "${target.slice(0, 60)}" does not exist.`);
@@ -189,7 +218,8 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
   // a hand edit) is read for what it can say and never refuses the edit, which may not even be about this link.
   const rels = type === 'url' ? canonicalRels(l.rel) : [];
   if (rels.length) out.rel = rels;
-  return out;
+  // Counted clicks are a web address's or a document's: any other kind of link lets the mark go.
+  return withCount(out, count);
 }
 
 /** `storedAlt` is the description already saved for this image: one longer than the limit, saved before it had one,
@@ -322,7 +352,12 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
   let indexes: Record<string, string> | undefined;
   const scope: LinkScope = { ...textScope, indexRoutes: () => (indexes ??= collectionIndexRoutes(state)) };
   let routes: RichRoutes | undefined;
-  const link = (target: string, newTab: boolean, rel: LinkRel[] = []): LinkValue | null => {
+  // A link written in the text form, with the count it names checked as a link object's is (a name too long refused).
+  const link = (target: string, newTab: boolean, rel: LinkRel[] = [], count?: LinkCount): LinkValue | null => {
+    const found = writtenLink(target, newTab, rel);
+    return found && withCount(found, linkCountOf(count, label));
+  };
+  const writtenLink = (target: string, newTab: boolean, rel: LinkRel[]): LinkValue | null => {
     const t = target.trim();
     // A download as a link field writes it (#1924): text cannot keep one, and it never stays behind as plain text.
     if (t.startsWith(DOCUMENT_LINK_PREFIX)) return scope.documents ? normalizeLink(t, state, label) : fail(`${label}: a link in text cannot go to a document yet. Use a button for the download.`);
@@ -354,7 +389,9 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
     if (s.em) out.em = true;
     if (s.code) out.code = true;
     if (s.link) {
-      const l = normalizeLink(s.link, state, label, scope);
+      // Every edit of the words sends their links back as they are: a count a hand edit left is read, never refused.
+      const given = typeof s.link === 'object' && Object.hasOwn(s.link, 'count') ? { ...s.link, count: readCount(s.link.count) } : s.link;
+      const l = normalizeLink(given, state, label, scope);
       // Text is edited on the page, where a link is only its address: a download could not survive that edit.
       if (l.type === 'document' && !scope.documents) fail(`${label}: a link in text cannot go to a document yet. Use a button for the download.`);
       if (l.type !== 'none') out.link = l;
@@ -631,7 +668,7 @@ function scalarValue(schema: ScalarPropSchema, v: unknown, state: ProjectState, 
       // A link or image whose page or asset has gone missing stays while it is not being changed, so editing
       // another field of the same item never fails on it.
       if (stored !== undefined && v && typeof v === 'object' && JSON.stringify(v) === JSON.stringify(stored)) return v;
-      return schema.type === 'link' ? normalizeLink(v, state, label) : normalizeImage(v, state, label, storedAlt(stored));
+      return schema.type === 'link' ? normalizeLink(v, state, label, { was: stored }) : normalizeImage(v, state, label, storedAlt(stored));
     case 'video':
       // A library video that has gone stays while it is not being changed, as a missing picture does.
       if (stored !== undefined && v && typeof v === 'object' && JSON.stringify(v) === JSON.stringify(stored)) return v;
