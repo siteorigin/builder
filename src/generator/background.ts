@@ -24,6 +24,18 @@ import type { AssetRecord, BackgroundImageValue, StyleValue } from '@shared/type
 
 export const BG_VARS = { image: '--so-bg-image', size: '--so-bg-size', position: '--so-bg-position', repeat: '--so-bg-repeat' } as const;
 
+/**
+ * The variables a box's moving picture paints from, while the box has parallax (generator/parallax.ts): the picture
+ * alone, where it lies, and the scrim that stays over it. A picture set to fill the box sets them; any other sets the
+ * picture and scrim to none, and the box paints both itself, still, so the scrim is never painted twice.
+ */
+export const PARALLAX_BG_VARS = { image: '--so-px-image', position: '--so-px-position', scrim: '--so-px-scrim' } as const;
+/**
+ * Set to `none` on a box while its moving layer shows: a picture that fills the box reads it first, so the box paints
+ * no picture under the layer. Registered so it doesn't inherit (PARALLAX_CSS): a box inside keeps painting its own.
+ */
+export const PARALLAX_HIDE_VAR = '--so-px-hide';
+
 /** The scrim's layer, on the element that paints it; registered, so it doesn't inherit (see SCRIM_PROPERTY_CSS). */
 export const SCRIM_VAR = '--so-bg-scrim';
 /** The scrim's variable, registered as one image: a value a browser can't paint becomes a transparent layer instead. */
@@ -140,16 +152,39 @@ function placement(value: BackgroundImageValue, asset: AssetRecord): { size: str
  * file is named by its variable, defined in `files` for the design's own file to write.
  */
 function layers(r: NonNullable<ReturnType<typeof resolve>>, screen: number | undefined, files?: Map<string, string>): string {
-  // The file and the variable naming it go by the same span, so a tiled use and a cropped one never share a variable.
-  const span = spanFor(r.value, screen);
-  let image = imageFor(r.asset, r.original, span);
-  if (files) {
-    const name = fileVar(r.value.assetId, span);
-    files.set(name, image);
-    image = `var(${name})`;
-  }
+  const image = pictureLayer(r, screen, files);
   const scrim = typeof r.value.scrim === 'string' ? r.value.scrim.trim() : '';
   return scrim ? `var(${SCRIM_VAR}), ${image}` : image;
+}
+
+/** The picture's own layer for a screen at most `span` wide, without its scrim (see layers). */
+function pictureLayer(r: NonNullable<ReturnType<typeof resolve>>, screen: number | undefined, files?: Map<string, string>): string {
+  // The file and the variable naming it go by the same span, so a tiled use and a cropped one never share a variable.
+  const span = spanFor(r.value, screen);
+  const image = imageFor(r.asset, r.original, span);
+  if (!files) return image;
+  const name = fileVar(r.value.assetId, span);
+  files.set(name, image);
+  return `var(${name})`;
+}
+
+/** Whether a picture fills its box, the one kind a box's parallax moves (a tile or a whole picture stays still). */
+const fills = (value: BackgroundImageValue) => value.size !== 'tile' && value.size !== 'contain';
+
+/**
+ * The picture's layers on a box that has parallax (generator/parallax.ts): a picture that fills the box is painted by
+ * the box only while its moving layer is not shown, and gives that layer the picture alone and where it lies; any other
+ * leaves the layer empty and is painted by the box, still.
+ */
+function parallaxDecls(r: NonNullable<ReturnType<typeof resolve>>, screen: number | undefined, files: Map<string, string> | undefined, all: string): string[] {
+  if (!fills(r.value)) return [`${BG_VARS.image}: ${all}`, `${PARALLAX_BG_VARS.image}: none`, `${PARALLAX_BG_VARS.scrim}: none`];
+  const scrim = typeof r.value.scrim === 'string' && r.value.scrim.trim() !== '';
+  return [
+    `${BG_VARS.image}: var(${PARALLAX_HIDE_VAR}, ${all})`,
+    `${PARALLAX_BG_VARS.image}: ${pictureLayer(r, screen, files)}`,
+    `${PARALLAX_BG_VARS.position}: ${backgroundPosition(r.value)}`,
+    `${PARALLAX_BG_VARS.scrim}: ${scrim ? `var(${SCRIM_VAR})` : 'none'}`
+  ];
 }
 
 /**
@@ -158,22 +193,26 @@ function layers(r: NonNullable<ReturnType<typeof resolve>>, screen: number | und
  * the original). Nothing for a value that does not name a library image's file, a scrim outside its grammar, or a
  * hand-edited shape.
  */
-export function backgroundImageDecls(raw: StyleValue, assets: Record<string, AssetRecord>, span?: number, files?: Map<string, string>): string[] {
+export function backgroundImageDecls(raw: StyleValue, assets: Record<string, AssetRecord>, span?: number, files?: Map<string, string>, parallax = false): string[] {
   const r = resolve(raw, assets);
   if (!r) return [];
   const scrim = typeof r.value.scrim === 'string' && r.value.scrim.trim() !== '';
   const own = placement(r.value, r.asset);
   // The scrim covers the whole box once, over the picture, whether the picture fills it, repeats or neither.
   const geometry = scrim ? { size: `100% 100%, ${own.size}`, position: `center, ${own.position}`, repeat: `no-repeat, ${own.repeat}` } : own;
-  return [...(scrim ? [`${SCRIM_VAR}: ${scrimLayer(r.value.scrim!.trim())}`] : []), `${BG_VARS.image}: ${layers(r, span, files)}`, `${BG_VARS.size}: ${geometry.size}`, `${BG_VARS.position}: ${geometry.position}`, `${BG_VARS.repeat}: ${geometry.repeat}`, ...paintDecls()];
+  const all = layers(r, span, files);
+  const image = parallax ? parallaxDecls(r, span, files, all) : [`${BG_VARS.image}: ${all}`];
+  return [...(scrim ? [`${SCRIM_VAR}: ${scrimLayer(r.value.scrim!.trim())}`] : []), ...image, `${BG_VARS.size}: ${geometry.size}`, `${BG_VARS.position}: ${geometry.position}`, `${BG_VARS.repeat}: ${geometry.repeat}`, ...paintDecls()];
 }
 
 /**
- * The picture alone for a phone's or tablet's screen, when a rule for every size names it: what that size's own rule
+ * The picture alone for a phone's or tablet's screen (with its parallax layer's, on a box that has parallax), when a rule for every size names it: what that size's own rule
  * sets, so the original is fetched only where a screen needs it. Written even when the size takes the original, so a
  * rule for every size that wins over another's keeps winning at each size. Null for a value that paints nothing.
  */
-export function backgroundImageAt(raw: StyleValue, assets: Record<string, AssetRecord>, span: number, files?: Map<string, string>): string | null {
+export function backgroundImageAt(raw: StyleValue, assets: Record<string, AssetRecord>, span: number, files?: Map<string, string>, parallax = false): string[] | null {
   const r = resolve(raw, assets);
-  return r ? `${BG_VARS.image}: ${layers(r, span, files)}` : null;
+  if (!r) return null;
+  const all = layers(r, span, files);
+  return parallax ? parallaxDecls(r, span, files, all) : [`${BG_VARS.image}: ${all}`];
 }

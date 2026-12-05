@@ -1,0 +1,265 @@
+/**
+ * Parallax (#3494): an image cropped to a frame, or a box's background image that fills it, drifts gently inside its
+ * frame as the page scrolls, in CSS alone. Checks the style itself (its presets, where it is offered and refused),
+ * what the stylesheet writes for it (its frame's variables, its gating on scroll-driven animations and reduced motion,
+ * a background's moving layer standing in for the box's own picture), the markup that frames it, and that a page asking
+ * for plain HTML stays plain. tests/unit/parallax-browser.test.ts checks where the picture is as a page scrolls.
+ */
+import { describe, expect, it } from 'vitest';
+import type { EditOperation } from '@shared/ops';
+import { validateOperation } from '@shared/ops';
+import type { AssetRecord, ComponentDefinition, ElementNode, ImageNode, InstanceNode, ProjectState, TextNode } from '@shared/types';
+import { PARALLAX_PRESETS, partStyleControls, stateStyleError, styleSetFor, styleToCss, validateStyleValue } from '@shared/styles';
+import { createStarterState } from '@catalogue/starters';
+import { prop } from '@catalogue/dsl';
+import { applyOperations } from '@engine/apply';
+import { defFile, generateProject, generateSiteCss, nodeClass, pageFile, pageNodeClass } from '@generator/index';
+import { PARALLAX_CSS, setsParallax } from '@generator/parallax';
+import { staticPageIds } from '@generator/static-pages';
+import { projectDesign } from './fixtures/packs';
+
+const HERO: AssetRecord = {
+  id: 'a_hero',
+  name: 'Harbour at dusk',
+  file: 'static/assets/harbour-1a2b3c4d.jpg',
+  mime: 'image/jpeg',
+  bytes: 900000,
+  width: 2400,
+  height: 1600,
+  hash: 'h-hero',
+  kind: 'image',
+  variants: [{ width: 960, file: 'static/assets/harbour-1a2b3c4d-960w.jpg' }],
+  createdAt: '2026-01-01T00:00:00.000Z'
+};
+
+const home = (s: ProjectState) => s.pages[s.site.homePageId];
+const owner = (s: ProjectState) => ({ kind: 'page' as const, id: s.site.homePageId });
+
+function apply(s: ProjectState, ops: unknown[]): ProjectState {
+  const parsed = ops.map((o) => {
+    const v = validateOperation(o);
+    if (!v.ok) throw new Error(v.message);
+    return v.op;
+  });
+  return applyOperations(s, parsed as EditOperation[]).state;
+}
+const style = (s: ProjectState, nodeId: string, property: string, value: unknown, scope = 'base') => apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId, scope, property, value }]);
+
+/** A home page with a band (`n_band`, a heading in it), a picture (`n_pic`) cropped to 16:9, and a box. */
+function studio(): ProjectState {
+  const s = createStarterState('business', 'Harbour Studio', false);
+  s.assets.assets = { ...s.assets.assets, a_hero: structuredClone(HERO) };
+  const page = home(s);
+  page.nodes.n_title = { id: 'n_title', kind: 'text', tag: 'h2', text: 'Sail with us' } as TextNode;
+  page.nodes.n_band = { id: 'n_band', kind: 'element', tag: 'section', children: ['n_title'] } as ElementNode;
+  page.nodes.n_pic = { id: 'n_pic', kind: 'image', image: { assetId: 'a_hero', alt: 'The harbour' }, styles: { base: { aspectRatio: '16/9', objectFit: 'cover' } } } as ImageNode;
+  page.nodes.n_box = { id: 'n_box', kind: 'element', tag: 'div', children: [] } as ElementNode;
+  page.rootIds.push('n_band', 'n_pic', 'n_box');
+  return s;
+}
+
+/** The text of the block that opens with `head`, to its matching close. */
+function block(css: string, head: string): string {
+  const at = css.indexOf(head);
+  expect(at, `no block opens with ${head}`).toBeGreaterThanOrEqual(0);
+  let depth = 0;
+  for (let i = css.indexOf('{', at); i < css.length; i++) {
+    if (css[i] === '{') depth++;
+    else if (css[i] === '}' && --depth === 0) return css.slice(at, i + 1);
+  }
+  throw new Error(`unclosed block ${head}`);
+}
+
+describe('the parallax style', () => {
+  it('takes None, Subtle or Standard, each a shift and a scale whose extra covers the shift', () => {
+    for (const v of ['none', 'subtle', 'standard']) expect(validateStyleValue('parallax', v)).toBeNull();
+    expect(validateStyleValue('parallax', 'strong')).toMatch(/Parallax must be one of: none, subtle, standard/);
+    expect(styleToCss('parallax', 'subtle')).toEqual(['--so-px-shift: 3%', '--so-px-scale: 1.08']);
+    expect(styleToCss('parallax', 'standard')).toEqual(['--so-px-shift: 6%', '--so-px-scale: 1.14']);
+    expect(styleToCss('parallax', 'none')).toEqual(['--so-px-shift: 0%', '--so-px-scale: 1']);
+    expect(styleToCss('parallax', 'wild')).toEqual([]);
+    // Drawn larger by more than twice the shift, so the frame never shows the picture's edge at either end.
+    for (const p of Object.values(PARALLAX_PRESETS)) expect((p.scale - 1) / 2).toBeGreaterThanOrEqual(parseFloat(p.shift) / 100);
+  });
+
+  it('is offered on images and boxes, never on text, links or icons, nor in any interactive state', () => {
+    expect(styleSetFor({ kind: 'image' })).toContain('parallax');
+    expect(styleSetFor({ kind: 'element' })).toContain('parallax');
+    for (const kind of ['text', 'link', 'icon']) expect(styleSetFor({ kind })).not.toContain('parallax');
+    for (const state of ['hover', 'focus', 'active', 'selected', 'groupHover', 'groupFocus'] as const) expect(stateStyleError('parallax', state)).toMatch(/Parallax cannot change/);
+    const s = studio();
+    expect(() => apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: 'n_pic', scope: 'base', state: 'hover', property: 'parallax', value: 'subtle' }])).toThrow(/Parallax cannot change/);
+  });
+
+  it('is offered on a design’s cropped image part and picture-backed box, and never on a release written in code', () => {
+    const s = studio();
+    const def = projectDesign(s, {
+      componentId: 'project.photo',
+      name: 'Photo',
+      properties: { photo: { type: 'image', label: 'Photo', default: { assetId: 'a_hero', alt: '' } } },
+      parts: {
+        root: { nodeId: 'root', label: 'Box', styleControls: ['paddingBlock', 'background'] },
+        photo: { nodeId: 'photo', label: 'Photo', styleControls: ['aspectRatio', 'radius'] },
+        thumb: { nodeId: 'thumb', label: 'Thumb', styleControls: ['radius'] }
+      },
+      build: (b) => b.el('root', 'div', { name: 'Box' }, [b.image('photo', prop('photo'), { name: 'Photo' }), b.image('thumb', prop('photo'), { name: 'Thumb' })])
+    });
+    expect(partStyleControls(def, 'photo')).toEqual(['aspectRatio', 'objectPosition', 'parallax', 'radius']);
+    expect(partStyleControls(def, 'root')).toEqual(['paddingBlock', 'background', 'backgroundImage', 'parallax']);
+    // An image its design does not let authors crop is not offered it.
+    expect(partStyleControls(def, 'thumb')).toEqual(['radius']);
+    const release = { kind: 'code', owner: 'theme', componentId: 'hero.centered', parts: { root: { nodeId: 'root', label: 'Hero', styleControls: ['paddingBlock', 'background'] }, media: { nodeId: 'media', label: 'Media', styleControls: ['aspectRatio'] } } } as unknown as ComponentDefinition;
+    expect(partStyleControls(release, 'root')).not.toContain('parallax');
+    expect(partStyleControls(release, 'media')).not.toContain('parallax');
+  });
+
+  it('is set by the same operation as every style, and cleared by null', () => {
+    let s = style(studio(), 'n_pic', 'parallax', 'subtle');
+    s = style(s, 'n_pic', 'parallax', 'none', 'phone');
+    expect(home(s).nodes.n_pic.styles).toEqual({ base: { aspectRatio: '16/9', objectFit: 'cover', parallax: 'subtle' }, phone: { parallax: 'none' } });
+    expect(setsParallax(home(s).nodes.n_pic.styles)).toBe(true);
+    expect(setsParallax({ base: { parallax: 'none' } })).toBe(false);
+    s = style(s, 'n_pic', 'parallax', null);
+    expect(home(s).nodes.n_pic.styles?.base).toEqual({ aspectRatio: '16/9', objectFit: 'cover' });
+  });
+});
+
+describe('the stylesheet', () => {
+  const band = `.${pageNodeClass('n_band')}`;
+  const pic = `.${pageNodeClass('n_pic')}`;
+
+  it('adds nothing to a site without parallax, and leaves its pictures painted as before', () => {
+    const s = style(studio(), 'n_band', 'backgroundImage', { assetId: 'a_hero' });
+    const css = generateSiteCss(s);
+    expect(css).not.toContain('so-parallax');
+    expect(css).not.toContain('--so-px');
+    expect(css).toContain(`${band} {\n\t--so-bg-image: url("/assets/harbour-1a2b3c4d.jpg");`);
+  });
+
+  it('gives each framed node its preset, and the site the rules once, every motion behind scroll timelines and a screen without reduced motion', () => {
+    let s = style(studio(), 'n_pic', 'parallax', 'standard');
+    s = style(s, 'n_pic', 'parallax', 'subtle', 'phone');
+    const css = generateSiteCss(s);
+    expect(css).toContain(`${pic} {\n\taspect-ratio: 16/9;\n\tobject-fit: cover;\n\t--so-px-shift: 6%;\n\t--so-px-scale: 1.14;\n}`);
+    expect(block(css, '@media (max-width: 767.98px)')).toContain(`${pic} {\n\t\t--so-px-shift: 3%;\n\t\t--so-px-scale: 1.08;\n\t}`);
+    expect(css.split(PARALLAX_CSS).length).toBe(2);
+    // Transforms only, from above the frame's middle to below it, as the frame crosses the screen.
+    expect(block(PARALLAX_CSS, '@keyframes so-parallax')).toBe(
+      '@keyframes so-parallax {\n\tfrom { transform: translateY(calc(-1 * var(--so-px-shift, 0%))) scale(var(--so-px-scale, 1)); }\n\tto { transform: translateY(var(--so-px-shift, 0%)) scale(var(--so-px-scale, 1)); }\n}'
+    );
+    // Everything that moves, names a timeline, shows the layer or hides the box's own picture is inside both gates.
+    const gated = block(PARALLAX_CSS, '@supports (animation-timeline: view())');
+    const motion = block(gated, '@media screen and (prefers-reduced-motion: no-preference)');
+    const outside = PARALLAX_CSS.replace(gated, '');
+    for (const decl of ['animation:', 'animation-timeline:', 'view-timeline:', '--so-px-hide: none', 'position: relative', 'display: block;\n\t\t\tposition: absolute'])
+      expect(motion, decl).toContain(decl);
+    for (const decl of ['animation', 'view-timeline', '--so-px-hide: none', 'position:']) expect(outside, decl).not.toContain(decl);
+    // Outside the gates the layer is not drawn, and an image's frame clips a still picture at its own size.
+    expect(outside).toContain('.so-px-layer {\n\tdisplay: none;\n}');
+    expect(outside).toContain(':where(.so-img-frame) {\n\tdisplay: block;\n\tmax-width: 100%;\n\toverflow: clip;\n\tobject-fit: cover;\n}');
+    expect(outside).toContain(':where(.so-img-frame, .so-px) {\n\t--so-px-shift: 0%;\n\t--so-px-scale: 1;\n}');
+    expect(outside).toContain("@property --so-px-hide {\n\tsyntax: '*';\n\tinherits: false;\n}");
+  });
+
+  it('keeps an image’s Auto width its picture’s own on its frame', () => {
+    let s = style(studio(), 'n_pic', 'parallax', 'subtle');
+    s = style(s, 'n_pic', 'width', 'auto');
+    expect(generateSiteCss(s)).toContain(`${pic} {\n\twidth: fit-content;`);
+    // Without parallax the image is no frame, and Auto is the browser's own.
+    expect(generateSiteCss(style(studio(), 'n_pic', 'width', 'auto'))).toContain(`${pic} {\n\twidth: auto;`);
+  });
+
+  it('moves a filling background in a layer of its own under a still scrim, and has the box paint it only where the layer is not drawn', () => {
+    let s = style(studio(), 'n_band', 'backgroundImage', { assetId: 'a_hero', position: '50% 30%', scrim: 'rgba(0, 0, 0, 0.55)' });
+    s = style(s, 'n_band', 'parallax', 'subtle');
+    const css = generateSiteCss(s);
+    expect(css).toContain(
+      `${band} {\n\t--so-bg-scrim: linear-gradient(rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.55));\n\t--so-bg-image: var(--so-px-hide, var(--so-bg-scrim), url("/assets/harbour-1a2b3c4d.jpg"));\n\t--so-px-image: url("/assets/harbour-1a2b3c4d.jpg");\n\t--so-px-position: 50% 30%;\n\t--so-px-scrim: var(--so-bg-scrim);\n\t--so-bg-size: 100% 100%, cover;`
+    );
+    // A phone's copy of the picture reaches the layer too.
+    expect(block(css, '@media (max-width: 767.98px)')).toContain(`--so-px-image: url("/assets/harbour-1a2b3c4d-960w.jpg");`);
+    expect(css).toContain(`${band} {\n\t--so-px-shift: 3%;`);
+    // The layer paints the picture alone and the scrim over it, each only from what a filling picture gives it.
+    const motion = block(PARALLAX_CSS, '@supports (animation-timeline: view())');
+    expect(motion).toContain('background: var(--so-px-image, none) var(--so-px-position, 50% 50%) / cover no-repeat;');
+    expect(motion).toContain('background: var(--so-px-scrim, none) no-repeat;');
+    expect(PARALLAX_CSS).toContain(':where(.so-px) {\n\t--so-px-image: none;\n\t--so-px-scrim: none;\n}');
+  });
+
+  it('leaves a tile or a whole picture to the box, still, with its scrim painted once', () => {
+    let s = style(studio(), 'n_band', 'backgroundImage', { assetId: 'a_hero', size: 'tile', scrim: '#0008' });
+    s = style(s, 'n_band', 'parallax', 'standard');
+    const css = generateSiteCss(s);
+    expect(css).toContain(`${band} {\n\t--so-bg-scrim: linear-gradient(#0008, #0008);\n\t--so-bg-image: var(--so-bg-scrim), url("/assets/harbour-1a2b3c4d.jpg");\n\t--so-px-image: none;\n\t--so-px-scrim: none;`);
+    expect(css).not.toContain('var(--so-px-hide');
+    // A filling picture for every size and a tile on phones: the phone rule takes the layer's picture and scrim away again.
+    let mixed = style(studio(), 'n_band', 'backgroundImage', { assetId: 'a_hero', scrim: '#0008' });
+    mixed = style(mixed, 'n_band', 'backgroundImage', { assetId: 'a_hero', size: 'tile', scrim: '#0008' }, 'phone');
+    mixed = style(mixed, 'n_band', 'parallax', 'subtle');
+    const phone = block(generateSiteCss(mixed), '@media (max-width: 767.98px)');
+    expect(phone).toContain(`--so-bg-image: var(--so-bg-scrim), url("/assets/harbour-1a2b3c4d.jpg");\n\t\t--so-px-image: none;\n\t\t--so-px-scrim: none;`);
+  });
+
+  it('keeps a moving box positioned even when its Position is set to Normal, so the layer stays inside it', () => {
+    let s = style(studio(), 'n_band', 'backgroundImage', { assetId: 'a_hero' });
+    s = style(s, 'n_band', 'parallax', 'subtle');
+    s = style(s, 'n_band', 'position', 'static');
+    expect(generateSiteCss(s)).toContain('\tposition: relative;\n');
+    expect(generateSiteCss(s)).not.toContain('position: static');
+  });
+});
+
+describe('the markup', () => {
+  it('frames an image with parallax, which takes its classes and attributes, and leaves every other image bare', () => {
+    const s = style(studio(), 'n_pic', 'parallax', 'subtle');
+    const files = generateProject(s);
+    const own = files.get(pageFile(home(s)))!;
+    expect(own).toMatch(/<SoImage image=\{[^}]+\} frame class=\{\["so-n-n_pic"\]\}/);
+    const runtime = [...files].find(([k]) => k.endsWith('/runtime/Image.svelte'))![1];
+    expect(runtime).toContain(`<span class={['so-img-frame', className]} {...rest}>{@render sourced()}</span>`);
+    expect(runtime).toContain(`class={frame ? 'so-img' : ['so-img', className]}`);
+    const bare = generateProject(studio()).get(pageFile(home(studio())))!;
+    expect(bare).not.toContain(' frame ');
+  });
+
+  it('gives a box with parallax its layer, first, and its class', () => {
+    let s = style(studio(), 'n_band', 'backgroundImage', { assetId: 'a_hero' });
+    s = style(s, 'n_band', 'parallax', 'subtle');
+    const own = generateProject(s).get(pageFile(home(s)))!;
+    expect(own).toMatch(/<section class=\{\["so-n-n_band", "so-px"\]\}[^>]*>\n\t*<span class="so-px-layer" aria-hidden="true"><\/span>\n\t*<h2/);
+    // None everywhere frames nothing.
+    const off = style(s, 'n_band', 'parallax', 'none');
+    expect(generateProject(off).get(pageFile(home(off)))).not.toContain('so-px');
+  });
+
+  it('frames a design’s image wherever any placement gives it parallax, in the design’s own file', () => {
+    let s = studio();
+    const def = projectDesign(s, {
+      componentId: 'project.photo',
+      name: 'Photo',
+      properties: { photo: { type: 'image', label: 'Photo', default: { assetId: 'a_hero', alt: '' } } },
+      parts: { root: { nodeId: 'root', label: 'Box', styleControls: ['background'] }, photo: { nodeId: 'photo', label: 'Photo', styleControls: ['aspectRatio'] } },
+      build: (b) => b.el('root', 'div', { name: 'Box' }, [b.image('photo', prop('photo'), { name: 'Photo' })])
+    });
+    s = apply(s, [{ type: 'node.insert', owner: owner(s), parentId: null, index: 0, definitionId: def.id }]);
+    expect(generateProject(s).get(defFile(def))).not.toContain(' frame ');
+    const inst = Object.values(home(s).nodes).find((n): n is InstanceNode => n.kind === 'instance' && n.definitionId === def.id)!;
+    s = apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: inst.id, partId: 'photo', scope: 'desktop', property: 'parallax', value: 'standard' }]);
+    const files = generateProject(s);
+    expect(files.get(defFile(def))).toMatch(/<SoImage image=\{[^}]+\}[^>]* frame class=/);
+    expect(generateSiteCss(s)).toContain(PARALLAX_CSS);
+    // The design's own rules write the frame's Auto width as its picture's.
+    s.components[def.id].tree!.nodes.photo.styles = { base: { width: 'auto' } };
+    expect(generateProject(s).get('src/lib/siteorigin/components.css') ?? [...generateProject(s)].find(([k]) => k.endsWith('components.css'))?.[1]).toContain(`.${nodeClass(def, 'photo')} {\n\twidth: fit-content;`);
+  });
+});
+
+describe('a page served as plain HTML', () => {
+  it('stays plain with a moving picture, which needs no script', () => {
+    let s = style(studio(), 'n_band', 'backgroundImage', { assetId: 'a_hero' });
+    s = style(s, 'n_band', 'parallax', 'subtle');
+    s = style(s, 'n_pic', 'parallax', 'standard');
+    s = apply(s, [{ type: 'page.update', pageId: s.site.homePageId, preferStaticHtml: true }]);
+    expect(staticPageIds(s)).toContain(s.site.homePageId);
+  });
+});
