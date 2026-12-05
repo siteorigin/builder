@@ -505,25 +505,100 @@
   .ss-custom-used-in { margin: 0; }
   .ss-custom-used-in strong { font-weight: 600; color: var(--text); }
 
-  /* ---------- Redirects (RedirectsManager.tsx) ---------- */
-  .so-redirects { list-style: none; margin: 4px 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-  /* A redirect with a problem takes a full ring in its tone (never an edge bar, which bends on the rounded card) and
-     says the problem with its glyph; its buttons sit under the words, so the explanation keeps the card's width. */
-  .so-redirect { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: var(--r-md); background: var(--panel-2); }
-  .so-redirect.has-warning { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 55%, transparent); }
-  .so-redirect.has-error { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 55%, transparent); }
-  .so-redirect-main { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-  .so-redirect-warning { display: flex; align-items: flex-start; gap: 5px; font-size: 12px; line-height: 1.4; color: var(--amber); overflow-wrap: anywhere; }
-  .so-redirect-warning svg { width: 13px; height: 13px; flex: none; margin-top: 2px; }
-  .so-redirect-warning span { color: var(--text-2); }
-  .so-redirect-route { font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
-  .so-redirect-route code { font-size: 12px; }
-  .so-redirect-meta { font-size: 12px; }
-  .so-redirect-buttons { display: flex; gap: 6px; margin-left: auto; }
-  .so-redirect-form { flex-basis: 100%; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: var(--r-md); background: var(--panel-2); }
-  .so-redirect .so-redirect-form { padding: 6px 0 0; }
-  .so-redirect-kinds { display: flex; flex-direction: column; gap: 4px; }
+  /* ---------- Redirects (RedirectsManager.tsx), in Site settings' Redirects card ---------- */
+  .so-redirects-fields { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  /* The head (how many, what needs attention, Add redirect, the find box) stays in view as a long list scrolls, over the
+     card's own fill, from edge to edge of the card. */
+  .so-redirects-bar { position: sticky; top: 0; z-index: 2; display: flex; flex-direction: column; gap: 10px; margin: -14px -16px 0; padding: 14px 16px 0; background: var(--raised); }
+  /* The card rounds the head's corners, so a ringed row passing behind it once it is stuck shows through no corner. */
+  .ssv-card:has(> .so-redirects-fields) { overflow: clip; }
+  .so-redirects-fields:has(> :is(.so-redirects, .so-redirects-none, .so-redirect-form)) .so-redirects-bar { padding-bottom: 11px; border-bottom: 1px solid var(--border); }
+  .so-redirects-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; }
+  .so-redirects-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-width: 0; }
+  .so-redirects-count { font-size: 13px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+  /* What needs attention, each with its glyph in its tone, in words as well. */
+  .so-redirects-tally { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .so-redirects-n { margin-left: 2px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .so-redirects-sep { color: var(--text-3); }
+  .so-redirects-held { margin: -4px 0 0; }
+  .so-redirects-tally svg { width: 13px; height: 13px; flex: none; }
+  .so-redirects-tally.is-error { color: var(--red-ink); }
+  .so-redirects-tally.is-warning { color: var(--amber); }
+  .so-redirect-find { display: flex; align-items: center; gap: 8px; }
+  .so-redirect-search.search { flex: 1; min-width: 0; margin: 0; }
+  /* One clear control: the app's own (.search-clear), not the field's native one beside it. */
+  .so-redirect-search input::-webkit-search-cancel-button { display: none; }
+  .so-redirects-empty { margin: -4px 0 0; max-width: 54ch; font-size: 12.5px; line-height: 1.5; color: var(--text-2); text-wrap: pretty; }
+  .so-redirects-none { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 2px 0; font-size: 12px; color: var(--text-2); }
+  .so-redirects-none .link-btn { min-height: 24px; font-size: 12px; }
+  .so-redirect-form .field-error .link-btn { font: inherit; }
+
+  /* Rows, not boxes: an even rule above each but the first. A row with a problem takes a full ring in its tone (never an
+     edge bar, which bends on the rounded card), drawn out into the card's margin so its words keep the list's edges. */
+  .so-redirects { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+  /* Straight under the head, the first row's own padding is its space: the card's gap would double it. */
+  .so-redirects-bar + .so-redirects { margin-top: -12px; }
+  .so-redirect { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+  .so-redirect:first-child { border-top: 0; }
+  .so-redirect:is(.has-warning, .has-error, .is-editing) { margin: 4px -10px; padding: 10px; border-top: 0; border-radius: var(--r-sm); }
+  .so-redirect:is(.has-warning, .has-error, .is-editing) + .so-redirect { border-top: 0; }
+  .so-redirect:last-child { margin-bottom: 0; }
+  /* A ringed first row stands clear of the head's rule, as the rows below stand clear of each other. */
+  .so-redirects-bar + .so-redirects > .so-redirect:first-child:is(.has-warning, .has-error, .is-editing) { margin-top: 8px; }
+  /* A control focused in the list (after a save, a removal, or from Project health) is never left under the head. */
+  .so-redirects-fields :is(.so-redirects, .so-redirect-form) :is(button, input, select, [tabindex]) { scroll-margin: 120px 0 64px; }
+  .so-redirect.has-warning { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 75%, transparent); }
+  .so-redirect.has-error { box-shadow: inset 0 0 0 1px var(--red); }
+  /* The row being changed: a fill, not a ring, so it never reads as a problem. */
+  .so-redirect.is-editing { background: var(--panel-2); scroll-margin: 104px 0 56px; }
+  .so-redirect-main { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  /* Old address → where it goes: the old address in the addresses' type, the destination as one piece after the arrow,
+     so a long one wraps as a whole, arrow first, rather than continuing under the old address. */
+  .so-redirect-route { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; font-size: 13px; line-height: 20px; color: var(--text); }
+  .so-redirect-route code, .so-redirect-problem code { font-family: var(--mono); }
+  .so-redirect-from { font-size: 12.5px; font-weight: 500; color: var(--text); overflow-wrap: anywhere; min-width: 0; }
+  .so-redirect-to { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; }
+  .so-redirect-arrow { width: 13px; height: 13px; flex: none; align-self: flex-start; margin-top: 4px; color: var(--text-2); }
+  .so-redirect-dest { min-width: 0; overflow-wrap: anywhere; }
+  /* A page's address after its title moves to the next line whole rather than splitting there. */
+  .so-redirect-dest:not(.is-path) > code { display: inline-block; max-width: 100%; }
+  .so-redirect-root { color: var(--text-2); }
+  .so-redirect-match { margin: 0 -1px; padding: 0 1px; border-radius: 2px; background: color-mix(in srgb, var(--accent) 18%, transparent); color: inherit; }
+  .so-redirect-dest code { font-size: 12px; color: var(--text-2); }
+  .so-redirect-dest.is-path code { font-size: 12.5px; color: var(--text); }
+  .so-redirect-gone { color: var(--text-2); font-style: italic; }
+  .so-redirect-meta { font-size: 12px; line-height: 20px; color: var(--text-3); }
+  .so-redirect-meta .badge { height: 18px; margin-left: 2px; padding: 0 6px; }
+  /* A problem leads with its glyph in its tone; its words are the row's quieter text, so the old address stays first. */
+  /* Under the route and the buttons, across the whole row: a lead wraps at the row's width, editing or not. */
+  .so-redirect-problems { order: 2; flex-basis: 100%; display: flex; flex-direction: column; gap: 2px; margin-top: -2px; min-width: 0; }
+  .so-redirect-problem .link-btn { font: inherit; }
+  .so-redirect-problem { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; line-height: 1.45; color: var(--text-2); overflow-wrap: anywhere; text-wrap: pretty; }
+  .so-redirect-problem svg { width: 13px; height: 13px; flex: none; margin-top: 2px; }
+  .so-redirect-problem.is-error svg { color: var(--red-ink); }
+  .so-redirect-problem.is-warning svg { color: var(--amber); }
+  .so-redirect-problem code { font-size: 11.5px; color: var(--text); }
+  /* Edit and Remove on the old address's line; Remove the quieter of the two. */
+  .so-redirect-buttons { order: 1; display: flex; gap: 4px; margin: -3px 0 -3px auto; }
+
+  .so-redirect-form { flex-basis: 100%; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .so-redirect-form.is-new { padding: 12px 14px 14px; border-radius: var(--r-md); background: var(--panel-2); }
+  .so-redirect .so-redirect-form { order: 3; padding-top: 10px; border-top: 1px solid var(--border); }
+  .so-redirect-form-title { margin: 0; font-size: 13px; font-weight: 600; line-height: 20px; color: var(--text); }
+  .so-redirect-form-note { margin: 0; }
+  .so-redirect-path-input { font-family: var(--mono); font-size: 12.5px; }
+  .so-redirect-kinds { display: flex; flex-direction: column; gap: 5px; }
+  .so-redirect-type-hint { margin: 1px 0 0; }
   .so-redirect-actions { display: flex; justify-content: flex-end; gap: 6px; }
+  .so-redirect-form-remove { margin: 0 auto 0 -9px; }
+  /* A typed destination the website would leave out, said before saving: glyph in its tone, words in the hint's. */
+  .so-redirect-left-out { display: inline-flex; align-items: flex-start; gap: 6px; }
+  .so-redirect-left-out svg { width: 13px; height: 13px; flex: none; margin-top: 2px; color: var(--amber); }
+  .so-redirect-left-out.is-error svg { color: var(--red-ink); }
+  .so-redirect-left-out code { font-family: var(--mono); font-size: 11.5px; color: var(--text); }
+  /* Under the list: how a Node.js server answers them. */
+  .so-redirects-node { margin: 0; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12px; line-height: 1.45; color: var(--text-3); text-wrap: pretty; }
+  .so-redirects:not(:has(> .so-redirect:last-child:is(.has-warning, .has-error, .is-editing))) + .so-redirects-node { margin-top: -10px; }
 
   /* ---------- Integrations and Custom code (SiteCode.tsx) ---------- */
   /* Code reads as code: monospaced, its lines as written, scrolled sideways rather than wrapped. */
