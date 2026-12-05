@@ -27,8 +27,8 @@ const servers = vi.hoisted(() => [] as Array<{ stopped: boolean; started: boolea
 const behaviour = vi.hoisted(() => ({ fail: false, stopping: null as Promise<void> | null, finish: () => {}, starting: null as Promise<void> | null }));
 vi.mock('../../src/main/runtime/manager', () => ({
   dependenciesReady: async () => true,
-  keepToolsLocal: async () => {},
   prepareDependencies: async () => undefined,
+  previewOutputReady: async () => {},
   stageDependencies: () => ({ adopt: async () => undefined, discard: async () => undefined }),
   buildProject: async () => ({ ok: true, logs: [] }),
   DevServer: class {

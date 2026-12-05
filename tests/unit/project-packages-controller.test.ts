@@ -54,7 +54,6 @@ vi.mock('../../src/main/runtime/manager', async () => {
   return {
     // Set up while the marker the install leaves is for the package files as they are, as the real check has it.
     dependenciesReady: async (dir: string) => existsSync(marker(dir)) && JSON.parse(readFileSync(marker(dir), 'utf8')).lockHash === lockHash(dir),
-    keepToolsLocal: async () => {},
     prepareDependencies: async (dir: string) => {
       npm.installs++;
       npm.duringInstall?.(dir);
@@ -72,6 +71,7 @@ vi.mock('../../src/main/runtime/manager', async () => {
       if (npm.fail) throw npm.fail;
       return npm.answer!(files, spec);
     },
+    previewOutputReady: async () => {},
     stageDependencies: () => ({ adopt: async () => undefined, discard: async () => undefined }),
     starterTools: async () => 'local',
     buildProject: async () => ({ ok: true, logs: [], exited: true }),

@@ -151,6 +151,7 @@ function cloudDrive() {
   setCloudFiles({
     cloudOnly: async () => false,
     keepLocal: async () => true,
+    marked: async () => false,
     cloudOnlyFiles: async (dir, opts) => {
       drive.looks.push(opts?.first ? 'first' : 'all');
       if (drive.looks.length === heldLook) {

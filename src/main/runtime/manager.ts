@@ -18,7 +18,7 @@ import { CREATE_PARTS, formatMs, formatParts, type CreatePartTime } from '../../
 import { LineTail } from './line-tail';
 import { NETWORK_CODES, ToolsDownloadError, cacheCoverage, installedForLock, lockedPackages, nativeNotInstalled, npmErrorCode, npmLibc, samePackage, type LockEntry, type LockedPackage, type ToolsAvailability } from './availability';
 import { perf } from '../perf';
-import { cloudFiles, keepGeneratedLocal } from './cloud-files';
+import { cloudFiles, makeLocalFolder, markMadeFolder } from './cloud-files';
 import { nativeStore, shareNatives } from './native-store';
 
 const nodeRequire = createRequire(import.meta.url);
@@ -119,8 +119,11 @@ export async function dependenciesReady(dir: string): Promise<boolean> {
     prepared = null;
   }
   if (prepared?.lockHash === (await lockHash(dir))) {
-    // Tools marked never to be synced by a cloud drive (`local`) stay on this computer, so need no look.
-    if (prepared.local === true) return true;
+    // Tools marked never to be synced by a cloud drive (`local`, the folder that carried the mark) stay on this
+    // computer, so need no look, while that folder is still theirs: one made again in its place outside the app has no
+    // mark. Tools without the mark are never marked where they are (cloud-files.ts, #3437): the look finds them if a
+    // drive lets them go, and they are set up again, marked from the start.
+    if (typeof prepared.local === 'string' && prepared.local === (await folderId(join(dir, 'node_modules')))) return true;
     return !(await toolsInCloud(dir));
   }
   // Told from npm's record only with a lock: without one, npm writes one, and what it installed is not the project's.
@@ -149,20 +152,11 @@ async function toolsInCloud(dir: string): Promise<boolean> {
 }
 
 /**
- * Tools found set up in `dir` (dependenciesReady) marked never to be synced by a cloud drive, once: those set up
- * before the mark was made, or in a folder that could not take it then. Never throws.
+ * The preview's output folder in `dir` (`.svelte-kit`), made when it is not there and marked never to be synced by a
+ * cloud drive while it is still empty (cloud-files.ts, #3437): what a start's caller waits for before its last look,
+ * so the fork after it waits on nothing. Never throws: a start meets a folder that cannot be made and says so.
  */
-export async function keepToolsLocal(dir: string): Promise<void> {
-  try {
-    const path = toolsMarker(dir);
-    const prepared = JSON.parse(await fs.readFile(path, 'utf8')) as { lockHash?: unknown; local?: unknown };
-    if (prepared.local === true || typeof prepared.lockHash !== 'string') return;
-    if (!(await cloudFiles().keepLocal(join(dir, 'node_modules')))) return;
-    await fs.writeFile(path, JSON.stringify({ ...prepared, local: true }));
-  } catch {
-    // No marker, a damaged one, or a folder that cannot be written: the next start looks again.
-  }
-}
+export const previewOutputReady = (dir: string): Promise<void> => makeLocalFolder(dir, '.svelte-kit').catch(() => undefined);
 
 /** The npm that installs the website tools: the complete copy shipped with the app, run on Electron's own Node. */
 function npmDir(): string {
@@ -485,6 +479,9 @@ async function installTools(dir: string, onLine: (line: string) => void, signal:
     if (missing.length) throw new ToolsDownloadError(`Downloading the website tools failed: ${missing.map((p) => p.location.replace(/^.*node_modules\//, '')).join(', ')} could not be downloaded.`, 'EMISSING');
   };
   await stillMine();
+  await toolsFolder(dir, stillMine, locked && !inPlace);
+  // Read again after the folder was made ready, right before npm runs.
+  await stillMine();
   if (tools?.offline) {
     onLine('Setting up the website tools from copies on this computer…');
     let unusable = false;
@@ -542,6 +539,29 @@ async function installsLock(dir: string, cache: string, signal: AbortSignal | un
 }
 
 /**
+ * `dir`'s node_modules made ready for npm to install into, marked never to be synced by a cloud drive while it is still
+ * empty (cloud-files.ts): npm keeps the folder and its mark, emptying it first (`ci`), and a staged one moves into the
+ * project with its mark. A full folder is never marked where it is (#3437): one there without the mark is made again
+ * only when a drive has let some of its files go (what dependenciesReady sets the tools up again for, and of no use
+ * offline) and npm is about to empty it anyway (`ci`), once `stillMine` agrees. Any other (whole on this computer, kept
+ * by npm should it refuse the lock; added to by an install without one; one that cannot be looked at; a link) is left
+ * to npm as it is, synced.
+ */
+async function toolsFolder(dir: string, stillMine: () => Promise<void>, ci: boolean): Promise<void> {
+  const path = join(dir, 'node_modules');
+  const found = await fs.lstat(path).catch(() => null);
+  if (found && (!ci || !found.isDirectory() || (await cloudFiles().marked(path)) !== false || !(await cloudFiles().cloudOnly(path)))) return;
+  // Called off, or taken over, while it was looked at: nothing of the project is removed.
+  await stillMine();
+  try {
+    if (found) await fs.rm(path, { recursive: true, force: true });
+    await makeLocalFolder(dir, 'node_modules');
+  } catch {
+    // A folder that cannot be removed or made: npm meets the same, and says so in its own words.
+  }
+}
+
+/**
  * The marker that `dir`'s tools are set up for its lock (dependenciesReady), written once `stillMine` agrees: for the
  * package files that hashed to `hash` when given, else for them as they are now; with the note of npm's `record` of the
  * install, as it was read once the install ended.
@@ -555,15 +575,23 @@ async function markTools(dir: string, stillMine: () => Promise<void>, hash: stri
   marking();
 }
 
+/** Which folder `path` is (its inode, and when it was made), whatever its path: null when it is not there. */
+const folderId = (path: string) =>
+  fs.lstat(path, { bigint: true }).then(
+    (st) => `${st.ino}:${st.birthtimeNs}`,
+    () => null
+  );
+
 /**
- * The marker, with the tools first marked never to be synced by a cloud drive (`local` when they could be), and the
- * note of npm's `record` of the install just finished, for a later setup to trust (keepable): rewritten since it was
- * read, it no longer matches the note.
+ * The marker, with the tools' folder (`local`) when it is marked never to be synced by a cloud drive (read, never
+ * marked here), and the note of npm's `record` of the install just finished, for a later setup to trust (keepable):
+ * rewritten since it was read, it no longer matches the note.
  */
 async function writeMarker(dir: string, hash: string, record: string | null): Promise<void> {
-  const local = await cloudFiles().keepLocal(join(dir, 'node_modules'));
+  const tools = join(dir, 'node_modules');
+  const local = (await cloudFiles().marked(tools)) === true ? await folderId(tools) : null;
   await noteRecord(dir, record);
-  await fs.mkdir(join(dir, '.siteorigin', 'cache'), { recursive: true });
+  await makeLocalFolder(dir, '.siteorigin/cache');
   await fs.writeFile(toolsMarker(dir), JSON.stringify({ lockHash: hash, preparedAt: new Date().toISOString(), ...(local ? { local } : {}) }));
 }
 
@@ -691,6 +719,10 @@ export function stageDependencies(dir: string, files: PackageFiles, signal?: Abo
     try {
       // The stage is in the app's data folder, beside the shared native modules, and the links move in with the rest.
       const natives = await installTools(cwd, onLine, abort.signal, ownership(abort.signal, async () => true));
+      // A mark that did not take as the folder was made (a look that stalled) is made now: no drive holds the stage, so
+      // marking it full forks nothing, and the tools never move into the project unmarked (#3437).
+      const staged = join(cwd, 'node_modules');
+      if ((await cloudFiles().marked(staged)) !== true) await cloudFiles().keepLocal(staged).catch(() => false);
       // Noted as the install ended, so the record moves in with the tools as one the app saw finish (#3434).
       await noteRecord(cwd, await readRecord(cwd));
       // What there is to load is read while it is all still here; the tools move in once installed, loaded or not.
@@ -1302,14 +1334,16 @@ export class DevServer {
     const steps: PreviewStartMark[] = [{ step: 'process', at: Date.now() }];
     const starting = () => this.set({ state: 'starting', attempt: worker, steps: [...steps] });
     starting();
-    // The preview's own output folder is made here, so it is marked never to be synced by a cloud drive before anything
-    // is in it, with the project's other generated folders. Not waited for: the mark covers what is written meanwhile.
+    // The preview's own output folder, made before the start by those that start it (previewOutputReady), so the
+    // fork waits on nothing after their last look. One not there by now is made here, its mark asked for before the
+    // process is forked: the process takes far longer to write into it than the mark takes. One there already is left
+    // as it is (cloud-files.ts, #3437).
     try {
       mkdirSync(join(this.dir, '.svelte-kit'));
+      void markMadeFolder(this.dir, '.svelte-kit');
     } catch {
       // There already, or a folder that cannot be written: the start says what is wrong with it.
     }
-    void keepGeneratedLocal(this.dir);
     const debug = viteDebugNamespaces();
     const proc = utilityProcess.fork(workerPath(), [], {
       cwd: this.dir,

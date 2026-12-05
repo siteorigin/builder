@@ -236,7 +236,7 @@ import { LibraryImageReader } from './project/library-image';
 import { watchTree, type FolderWatch } from './folder-watch';
 import { importSamples, type SampleCache } from './project/starter-samples';
 import { cloudFiles, downloadCloudOnly, removeConflictCopies } from './runtime/cloud-files';
-import { DevServer, buildProject, dependenciesReady, keepToolsLocal, npmCliPath, prepareDependencies, projectEnv, resolvePackageFiles, serveBuiltServer, stageDependencies, starterTools, unmarkTools, type BuildOutcome, type PackageFiles, type RuntimeStatus, type StagedDependencies } from './runtime/manager';
+import { DevServer, buildProject, dependenciesReady, npmCliPath, prepareDependencies, previewOutputReady, projectEnv, resolvePackageFiles, serveBuiltServer, stageDependencies, starterTools, unmarkTools, type BuildOutcome, type PackageFiles, type RuntimeStatus, type StagedDependencies } from './runtime/manager';
 import { declaredVersion, listPackages, packageFailure, packageRequest, placeOf } from './runtime/packages';
 import { declaredTestScript, runProjectTests } from './runtime/project-tests';
 import { codeFilePath, createCodeFile, deleteCodeFile, listCodeFiles, projectFile, readCodeFile, renameCodeFile, saveCodeFile, type CodeChangeOptions } from './project/code-files';
@@ -3068,6 +3068,8 @@ export class Controller {
       // One started for this folder by an earlier opening and stopped since has exited first.
       await this.earlyExits.get(dir);
       await clearComponentPreviews(dir).catch(() => undefined);
+      // Its output folder made, marked never to be synced while it is empty (#3437), ahead of the last look below.
+      await previewOutputReady(dir);
       // Nobody to see it (the window closed while the project opened): it starts once a window shows the project.
       if (!(await mine()) || this.previewUnseen()) return void trace('preview', 'early start skipped: no window, or the lock went');
       trace('preview', 'early start: forking the preview server while the project opens');
@@ -3223,6 +3225,8 @@ export class Controller {
     // An unlock from another app is noticed within a moment, not at the lease's next heartbeat.
     warm.watch = setInterval(() => void lease.lockReadsMine().then((mine) => !mine && warm.lost()), WARM_WATCH_MS);
     warm.watch.unref?.();
+    // Its output folder made, marked never to be synced while it is empty (#3437), ahead of the looks below.
+    await previewOutputReady(dir);
     // Looked at again under the lock, after the waits above: the configuration it is about to run is still the one
     // trusted (an editor may have saved it meanwhile), and what it reads as it starts is noted for the takeover.
     const inputs = await warmInputs(dir);
@@ -3366,8 +3370,6 @@ export class Controller {
     if (this.session !== session) return;
     // Found set up; tools that are not are looked at once the install below has ended, and until then are being set up.
     if (ready) this.toolsLooked.add(session);
-    // Tools set up before they were marked never to be synced by a cloud drive are marked now, off the start's path.
-    if (ready && !session.readOnly) void keepToolsLocal(session.dir);
     if (!ready) {
       if (session.readOnly) {
         this.status({ state: 'error', message: 'The preview is not available while this project is read-only, because its website tools are not set up.' });
@@ -3412,7 +3414,11 @@ export class Controller {
     }
     // Previews an earlier run left behind (it crashed, or the app did not close) are never shown again: cleared while
     // the project is this app's to write, ahead of the last look at the lock below, so nothing waits after it.
-    if (!session.readOnly && (await session.stillOwner())) await clearComponentPreviews(session.dir).catch(() => undefined);
+    // So is the preview's output folder made, marked never to be synced while it is empty (#3437).
+    if (!session.readOnly && (await session.stillOwner())) {
+      await clearComponentPreviews(session.dir).catch(() => undefined);
+      await previewOutputReady(session.dir);
+    }
     // Read the lock again right before running anything in the folder: a takeover the heartbeat has not seen yet would
     // otherwise get a live preview. A takeover found here has already queued a preview from a copy.
     if (!session.readOnly && !(await session.stillOwner())) return;

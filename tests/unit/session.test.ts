@@ -96,17 +96,23 @@ describe('project session', () => {
     await again.close();
   });
 
-  it('keeps its cache out of a cloud drive’s reach as it is made and again as it is opened (#3414)', async () => {
-    const kept: string[] = [];
-    setCloudFiles({ cloudOnly: async () => false, keepLocal: async (...found) => (kept.push(...found), true), cloudOnlyFiles: async () => [], download: async () => true });
+  it('marks its cache never to be synced while it is empty as it is made, and never again as it is opened (#3414, #3437)', async () => {
+    const marks: Array<{ dir: string; entries: string[] }> = [];
+    setCloudFiles({ cloudOnly: async () => false, keepLocal: async (...found) => (found.forEach((d) => marks.push({ dir: d, entries: readdirSync(d) })), true), marked: async () => null, cloudOnlyFiles: async () => [], download: async () => true });
     try {
       const { dir, s } = await make();
-      await vi.waitFor(() => expect(kept).toContain(join(dir, '.siteorigin', 'cache')));
+      expect(marks).toEqual([{ dir: join(dir, '.siteorigin', 'cache'), entries: [] }]);
       await s.close();
-      kept.splice(0);
+      // Opened again, the cache (synced or not) is left as it is: marking a folder a drive holds forks it.
       await (await ProjectSession.open(dir, 'test')).close();
-      await vi.waitFor(() => expect(kept).toContain(join(dir, '.siteorigin', 'cache')));
-      for (const source of ['siteorigin', 'src', 'static']) expect(kept).not.toContain(join(dir, source));
+      expect(marks).toHaveLength(1);
+      // Gone since, it is made again as the project opens, marked while empty once more.
+      rmSync(join(dir, '.siteorigin', 'cache'), { recursive: true });
+      await (await ProjectSession.open(dir, 'test')).close();
+      expect(marks).toEqual([
+        { dir: join(dir, '.siteorigin', 'cache'), entries: [] },
+        { dir: join(dir, '.siteorigin', 'cache'), entries: [] }
+      ]);
     } finally {
       setCloudFiles(null);
     }

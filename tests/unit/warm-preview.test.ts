@@ -563,6 +563,7 @@ describe('a project whose open would not start its preview without asking', () =
     setCloudFiles({
       cloudOnly: async () => false,
       keepLocal: async () => true,
+      marked: async () => false,
       cloudOnlyFiles: async (at, opts) => (looked.push(`${at}${opts?.first ? ' first' : ''}`), answer),
       download: async (file) => (downloaded.push(file), true)
     });
@@ -582,6 +583,64 @@ describe('a project whose open would not start its preview without asking', () =
       expect(read.mock.calls.filter(([p]) => typeof p === 'string' && p.startsWith(dir))).toEqual([]);
     } finally {
       read.mockRestore();
+      setCloudFiles(null);
+    }
+  });
+
+  it('has its preview’s output folder made and marked while empty before any server is forked into it, opened or pointed at (#3437)', async () => {
+    const marks: Array<{ dir: string; entries: number; forked: number }> = [];
+    /** Holds the next mark of the output folder until it is let go: a mark still being made. */
+    let gate: Promise<void> | null = null;
+    setCloudFiles({
+      cloudOnly: async () => false,
+      keepLocal: async (...found) => {
+        found.forEach((d) => marks.push({ dir: d, entries: readdirSync(d).length, forked: workers.length }));
+        if (found.some((d) => d.endsWith('.svelte-kit'))) await gate;
+        return true;
+      },
+      marked: async () => null,
+      cloudOnlyFiles: async () => [],
+      download: async () => true
+    });
+    try {
+      const c = controller();
+      const dir = await makeProject('output');
+      const output = join(dir, '.svelte-kit');
+      expect(existsSync(output)).toBe(false);
+      let release!: () => void;
+      gate = new Promise<void>((r) => (release = r));
+      const opened = c.trustAndOpen(dir);
+      await until(() => marks.some((m) => m.dir === output), 'the mark to be asked for');
+      await new Promise((r) => setTimeout(r, 50));
+      expect(forkedIn(dir)).toHaveLength(0);
+      release();
+      gate = null;
+      expect((await opened).ok).toBe(true);
+      await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
+      expect(marks.filter((m) => m.dir === output)).toEqual([{ dir: output, entries: 0, forked: 0 }]);
+      expect((await c.closeProject()).ok).toBe(true);
+      await until(() => workers.every((w) => w.exited), 'the preview to stop');
+      // Gone since: pointed at on Welcome, it is made and marked again before the warm server is forked, which waits
+      // for the mark.
+      rmSync(output, { recursive: true });
+      const before = workers.length;
+      gate = new Promise<void>((r) => (release = r));
+      c.warm(dir);
+      await until(() => marks.filter((m) => m.dir === output).length === 2, 'the mark to be asked for');
+      await new Promise((r) => setTimeout(r, 50));
+      expect(forkedIn(dir)).toHaveLength(1);
+      release();
+      gate = null;
+      await until(() => forkedIn(dir).length === 2, 'the warm start to fork');
+      expect(marks.filter((m) => m.dir === output)).toEqual([
+        { dir: output, entries: 0, forked: 0 },
+        { dir: output, entries: 0, forked: before }
+      ]);
+      // There already, it is never marked again.
+      expect((await c.open(dir)).ok).toBe(true);
+      await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
+      expect(marks.filter((m) => m.dir === output)).toHaveLength(2);
+    } finally {
       setCloudFiles(null);
     }
   });
