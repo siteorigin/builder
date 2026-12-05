@@ -128,7 +128,8 @@ const pageSvelte = (product: string, collection: string) => `${PAGE_NOTE}<script
 	import { cataloguePath, listProps, productProps } from './index';
 	import { visitorText } from '../runtime/visitor-text.js';
 
-	// \`again\` asks the store for the same page once more (static websites: see ask.js).
+	// \`again\` asks the store for the same page once more, and says whether the buyer's market is still the one it asked in
+	// (static websites: see ask.js).
 	let { data, again = false } = $props();
 	const text = visitorText();
 
@@ -168,11 +169,16 @@ const pageSvelte = (product: string, collection: string) => `${PAGE_NOTE}<script
 		if (!again || type !== 'enter') return;
 		const of = data;
 		again(stop.signal).then(
-			(now) => (asked = { of, now, failed: false }),
-			(e) => {
-				// A page built in another market than the buyer's never keeps showing that market's prices. One asked for in a
-				// market the buyer has since left says nothing: the page's load asks in theirs.
-				if (!stop.signal.aborted && e?.name !== 'AbortError' && (!of.storefront || of.foreign)) asked = { of, now: null, failed: true };
+			({ now, still }) => {
+				if (stop.signal.aborted) return;
+				// Asked in a market the buyer has since left: never shown, and the page asks again in theirs unless its load
+				// already has.
+				if (still()) asked = { of, now, failed: false };
+				else if (of === data) retry();
+			},
+			() => {
+				// A page built in another market than the buyer's never keeps showing that market's prices.
+				if (!stop.signal.aborted && (!of.storefront || of.foreign)) asked = { of, now: null, failed: true };
 			}
 		);
 	});
@@ -278,15 +284,19 @@ export function ask(kind, { handle, url, fetch, signal, own = false }) {
 }
 
 /**
- * StorefrontPage's \`again\`: the page the visitor arrived at, asked for in the buyer's market once it has started. An
- * answer that comes after they chose another market is not theirs, and is never shown: the page's load asks in the new one.
+ * StorefrontPage's \`again\`: the page the visitor arrived at, asked for in the buyer's market once it has started, and
+ * \`still()\`, whether that is their market yet when the page takes the answer: they may have chosen another meanwhile.
  */
 export async function refresh(kind, { handle, url, signal }) {
 	const before = chosenMarket();
 	const now = await ask(kind, { handle, url, signal });
-	const after = chosenMarket();
-	if ((before || after) && !sameMarket(before, after)) throw new DOMException('The buyer chose another market.', 'AbortError');
-	return now;
+	return {
+		now,
+		still: () => {
+			const after = chosenMarket();
+			return before || after ? sameMarket(before, after) : true;
+		}
+	};
 }
 
 /**

@@ -277,10 +277,10 @@ describe('a website with a server', () => {
 });
 
 describe('a static website', () => {
-  type Answer = { product: { title: string; priceRange: { minVariantPrice: { currencyCode: string } } } };
+  type Answer = { kind?: string; product: { title: string; priceRange: { minVariantPrice: { currencyCode: string } } } };
   type Data = { storefront: Answer | null; foreign?: boolean; failed?: boolean; held?: Answer | null };
   type Built = { kind: string; handle: string; market: { country: string; language: string } | null; storefront: Answer | null };
-  type Ask = { page: (kind: string, e: unknown) => Promise<Data>; ask: (kind: string, o: unknown) => Promise<Answer | null>; built: (kind: string, e: unknown) => Promise<Built>; refresh: (kind: string, o: unknown) => Promise<Answer | null> };
+  type Ask = { page: (kind: string, e: unknown) => Promise<Data>; ask: (kind: string, o: unknown) => Promise<Answer | null>; built: (kind: string, e: unknown) => Promise<Built>; refresh: (kind: string, o: unknown) => Promise<{ now: Answer | null; still: () => boolean }> };
   const s = site();
   const own = site({ shopify: { ...LIVE, market: undefined } });
   const BUILT = '/products/candle/built.json';
@@ -371,11 +371,23 @@ describe('a static website', () => {
   it('never shows an arrived page’s refresh asked in a market the buyer has since left (#3625)', async () => {
     const ask = await browser('/products/candle/', 'CA-FR', own);
     const about = { handle: 'candle', url: new URL('https://harbour-lane.example/products/candle/') };
+    const choose = (market: string) => ((globalThis as unknown as { document: { cookie: string } }).document.cookie = `${marketCookieName(own)}=${market}`);
     storefront();
-    expect((await ask.refresh('product', about))?.product.title).toBe('Bougie');
-    // The buyer chooses Great Britain while Canada's answer is on its way: the page's load asks in theirs instead.
-    storefront({ meanwhile: () => ((globalThis as unknown as { document: { cookie: string } }).document.cookie = `${marketCookieName(own)}=GB-EN`) });
-    await expect(ask.refresh('product', about)).rejects.toMatchObject({ name: 'AbortError' });
+    const kept = await ask.refresh('product', about);
+    expect(kept.now?.product.title).toBe('Bougie');
+    expect(kept.still()).toBe(true);
+    // Chosen again as it was: still theirs.
+    choose('CA-FR');
+    expect(kept.still()).toBe(true);
+    // The buyer chooses Great Britain, or French in another country, after the answer came but before the page took it.
+    choose('GB-EN');
+    expect(kept.still()).toBe(false);
+    choose('CA-EN');
+    expect(kept.still()).toBe(false);
+    // Or while it was on its way.
+    choose('CA-FR');
+    storefront({ meanwhile: () => choose('GB-EN') });
+    expect((await ask.refresh('product', about)).still()).toBe(false);
   });
 
   it('writes what the build was answered beside each page it makes, asked once, with the market the store answered in (#3625)', async () => {
