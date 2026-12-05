@@ -106,8 +106,10 @@ export function observeAppear() {
 		el.removeAttribute('data-appear-step');
 	};
 	const io = new IntersectionObserver((entries) => {
-		for (const e of entries) if (loading.has(e.target)) e.isIntersecting ? inView.add(e.target) : inView.delete(e.target);
-		const entering = entries.filter((e) => e.isIntersecting && marked.has(e.target) && e.target.getAttribute('data-appear-state') === 'waiting').map((e) => e.target);
+		// The last report for each element is where it is now.
+		const now = new Map(entries.map((e) => [e.target, e.isIntersecting]));
+		for (const [el, seen] of now) if (loading.has(el)) seen ? inView.add(el) : inView.delete(el);
+		const entering = [...now].filter(([el, seen]) => seen && marked.has(el) && el.getAttribute('data-appear-state') === 'waiting').map(([el]) => el);
 		entering.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
 		// Each list counts its own steps: a key names its list, then (after a space) its item.
 		const lists = new Map();

@@ -1090,6 +1090,8 @@ function nodeDisplay(layout: unknown): string | null {
  * element (a bound appearance counts as a button); `revert` would fall back to the browser's default instead.
  */
 export function naturalDisplay(node: GraphNode | undefined): string {
+  // A picture settling in is its frame, which lays the picture out as a flex box (see SoImage).
+  if (node?.kind === 'image' && isImageAppearPreset(node.appear)) return 'flex';
   return node?.kind === 'image' || node?.kind === 'icon' ? 'block' : node?.kind === 'link' ? (node.appearance === 'link' || node.appearance === 'plain' ? 'inline' : 'inline-flex') : 'revert';
 }
 

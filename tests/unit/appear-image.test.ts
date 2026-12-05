@@ -4,14 +4,18 @@
  * SoImage draws, the helper that frames it, its rules and observer, and a page that keeps its scripts for it.
  */
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { compile } from 'svelte/compiler';
+import { render } from 'svelte/server';
 import type { ComponentDefinition, ImageNode, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { P, item, prop } from '@catalogue/dsl';
 import { applyOperations } from '@engine/apply';
 import { entranceCapable } from '@engine/tree';
-import { RUNTIME_DIR, STYLES_DIR, defFile, generateProject, pageFile } from '@generator/index';
+import { RUNTIME_DIR, STYLES_DIR, defFile, generateProject, naturalDisplay, pageFile } from '@generator/index';
 import { APPEAR_CSS, APPEAR_FILE, appearJs, usesAppear } from '@generator/appear';
 import { IMAGE_SVELTE, imageSvelte } from '@generator/runtime-files';
 import { staticHtmlVerdict } from '@generator/static-pages';
@@ -178,8 +182,36 @@ describe('an image’s entrance in the generated site', () => {
     // without JavaScript), and gives way to any style of the image's.
     const helper = imageSvelte(true);
     expect(helper).toMatch(/:global\(:where\(\.so-img-frame\)\) \{[^}]*display: flex;[^}]*overflow: clip;/);
-    expect(helper).toMatch(/:global\(\.so-img-frame > img\) \{[^}]*align-self: stretch;[^}]*object-fit: inherit;[^}]*object-position: inherit;/);
+    expect(helper).toMatch(/:global\(\.so-img-frame > img\) \{[^}]*align-self: stretch;[^}]*height: auto;[^}]*object-fit: inherit;[^}]*object-position: inherit;/);
     expect(IMAGE_SVELTE).not.toContain('so-img-frame');
+  });
+
+  it('shows a hidden settling image again as its frame lays out, a flex box', () => {
+    expect(naturalDisplay({ id: 'p', kind: 'image', image: { assetId: null, alt: '' }, appear: 'settle' })).toBe('flex');
+    expect(naturalDisplay({ id: 'p', kind: 'image', image: { assetId: null, alt: '' } })).toBe('block');
+  });
+
+  it('keeps on the picture only how it loads and its words, and everything else on its frame', async () => {
+    // The helper rendered on the server as SvelteKit renders it, with its one SvelteKit import stood in for.
+    const source = imageSvelte(true).replace("import { asset } from '$app/paths';", "const asset = (p) => '/' + p;");
+    mkdirSync(join(process.cwd(), '.tmp'), { recursive: true });
+    const dir = mkdtempSync(join(process.cwd(), '.tmp', 'so-image-'));
+    try {
+      const file = join(dir, 'Image.js');
+      writeFileSync(file, compile(source, { filename: 'Image.svelte', generate: 'server' }).js.code);
+      const { default: Image } = (await import(pathToFileURL(file).href)) as { default: import('svelte').Component<Record<string, unknown>> };
+      const { body } = render(Image, {
+        props: { image: { src: '/a.png', alt: 'A photo', width: 8, height: 6 }, class: 'photo', 'data-appear': 'settle', tabindex: 0, role: 'button', 'aria-label': 'Open', id: 'look', crossorigin: 'anonymous', alt: 'Own words', onclick: () => {} }
+      });
+      const frame = /<picture [^>]*>/.exec(body)![0];
+      const picture = /<img [^>]*>/.exec(body)![0];
+      expect(frame).toMatch(/class="so-img so-img-frame photo[^"]*"/);
+      for (const attr of ['tabindex="0"', 'role="button"', 'aria-label="Open"', 'id="look"']) expect(frame).toContain(attr);
+      for (const attr of ['crossorigin="anonymous"', 'alt="Own words"', 'data-appear="settle"', 'loading="lazy"']) expect(picture).toContain(attr);
+      expect(picture).not.toMatch(/tabindex|role=|aria-label|id="look"/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('marks each photo of a staggered gallery with its item, and a cover with nothing more', () => {

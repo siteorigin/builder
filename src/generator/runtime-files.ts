@@ -102,9 +102,10 @@ export function imageSvelte(settle = false): string {
 	const framed = $derived(appear === 'settle' && !!image?.src);
 	// The placeholder has nothing to settle: it shows at once. Any other entrance is the image's own, as ever.
 	const entrance = $derived(appear === 'settle' && !image?.src ? {} : { 'data-appear': appear, 'data-appear-stagger': stagger });
-	// In a frame, what only an <img> understands (its handlers, how it loads, what it says to assistive technology)
-	// stays on it; the frame takes the rest: classes, styles, IDs and other marks.
-	const imageOnly = (key) => /^(on|aria-)|^(role|title|crossorigin|usemap|ismap|loading|decoding|fetchpriority|referrerpolicy|draggable|elementtiming)$/i.test(key);
+	// In a frame, what only an <img> understands (how it loads, its load and error handlers, its words) stays on it;
+	// the frame takes the rest (classes, styles, IDs, focus, roles and other handlers, which the picture's events
+	// bubble to).
+	const imageOnly = (key) => /^(onload|onerror|alt|crossorigin|usemap|ismap|loading|decoding|fetchpriority|referrerpolicy|elementtiming)$/i.test(key);
 	const imageAttrs = $derived(Object.fromEntries(Object.entries(rest).filter(([key]) => imageOnly(key))));
 	const frameAttrs = $derived(Object.fromEntries(Object.entries(rest).filter(([key]) => !imageOnly(key))));`
        : ''
