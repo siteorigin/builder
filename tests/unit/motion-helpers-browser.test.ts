@@ -352,10 +352,18 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
       expect(clicked).toEqual({ got: ['logo-3'], hash: '' });
       // (The copy made again on the next frame.)
       await page.evaluate(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))`);
-      // Focus that lands in the copy goes to the row's own element.
+      // Focus that lands in the copy (a press on a link there) never holds the strip still, and a field there takes none.
+      await page.keyboard.press('Shift');
       await page.evaluate(`document.querySelector('#ticker > ul:last-child li:nth-child(3) a').focus()`);
-      expect(await page.evaluate(`document.activeElement.id`)).toBe('logo-2');
+      await page.waitForTimeout(100);
+      expect(await page.evaluate(`document.getElementById('ticker').getAttribute('data-so-marquee')`)).toBe('moving');
       await page.evaluate(`document.activeElement.blur()`);
+      await page.evaluate(`document.getElementById('logo-4').after(Object.assign(document.createElement('input'), { size: 1 }))`);
+      await page.waitForFunction(`!!document.querySelector('#ticker > ul:last-child input')`);
+      const field = await page.evaluate(`(() => { const input = document.querySelector('#ticker > ul:last-child input'); input.focus(); return { inert: input.inert, focused: document.activeElement === input }; })()`);
+      expect(field).toEqual({ inert: true, focused: false });
+      await page.evaluate(`document.querySelector('#row input').remove()`);
+      await page.waitForFunction(`!document.querySelector('#ticker input')`);
       // A press on a link holds the row where it is under the pointer, so the click lands.
       const box = (await page.locator('#logo-1').boundingBox())!;
       await page.mouse.move(box.x + 5, box.y + 5);

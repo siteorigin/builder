@@ -581,6 +581,8 @@ export function marquee(node, options) {
 			for (const el of all) for (const { name } of [...el.attributes]) if (name === 'id' || name.startsWith('data-so-')) el.removeAttribute(name);
 			for (const el of all) if (el.matches('a[href], area[href], button, input, select, textarea, iframe, summary, [tabindex], [contenteditable]')) el.setAttribute('tabindex', '-1');
 			copy.setAttribute('aria-hidden', 'true');
+			// Nothing to type into: a press on a field of the copy is a click on the row's field's place, not a field to fill.
+			for (const el of all) if (el.matches('input, select, textarea, [contenteditable]')) el.inert = true;
 			// A drawing the component made on a canvas is markup's to copy only as a blank canvas: the copy takes the picture.
 			const drawn = row.querySelectorAll('canvas');
 			copy.querySelectorAll('canvas').forEach((canvas, i) => {
@@ -670,14 +672,7 @@ export function marquee(node, options) {
 	// the row is already still under the pointer, and moving it would take the link from under the click.
 	const keyboard = (el) => el instanceof Element && el.matches(':focus-visible');
 	const focused = (e) => {
-		if (inCopy(e.target)) {
-			// Focus that lands in the copy (a press on a field there) goes to the row's own element instead.
-			const twin = twinOf(e.target);
-			if (twin && typeof twin.focus === 'function') twin.focus();
-			else e.target.blur?.();
-			return;
-		}
-		if (held || !keyboard(e.target)) return;
+		if (held || inCopy(e.target) || !keyboard(e.target)) return;
 		held = true;
 		queue();
 	};
