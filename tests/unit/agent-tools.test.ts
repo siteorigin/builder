@@ -2319,8 +2319,8 @@ describe('selection tools', () => {
     expect(text).not.toContain('Navigation');
     // Room is made for request_clarification's described choices (#2537): 63 tokens measured on this run; for
     // request_tools' menu (#2342), named alone on a small model's set: 93; and for the drawn underline among the
-    // style properties (#3492): 2.
-    expect(estimateRequestTokens(adapter.requests[0].system, adapter.requests[0].tools, adapter.requests[0].items)).toBeLessThan(3000 + 70 + 100 + 5);
+    // style properties (#3492): 2; and for parallax among them (#3494), which brings this run to 3175: 3.
+    expect(estimateRequestTokens(adapter.requests[0].system, adapter.requests[0].tools, adapter.requests[0].items)).toBeLessThan(3000 + 70 + 100 + 5 + 3);
   });
 });
 

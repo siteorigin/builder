@@ -5,8 +5,10 @@
  *
  * Two frames carry a moving picture, each only where some style anywhere in the project gives that node parallax (see
  * the generator's `parallaxFramed`), so every other image and box is written as before:
- * - An image node is drawn inside a frame (`so-img-frame`) that takes its classes, attributes and every style the
- *   image has, and clips; the <img> inside fills it, cropped and focused as the image's own fit and focus say.
+ * - An image node is drawn inside SoImage's frame (`<picture class="so-img so-img-frame">`, the frame an image that
+ *   settles in uses too, laid out by SoImage's own rules), marked `so-px-frame`. The frame takes the image's classes,
+ *   attributes and every style, and clips; the <img> inside fills it, cropped and focused as the image's fit and focus
+ *   say. An image that also settles in takes its entrance first: the entrance's rules are the stronger.
  * - A box with a background image (`so-px`) takes a decorative layer as its first child (`so-px-layer`), clipped to
  *   the box, that paints the picture again beneath the content, with its scrim still over it. While the layer shows,
  *   the box paints no picture of its own (`--so-px-hide`, see background.ts), so the picture is never drawn twice.
@@ -17,15 +19,15 @@
  *
  * Everything that moves is inside `@supports (animation-timeline: view())` and a screen whose visitor has not asked for
  * reduced motion. Anywhere else (an older browser, print, reduced motion) the layer is not drawn, the picture inside an
- * image's frame sits at its own size, and the result is the still, framed picture the author set. Only transforms
+ * image's frame sits at the frame's size, and the result is the still, framed picture the author set. Only transforms
  * animate; the frame itself, and everything around it, never moves.
  */
 import { PARALLAX_PRESETS, PARALLAX_VARS } from '@shared/styles';
 import type { ResponsiveStyles } from '@shared/types';
 import { PARALLAX_BG_VARS, PARALLAX_HIDE_VAR } from './background';
 
-/** The class of an image's frame, and of the box that carries a moving background, and of that box's layer. */
-export const IMAGE_FRAME_CLASS = 'so-img-frame';
+/** The mark of an image's frame whose picture moves, and the class of a box that carries a moving background, and of that box's layer. */
+export const PARALLAX_FRAME_CLASS = 'so-px-frame';
 export const PARALLAX_HOST_CLASS = 'so-px';
 export const PARALLAX_LAYER_CLASS = 'so-px-layer';
 
@@ -49,7 +51,7 @@ export const whereMoving = (rule: string) => `${SUPPORTS} {\n\t${MOTION} {\n${ru
 export const parallaxLayerMarkup = (pad: string) => `${pad}<span class="${PARALLAX_LAYER_CLASS}" aria-hidden="true"></span>`;
 
 const none = PARALLAX_PRESETS.none;
-const MOVED = `.${IMAGE_FRAME_CLASS} > .so-img, .${IMAGE_FRAME_CLASS} > picture > .so-img, .${PARALLAX_LAYER_CLASS}::before`;
+const MOVED = `.${PARALLAX_FRAME_CLASS} > img, .${PARALLAX_LAYER_CLASS}::before`;
 
 /**
  * The rules, appended to site.css while some node has parallax. Each frame starts its variables still, at no weight,
@@ -60,35 +62,13 @@ export const PARALLAX_CSS = `/* Parallax: a picture drifting inside its frame, o
 \tsyntax: '*';
 \tinherits: false;
 }
-:where(.${IMAGE_FRAME_CLASS}, .${PARALLAX_HOST_CLASS}) {
+:where(.${PARALLAX_FRAME_CLASS}, .${PARALLAX_HOST_CLASS}) {
 \t${PARALLAX_VARS.shift}: ${none.shift};
 \t${PARALLAX_VARS.scale}: ${none.scale};
 }
 :where(.${PARALLAX_HOST_CLASS}) {
 \t${PARALLAX_BG_VARS.image}: none;
 \t${PARALLAX_BG_VARS.scrim}: none;
-}
-:where(.${IMAGE_FRAME_CLASS}) {
-\tdisplay: block;
-\twidth: 100%;
-\tmax-width: 100%;
-\toverflow: clip;
-\tobject-fit: cover;
-}
-.${IMAGE_FRAME_CLASS} > .so-img, .${IMAGE_FRAME_CLASS} > picture > .so-img {
-\tdisplay: block;
-\twidth: 100%;
-\theight: 100%;
-\tmin-height: inherit;
-\tmax-width: none;
-\tmax-height: inherit;
-\tmargin: 0;
-\tborder: 0;
-\tborder-radius: 0;
-\tbox-shadow: none;
-\topacity: 1;
-\tobject-fit: inherit;
-\tobject-position: inherit;
 }
 .${PARALLAX_LAYER_CLASS} {
 \tdisplay: none;
@@ -104,7 +84,7 @@ ${SUPPORTS} {
 \t\t\tisolation: isolate;
 \t\t\t${PARALLAX_HIDE_VAR}: none;
 \t\t}
-\t\t.${IMAGE_FRAME_CLASS}, .${PARALLAX_HOST_CLASS} {
+\t\t.${PARALLAX_FRAME_CLASS}, .${PARALLAX_HOST_CLASS} {
 \t\t\tview-timeline: ${TIMELINE} block;
 \t\t}
 \t\t.${PARALLAX_LAYER_CLASS} {

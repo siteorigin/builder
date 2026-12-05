@@ -116,7 +116,9 @@ let css = '';
 beforeAll(async () => {
   const s = site();
   const files = generateProject(s);
-  css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
+  // The site's stylesheets, then each component's own styles (SoImage's frame among them), as the built site ships them.
+  const scoped = [...files].filter(([path]) => path.endsWith('.svelte')).map(([path, source]) => compile(source, { filename: path, generate: 'client', runes: true }).css?.code ?? '');
+  css = [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), ...scoped].join('\n');
   body = await renderRoute(files, pageFile(s.pages[s.site.homePageId]));
 }, 60_000);
 
@@ -198,7 +200,7 @@ describe.runIf(ready)('parallax in Chromium', { timeout: 30_000 }, () => {
   }
 
   it('renders the framed image and the band’s layer, with no script on the page', () => {
-    expect(body).toMatch(/<span class="so-img-frame so-n-n_pic"[^>]*><img [^>]*class="so-img"/);
+    expect(body).toMatch(/<picture class="so-img so-img-frame so-px-frame so-n-n_pic[^"]*"[^>]*>\s*(?:<source [^>]*>\s*)*<img /);
     expect(body).toMatch(/<section class="so-n-n_band so-px"[^>]*><span class="so-px-layer" aria-hidden="true"><\/span>/);
     expect(body).not.toContain('<script');
   });

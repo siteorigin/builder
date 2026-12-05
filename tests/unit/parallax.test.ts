@@ -157,12 +157,13 @@ describe('the stylesheet', () => {
     for (const decl of ['animation:', 'animation-timeline', 'animation-range', 'view-timeline', '--so-px-hide: none', '\tposition:']) expect(outside, decl).not.toContain(decl);
     // Outside the gates the layer is not drawn, and an image's frame clips a still picture at its own size.
     expect(outside).toContain('.so-px-layer {\n\tdisplay: none;\n}');
-    // The frame is as wide as a bare image (Foundation's .so-img fills its line) until a width of its own says otherwise.
-    expect(outside).toContain(':where(.so-img-frame) {\n\tdisplay: block;\n\twidth: 100%;\n\tmax-width: 100%;\n\toverflow: clip;\n\tobject-fit: cover;\n}');
+    // The frame's layout is SoImage's own (shared with an image that settles in): only a parallax frame's picture moves.
+    expect(PARALLAX_CSS).not.toContain('.so-img-frame');
+    expect(motion).toContain('.so-px-frame > img, .so-px-layer::before {\n\t\t\tanimation: so-parallax linear both;');
     // The timeline is the frame's and the box's own, never the layer's, which a box set to Overflow Hidden would scroll.
-    expect(block(motion, '.so-img-frame, .so-px {')).toContain('view-timeline: --so-px block;');
+    expect(block(motion, '.so-px-frame, .so-px {')).toContain('view-timeline: --so-px block;');
     expect(PARALLAX_CSS.match(/view-timeline:/g)).toHaveLength(1);
-    expect(outside).toContain(':where(.so-img-frame, .so-px) {\n\t--so-px-shift: 0%;\n\t--so-px-scale: 1;\n}');
+    expect(outside).toContain(':where(.so-px-frame, .so-px) {\n\t--so-px-shift: 0%;\n\t--so-px-scale: 1;\n}');
     expect(outside).toContain("@property --so-px-hide {\n\tsyntax: '*';\n\tinherits: false;\n}");
   });
 
@@ -257,10 +258,13 @@ describe('the markup', () => {
     const own = files.get(pageFile(home(s)))!;
     expect(own).toMatch(/<SoImage image=\{\{.*\}\} frame class=\{\["so-n-n_pic"\]\} \/>/);
     const runtime = [...files].find(([k]) => k.endsWith('/runtime/Image.svelte'))![1];
-    expect(runtime).toContain(`<span class={['so-img-frame', className]} {...rest}>{@render sourced()}</span>`);
-    expect(runtime).toContain(`class={frame ? 'so-img' : ['so-img', className]}`);
-    const bare = generateProject(studio()).get(pageFile(home(studio())))!;
-    expect(bare).not.toContain(' frame ');
+    // SoImage's frame, the one an image that settles in takes, marked as moving.
+    expect(runtime).toContain(`const framed = $derived(frame && !!image?.src);`);
+    expect(runtime).toContain(`<picture class={['so-img', 'so-img-frame', frame && 'so-px-frame', className]} {...frameAttrs}>`);
+    const plain = generateProject(studio());
+    expect(plain.get(pageFile(home(studio())))!).not.toContain(' frame ');
+    // A site without parallax (or entrances) keeps the plain helper.
+    expect([...plain].find(([k]) => k.endsWith('/runtime/Image.svelte'))![1]).not.toContain('frame');
   });
 
   it('gives a box with parallax its layer, first, and its class', () => {

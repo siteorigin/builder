@@ -7405,7 +7405,7 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   put(`${RUNTIME_DIR}/${VISITOR_TEXT_FILE}`, () => file('visitor-text.js', generateVisitorTextJs));
   put(`${RUNTIME_DIR}/Link.svelte`, () => linkSvelte(!!opts.instrument));
   // A site with entrances gets the picture that frames an image settling in; any other, the plain one.
-  put(`${RUNTIME_DIR}/Image.svelte`, () => imageSvelte(appearPlumbing(state)));
+  put(`${RUNTIME_DIR}/Image.svelte`, () => imageSvelte(appearPlumbing(state), parallaxNodes(state).size > 0));
   put(`${RUNTIME_DIR}/Action.svelte`, () => ACTION_SVELTE);
   put(`${RUNTIME_DIR}/Carousel.svelte`, () => CAROUSEL_SVELTE);
   put(`${RUNTIME_DIR}/carousel.js`, () => CAROUSEL_JS);
