@@ -25,6 +25,7 @@ import { validateOperation } from '@shared/ops';
 import { packagedDefinitions, type PackagedDefinition } from '@engine/component-package';
 import { COMPONENT_PACKAGE_SUFFIX, MAX_PACKAGE_BYTES, MAX_PACKAGE_DEFINITIONS, decodeComponentPackage } from '@shared/component-package';
 import { readLineage, type ComponentLineage } from '@shared/component-lineage';
+import { COMPONENT_CATEGORIES, type ComponentCategory } from '@shared/types';
 import { readRegularFile } from './packs/files';
 import { atomicWrite, removeDurable, sha } from './project/fsutil';
 
@@ -44,6 +45,8 @@ const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0
 const isPng = (b: Buffer) => b.length > PNG_SIGNATURE.length && b.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE);
 /** The longest name a saved component is given in the library: a project component's own limit. */
 export const SAVED_NAME_MAX = 60;
+/** The most tags a card keeps: far more than a component is given. */
+const MAX_SAVED_TAGS = 40;
 
 /** A saved component, as its card on disk keeps it: what the panel shows, and what it needs to say more. */
 export interface SavedCard {
@@ -54,6 +57,9 @@ export interface SavedCard {
   description?: string;
   /** How it goes into a page: as one of the page's sections, or as an element inside a layout. */
   role: 'section' | 'element';
+  /** Its category and tags, as its project had them: the Components tab searches them (#3469). */
+  category?: ComponentCategory;
+  tags?: string[];
   /** Its package's components, as much as is needed to tell whether it brings code into a project (see codeBrought). */
   definitions: PackagedDefinition[];
   savedAt: string;
@@ -118,12 +124,16 @@ function readCard(raw: string, id: string): Card | null {
   if (c.from !== undefined && !text(c.from, 200)) return null;
   if (c.thumb !== undefined && !isThumbToken(c.thumb)) return null;
   if (c.renamed !== undefined && c.renamed !== true) return null;
+  if (c.category !== undefined && !COMPONENT_CATEGORIES.includes(c.category as ComponentCategory)) return null;
+  if (c.tags !== undefined && (!Array.isArray(c.tags) || c.tags.length > MAX_SAVED_TAGS || !c.tags.every((t) => text(t, 100)))) return null;
   return {
     id,
     digest: c.digest,
     name: c.name as string,
     ...(c.description ? { description: c.description as string } : {}),
     role: c.role,
+    ...(c.category ? { category: c.category as ComponentCategory } : {}),
+    ...(Array.isArray(c.tags) && c.tags.length ? { tags: [...(c.tags as string[])] } : {}),
     definitions: definitions as PackagedDefinition[],
     savedAt: c.savedAt as string,
     ...(c.from ? { from: c.from as string } : {}),
@@ -186,6 +196,8 @@ export interface SaveInput {
   name: string;
   description?: string;
   role: 'section' | 'element';
+  category?: ComponentCategory;
+  tags?: string[];
   definitions: PackagedDefinition[];
   /** The project's name, for the row's line. */
   from?: string;
@@ -271,6 +283,7 @@ export function saveToLibrary(root: string, input: SaveInput, stillWanted?: () =
     if (input.replaces !== undefined && before?.digest !== input.replaces) throw new SaveStale();
     // A name given in the library stays: the package is saved under it.
     const name = before?.renamed ? before.name : input.name;
+    const tags = (Array.isArray(input.tags) ? input.tags : []).filter((t): t is string => typeof t === 'string' && !!t.trim()).slice(0, MAX_SAVED_TAGS).map((t) => t.slice(0, 100));
     const pkgText = name === input.name ? input.text : renamePackageText(input.text, name);
     const card: Card = {
       id,
@@ -278,6 +291,9 @@ export function saveToLibrary(root: string, input: SaveInput, stillWanted?: () =
       name,
       ...(input.description ? { description: input.description.slice(0, 1000) } : {}),
       role: input.role,
+      // Kept only as a card can hold them: a definition imported from a package may carry anything here.
+      ...(COMPONENT_CATEGORIES.includes(input.category as ComponentCategory) ? { category: input.category } : {}),
+      ...(tags.length ? { tags } : {}),
       definitions: input.definitions,
       savedAt: new Date().toISOString(),
       ...(input.from ? { from: input.from.slice(0, 200) } : {}),
