@@ -131,7 +131,7 @@ describe('relay routes', () => {
 describe('room preview origins', () => {
   it('gives each room its own origin under the relay’s host, named by a digest of the room ID, never the ID itself', async () => {
     const origin = await roomPreviewOrigin('https://siteorigin.link', ROOM);
-    expect(origin).toMatch(/^https:\/\/p-[23456789abcdefghijkmnpqrstuvwxyz]{32}\.live\.siteorigin\.com$/);
+    expect(origin).toMatch(/^https:\/\/p-[23456789abcdefghijkmnpqrstuvwxyz]{32}\.siteorigin\.link$/);
     expect(origin).not.toContain(ROOM);
     // The same for every side that works it out, and different for every room.
     expect(await roomPreviewOrigin('https://SiteOrigin.LINK/', ROOM)).toBe(origin);
