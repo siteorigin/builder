@@ -17,6 +17,7 @@
  * to `it`.
  */
 import { resolve } from 'node:path';
+import { afterAll, beforeAll } from 'vitest';
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { createPack, type ComponentSpec, type PackAuthor } from '@catalogue/dsl';
 import { findTheme, listThemes, registerPacks } from '@catalogue/index';
@@ -97,4 +98,26 @@ export function registerBeside(...authored: AuthoredPack[]): ThemePack[] {
   registerPacks([...listThemes(), ...built.map((b) => b.pack)]);
   for (const { pack, files } of built) registerPackFiles(pack.id, files);
   return built.map((b) => b.pack);
+}
+
+/**
+ * The loaded themes without the motion style they declare as their default (Foundation's Lift, #3510), for the tests
+ * in the file or block that calls this: a site without a style of its own then shows none, as on a theme that declares
+ * none, so what those tests check (one effect, a section's own entrance, the site's own style) stands alone. Each
+ * pack's defaults come back once the block is done.
+ */
+export function withoutThemeMotion(): void {
+  const kept = new Map<ThemePack, ThemePack['defaults']>();
+  beforeAll(() => {
+    for (const p of listThemes()) {
+      if (!p.defaults?.motion) continue;
+      kept.set(p, p.defaults);
+      const { motion: _motion, ...rest } = p.defaults;
+      p.defaults = rest;
+    }
+  });
+  afterAll(() => {
+    for (const [p, d] of kept) p.defaults = d;
+    kept.clear();
+  });
 }

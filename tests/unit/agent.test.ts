@@ -10903,7 +10903,7 @@ describe('the site motion style and each section\'s entrance (#3499)', () => {
     const { runId, result } = await env.run('Turn off the animation on the gallery');
     expect(result?.status).toBe('completed');
     // The site's style is told once, and the gallery's entrance with its source.
-    expect(site.motion).toEqual({ entrance: 'lift', speed: 'standard' });
+    expect(site.motion).toEqual({ entrance: 'lift', speed: 'standard', source: 'site' });
     expect(before).toMatchObject({ entrance: { preset: 'lift', source: 'site' } });
     expect(before.appear).toBeUndefined();
     expect(after).toMatchObject({ appear: 'none', entrance: { preset: 'none', source: 'own' } });
@@ -10957,7 +10957,46 @@ describe('the site motion style and each section\'s entrance (#3499)', () => {
     expect(result?.changes.map((c) => c.label)).toEqual([
       "Set the site's default section entrance to fade-in, at a brisk speed",
       "Set the site's default section entrance to lift-in, at a brisk speed",
-      "Removed the site's motion style"
+      "Put the site's motion style back to its theme's default"
+    ]);
+  });
+
+  it('starts from the theme’s default on a site without a style of its own, and makes a style the site asks for its own (#3510)', async () => {
+    const replies: Array<Record<string, unknown>> = [];
+    const states: unknown[] = [];
+    let told: unknown;
+    let env: Awaited<ReturnType<typeof setup>>;
+    const next = (id: string, args: Record<string, unknown>) => (req: { items: unknown[] }) => {
+      replies.push(lastResult(req));
+      states.push(env.session.state.tokens.motion);
+      return [call(id, 'update_site_brand', args)];
+    };
+    env = await setup([
+      (req) => ((told = editorContext(req).site.motion), [call('t1', 'update_site_brand', { motionSpeed: 'brisk' })]),
+      next('t2', { motionEntrance: '' }),
+      next('t3', { motionEntrance: 'lift', motionSpeed: 'standard' }),
+      next('t4', { motionEntrance: 'none' }),
+      (req) => (replies.push(lastResult(req)), states.push(env.session.state.tokens.motion), finish('Done.'))
+    ]);
+    expect(env.session.state.tokens.motion).toBeUndefined();
+    const { result } = await env.run('Make the animation brisker, then put it back');
+    expect(result?.status).toBe('completed');
+    // Foundation's Lift at the standard speed, told as the theme's.
+    expect(told).toEqual({ entrance: 'lift', speed: 'standard', source: 'theme' });
+    // A speed alone keeps the theme's entrance, as the site's own style.
+    expect(replies[0]).toMatchObject({ ok: true, changed: 1 });
+    expect(states[0]).toEqual({ entrance: 'lift', speed: 'brisk' });
+    expect(states[1]).toBeUndefined();
+    // The theme's own style, asked for by name, becomes the site's: a later theme switch keeps it.
+    expect(replies[2]).toMatchObject({ ok: true, changed: 1 });
+    expect(states[2]).toEqual({ entrance: 'lift', speed: 'standard' });
+    // Turned off, at the speed it had.
+    expect(states[3]).toEqual({ entrance: 'none', speed: 'standard' });
+    expect(result?.changes.map((c) => c.label)).toEqual([
+      "Set the site's default section entrance to lift-in, at a brisk speed",
+      "Put the site's motion style back to its theme's default",
+      "Set the site's default section entrance to lift-in, at a standard speed",
+      "Set the site's default section entrance to none, at a standard speed"
     ]);
   });
 

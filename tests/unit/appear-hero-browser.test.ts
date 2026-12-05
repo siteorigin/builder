@@ -15,6 +15,10 @@ import { applyOperations } from '@engine/apply';
 import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
 import { appearJs } from '@generator/appear';
 import { renderRoute } from './fixtures/render-route';
+import { withoutThemeMotion } from './fixtures/packs';
+
+// What these tests check stands apart from the motion style Foundation gives a site without its own (#3510).
+withoutThemeMotion();
 
 const ENGINES = ([['chromium', chromium], ['webkit', webkit]] as Array<[string, BrowserType]>).filter(([, engine]) => existsSync(engine.executablePath()));
 

@@ -15,6 +15,10 @@ import { APPEAR_FILE, codeEntrances, gateOpen, usesAppear } from '@generator/app
 import { staticHtmlVerdict, staticPageIds } from '@generator/static-pages';
 import { componentDetail } from '@agent/context';
 import { renderRoute } from './fixtures/render-route';
+import { withoutThemeMotion } from './fixtures/packs';
+
+// What these tests check stands apart from the motion style Foundation gives a site without its own (#3510).
+withoutThemeMotion();
 
 const HEROES = ['hero.centered', 'hero.split', 'hero.screenshot'] as const;
 const GATE = "data-appear={headingEntrance === 'words' ? 'words' : undefined}";
