@@ -4245,7 +4245,7 @@ describe('a run limited to one page (#513)', () => {
     // The catalogue and a search say which components are blocks.
     const catalogue = (await executeTool('read_project', JSON.stringify({ sections: ['catalogue'] }), host, 'r1')).content as unknown as { catalogue: Array<{ componentId: string; block?: boolean }> };
     expect(catalogue.catalogue.filter((c) => c.block).map((c) => c.componentId)).toEqual([
-      'block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.signup', 'block.video', 'block.audio', 'block.map', 'block.embed',
+      'block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.table', 'block.signup', 'block.video', 'block.audio', 'block.map', 'block.embed',
       'shop.collection-filters', 'shop.product-gallery', 'shop.variant-selector', 'shop.price', 'shop.purchase'
     ]);
     const shopBlock = await runUpsert({ slug: 'shop', sections: [{ componentId: 'shop.collection-filters' }] }, host, 'c3', newMacroMemory());

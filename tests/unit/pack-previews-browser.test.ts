@@ -69,6 +69,8 @@ describe('the pages theme thumbnails are drawn from', () => {
     const { state, cases } = previewProject(findTheme('foundation')!);
     // Blocks are marked so they are shown at a column's width; sections are not.
     expect(cases.find((c) => c.componentId === 'block.stat')?.block).toBe(true);
+    // The Table block (#3451) too, in both densities.
+    expect(cases.filter((c) => c.componentId === 'block.table').map((c) => [c.option ?? 'default', c.block])).toEqual([['default', true], ['compact', true]]);
     const list = cases.find((c) => c.componentId === 'blog.posts' && !c.axis)!;
     expect(list.block).toBe(false);
     // The pages cases are drawn on are ordinary pages: pages are never dated articles (#2320).

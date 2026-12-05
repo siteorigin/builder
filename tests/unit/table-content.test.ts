@@ -12,6 +12,7 @@ import { EngineError } from '@engine/tree';
 import { normalizePropSchema } from '@engine/schema';
 import { publishedProblem } from '@shared/table-cells';
 import { shownTable, tableOccurrences, tableOccurrencesIn, type TableOccurrence } from '@generator/table-content';
+import { generateProject, nestedOverrideClass } from '@generator/index';
 
 const TABLE: TableValue = {
   columns: [
@@ -252,6 +253,107 @@ describe('the table content projection', () => {
     const edited = convertEditedDesign(s, 'm_sched', '<div></div>');
     expect(s.components[edited.definitionId].properties).toMatchObject({ schedule: { published: true }, deep: { published: true } });
     expect(s.components[edited.definitionId].properties.notes).not.toHaveProperty('published');
+  });
+});
+
+describe('Foundation’s Table block in a design (#3451)', () => {
+  /** The design's own table, as a new placement starts with it. */
+  const RATES: TableValue = { columns: [{ id: 'col_item', label: 'Item' }, { id: 'col_fee', label: 'Fee', align: 'end' }], rows: [{ id: 'row_a', cells: { col_item: [{ text: 'Consultation' }], col_fee: [{ text: '$350' }] } }] };
+
+  /**
+   * About with a project design of its own: its heading over Foundation's Table block, whose whole table is the design's
+   * `rates`, set compact with row headings, its row headings and cells styled through the placement's overrides; and the
+   * design placed with a table of its own, linking to Home.
+   */
+  function placedRates() {
+    const s0 = createStarterState('business', 'Tables', false);
+    const about = Object.values(s0.pages).find((p) => p.route === '/about/')!;
+    const owner: OwnerRef = { kind: 'page', id: about.id };
+    const created = applyOperations(s0, [{ type: 'component.create', name: 'Service rates' }]);
+    const { definitionId: design, rootNodeId } = created.results[0] as { definitionId: string; rootNodeId: string };
+    const comp: OwnerRef = { kind: 'component', id: design };
+    const built = applyOperations(created.state, [
+      { type: 'component.setPropSchema', definitionId: design, prop: 'rates', schema: { type: 'table', label: 'Rates', default: RATES } },
+      { type: 'node.insert', owner: comp, parentId: rootNodeId, primitive: 'heading', text: 'Our rates' },
+      { type: 'node.insert', owner: comp, parentId: rootNodeId, componentId: 'block.table', props: { rowHeaders: true }, variants: { density: 'compact' } }
+    ]);
+    const tableNode = built.results[2].nodeId as string;
+    const placed = applyOperations(built.state, [
+      { type: 'node.setBinding', owner: comp, nodeId: tableNode, field: 'prop', prop: 'table', binding: { $prop: 'rates' } },
+      { type: 'node.setStyle', owner: comp, nodeId: tableNode, partId: 'rowHead', scope: 'base', property: 'color', value: '#1d4e89' },
+      { type: 'node.setStyle', owner: comp, nodeId: tableNode, partId: 'cell', scope: 'base', property: 'paddingBlock', value: '6px' },
+      { type: 'node.insert', owner, definitionId: design, props: { rates: PLACED(s0.site.homePageId) } }
+    ] as EditOperation[]);
+    return { state: placed.state, owner, design, tableNode, nodeId: placed.results[3].nodeId as string };
+  }
+  const PLACED = (home: string): TableValue => ({
+    columns: [{ id: 'col_day', label: 'Day' }, { id: 'col_open', label: 'Opens', align: 'end' }],
+    rows: [
+      { id: 'row_mon', cells: { col_day: [{ text: 'Monday', strong: true }], col_open: [{ text: '9am' }] } },
+      { id: 'row_sat', cells: { col_day: [{ text: 'Saturday' }], col_open: [{ text: 'Book', link: { type: 'page', target: home } }] } }
+    ]
+  });
+
+  it('ships as a block shown in full, in both themes, built on the runtime Table', () => {
+    for (const theme of ['foundation', 'foundation-alt']) {
+      const block = catalogueComponent(theme, 'block.table')!;
+      expect(block, theme).toMatchObject({ insertAs: 'element', kind: 'code', properties: { table: { type: 'table', published: true, sampleDefault: true }, caption: { type: 'string', default: '' }, rowHeaders: { type: 'boolean', default: false } } });
+      expect(Object.keys(block.parts), theme).toEqual(['root', 'table', 'columnHead', 'rowHead', 'cell']);
+      expect(Object.keys(block.variantAxes!.density.options), theme).toEqual(['default', 'compact']);
+      expect(block.source, theme).toContain("import SoTable from '../runtime/Table.svelte';");
+    }
+  });
+
+  it('lists the table by the placement’s own property, rendered by the block inside the design', () => {
+    const { state, owner, design, tableNode, nodeId } = placedRates();
+    const inner = state.components[design].tree!.nodes[tableNode] as InstanceNode;
+    expect(inner).toMatchObject({ definitionId: 'foundation.block.table', props: { table: { $prop: 'rates' }, rowHeaders: true }, variants: { density: 'compact' }, overrides: { rowHead: { base: { color: '#1d4e89' } }, cell: { base: { paddingBlock: '6px' } } } });
+    const stored = (state.pages[owner.id].nodes[nodeId] as InstanceNode).props.rates as TableValue;
+    const expected: TableOccurrence = { owner, nodeId, prop: 'rates', value: shownTable(stored)!, rendersAt: [{ at: { owner, instancePath: [nodeId], nodeId: tableNode }, definitionId: 'foundation.block.table', prop: 'table' }] };
+    expect(on(state, owner).filter((o) => o.nodeId === nodeId)).toEqual([expected]);
+    expect(tableOccurrences(state).filter((o) => o.nodeId === nodeId)).toEqual([expected]);
+    // Every row and column by its ID, the link kept as stored.
+    expect(expected.value).toEqual(PLACED(state.site.homePageId));
+    // The design's own table is not the website's while every placement gives its own; the block's sample is never.
+    expect(tableOccurrences(state).some((o) => JSON.stringify(o.value) === JSON.stringify(RATES))).toBe(false);
+    expect(tableOccurrences(state).some((o) => o.value.columns.some((c) => c.id === 'col_service'))).toBe(false);
+  });
+
+  it('gives the design’s part styles to the block’s table cells in the exported site', () => {
+    const { state, design, tableNode } = placedRates();
+    const files = new Map(generateProject(state, { instrument: false }));
+    const def = state.components[design];
+    const [rowHead, cell] = [nestedOverrideClass(def, tableNode, 'rowHead'), nestedOverrideClass(def, tableNode, 'cell')];
+    const designFile = [...files].find(([path, text]) => path.endsWith('.svelte') && text.includes('from "./foundation-block-table.svelte"') && text.includes(rowHead));
+    expect(designFile, 'the design passes the block its part classes').toBeDefined();
+    expect(designFile![1]).toContain(cell);
+    expect(designFile![1]).toMatch(/variant_density=\{?["']compact["']\}?/);
+    const css = [...files.values()].join('\n');
+    expect(css).toContain(`.${rowHead}.${rowHead}.${rowHead}`);
+    expect(css).toContain(`.${cell}.${cell}.${cell}`);
+    // The block hands them to the runtime Table, which puts them on its row headings and cells.
+    const block = files.get('src/lib/siteorigin/generated/foundation-block-table.svelte')!;
+    expect(block).toContain("import SoTable from '../runtime/Table.svelte';");
+    expect(block).toContain('rowHeadClass={so_o?.rowHead}');
+    expect(block).toContain('cellClass={so_o?.cell}');
+    expect([...files.values()].some((text) => text.includes('so-part--'))).toBe(false);
+  });
+
+  it('keeps the table listed, bound and styled when the site moves to the theme’s fixture, the design keeping its block', () => {
+    const { state, owner, design, tableNode, nodeId } = placedRates();
+    const moved = applyOperations(state, [{ type: 'theme.apply', themeId: 'foundation-alt' }]).state;
+    expect(moved.site.themeId).toBe('foundation-alt');
+    // A theme switch moves what the site places on its pages, shell and layouts; a project design keeps the blocks it was built with.
+    const inner = moved.components[design].tree!.nodes[tableNode] as InstanceNode;
+    expect(inner).toMatchObject({ definitionId: 'foundation.block.table', props: { table: { $prop: 'rates' }, rowHeaders: true }, variants: { density: 'compact' }, overrides: { rowHead: { base: { color: '#1d4e89' } }, cell: { base: { paddingBlock: '6px' } } } });
+    const found = on(moved, owner).filter((o) => o.nodeId === nodeId);
+    expect(found.map((o) => [o.prop, o.rendersAt.map((r) => [r.at.instancePath, r.at.nodeId, r.definitionId, r.prop])])).toEqual([['rates', [[[nodeId], tableNode, 'foundation.block.table', 'table']]]]);
+    expect(found[0].value).toEqual(PLACED(state.site.homePageId));
+    // The fixture's own block is the one Insert places from then on, shown in full as well.
+    const fresh = applyOperations(moved, [{ type: 'node.insert', owner, componentId: 'block.table' }]);
+    const placedNode = fresh.results[0].nodeId as string;
+    expect((fresh.state.pages[owner.id].nodes[placedNode] as InstanceNode).definitionId).toBe('foundation-alt.block.table');
+    expect(addresses(on(fresh.state, owner).filter((o) => o.nodeId === placedNode))).toEqual([['page', owner.id, placedNode, 'table']]);
   });
 });
 

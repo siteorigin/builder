@@ -194,6 +194,19 @@ export function SectionSketch({ id }: { id: string }) {
           </span>
         </span>
       );
+    // The bare table: its heading row and rows, with no section heading above them.
+    case 'block.table':
+      return (
+        <span className="sketch">
+          {[...Array(4)].map((_, r) => (
+            <span key={r} className="sketch-table-row">
+              {[...Array(3)].map((_, c) => (
+                <i key={c} className={r === 0 ? 'hi' : ''} style={{ width: '28%', height: r === 0 ? 4 : 3 }} />
+              ))}
+            </span>
+          ))}
+        </span>
+      );
     case 'block.signup':
       return (
         <span className="sketch">

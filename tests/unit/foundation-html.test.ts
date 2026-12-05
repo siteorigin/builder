@@ -15,7 +15,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AssetRecord, ComponentDefinition, InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
-import { STYLES_DIR, defFile, generateProject, pageFile, resolveInstanceProps } from '@generator/index';
+import { STYLES_DIR, defFile, generateProject, nestedOverrideClass, pageFile, resolveInstanceProps } from '@generator/index';
 import { applyOperations } from '@engine/apply';
 import { getTheme } from '@catalogue/index';
 import { checkSvelteSource } from '../../src/main/codecheck';
@@ -1452,6 +1452,62 @@ describe('data.table', () => {
     const broken = authoredHtml('data.table', { table: { columns: [{ id: { toString: null }, label: 'Odd' }, { id: 'col_a', label: 'A' }], rows: [{ id: 'row_1', cells: { col_a: [{ text: 'kept' }] } }] } });
     expect(tags(tags(broken, 'thead')[0], 'th')).toEqual(['A']);
   });
+});
+
+describe('block.table in a design (#3451)', () => {
+  it('renders each placement’s own table through the block: its rows, links and row headings, its parts’ classes on their cells, and its density', async () => {
+    const s0 = createStarterState('business', 'Tables', false);
+    const about = Object.values(s0.pages).find((p) => p.route === '/about/')!;
+    const home = s0.site.homePageId;
+    const owner = { kind: 'page' as const, id: about.id };
+    const created = applyOperations(s0, [{ type: 'component.create', name: 'Service rates' }]);
+    const { definitionId: design, rootNodeId } = created.results[0] as { definitionId: string; rootNodeId: string };
+    const comp = { kind: 'component' as const, id: design };
+    // A design over Foundation's Table block: its heading, then the block showing the design's own `rates`, compact, with row headings.
+    const built = applyOperations(created.state, [
+      { type: 'component.setPropSchema', definitionId: design, prop: 'rates', schema: { type: 'table', label: 'Rates', default: { columns: [{ id: 'col_item', label: 'Item' }], rows: [{ id: 'row_a', cells: { col_item: [{ text: 'Design default' }] } }] } } },
+      { type: 'node.insert', owner: comp, parentId: rootNodeId, primitive: 'heading', text: 'Our rates' },
+      { type: 'node.insert', owner: comp, parentId: rootNodeId, componentId: 'block.table', props: { rowHeaders: true }, variants: { density: 'compact' } }
+    ] as never);
+    const tableNode = built.results[2].nodeId as string;
+    const hours = (rows: Array<[string, Array<Record<string, unknown>>]>) => ({
+      columns: [{ id: 'col_day', label: 'Day' }, { id: 'col_open', label: 'Opens', align: 'end' }],
+      rows: rows.map(([day, open], i) => ({ id: `row_${i}`, cells: { col_day: [{ text: day, ...(i === 0 ? { strong: true } : {}) }], col_open: open } }))
+    });
+    // Placed twice, each with a table of its own: a block given one fixed table would show the same rows in both.
+    const s = applyOperations(built.state, [
+      { type: 'node.setBinding', owner: comp, nodeId: tableNode, field: 'prop', prop: 'table', binding: { $prop: 'rates' } },
+      { type: 'node.setStyle', owner: comp, nodeId: tableNode, partId: 'rowHead', scope: 'base', property: 'color', value: '#1d4e89' },
+      { type: 'node.setStyle', owner: comp, nodeId: tableNode, partId: 'cell', scope: 'base', property: 'paddingBlock', value: '6px' },
+      { type: 'node.insert', owner, definitionId: design, props: { rates: hours([['Monday', [{ text: '9am' }]], ['Saturday', [{ text: 'Book', link: { type: 'page', target: home } }]]]) } },
+      { type: 'node.insert', owner, definitionId: design, props: { rates: hours([['Sunday', [{ text: 'Closed' }]]]) } }
+    ] as never).state;
+    const out = await renderRoute(s, about.id);
+    const def = s.components[design];
+    const [rowHead, cell] = [nestedOverrideClass(def, tableNode, 'rowHead'), nestedOverrideClass(def, tableNode, 'cell')];
+    const text = (markup: string) => markup.replace(/<[^>]+>/g, '').trim();
+    const rowHeads = (table: string) => [...table.matchAll(/<th\b[^>]*scope="row"[^>]*>([\s\S]*?)<\/th>/g)].map((m) => text(m[1]));
+    const tables = tags(out, 'table');
+    expect(tables).toHaveLength(2);
+    expect(out.match(/>Our rates</g)).toHaveLength(2);
+    expect(tables.map(rowHeads)).toEqual([['Monday', 'Saturday'], ['Sunday']]);
+    expect(tables[0]).toContain('<strong>Monday</strong>');
+    expect(tables[0]).toMatch(/<a\b[^>]*href="\/"[^>]*>[\s\S]*?Book[\s\S]*?<\/a>/);
+    expect(tables[1]).toContain('Closed');
+    // Neither the design's default nor the block's sample shows once each placement has a table of its own.
+    expect(out).not.toContain('Design default');
+    expect(out).not.toContain('Room plan');
+    // The design's part styles reach the cells they name, and only those.
+    const opening = (tag: string) => [...out.matchAll(new RegExp(`<${tag}\\b[^>]*>`, 'g'))].map((m) => m[0]);
+    const [rowHeadTags, columnHeadTags] = [opening('th').filter((t) => t.includes('scope="row"')), opening('th').filter((t) => t.includes('scope="col"'))];
+    expect(rowHeadTags).toHaveLength(3);
+    for (const t of rowHeadTags) expect(t).toMatch(classed(rowHead));
+    expect(opening('td')).toHaveLength(3);
+    for (const t of opening('td')) expect(t).toMatch(classed(cell));
+    for (const t of [...columnHeadTags, ...rowHeadTags]) expect(t).not.toMatch(classed(cell));
+    for (const t of [...columnHeadTags, ...opening('td')]) expect(t).not.toMatch(classed(rowHead));
+    expect(out.match(new RegExp(classed('table-block--density-compact').source, 'g'))).toHaveLength(2);
+  }, 60_000);
 });
 
 describe('media.video (issue #73)', () => {

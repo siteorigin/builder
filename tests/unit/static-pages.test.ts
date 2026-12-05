@@ -322,9 +322,9 @@ describe('what keeps a page’s scripts', () => {
     expect(blocked(withSection('site.search'))).toMatchObject({ blocker: 'search' });
     expect(blocked(withSection('media.video'))).toMatchObject({ blocker: 'video' });
     for (const id of ['tabs.showcase', 'pricing.toggle', 'content.steps-media', 'content.pages', 'media.gallery', 'media.carousel']) expect(blocked(withSection(id)), id).toMatchObject({ blocker: 'code' });
-    // With the centred hero, the footer and the seven blocks below, every checked component is listed here; the header
+    // With the centred hero, the footer and the eight blocks below, every checked component is listed here; the header
     // and the Logo strip are checked by their placement alone.
-    expect(Object.keys(STATIC_CODE)).toHaveLength(sections.length - 1 + 9);
+    expect(Object.keys(STATIC_CODE)).toHaveLength(sections.length - 1 + 10);
     expect(Object.keys(TICKER_CODE)).toEqual(['foundation.logos.strip']);
     expect(Object.keys(HEADER_CODE)).toEqual(['foundation.shell.header']);
   });
@@ -404,7 +404,7 @@ describe('what keeps a page’s scripts', () => {
   });
 
   it('passes the theme’s blocks in a layout’s slot, and finds one that needs scripts there', () => {
-    for (const block of ['block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.audio', 'block.video']) {
+    for (const block of ['block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.table', 'block.audio', 'block.video']) {
       let s = landing();
       const result = applyOperations(s, [{ type: 'node.insert', owner: page(LANDING), parentId: null, componentId: 'layout.section', index: 1 } as EditOperation]);
       const section = result.results[0].nodeId as string;
