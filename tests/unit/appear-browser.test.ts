@@ -28,18 +28,9 @@ const GEN = '\0gen:';
 
 const CARD = { layout: 'stack', gap: tok('space.md'), paddingBlock: tok('space.xl'), paddingInline: tok('space.xl'), border: tok('border.default'), radius: tok('radius.lg') } as const;
 
-/**
- * The business starter with entrances: the hero (on screen at once) lifts, the testimonials scale and the closing
- * banner fades in; the features design lifts each card, staggered, and shifts each card 6px down. Entrances are set
- * on sections built in the editor, and Foundation's are code components, so each of these is a design of the
- * project's own placed where the starter has Foundation's, between the starter's other sections.
- */
-function site(): ProjectState {
-  let s = createStarterState('business', 'Entrance Studio', false);
-  const home = s.pages[s.site.homePageId];
-  const o: OwnerRef = { kind: 'page', id: home.id };
-  const section = (componentId: string) => home.rootIds.map((id) => s.pages[home.id].nodes[id] as InstanceNode).find((n) => s.components[n.definitionId]?.componentId === componentId)!;
-  const features = projectDesign(s, {
+/** A section of cards from a list, as a design of the project's own. */
+function featuresDesign(s: ProjectState): ComponentDefinition {
+  return projectDesign(s, {
     componentId: 'project.features',
     name: 'Features',
     properties: {
@@ -62,6 +53,20 @@ function site(): ProjectState {
         ])
       ])
   });
+}
+
+/**
+ * The business starter with entrances: the hero (on screen at once) lifts, the testimonials scale and the closing
+ * banner fades in; the features design lifts each card, staggered, and shifts each card 6px down. Entrances are set
+ * on sections built in the editor, and Foundation's are code components, so each of these is a design of the
+ * project's own placed where the starter has Foundation's, between the starter's other sections.
+ */
+function site(): ProjectState {
+  let s = createStarterState('business', 'Entrance Studio', false);
+  const home = s.pages[s.site.homePageId];
+  const o: OwnerRef = { kind: 'page', id: home.id };
+  const section = (componentId: string) => home.rootIds.map((id) => s.pages[home.id].nodes[id] as InstanceNode).find((n) => s.components[n.definitionId]?.componentId === componentId)!;
+  const features = featuresDesign(s);
   const banner = projectDesign(s, {
     componentId: 'project.banner',
     name: 'Banner',
@@ -103,6 +108,46 @@ function site(): ProjectState {
     set(design, 'card', 'appear', 'lift'),
     set(design, 'cards', 'appearStagger', true),
     { type: 'node.setStyle', owner: design, nodeId: 'card', scope: 'base', property: 'translateY', value: '6px' }
+  ]).state;
+}
+
+/**
+ * A page of staggered lists that come into view together (#3488): one section holding two lists side by side, then
+ * two placements of the features design, each with the cards its placement was given. Nothing else is on the page,
+ * so the test puts it below the screen and scrolls it all into view at once.
+ */
+function listsSite(): ProjectState {
+  let s = createStarterState('business', 'Entrance Studio', false);
+  const home = s.pages[s.site.homePageId];
+  const features = featuresDesign(s);
+  const fields = { title: P.str('Title', 'Item') };
+  const pair = projectDesign(s, {
+    componentId: 'project.pair',
+    name: 'Pair',
+    properties: {
+      left: P.list('Left', 'Item', fields, [{ title: 'One' }, { title: 'Two' }, { title: 'Three' }]),
+      right: P.list('Right', 'Item', fields, [{ title: 'Four' }, { title: 'Five' }, { title: 'Six' }])
+    },
+    parts: { root: { nodeId: 'root', label: 'Pair' } },
+    build: (b) =>
+      b.el('root', 'section', { name: 'Pair', styles: { base: { layout: 'grid', columns: 2, gap: tok('space.lg'), paddingBlock: tok('space.xl') } } }, [
+        b.el('left-list', 'ul', { name: 'Left list' }, [b.repeat('left-items', 'left', [b.el('left-item', 'li', { name: 'Left item' }, [b.text('left-title', 'span', item('title'), { name: 'Title' })])])]),
+        b.el('right-list', 'ul', { name: 'Right list' }, [b.repeat('right-items', 'right', [b.el('right-item', 'li', { name: 'Right item' }, [b.text('right-title', 'span', item('title'), { name: 'Title' })])])])
+      ])
+  });
+  const placed = [makeInstance(pair, {}), makeInstance(features, {}), makeInstance(features, {})];
+  home.nodes = Object.fromEntries(placed.map((n) => [n.id, n]));
+  home.rootIds = placed.map((n) => n.id);
+  const set = (owner: OwnerRef, nodeId: string, field: 'appear' | 'appearStagger', value: unknown): EditOperation => ({ type: 'node.setContent', owner, nodeId, field, value });
+  const pairs: OwnerRef = { kind: 'component', id: pair.id };
+  const cards: OwnerRef = { kind: 'component', id: features.id };
+  return applyOperations(s, [
+    set(pairs, 'left-item', 'appear', 'fade'),
+    set(pairs, 'left-items', 'appearStagger', true),
+    set(pairs, 'right-item', 'appear', 'fade'),
+    set(pairs, 'right-items', 'appearStagger', true),
+    set(cards, 'card', 'appear', 'lift'),
+    set(cards, 'cards', 'appearStagger', true)
   ]).state;
 }
 
@@ -155,6 +200,7 @@ async function renderRoute(files: Map<string, string>, route: string): Promise<s
 }
 
 let body = '';
+let listsBody = '';
 let css = '';
 
 beforeAll(async () => {
@@ -162,6 +208,8 @@ beforeAll(async () => {
   const files = generateProject(s);
   css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
   body = await renderRoute(files, pageFile(s.pages[s.site.homePageId]));
+  const lists = listsSite();
+  listsBody = await renderRoute(generateProject(lists), pageFile(lists.pages[lists.site.homePageId]));
 }, 60_000);
 
 describe('a theme section’s entrance, prerendered (#1790)', () => {
@@ -206,12 +254,12 @@ describe.each(ENGINES)('entrances in %s', { timeout: 20_000 }, (name, engine) =>
   });
 
   /** The page with the observer started as the generated layout starts it, or without it (`script: false`). */
-  async function open(options: BrowserContextOptions & { instrument?: boolean; before?: string; extraCss?: string; script?: boolean } = {}): Promise<{ page: Page; close: () => Promise<void> }> {
-    const { instrument, before = '', extraCss = '', script: run = true, ...contextOptions } = options;
+  async function open(options: BrowserContextOptions & { instrument?: boolean; before?: string; extraCss?: string; script?: boolean; html?: string } = {}): Promise<{ page: Page; close: () => Promise<void> }> {
+    const { instrument, before = '', extraCss = '', script: run = true, html = body, ...contextOptions } = options;
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...contextOptions });
     const page = await context.newPage();
     const script = run ? `<script type="module">${before}\n${appearJs(instrument)}\nwindow.__stop = observeAppear();\nwindow.__ready = true;</script>` : '';
-    await page.setContent(`<!doctype html><html><head><meta charset="utf-8"><style>${css}\n${extraCss}</style></head><body><main id="main">${body}</main>${script}</body></html>`, { waitUntil: 'domcontentloaded' });
+    await page.setContent(`<!doctype html><html><head><meta charset="utf-8"><style>${css}\n${extraCss}</style></head><body><main id="main">${html}</main>${script}</body></html>`, { waitUntil: 'domcontentloaded' });
     if (run) await page.waitForFunction('window.__ready === true');
     return { page, close: () => context.close() };
   }
@@ -274,6 +322,28 @@ describe.each(ENGINES)('entrances in %s', { timeout: 20_000 }, (name, engine) =>
       const later = await Promise.all(cards.map((c) => read(page, c)));
       expect(later.map((c) => c.state)).toEqual(cards.map(() => 'running'));
       expect(later.every((c) => c.transform !== 'none' && parseFloat(c.opacity) < 1)).toBe(true);
+    } finally {
+      await close();
+    }
+  });
+
+  it('counts each staggered list’s steps on its own when several come into view together (#3488)', async () => {
+    // Two lists in one section and two placements of one design, all below the screen, then all in view at once.
+    const { page, close } = await open({
+      html: `<div style="height: 1600px"></div>${listsBody}`,
+      viewport: { width: 1280, height: 1400 },
+      extraCss: '[data-appear-state="running"] { animation-duration: 20s !important; }'
+    });
+    try {
+      const STEPS = `[...document.querySelectorAll('ul')].filter((ul) => ul.querySelector('[data-appear-stagger]')).map((ul) => [...ul.querySelectorAll('[data-appear-stagger]')].map((el) => [el.getAttribute('data-appear-state'), el.getAttribute('data-appear-step')]))`;
+      const before = await page.evaluate<Array<Array<[string | null, string | null]>>>(STEPS);
+      expect(before).toHaveLength(4);
+      expect(before.flat().every(([state]) => state === 'waiting')).toBe(true);
+      await page.evaluate(`window.scrollTo({ top: 1600, behavior: 'instant' })`);
+      await page.waitForFunction(`[...document.querySelectorAll('[data-appear-stagger]')].every((el) => el.getAttribute('data-appear-state') === 'running')`);
+      const lists = await page.evaluate<Array<Array<[string | null, string | null]>>>(STEPS);
+      // Each list's first item starts at once, and the rest follow it, whatever the other lists do.
+      expect(lists.map((l) => l.map(([, step]) => step))).toEqual(lists.map(() => [null, '1', '2']));
     } finally {
       await close();
     }
