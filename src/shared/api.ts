@@ -330,6 +330,18 @@ export interface AiTurnReview {
   revert: { ok: true } | { ok: false; reason: string };
 }
 
+/**
+ * The pictures of one component an AI turn changed in place, before and after it (#3466): still being taken, both
+ * pictures as PNG data URLs, why they could not be taken, or gone (pruned from the project's cache, or never kept).
+ */
+export type AiTurnCapture = { definitionId: string; name: string } & ({ state: 'pending' } | { state: 'ready'; before: string; after: string } | { state: 'failed'; message: string } | { state: 'gone' });
+
+/**
+ * The pictures of an AI turn's components (#3466): each component its History step changed in place, none when it
+ * changed none; `gone` when History no longer holds the step; `unavailable` when the project is not open as asked.
+ */
+export type AiTurnCaptures = { state: 'found'; entryId: string; runId: string; captures: AiTurnCapture[] } | { state: 'gone' } | { state: 'unavailable'; message: string };
+
 /** One saved version of the site, as History lists it (issue 260). */
 export interface SavedVersionInfo {
   id: string;
@@ -2481,6 +2493,8 @@ export interface BuilderApi {
     undoEntry(entryId: string, workspaceKey: string): Promise<ApplyResult>;
     /** What an AI turn's History step changed and what came after it (issue 164). It never writes. */
     reviewAiTurn(entryId: string, workspaceKey: string): Promise<{ ok: boolean; message?: string; review?: AiTurnReview }>;
+    /** The pictures of the components AI turn `entryId` (a History step) changed, before and after it (#3466). It starts none. */
+    aiTurnCaptures(entryId: string, workspaceKey: string): Promise<AiTurnCaptures>;
     /** Take an AI turn back on its own, keeping every later change, as reviewed at `expected.revision` (issue 164). */
     revertAiTurn(entryId: string, expected: { revision: number; history: string }, workspaceKey: string): Promise<ApplyResult>;
     redo(): Promise<ApplyResult>;

@@ -72,6 +72,7 @@ const api: BuilderApi = {
     undo: invoke('project:undo'),
     undoEntry: invoke('project:undoEntry'),
     reviewAiTurn: invoke('project:reviewAiTurn'),
+    aiTurnCaptures: invoke('project:aiTurnCaptures'),
     revertAiTurn: invoke('project:revertAiTurn'),
     redo: invoke('project:redo'),
     stepHistory: invoke('project:stepHistory'),

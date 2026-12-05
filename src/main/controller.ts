@@ -11,7 +11,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
-import type { AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportNotesChoice, ExportNotesConsent, ExportResult, ExportStage, StaticExportOptions, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, UnexportedChanges, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
+import type { AiTurnCaptures, AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportNotesChoice, ExportNotesConsent, ExportResult, ExportStage, StaticExportOptions, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, UnexportedChanges, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
 import { handoverPublicationOf } from '@shared/handover-note';
@@ -60,7 +60,7 @@ import { answerMaintenanceOnNode, answerMaintenanceOnWorker, builtAppDir, Mainte
 import { firstScriptFile, PASSWORD_CONFIG_FILE, PasswordBuildError, protectNodeServer, SESSION_COOKIE, SESSION_SECONDS, sessionValue, unlockedAddress } from './password-gate';
 import { PAGES_GATE_FILE, PAGES_SERVER_FILES, protectPagesSite, protectWorkerSite, rewriteRule } from './password-gate-worker';
 import { answeredAddressFile, assetSizeWarnings, sizesWriters, isPlainFile, fileAtAddress, spelledExactly, builtPhotosMessage, deliverVercelConfig, hostRulesStop, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsiteMedia, cleanWebsitePhotos, copyProjectSource, writeHandoverPublication, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, nameExportedProject, leaveOutDrafts, leaveOutOwnPages, leaveOutRetiredAssets, listFiles, locatedMedia, locatedPhotos, locationKeptNote, locationRemovedNote, mediaLocationKeptNote, mediaLocationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, rootOnlyFiles, settleServerHook, sourcePathKept, settlePageModules, shipFeedSizes, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanableMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerEnvNames, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedNotes, writeExportedSources, exportedSourcesProblem, listNames } from './export';
-import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
+import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type AiTurnCommitted, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
 import { couldNotRead, DOC_DIR, MANIFEST_FILE, NOT_JSON, ProjectFormatError, readState, stateToDocs, type DamagedFile } from './project/documents';
 import { startFreshSite } from '@engine/fresh-site';
@@ -250,7 +250,8 @@ import { type BuildTools, createPreviewStage, KeptTools, removePreviewStage, swe
 import { nativeStore } from './runtime/native-store';
 import { clearComponentPreviews, componentPreviewsLeft, previewSpec, removeComponentPreview, writeComponentPreview } from './runtime/component-preview';
 import { earlyTakeable, warmForOpen, WARM_LIMIT_MS, WARM_WATCH_MS } from './runtime/warm-preview';
-import { ComponentThumbs, writeThumb, writeThumbReads, type CaptureResult } from './runtime/component-thumbs';
+import { ComponentThumbs, writeThumb, writeThumbReads, type CaptureFrame, type CaptureResult } from './runtime/component-thumbs';
+import { inlinePackFonts, TurnCaptures, writeTurnCapture } from './runtime/ai-turn-captures';
 import type { ComponentThumb } from '@shared/component-thumbs';
 import { generateComponentPreview } from '@generator/preview';
 import { canonicalDir, LOCAL_ENV } from '../runtime/policy';
@@ -1066,6 +1067,8 @@ export async function readManifestSummary(dir: string): Promise<{ ok: true; name
 
 /** How long the preview server gets to notice files just written before a component is photographed. */
 const THUMB_SETTLE_MS = 400;
+/** How long the pictures of an AI turn's components wait for a preview that is not ready (starting, or starting again). */
+const TURN_CAPTURE_SERVER_MS = 30_000;
 
 /** Real web fonts are far smaller; a font file is read whole for the editor's samples. */
 const MAX_FONT_FILE = 32 * 1024 * 1024;
@@ -1333,8 +1336,11 @@ export class Controller {
   private componentPreviews = new Map<string, string>();
   /** When the files the preview server shows last changed: the project's own, or its private copy's. */
   private filesChangedAt = 0;
-  /** Photographs a prepared component preview for Insert's thumbnails; set by the app (main/thumb-capture). */
-  thumbCapture: ((server: string, path: string) => Promise<CaptureResult>) | null = null;
+  /**
+   * Photographs a prepared component preview for Insert's thumbnails, and for the pictures of a component before and
+   * after an AI turn (#3466); set by the app (main/thumb-capture).
+   */
+  thumbCapture: ((server: string, path: string, frame?: CaptureFrame) => Promise<CaptureResult>) | null = null;
   /**
    * Pictures of the project's page kept for its next opening, shown while its preview starts (#1766); set up by the
    * app (keepPages), which has the store, the camera (main/kept-page-capture) and the build.
@@ -1398,6 +1404,35 @@ export class Controller {
       return true;
     },
     scheme: () => (nativeTheme.shouldUseDarkColors ? 'dark' : 'light')
+  });
+  /**
+   * Pictures of each component an AI turn changed, before and after it (#3466), kept in the project's editor cache:
+   * taken once the turn's step is kept, from the two revisions the session hands over, never holding the turn up.
+   */
+  readonly turnCaptures = new TurnCaptures({
+    current: () => {
+      const s = this.session;
+      // A project this app may not write to keeps none.
+      return s && this.workspaceKey ? { opening: this.workspaceKey, cacheRoot: s.readOnly ? null : s.dir } : null;
+    },
+    server: async (wanted) => {
+      // A preview that is starting (or starting again) is waited for a while, while the pictures are still wanted.
+      for (const end = Date.now() + TURN_CAPTURE_SERVER_MS; ; ) {
+        if (!wanted()) return null;
+        const status = this.dev?.status;
+        if (status?.state === 'ready') return (status as { url: string }).url;
+        if (!this.session || Date.now() >= end) return null;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    },
+    prepare: (state, spec) => this.preparedComponentPreview(spec, state),
+    release: (key) => void this.releaseComponentPreview(key),
+    capture: (server, path, frame) => (this.thumbCapture ? this.thumbCapture(server, path, frame) : Promise.resolve({ ok: false, message: 'Components cannot be pictured here.', transient: true })),
+    persist: async (root, record) => {
+      const s = this.session;
+      if (!s || s.readOnly || s.dir !== root) return;
+      await s.whileOwner(() => writeTurnCapture(root, record));
+    }
   });
   /**
    * The live session the open project is hosting, if any (#762). It belongs to the opening it was started in and ends
@@ -2873,6 +2908,10 @@ export class Controller {
     // The pinned notes AI turns changed follow their History steps (#2000); a move a crash cut short is finished now.
     session.on('notes', () => void this.notesFollow(session));
     if (!session.readOnly && (session.notesPending().length || session.notesPendingUnreadable().length)) void this.notesFollow(session);
+    // An AI turn that changed components has them pictured before and after it (#3466), in the opening it was made in.
+    session.on('ai-turn', (turn: AiTurnCommitted) => {
+      if (this.session === session && this.workspaceKey) this.turnCaptures.add(this.workspaceKey, turn);
+    });
     session.on('history', () => {
       this.broadcast();
       // An AI request that ended lets the copies it held off be given (ProjectSession.fillCopies waits for it).
@@ -3954,7 +3993,12 @@ export class Controller {
     return r;
   }
 
-  private async preparedComponentPreview(request: unknown): Promise<{ ok: true; key: string; path: string; definitionId: string } | { ok: false; message: string }> {
+  /**
+   * A component preview's files written for the preview server running now. `at`: a revision of the project other
+   * than the one open now (a picture of how a component looked before an AI turn, #3466), whose own stylesheets and
+   * theme fonts the preview then carries, so the files the project has now change nothing of it.
+   */
+  private async preparedComponentPreview(request: unknown, at?: ProjectState): Promise<{ ok: true; key: string; path: string; definitionId: string } | { ok: false; message: string }> {
     const session = this.session;
     const dev = this.dev;
     if (!session || !dev || dev.status.state !== 'ready') return { ok: false, message: 'The preview is not running.' };
@@ -3965,8 +4009,12 @@ export class Controller {
     if (!spec) return { ok: false, message: 'That is not a component preview request.' };
     // What one preview costs the main process to make, and what it is made of (scripts/perf: the thumbs scenario).
     const endGenerate = perf.span('componentPreview.generate');
-    const made = generateComponentPreview(session.state, spec);
+    let made = generateComponentPreview(at ?? session.state, spec, at ? { ownStyles: true } : {});
     endGenerate({ files: 'error' in made ? 0 : made.files.size });
+    if (at && !('error' in made)) {
+      const inlined = await inlinePackFonts(made.files, at, readPackFile);
+      made = 'error' in inlined ? inlined : { ...made, files: inlined.files };
+    }
     if (perf.on && !('error' in made)) {
       let bytes = 0;
       for (const content of made.files.values()) bytes += Buffer.byteLength(content);
@@ -4588,6 +4636,7 @@ export class Controller {
       // stops), and the thumbnails kept in memory go. Each starts again when the next project needs it.
       releaseMediaWorkers();
       this.thumbs.forget();
+      this.turnCaptures.forget();
       this.onSessionClosed?.();
       // The editor lets go of the preview before its server stops, so a page still loading there never finds it gone.
       this.send('runtime:status', { state: 'idle' });
@@ -4999,6 +5048,20 @@ export class Controller {
     const s = this.openedAs(key);
     if (!s) return { ok: false, message: 'That project is no longer open.' };
     return s.reviewAiEntry(entryId);
+  }
+
+  /**
+   * The pictures of the components AI turn `entryId` changed, before and after it (#3466), in the opening `key` only.
+   * Asking starts none: they are taken as the turn is kept.
+   */
+  async aiTurnCaptures(entryId: string, key: string): Promise<AiTurnCaptures> {
+    const s = this.openedAs(key);
+    if (!s) return { state: 'unavailable', message: 'That project is no longer open.' };
+    const turn = s.aiTurnComponents(entryId);
+    if (!turn) return { state: 'gone' };
+    const captures = await this.turnCaptures.read(s.dir, key, turn);
+    if (this.openedAs(key) !== s) return { state: 'unavailable', message: 'That project is no longer open.' };
+    return { state: 'found', entryId: turn.entryId, runId: turn.runId, captures };
   }
 
   /** Take an AI turn back on its own as reviewed (see ProjectSession.revertAiEntry), in the opening `key` only. */
