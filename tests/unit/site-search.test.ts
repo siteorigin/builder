@@ -796,9 +796,9 @@ describe('records in site search', () => {
     const pages = await loadPages();
     for (const q of ['Joinery', 'Walnut', 'Oak']) expect(routes(searchPages(pages, q)).filter((r) => r.startsWith('/journal/')), q).toEqual(['/journal/a-dining-table/']);
     const index = buildSearchIndex(s);
-    expect(index.find((e) => e.route === '/journal/a-dining-table/')!.text.split('\n')).toEqual(['Ten seats.', 'Made over a winter.', 'Joinery', 'Walnut, Oak']);
+    expect(index.find((e) => e.route === '/journal/a-dining-table/')!.text.split('\n')).toEqual(['Ten seats.', 'Made over a winter.', 'October 20, 2026', '1 min read', 'Joinery', 'Walnut, Oak']);
     // An article in no category or tag is found by its own words alone.
-    expect(index.find((e) => e.route === '/journal/a-stool/')!.text.split('\n')).toEqual(['Three legs.', 'Turned on a lathe.']);
+    expect(index.find((e) => e.route === '/journal/a-stool/')!.text.split('\n')).toEqual(['Three legs.', 'Turned on a lathe.', 'October 19, 2026', '1 min read']);
   });
 
   it('finds a record by a grouping once its layout places it', async () => {
@@ -904,5 +904,92 @@ describe('collection landing pages in site search (#1842)', () => {
       ['/observations/page/3/', false],
       ['/observations/category/waders/', false]
     ]);
+  });
+});
+
+describe('tables and layout words on collection routes (#3442)', () => {
+  /** A collection of `kind` with one published entry, and Site search on the home page. */
+  const records = (kind: 'structured' | 'posts') =>
+    apply(withSearch(), [
+      { type: 'collection.create', collectionId: 'classes', name: 'Classes', ...(kind === 'structured' ? { kind } : {}), pages: { detail: true, archive: true }, route: '/classes/' } as EditOperation,
+      { type: 'entry.create', collectionId: 'classes', entryId: 'en_wheel', title: 'Wheel class', draft: false, publishedAt: '2026-10-20' } as EditOperation
+    ]);
+  const table = (word: string) => ({ columns: [{ id: 'col_a', label: `${word} heading` }], rows: [{ id: 'row_a', cells: { col_a: `${word} cell` } }] });
+  const insert = (s: ProjectState, kind: 'template' | 'archive', word: string) =>
+    apply(s, [{ type: 'node.insert', owner: { kind, id: 'classes' }, componentId: 'data.table', props: { table: table(word) } } as EditOperation]);
+  const textAt = (s: ProjectState, route: string) => buildSearchIndex(s).find((e) => e.route === route)!.text.split('\n');
+  const routes = (found: Found) => found.results.map((r) => r.route);
+
+  it.each(['structured', 'posts'] as const)('finds the cells of a Data table in the layout of a %s collection', async (kind) => {
+    const s = insert(records(kind), 'template', 'Porcelain');
+    expect(textAt(s, '/classes/wheel-class/')).toEqual(expect.arrayContaining(['Porcelain heading', 'Porcelain cell']));
+    const { loadPages, searchPages } = await runtime(generateProject(s).get(INDEX)!);
+    expect(routes(searchPages(await loadPages(), 'Porcelain cell'))).toEqual(['/classes/wheel-class/']);
+  });
+
+  it('finds the cells of a Data table in an index’s own layout', async () => {
+    const s = insert(apply(records('structured'), [{ type: 'collection.update', collectionId: 'classes', archiveTemplate: 'start' } as EditOperation]), 'archive', 'Stoneware');
+    expect(textAt(s, '/classes/')).toEqual(expect.arrayContaining(['Stoneware heading', 'Stoneware cell']));
+    const { loadPages, searchPages } = await runtime(generateProject(s).get(INDEX)!);
+    expect(routes(searchPages(await loadPages(), 'Stoneware cell'))).toEqual(['/classes/']);
+  });
+
+  it('reads a table of any size in a layout', () => {
+    const s = structuredClone(insert(records('structured'), 'template', 'Porcelain'));
+    const placed = Object.values(s.collections.classes.settings.template.nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'data.table') as InstanceNode;
+    const columns = Array.from({ length: 12 }, (_, c) => ({ id: `col_${c}`, label: `Column ${c}` }));
+    placed.props.table = { columns, rows: Array.from({ length: 15000 }, (_, r) => ({ id: `row_${r}`, cells: Object.fromEntries(columns.map((c) => [c.id, `Cell ${r}-${c.id}`])) })) };
+    expect(textAt(s, '/classes/wheel-class/')).toContain('Cell 14999-col_11');
+  });
+
+  it('leaves out a table hidden at every size', () => {
+    let s = insert(insert(apply(records('structured'), [{ type: 'collection.update', collectionId: 'classes', archiveTemplate: 'start' } as EditOperation]), 'template', 'Porcelain'), 'archive', 'Stoneware');
+    s = structuredClone(s);
+    const settings = s.collections.classes.settings;
+    for (const tree of [settings.template, settings.archiveTemplate!])
+      for (const n of Object.values(tree.nodes))
+        if (n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'data.table') n.overrides = { root: { base: { hidden: true } } };
+    expect(textAt(s, '/classes/wheel-class/').join()).not.toContain('Porcelain');
+    expect(textAt(s, '/classes/').join()).not.toContain('Stoneware');
+  });
+
+  it('never finds a neighbour by a section that shows its title', () => {
+    let s = apply(records('structured'), [
+      { type: 'entry.create', collectionId: 'classes', entryId: 'en_glaze', title: 'Glaze mixing', draft: false, publishedAt: '2026-10-21' } as EditOperation,
+      { type: 'entry.update', collectionId: 'classes', entryId: 'en_glaze', searchHidden: true } as EditOperation,
+      { type: 'entry.create', collectionId: 'classes', entryId: 'en_kiln', title: 'Kiln firing', draft: false, publishedAt: '2026-10-19' } as EditOperation,
+      { type: 'entry.update', collectionId: 'classes', entryId: 'en_kiln', searchHidden: true } as EditOperation,
+      { type: 'node.insert', owner: { kind: 'template', id: 'classes' }, componentId: 'cta.banner', props: { lead: 'Beside the next class' } } as EditOperation
+    ]);
+    s = structuredClone(s);
+    for (const n of Object.values(s.collections.classes.settings.template.nodes))
+      if (n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'cta.banner') Object.assign(n.props, { eyebrow: { $entry: 'prevEntry.title' }, heading: { $entry: 'nextEntry.title' } });
+    const text = textAt(s, '/classes/wheel-class/');
+    expect(text).toContain('Beside the next class');
+    expect(text.join()).not.toContain('Kiln firing');
+    expect(text.join()).not.toContain('Glaze mixing');
+  });
+
+  it('leaves the posts a section of an index’s layout lists to their own results', () => {
+    const s = apply(records('posts'), [
+      { type: 'collection.update', collectionId: 'classes', archiveTemplate: 'start' } as EditOperation,
+      { type: 'node.insert', owner: { kind: 'archive', id: 'classes' }, componentId: 'blog.posts', props: { heading: 'From the studio' } } as EditOperation
+    ]);
+    const text = textAt(s, '/classes/');
+    expect(text).toContain('From the studio');
+    expect(text.join()).not.toContain('Wheel class');
+    expect(text.join()).not.toContain('October 20, 2026');
+  });
+
+  it('leaves the rows a price list on an index’s layout reads from its collection to their own results', () => {
+    let s = apply(records('structured'), [
+      { type: 'collection.update', collectionId: 'classes', archiveTemplate: 'start' } as EditOperation,
+      { type: 'node.insert', owner: { kind: 'archive', id: 'classes' }, componentId: 'pricing.menu', props: { heading: 'Our fees' } } as EditOperation
+    ]);
+    const menu = Object.values(s.collections.classes.settings.archiveTemplate!.nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'pricing.menu')!;
+    s = apply(s, [{ type: 'instance.setListSource', owner: { kind: 'archive', id: 'classes' }, nodeId: menu.id, prop: 'items', source: { query: { collectionId: 'classes' }, fields: { name: 'title' } } } as EditOperation]);
+    const text = textAt(s, '/classes/');
+    expect(text).toContain('Our fees');
+    expect(text.join()).not.toContain('Wheel class');
   });
 });

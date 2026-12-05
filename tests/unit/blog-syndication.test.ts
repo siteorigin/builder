@@ -554,7 +554,7 @@ describe('posts in site search', () => {
       dir: 'ltr',
       alias: 'Book a spring class · Riverside',
       description: 'Spring wheel classes open for bookings: six weeks of throwing, trimming and glazing.',
-      text: 'Spring wheel classes open for bookings: six weeks of throwing, trimming and glazing.\nOur spring classes open for bookings this week. What you will make Three glazed bowls on a shelf Bowls and cups Every student leaves with a set. When'
+      text: 'Spring wheel classes open for bookings: six weeks of throwing, trimming and glazing.\nOur spring classes open for bookings this week. What you will make Three glazed bowls on a shelf Bowls and cups Every student leaves with a set. When\nMarch 2, 2027\n1 min read'
     });
     expect(generateSearchIndex(s)).toContain('Every student leaves with a set.');
     expect(generateSearchIndex(s)).not.toContain('Unannounced');
@@ -572,7 +572,7 @@ describe('posts in site search', () => {
     const noBody = run(state, { type: 'node.remove', owner: { kind: 'template', id: 'posts' }, nodeId: bodyNode!.id });
     const post = buildSearchIndex(noBody).at(-1)!;
     expect(post.route).toBe('/blog/spring-pottery-classes/');
-    expect(post.text).toBe('Spring wheel classes open for bookings: six weeks of throwing, trimming and glazing.');
+    expect(post.text).toBe('Spring wheel classes open for bookings: six weeks of throwing, trimming and glazing.\nMarch 2, 2027\n1 min read');
     // In a cached run, the layout's change makes the index again.
     const searching = (s: ProjectState) => run(s, { type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, componentId: 'site.search' });
     const cache = new GenerationCache();
