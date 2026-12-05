@@ -409,7 +409,10 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     const head = page.locator('#site-head-code');
     await head.fill('<div>');
     await page.locator('#elsewhere').click();
-    expect(await page.getByRole('alert').textContent()).toMatch(/^Line 1, column 1: <div> cannot go in the head/);
+    // Each code field has its own alert; only the refused one says anything.
+    const said = page.getByRole('alert').filter({ hasText: /\S/ });
+    expect(await said.textContent()).toMatch(/^Line 1, column 1: <div> cannot go in the head/);
+    expect(await said.count()).toBe(1);
     expect(await head.inputValue()).toBe('<div>');
     expect(await patches()).toEqual([]);
     await head.fill('<meta name="a" content="b">');
