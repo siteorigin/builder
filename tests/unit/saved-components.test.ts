@@ -613,6 +613,12 @@ describe('the library through the app (#372)', () => {
       ['Feature band', false, 'section', 'Studio A'],
       ['Video band', false, 'section', 'Studio A']
     ]);
+    // Each keeps its own kind, wherever it is listed: the video band is a design, whatever code it would bring (#3460).
+    expect(list.map((c) => [c.name, c.kind])).toEqual([
+      ['Badge', 'code'],
+      ['Feature band', 'managed'],
+      ['Video band', 'managed']
+    ]);
     const band = list.find((c) => c.name === 'Feature band')!;
     const badge = list.find((c) => c.name === 'Badge')!;
     expect(await b.savedComponents('another opening')).toEqual([]);

@@ -1690,6 +1690,8 @@ export interface SavedComponent {
   description?: string;
   /** How it goes into a page: as one of the page's sections, or as an element inside a layout. */
   role: 'section' | 'element';
+  /** Its own kind, as it was saved: a managed design can still bring code components with it (`code`). */
+  kind: 'managed' | 'code';
   /**
    * It would bring code components into the project it was listed for (code that project's theme doesn't already
    * have): listed only in Developer mode, and inserted only after the author says the code may come in.

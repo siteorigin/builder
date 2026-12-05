@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, OwnerRef, ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
-import { instancesOf } from '@engine/tree';
+import { instancesOf, placesOf } from '@engine/tree';
 import { withManaged } from './fixtures/component-contract-designs';
-import { editReach, emptyContentNote, emptyContentWays, sharedReach } from '../../src/renderer/src/lib/component-reach';
+import { editReach, emptyContentNote, emptyContentWays, reachOf, sharedReach } from '../../src/renderer/src/lib/component-reach';
 import type { SlotOverview } from '../../src/renderer/src/lib/slot-overview';
 
 /** A Section holding a Callout made into a component on Home, with `titles` pages added. */
@@ -189,5 +190,56 @@ describe('editReach (#3166)', () => {
     const r = editReach(placed, def);
     expect(r.places.every((p) => !(p.owner.kind === 'component' && placed.components[p.owner.id]?.owner !== 'project'))).toBe(true);
     expect(r.count + r.staying).toBe(instancesOf(placed, def.id).length);
+  });
+});
+
+describe('reachOf through a collection’s layouts (#3460)', () => {
+  const POSTS: OwnerRef = { kind: 'template', id: 'posts' };
+  const INDEX: OwnerRef = { kind: 'archive', id: 'posts' };
+  /** Promo, made on Home and taken off it again, with a Posts collection (entry pages and an index of its own) holding `entries` entries. */
+  function posts(entries: number) {
+    const { s, home, defId } = made([]);
+    const onHome = Object.values(s.pages[home.id].nodes).find((n) => n.kind === 'instance' && n.definitionId === defId)!.id;
+    const ops: EditOperation[] = [
+      { type: 'node.remove', owner: home, nodeId: onHome },
+      { type: 'collection.create', collectionId: 'posts', name: 'Posts', kind: 'editorial', route: '/posts/', pages: { detail: true, archive: true } },
+      { type: 'collection.update', collectionId: 'posts', archiveTemplate: 'start' },
+      ...Array.from({ length: entries }, (_, i): EditOperation => ({ type: 'entry.create', collectionId: 'posts', entryId: `en_post${i}`, title: `Post ${i}`, publishedAt: `2026-01-0${i + 1}`, draft: false }) as EditOperation)
+    ];
+    return { s: applyOperations(s, ops).state, home, defId };
+  }
+  const reachAll = (s: ProjectState, defId: string) => reachOf(s, placesOf(s, defId));
+
+  it('counts each entry page a placement in the entry layout shows on', () => {
+    const { s, defId } = posts(2);
+    const r = reachAll(place(s, POSTS, defId), defId);
+    expect(r).toMatchObject({ placements: 1, appears: 2, pages: 2, everyPage: false, titles: ['every Posts entry'] });
+    expect(r.text).toBe('1 placement, shown 2 times on 2 pages');
+  });
+
+  it('follows a design nested in the entry layout out to its pages, and counts the layout as wide for Edit everywhere', () => {
+    const { s, home, defId } = posts(3);
+    let r = applyOperations(s, [{ type: 'node.insert', owner: home, parentId: null, componentId: 'layout.section' }]);
+    const outer = r.results[0].nodeId as string;
+    r = applyOperations(r.state, [{ type: 'node.insert', owner: home, parentId: outer, slot: 'content', definitionId: defId }]);
+    r = applyOperations(r.state, [{ type: 'component.createFromNode', owner: home, nodeId: outer, name: 'Wrapper' }]);
+    const wrapper = r.results[0].definitionId as string;
+    const onHome = Object.values(r.state.pages[home.id].nodes).find((n) => n.kind === 'instance' && n.definitionId === wrapper)!.id;
+    const nested = applyOperations(place(r.state, POSTS, wrapper), [{ type: 'node.remove', owner: home, nodeId: onHome }]).state;
+    expect(editReach(nested, nested.components[defId])).toMatchObject({ count: 1, wide: true, reach: { pages: 3, appears: 3, titles: ['every Posts entry'] } });
+  });
+
+  it('reaches no page through an entry layout with no entries yet', () => {
+    const { s, defId } = posts(0);
+    const r = reachAll(place(s, POSTS, defId), defId);
+    expect(r).toMatchObject({ placements: 1, pages: 0, titles: [] });
+    expect(r.text).toBe('1 placement on no page yet');
+  });
+
+  it('counts the index pages a placement in the archive layout shows on, never the entry pages', () => {
+    const { s, home, defId } = posts(2);
+    const r = reachAll(place(place(s, INDEX, defId), home, defId), defId);
+    // The index has its first page even with few entries; the entries' own pages use the entry layout, not this one.
+    expect(r).toMatchObject({ placements: 2, pages: 2, titles: ['Home', 'the Posts archive'] });
   });
 });

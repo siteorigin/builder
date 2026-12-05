@@ -5869,6 +5869,8 @@ export class Controller {
           name: c.name,
           ...(c.description ? { description: c.description } : {}),
           role: c.role,
+          // The component saved is the package's root: the one with the ID it had in the project it was saved from.
+          kind: c.definitions.find((d) => d.id === c.origin.definitionId)?.kind ?? 'managed',
           code: codeBrought(state, c.definitions).length > 0,
           savedAt: c.savedAt,
           ...(c.from ? { from: c.from } : {}),
