@@ -71,6 +71,7 @@ const preview = (posts: PostImportPreviewPost[], over: Partial<PostImportPreview
   existing: posts.filter((p) => p.existing).length,
   pictures: 0,
   missing: [],
+  missingCount: 0,
   newTerms: { categories: [], tags: [] },
   redirects: 0,
   redirectsPending: 0,
@@ -83,7 +84,7 @@ const preview = (posts: PostImportPreviewPost[], over: Partial<PostImportPreview
   pages: [],
   pageAddresses: { kept: 0, pending: 0, lost: 0 },
   problems: [],
-  update: { posts: posts.filter((p) => p.existing).length, pages: (over.pages ?? []).filter((p) => p.existing).length, addresses: { kept: 0, pending: 0, lost: 0 }, pictures: 2, missing: [], newTerms: { categories: [], tags: [] }, oldSiteLinks: [], archiveRedirects: { kept: 0, pending: 0, lost: [] }, problems: [] },
+  update: { posts: posts.filter((p) => p.existing).length, pages: (over.pages ?? []).filter((p) => p.existing).length, addresses: { kept: 0, pending: 0, lost: 0 }, pictures: 2, missing: [], missingCount: 0, newTerms: { categories: [], tags: [] }, oldSiteLinks: [], archiveRedirects: { kept: 0, pending: 0, lost: [] }, problems: [] },
   ...over
 });
 
@@ -197,8 +198,9 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
   it('issue 2131: offers the missing pictures to download, naming the hosts, and downloads only when asked', async () => {
     const missing = [{ post: 'Autumn', ref: 'https://riverside.example/wp-content/uploads/a.jpg', problem: 'it is not in the chosen folder' }];
     const postTypes = [{ type: 'post', count: 2, chosen: true }];
-    const p = preview([post('Autumn'), post('Winter', { existing: true })], { postTypes, missing, downloads: { offered: 1, hosts: ['riverside.example'], from: 'posts', downloaded: 0, failed: 0 } });
+    const p = preview([post('Autumn'), post('Winter', { existing: true })], { postTypes, missing, missingCount: 1, downloads: { offered: 1, hosts: ['riverside.example'], from: 'posts', downloaded: 0, failed: 0 } });
     p.update!.missing = [...missing, { post: 'Winter', ref: 'https://cdn.example/b.jpg', problem: 'it is not in the chosen folder' }];
+    p.update!.missingCount = 2;
     p.update!.downloads = { offered: 2, hosts: ['riverside.example', 'cdn.example'], from: 'both', downloaded: 0, failed: 0 };
     await open(p);
     const offer = page.getByTestId('post-import-download');
@@ -222,6 +224,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
       downloads: { offered: 0, hosts: [], from: 'posts', downloaded: 1, failed: 0 }
     });
     after.update!.missing = [{ post: 'Winter', ref: 'https://cdn.example/b.jpg', problem: 'it could not be downloaded: cdn.example answered 404' }];
+    after.update!.missingCount = 1;
     after.update!.downloads = { offered: 0, hosts: [], from: 'posts', downloaded: 1, failed: 1 };
     await page.evaluate((r) => void ((globalThis as unknown as { __refresh: unknown }).__refresh = { ok: true, preview: r }), after);
     // While it downloads, importing waits, and the status says where it is asking.
@@ -249,7 +252,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
   });
 
   it('issue 2131: says what came of a download in which every picture arrived, and asks nothing on Skip', async () => {
-    const p = preview([post('Autumn')], { missing: [{ post: 'Autumn', ref: 'https://riverside.example/a.jpg', problem: 'it is not in the chosen folder' }], downloads: { offered: 1, hosts: ['riverside.example'], from: 'pages', downloaded: 0, failed: 0 }, update: undefined });
+    const p = preview([post('Autumn')], { missing: [{ post: 'Autumn', ref: 'https://riverside.example/a.jpg', problem: 'it is not in the chosen folder' }], missingCount: 1, downloads: { offered: 1, hosts: ['riverside.example'], from: 'pages', downloaded: 0, failed: 0 }, update: undefined });
     await open(p, 'post-import-download');
     // The picture is listed under the page that shows it (#2783).
     expect(await page.getByTestId('post-import-download').textContent()).toContain('Autumn · a.jpg: it is not in the chosen folder.');
