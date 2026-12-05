@@ -33,6 +33,9 @@ const filesIn = (dir: string): string[] =>
 // starting until the test lets it go.
 const env = vi.hoisted(() => ({
   ready: true,
+  /** The project whose tools were last looked at, and whether its node_modules was there each time they were unmarked. */
+  dir: '',
+  unmarked: [] as boolean[],
   installs: 0,
   install: null as { resolve: () => void; reject: (e: Error) => void } | null,
   builds: 0,
@@ -42,9 +45,10 @@ const env = vi.hoisted(() => ({
   release: () => {}
 }));
 vi.mock('../../src/main/runtime/manager', () => ({
-  dependenciesReady: async () => env.ready,
+  dependenciesReady: async (dir: string) => ((env.dir = dir), env.ready),
   keepToolsLocal: async () => {},
-  unmarkTools: async () => {},
+  // Whether the tools are set up is `env.ready` here, whatever their marker says.
+  unmarkTools: async (dir: string) => void env.unmarked.push(existsSync(join(dir, 'node_modules'))),
   prepareDependencies: () => {
     env.installs++;
     return new Promise<void>((resolve, reject) => {
@@ -135,7 +139,7 @@ afterEach(async () => {
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
   picker.asked = 0;
   picker.trusted = true;
-  Object.assign(env, { ready: true, installs: 0, install: null, builds: 0, takes: 0, take: null, starting: null, release: () => {} });
+  Object.assign(env, { ready: true, dir: '', unmarked: [], installs: 0, install: null, builds: 0, takes: 0, take: null, starting: null, release: () => {} });
 });
 
 const until = async (what: () => boolean) => {
@@ -236,10 +240,14 @@ describe('exporting the website while its tools are set up', () => {
   it('exports once a reinstall has set the tools up, while the preview it restarts is still starting', async () => {
     const c = await opened(true);
     await until(() => c.snapshot()?.runtime.state === 'ready');
+    mkdirSync(join(env.dir, 'node_modules', 'svelte'), { recursive: true });
     env.starting = new Promise<void>((r) => (env.release = r));
     env.ready = false;
     const repairing = c.repairDependencies();
     await until(() => env.installs === 1);
+    // Unmarked while the tools were still there, so a removal stopped part way is never kept; then removed, all of them.
+    expect(env.unmarked).toEqual([true]);
+    expect(existsSync(join(env.dir, 'node_modules'))).toBe(false);
     expect((await c.buildStaticTo(join(temp('out'), 'site'))).message).toMatch(STILL_SETTING_UP);
     env.install!.resolve();
     await until(() => c.snapshot()?.runtime.state === 'starting');

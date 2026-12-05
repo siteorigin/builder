@@ -4221,15 +4221,21 @@ export class Controller {
       const owned = async () => this.session === s && (await s.stillOwner());
       if (!(await owned())) return;
       this.status({ state: 'preparing', message: 'Reinstalling website tools…' });
-      // While the files go, a website build copies none of the tools. The records that they are set up go first (the
-      // marker and npm's own), so tools left part removed are never taken for set up; the install that follows is
+      // While the files go, a website build copies none of the tools. They are unmarked first (the marker, npm's own record
+      // and the app's note of it), so tools left part removed are never taken for set up, nor kept by the setup that
+      // follows, which installs them all from nothing; it is
       // tracked as every install is (startRuntimeChecked).
       const done = this.changingTools();
+      const stillOwned = async () => {
+        if (!(await owned())) throw new Error('Canceled');
+      };
       try {
-        await unmarkTools(s.dir);
-        if (!(await owned())) return;
+        await unmarkTools(s.dir, stillOwned);
+        await stillOwned();
         await fs.rm(join(s.dir, 'node_modules'), { recursive: true, force: true });
       } catch (e) {
+        // Taken over or closed meanwhile: the tools are someone else's now.
+        if ((e as Error).message === 'Canceled') return;
         this.status({ state: 'error', message: friendlyError((e as Error).message), detail: (e as Error).message });
         return;
       } finally {

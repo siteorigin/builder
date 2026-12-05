@@ -78,6 +78,8 @@ const npm = vi.hoisted(() => ({
   warmMode: 'normal' as 'normal' | 'stuck' | 'termFails' | 'unkillable' | 'spawnFails',
   trace: [] as string[],
   results: [] as Array<{ code: number; stderr?: string }>,
+  /** How the next of npm's checks of a lock that write nothing (`--dry-run=true`) end: each passes by default. */
+  dryRuns: [] as Array<{ code: number; stderr?: string }>,
   skip: [] as string[],
   install: null as null | ((dir: string) => void),
   atSpawn: null as null | ((args: string[]) => void),
@@ -102,7 +104,7 @@ vi.mock('node:child_process', async (importOriginal) => {
       npm.envs.push(opts.env);
       npm.trace.push(`npm ${args.find((a) => a === '--offline' || a === '--prefer-offline')}`);
       npm.atSpawn?.(args);
-      const result = npm.results.shift() ?? { code: 0 };
+      const result = (args.includes('--dry-run=true') ? npm.dryRuns : npm.results).shift() ?? { code: 0 };
       const held = npm.hold;
       npm.hold = null;
       let ended = false;
@@ -119,7 +121,8 @@ vi.mock('node:child_process', async (importOriginal) => {
         setTimeout(() => {
           if (ended) return;
           ended = true;
-          if (result.code === 0) npm.install?.(opts.cwd);
+          // A dry run only works out what it would do.
+          if (result.code === 0 && !args.includes('--dry-run=true')) npm.install?.(opts.cwd);
           // The process ends before the last of its output has been read, as a real one can.
           child.emit('exit', result.code);
           if (result.stderr) child.stderr.emit('data', result.stderr);
@@ -191,6 +194,7 @@ afterEach(() => {
   npm.warmers.splice(0);
   npm.trace.splice(0);
   npm.results.splice(0);
+  npm.dryRuns.splice(0);
   npm.skip.splice(0);
   npm.atSpawn = null;
   npm.hold = null;
@@ -220,7 +224,7 @@ describe('a development build, with no tools shipped', () => {
     expect(npm.trace[1]).toBe('npm --prefer-offline');
     // The platform and packages npm installs are the ones the check counted, whatever the author's npm settings say.
     expect(npm.runs[0]).toEqual(
-      expect.arrayContaining(['ci', `--cache=${userCache()}`, `--os=${process.platform}`, `--cpu=${process.arch}`, '--include=dev', '--include=optional', '--include=peer', '--install-strategy=hoisted', '--color=false', '--heading=npm', '--package-lock-only=false'])
+      expect.arrayContaining(['ci', `--cache=${userCache()}`, `--os=${process.platform}`, `--cpu=${process.arch}`, '--include=dev', '--include=optional', '--include=peer', '--install-strategy=hoisted', '--color=false', '--heading=npm', '--dry-run=false', '--package-lock-only=false'])
     );
     // The C library too, on Linux, where the author's npm settings could name another.
     if (process.platform !== 'linux') expect(npm.runs[0].some((a) => a.startsWith('--libc'))).toBe(false);
@@ -367,6 +371,194 @@ describe('a development build, with no tools shipped', () => {
     expect(await dependenciesReady(project)).toBe(false);
   });
 
+  describe('tools found installed (#3435)', () => {
+    /** npm's record that an install finished in the project, which npm writes as it ends. */
+    const record = () => join(project, 'node_modules', '.package-lock.json');
+    const commands = () => npm.runs.map((args) => args.filter((a) => a === 'ci' || a === 'install' || a.startsWith('--dry-run')));
+    const inPlace = [
+      ['ci', '--dry-run=true'],
+      ['install', '--dry-run=false']
+    ];
+    let cached: string[] = [];
+    /** A patch npm applies to svelte, as its record of the install would say, when set. */
+    let patch: object | null = null;
+    beforeEach(async () => {
+      patch = null;
+      const install0 = npm.install!;
+      npm.install = (dir) => {
+        install0(dir);
+        if (!patch) return;
+        const written = JSON.parse(readFileSync(join(dir, 'node_modules', '.package-lock.json'), 'utf8'));
+        written.packages['node_modules/svelte'] = { ...written.packages['node_modules/svelte'], patched: patch };
+        writeFileSync(join(dir, 'node_modules', '.package-lock.json'), JSON.stringify(written, null, 2));
+      };
+      cached = fill(userCache());
+      // Set up from nothing, the record and the app's note of it in place.
+      await install();
+      expect(existsSync(record())).toBe(true);
+      npm.runs.splice(0);
+      npm.trace.splice(0);
+    });
+
+    it('are repaired in place when found without their marker: npm ci checks the lock, writing nothing, then npm install, never saving, changes what differs', async () => {
+      // A cloud drive renamed the folder the marker was in (#3433).
+      rmSync(marker());
+      npm.atSpawn = () => npm.trace.push(`record ${existsSync(record()) ? 'kept' : 'gone'}`, `svelte ${existsSync(join(project, 'node_modules', 'svelte')) ? 'kept' : 'gone'}`);
+      await install();
+      expect(commands()).toEqual(inPlace);
+      // Installed as the lock says, it is left to npm, which keeps it.
+      expect(npm.trace.filter((l) => l.startsWith('svelte'))).toEqual(['svelte kept', 'svelte kept']);
+      const [check, repair] = npm.runs;
+      expect(check).toEqual(expect.arrayContaining(['--offline', `--cache=${userCache()}`]));
+      expect(repair).toEqual(expect.arrayContaining(['--save=false', '--package-lock=true', '--package-lock-only=false', '--offline', '--install-strategy=hoisted', `--os=${process.platform}`, `--cache=${userCache()}`]));
+      // Offline, as an install from nothing would be: the cache holds everything, so nothing is downloaded.
+      expect(npm.trace.at(-1)).toMatch(/Nothing was downloaded/);
+      // npm compares the packages themselves with the lock, not its record of them, which it writes again once done.
+      expect(npm.trace.filter((l) => l.startsWith('record'))).toEqual(['record gone', 'record gone']);
+      expect(existsSync(marker())).toBe(true);
+    });
+
+    it('are installed from nothing when npm patched a package the lock no longer patches, which npm’s comparison would keep', async () => {
+      patch = { path: 'patches/svelte.patch', integrity: 'sha512-patched' };
+      rmSync(marker());
+      await install();
+      patch = null;
+      rmSync(marker());
+      npm.runs.splice(0);
+      await install();
+      expect(commands()).toEqual([['ci', '--dry-run=false']]);
+    });
+
+    it('are repaired in place when set up for this lock but missing the tools the preview looks for', async () => {
+      rmSync(join(project, 'node_modules', '@sveltejs', 'kit'), { recursive: true });
+      expect(await dependenciesReady(project)).toBe(false);
+      await install();
+      expect(commands()).toEqual(inPlace);
+      expect(await dependenciesReady(project)).toBe(true);
+    });
+
+    it('say a download may be needed, and download, when the cache lacks a package, which may be installed already', async () => {
+      rmSync(marker());
+      rmSync(cached[0]);
+      await install();
+      expect(commands()).toEqual(inPlace);
+      expect(modes()).toEqual([['--offline'], ['--prefer-offline']]);
+      // Said before the download, never that what is missing is being downloaded.
+      expect(npm.trace).toContain('Setting up the website tools. Some may need to be downloaded…');
+      expect(npm.trace.indexOf('Setting up the website tools. Some may need to be downloaded…')).toBeLessThan(npm.trace.indexOf('npm --prefer-offline'));
+      expect(npm.trace.join('\n')).not.toMatch(/Downloading the website tools/);
+    });
+
+    it('are installed from nothing when npm has no record of an install finishing there', async () => {
+      rmSync(marker());
+      rmSync(record());
+      await install();
+      expect(commands()).toEqual([['ci', '--dry-run=false']]);
+    });
+
+    it('are installed from nothing when the app has no note of npm’s record, without looking for cloud-only files first', async () => {
+      rmSync(marker());
+      rmSync(join(project, 'node_modules', '.siteorigin-tools.json'));
+      let looked = 0;
+      setCloudFiles({ cloudOnly: async () => (looked++, false), keepLocal: async () => false, cloudOnlyFiles: async () => [], download: async () => true });
+      try {
+        await install();
+      } finally {
+        setCloudFiles(null);
+      }
+      // Looking can take seconds on a slow drive, for an install from nothing either way.
+      expect(looked).toBe(0);
+      expect(commands()).toEqual([['ci', '--dry-run=false']]);
+    });
+
+    it('are installed from nothing when npm’s record changed since the app noted it (npm run in the project)', async () => {
+      rmSync(marker());
+      writeFileSync(record(), `${readFileSync(record(), 'utf8')}\n`);
+      await install();
+      expect(commands()).toEqual([['ci', '--dry-run=false']]);
+    });
+
+    it('are installed from nothing in a project of workspaces, whose own node_modules npm ci clears too', async () => {
+      rmSync(marker());
+      const pkg = JSON.parse(readFileSync(join(project, 'package.json'), 'utf8'));
+      writeFileSync(join(project, 'package.json'), JSON.stringify({ ...pkg, workspaces: ['packages/*'] }));
+      await install();
+      expect(commands()).toEqual([['ci', '--dry-run=false']]);
+    });
+
+    it('are left to npm ci, as before, when npm ci would not install the lock as it is', async () => {
+      rmSync(marker());
+      const refused = { code: 1, stderr: 'npm error code EUSAGE\nnpm error `npm ci` can only install packages when your package.json and package-lock.json are in sync.\n' };
+      npm.dryRuns.push(refused);
+      npm.results.push(refused);
+      const error = await install().catch((e) => e);
+      expect(error.code).toBe('EUSAGE');
+      expect(commands()).toEqual([
+        ['ci', '--dry-run=true'],
+        ['ci', '--dry-run=false']
+      ]);
+      expect(existsSync(marker())).toBe(false);
+    });
+
+    it('are left to npm ci when npm’s check of the lock could not finish for another reason', async () => {
+      rmSync(marker());
+      npm.dryRuns.push({ code: 1, stderr: 'npm error code ENOENT\n' });
+      await install();
+      expect(commands()).toEqual([
+        ['ci', '--dry-run=true'],
+        ['ci', '--dry-run=false']
+      ]);
+      expect(existsSync(marker())).toBe(true);
+    });
+
+    it('are installed from nothing when a cloud drive left files of theirs in the cloud only', async () => {
+      rmSync(marker());
+      const asked: string[] = [];
+      setCloudFiles({ cloudOnly: async (dir) => (asked.push(dir), true), keepLocal: async () => false, cloudOnlyFiles: async () => [], download: async () => true });
+      try {
+        await install();
+      } finally {
+        setCloudFiles(null);
+      }
+      expect(asked[0]).toBe(join(project, 'node_modules'));
+      expect(commands()).toEqual([['ci', '--dry-run=false']]);
+    });
+
+    it('stop while npm checks the lock when cancelled, running nothing more', async () => {
+      rmSync(marker());
+      const abort = new AbortController();
+      let checking!: () => void;
+      npm.hold = new Promise<void>((resolve) => (checking = resolve));
+      const done = install(abort.signal);
+      await vi.waitFor(() => expect(npm.runs).toHaveLength(1));
+      abort.abort();
+      checking();
+      await expect(done).rejects.toThrow('Canceled');
+      expect(commands()).toEqual([['ci', '--dry-run=true']]);
+      expect(existsSync(marker())).toBe(false);
+    });
+
+    it('install nothing once the project stops being this app’s after npm checked the lock', async () => {
+      rmSync(marker());
+      let asked = 0;
+      // Asked before each of the marker, the note and npm's record is removed, then again before npm installs.
+      const done = prepareDependencies(project, () => undefined, undefined, async () => ++asked <= 3);
+      await expect(done).rejects.toThrow('Canceled');
+      expect(asked).toBe(4);
+      expect(commands()).toEqual([['ci', '--dry-run=true']]);
+    });
+
+    it('remove nothing more of what marks the tools once the project stops being this app’s', async () => {
+      const note = join(project, 'node_modules', '.siteorigin-tools.json');
+      let asked = 0;
+      // Taken over once the marker has gone: the note and npm's record are the new owner's to change.
+      const done = prepareDependencies(project, () => undefined, undefined, async () => ++asked === 1);
+      await expect(done).rejects.toThrow('Canceled');
+      expect([existsSync(marker()), existsSync(note), existsSync(record())]).toEqual([false, true, true]);
+      expect(npm.runs).toEqual([]);
+    });
+  });
+
   it('keeps a download that failed for another reason a plain failure', async () => {
     npm.results.push({ code: 1, stderr: 'npm error code ENOSPC\nnpm error nospc no space left on device\n' });
     const error = await install().catch((e) => e);
@@ -380,6 +572,7 @@ describe('a development build, with no tools shipped', () => {
     await install();
     expect(modes()).toEqual([['--prefer-offline']]);
     expect(npm.runs[0]).toContain('install');
+    expect(npm.runs[0]).toContain('--package-lock-only=false');
     expect(npm.trace[0]).toMatch(/may need to be downloaded/);
   });
 
@@ -496,7 +689,7 @@ describe('tools whose record in .siteorigin/cache was lost (#3434)', () => {
     symlinkSync(join(elsewhere, 'node_modules'), join(project, 'node_modules'), 'junction');
     rmSync(cache(), { recursive: true, force: true });
     expect(await dependenciesReady(project)).toBe(false);
-    await unmarkTools(project);
+    await unmarkTools(project, async () => {});
     expect(existsSync(join(elsewhere, 'node_modules', '.package-lock.json'))).toBe(true);
   });
 
@@ -505,7 +698,9 @@ describe('tools whose record in .siteorigin/cache was lost (#3434)', () => {
     // Neither record is left by the time npm runs, which empties node_modules first, then installs some of the packages
     // (SvelteKit among them) before it fails.
     const atSpawn: Array<{ marker: boolean; record: boolean }> = [];
-    npm.atSpawn = () => {
+    npm.atSpawn = (args) => {
+      // npm's check of the lock, before tools found installed are repaired in place, writes nothing.
+      if (args.includes('--dry-run=true')) return;
       atSpawn.push({ marker: existsSync(marker()), record: existsSync(join(project, 'node_modules', '.package-lock.json')) });
       for (const entry of readdirSync(join(project, 'node_modules'))) rmSync(join(project, 'node_modules', entry), { recursive: true, force: true });
       installer([...needed.slice(0, 5), needed.find((p) => p.location === 'node_modules/@sveltejs/kit')!], false)(project);
@@ -662,8 +857,10 @@ describe('a packaged build, with a cache shipped for this platform', () => {
     const atRun: boolean[] = [];
     npm.atSpawn = () => atRun.push(existsSync(lost));
     await install();
-    expect(atRun).toEqual([true]);
-    expect(modes()).toEqual([['--offline'], ['--offline']]);
+    // Back before npm's check of the lock, and before the install in place that follows it.
+    expect(atRun).toEqual([true, true]);
+    // Set up, then checked and repaired in place: all of it offline.
+    expect(modes()).toEqual([['--offline'], ['--offline'], ['--offline']]);
   });
 });
 

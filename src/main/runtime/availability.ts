@@ -79,7 +79,7 @@ export async function lockedPackages(npmDir: string, dir: string, platform: Plat
 }
 
 /** A package's entry in a lock (`packages` of package-lock.json, or of npm's own record of what it installed). */
-interface LockEntry {
+export interface LockEntry {
   version?: unknown;
   integrity?: unknown;
   resolved?: unknown;
@@ -116,7 +116,7 @@ const sameDependencies = (a: unknown, b: unknown): boolean => {
  * The same package as the lock's: its version, digest and patches, and, for one with no digest (a git commit), where it
  * came from. A digest settles the contents whatever address the lock fetches them from (another registry mirror).
  */
-const samePackage = (installed: LockEntry, locked: LockEntry): boolean =>
+export const samePackage = (installed: LockEntry, locked: LockEntry): boolean =>
   installed.version === locked.version &&
   (installed.integrity ?? null) === (locked.integrity ?? null) &&
   sameDependencies(installed.patched, locked.patched) &&
