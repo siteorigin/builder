@@ -37,6 +37,8 @@ export const DEVICE_CHANNELS: ReadonlySet<string> = new Set([
   'create:progress',
   // The themes installed on this computer.
   'packs:changed',
+  // This window's previews lost the reduced motion the author asked for (#3491).
+  'preview:reduced-motion-lost',
   'projects:unpacking',
   'projects:downloading',
   'remote:state',

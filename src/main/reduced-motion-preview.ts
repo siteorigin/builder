@@ -25,8 +25,8 @@ export interface MotionDebugger {
 
 const REDUCE = { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] };
 /**
- * How long a frame is held for its answers before it goes on regardless, and a start waits for its own: a frame whose
- * page has hung never holds the others, the next start or itself.
+ * How long a frame is held for its answers before it goes on regardless, and a start waits for its session to follow
+ * the frames: a page that has hung never holds itself, the other frames or the next start.
  */
 export const ANSWER_MS = 2000;
 
@@ -59,23 +59,28 @@ const isAttached = (p: unknown): p is Attached => {
 export interface ReducedMotionPreview {
   /**
    * Show the window's frames as for a visitor who asks for reduced motion, or as this computer's setting says again.
-   * Answers whether they show reduced motion now: false after an on that could not start.
+   * Answers whether the window's session follows its frames now (each is told as it is followed): false after an on
+   * that could not start.
    */
   set(on: boolean): Promise<boolean>;
   /**
    * Tell every frame again, while it is on: DevTools, closing, drops every page's media override, ours included, and
-   * its own Rendering tab owns them while it is open.
+   * its own Rendering tab owns them while it is open. A session that cannot start again is lost (`onLost`).
    */
   refresh(): Promise<boolean>;
   isOn(): boolean;
 }
 
-export function reducedMotionPreview(dbg: MotionDebugger): ReducedMotionPreview {
+/**
+ * `onLost`: called when a session the author still wants ends without being asked to (its window's debugger went from
+ * under it, or a refresh could not start again), so whoever shows it as on can say it is not.
+ */
+export function reducedMotionPreview(dbg: MotionDebugger, { onLost }: { onLost?: () => void } = {}): ReducedMotionPreview {
   // What the author asked for last, which every start in the queue checks before it begins.
   let wanted = false;
   // The session this started, while it lasts: a session someone else attached (none does today) is never taken over
   // or ended. Each one is its own object, so work begun for an earlier one never acts on a later one.
-  let attachment: { frames: Set<Promise<void>> } | null = null;
+  let attachment: object | null = null;
   // Each start waits for the one before. An off never waits: it ends the session at once, so nothing (a project
   // closing, the next one's first frame) is ever held behind a slow start.
   let queue: Promise<void> = Promise.resolve();
@@ -90,14 +95,19 @@ export function reducedMotionPreview(dbg: MotionDebugger): ReducedMotionPreview 
     // on. Every frame the session follows is told: while it lasts, the author wants it on (an off ends it at once).
     const told = targetInfo.type === 'iframe' ? within(Promise.all([quiet(dbg.sendCommand('Emulation.setEmulatedMedia', REDUCE, sessionId)), quiet(dbg.sendCommand('Target.setAutoAttach', FOLLOW, sessionId))]), ANSWER_MS) : Promise.resolve();
     // Always let it go on, told or not, answered or not: a frame left waiting would never load. A session that has
-    // ended let it go itself.
-    const done = told.then(() => (waitingForDebugger && attachment === mine ? quiet(dbg.sendCommand('Runtime.runIfWaitingForDebugger', {}, sessionId)) : undefined));
-    mine.frames.add(done);
-    void done.then(() => mine.frames.delete(done));
+    // ended let it go itself. Nothing waits on this: each frame is its own.
+    void told.then(() => (waitingForDebugger && attachment === mine ? quiet(dbg.sendCommand('Runtime.runIfWaitingForDebugger', {}, sessionId)) : undefined));
   };
-  // The session went from under us (the window closed): nothing to undo, and a later on starts afresh.
+  const lost = () => {
+    if (!wanted) return;
+    wanted = false;
+    onLost?.();
+  };
+  // The session went from under us (the window's page went): nothing to undo, and a later on starts afresh.
   const onDetach = () => {
-    if (attachment) release(false);
+    if (!attachment) return;
+    release(false);
+    lost();
   };
 
   const release = (detach: boolean) => {
@@ -121,17 +131,12 @@ export function reducedMotionPreview(dbg: MotionDebugger): ReducedMotionPreview 
       } catch {
         return;
       }
-      const mine = { frames: new Set<Promise<void>>() };
+      const mine = {};
       attachment = mine;
       dbg.on('message', onMessage);
       dbg.on('detach', onDetach);
-      // The frames already there arrive at once (not waiting), and every frame made from now on, waiting. Done once
-      // every frame already there has been told, and those inside them, each within its own time.
-      if (!(await within(dbg.sendCommand('Target.setAutoAttach', FOLLOW), ANSWER_MS))) {
-        if (attachment === mine) release(true);
-        return;
-      }
-      while (attachment === mine && mine.frames.size) await Promise.all([...mine.frames]);
+      // The frames already there arrive at once (not waiting), and every frame made from now on, waiting.
+      if (!(await within(dbg.sendCommand('Target.setAutoAttach', FOLLOW), ANSWER_MS)) && attachment === mine) release(true);
     }
   };
 
@@ -155,10 +160,12 @@ export function reducedMotionPreview(dbg: MotionDebugger): ReducedMotionPreview 
 
   return {
     set,
-    refresh() {
-      if (!wanted) return Promise.resolve(false);
+    async refresh() {
+      if (!wanted) return false;
       if (attachment) release(true);
-      return set(true);
+      const shown = await set(true);
+      if (!shown) lost();
+      return shown;
     },
     isOn: () => attachment !== null
   };

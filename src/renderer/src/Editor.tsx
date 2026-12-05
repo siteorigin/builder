@@ -538,14 +538,21 @@ export function Editor() {
   const reducedMotion = useStore((s) => s.previewReducedMotion);
   useEffect(() => {
     if (!reducedMotion) return;
-    // Never shown as on when it could not be.
+    // Never shown as on when it could not be, or no longer is. Only this on's own answer counts: an earlier one's,
+    // arriving late, never turns off a later one.
+    let current = true;
     const refused = () => {
-      if (!getState().previewReducedMotion) return;
+      if (!current || !getState().previewReducedMotion) return;
       setState({ previewReducedMotion: false });
       toast('Reduced motion couldn’t be shown in the preview.', 'error');
     };
     void api.setPreviewReducedMotion(true).then((shown) => shown || refused(), refused);
-    return () => void api.setPreviewReducedMotion(false).catch(() => undefined);
+    const offLost = api.on('preview:reduced-motion-lost', refused);
+    return () => {
+      current = false;
+      offLost();
+      void api.setPreviewReducedMotion(false).catch(() => undefined);
+    };
   }, [reducedMotion]);
   const leftTab = useStore((s) => s.leftTab);
   const heldWorkspace = useStore((s) => s.workspace);

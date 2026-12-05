@@ -142,7 +142,8 @@ const motionPreviews = new WeakMap<WebContents, ReducedMotionPreview>();
 function motionPreviewOf(contents: WebContents): ReducedMotionPreview {
   let preview = motionPreviews.get(contents);
   if (!preview) {
-    preview = reducedMotionPreview(contents.debugger);
+    // Lost while still wanted, the toolbar is told, so it never shows reduced motion the preview no longer has.
+    preview = reducedMotionPreview(contents.debugger, { onLost: () => void (!contents.isDestroyed() && contents.send('preview:reduced-motion-lost')) });
     motionPreviews.set(contents, preview);
   }
   return preview;
@@ -863,15 +864,11 @@ function registerIpc() {
   handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, dev: !app.isPackaged }), { anytime: true });
   handle('app:heldCopy', () => appClipboard.get(), { anytime: true });
   // The canvas as a visitor who asks for reduced motion sees it (#3491): this window's own view, never the project's.
-  handle(
-    'preview:setReducedMotion',
-    (on: unknown) => {
-      if (typeof on !== 'boolean') throw new Error('Reduced motion is on or off');
-      if (!win) return false;
-      return motionPreviewOf(win.webContents).set(on);
-    },
-    { anytime: true }
-  );
+  handle('preview:setReducedMotion', (on: unknown) => {
+    if (typeof on !== 'boolean') throw new Error('Reduced motion is on or off');
+    if (!win) return false;
+    return motionPreviewOf(win.webContents).set(on);
+  });
   handle('app:catalogue', () => installedCatalogue());
   // For the failure screens (FailureScreen.tsx): the build to quote in a report, the themes folder, and Quit.
   handle('app:buildDetails', () => buildDetails(), { anytime: true });

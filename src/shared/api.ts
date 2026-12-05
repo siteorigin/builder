@@ -3223,6 +3223,8 @@ export interface BuilderApi {
   on(channel: 'notes:changed', cb: (notes: LiveNotes) => void): () => void;
   /** The personal component library changed outside the editor's own controls: an AI request saved to it (#1970). */
   on(channel: 'library:changed', cb: () => void): () => void;
+  /** The window's previews no longer show reduced motion though it was on (#3491): a session that could not go on. */
+  on(channel: 'preview:reduced-motion-lost', cb: () => void): () => void;
   inspectResult(requestId: string, report: unknown): void;
   componentPreviewResult(requestId: string, results: ComponentPreviewResult[]): void;
   previewControlResult(requestId: string, result: PreviewControlResult): void;

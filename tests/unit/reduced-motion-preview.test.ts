@@ -149,24 +149,6 @@ describe('reduced-motion preview', () => {
     expect(dbg.sent.filter((s) => s.sessionId === 'late' && s.method === 'Runtime.runIfWaitingForDebugger')).toHaveLength(0);
   });
 
-  it('answers once every frame already there has been told', async () => {
-    const dbg = fakeDebugger();
-    const held = deferred();
-    dbg.gates.push({ method: 'Emulation.setEmulatedMedia', sessionId: 'canvas', wait: held.wait });
-    // The canvas, already there, arrives as the window's session starts following frames.
-    dbg.onSend((s) => {
-      if (s.method === 'Target.setAutoAttach' && !s.sessionId) dbg.emit('Target.attachedToTarget', frame('canvas', false));
-    });
-    const preview = reducedMotionPreview(dbg);
-    let answered = false;
-    const on = preview.set(true).then(() => (answered = true));
-    await settle();
-    expect(answered).toBe(false);
-    held.resolve();
-    await on;
-    expect(answered).toBe(true);
-  });
-
   it('ends at once when turned off behind a slow start, and starts afresh for the on after it', async () => {
     const dbg = fakeDebugger();
     const held = deferred();
@@ -254,51 +236,29 @@ describe('reduced-motion preview', () => {
     expect(dbg.sent.filter((s) => s.sessionId === 'old' && s.method === 'Runtime.runIfWaitingForDebugger')).toHaveLength(0);
   });
 
-  it('waits for the frames inside the frames already there before it answers', async () => {
-    const dbg = fakeDebugger();
-    const outer = deferred();
-    const inner = deferred();
-    // The canvas holds a frame of another site, found as the canvas is followed into its own frames: announced just
-    // before that answer, after the start has already seen the canvas.
-    dbg.gates.push({ method: 'Target.setAutoAttach', sessionId: 'canvas', wait: outer.wait.then(() => dbg.emit('Target.attachedToTarget', frame('embed', false))) });
-    dbg.gates.push({ method: 'Emulation.setEmulatedMedia', sessionId: 'embed', wait: inner.wait });
-    dbg.onSend((s) => {
-      if (s.method === 'Target.setAutoAttach' && !s.sessionId) dbg.emit('Target.attachedToTarget', frame('canvas', false));
-    });
-    const preview = reducedMotionPreview(dbg);
-    let answered = false;
-    const on = preview.set(true).then(() => (answered = true));
-    // The start is waiting on the canvas when the canvas's own frame turns up.
-    await settle();
-    outer.resolve();
-    await settle();
-    await settle();
-    expect(answered).toBe(false);
-    inner.resolve();
-    await on;
-    expect(answered).toBe(true);
-  });
-
   describe('with a page that never answers', () => {
     afterEach(() => void vi.useRealTimers());
 
-    it('lets its frame go on regardless, and still answers', async () => {
+    it('lets its frame go on regardless, and holds nothing else meanwhile', async () => {
       vi.useFakeTimers();
       const dbg = fakeDebugger();
       const never = new Promise<void>(() => undefined);
       dbg.gates.push({ method: 'Emulation.setEmulatedMedia', sessionId: 'hung', wait: never });
+      // Its resume never answers either.
+      dbg.gates.push({ method: 'Runtime.runIfWaitingForDebugger', sessionId: 'hung', wait: never });
       dbg.onSend((s) => {
         if (s.method === 'Target.setAutoAttach' && !s.sessionId) dbg.emit('Target.attachedToTarget', frame('hung', true));
       });
       const preview = reducedMotionPreview(dbg);
-      let answered: boolean | null = null;
-      void preview.set(true).then((v) => (answered = v));
+      // The start answers once its session follows the frames, without waiting on the hung one.
+      await expect(preview.set(true)).resolves.toBe(true);
       await vi.advanceTimersByTimeAsync(ANSWER_MS - 100);
       expect(dbg.sent.some((s) => s.sessionId === 'hung' && s.method === 'Runtime.runIfWaitingForDebugger')).toBe(false);
-      expect(answered).toBe(null);
       await vi.advanceTimersByTimeAsync(200);
       expect(dbg.sent.some((s) => s.sessionId === 'hung' && s.method === 'Runtime.runIfWaitingForDebugger')).toBe(true);
-      expect(answered).toBe(true);
+      // An off and an on after it still go through at once.
+      await preview.set(false);
+      await expect(preview.set(true)).resolves.toBe(true);
     });
 
     it('gives up a start whose session never answers, and the next on starts afresh', async () => {
@@ -317,16 +277,36 @@ describe('reduced-motion preview', () => {
     });
   });
 
-  it('starts afresh after the window’s session goes from under it', async () => {
+  it('starts afresh after the window’s session goes from under it, and says it was lost', async () => {
     const dbg = fakeDebugger();
-    const preview = reducedMotionPreview(dbg);
+    let lost = 0;
+    const preview = reducedMotionPreview(dbg, { onLost: () => void lost++ });
     await preview.set(true);
     dbg.lose();
     expect(preview.isOn()).toBe(false);
     expect(dbg.listenerCount()).toBe(0);
+    expect(lost).toBe(1);
     await preview.set(true);
     expect(dbg.isAttached()).toBe(true);
     expect(preview.isOn()).toBe(true);
+    // Its own off ends the session without a loss.
+    await preview.set(false);
+    expect(lost).toBe(1);
+  });
+
+  it('says it was lost when a refresh cannot start again, and never while off', async () => {
+    const dbg = fakeDebugger();
+    let lost = 0;
+    const preview = reducedMotionPreview(dbg, { onLost: () => void lost++ });
+    await preview.set(true);
+    dbg.gates.push({ method: 'Target.setAutoAttach', wait: Promise.resolve(), fail: true });
+    await expect(preview.refresh()).resolves.toBe(false);
+    expect(preview.isOn()).toBe(false);
+    expect(lost).toBe(1);
+    // Off: nothing to refresh, and nothing lost.
+    await preview.set(false);
+    await expect(preview.refresh()).resolves.toBe(false);
+    expect(lost).toBe(1);
   });
 
   it('leaves a session it did not start alone, and reports itself off', async () => {
