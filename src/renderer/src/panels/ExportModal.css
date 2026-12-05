@@ -605,7 +605,7 @@
   .publish-lock-in { margin: 0; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-2); text-wrap: pretty; }
   /* Outside Developer mode the way it publishes is only said, under its name (#2798); in it, the pick is marked. */
   .publish-mode-shown { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 0; align-items: baseline; }
-  .publish-mode-pick { color: var(--accent-text, var(--text-1)); font-weight: 600; }
+  .publish-mode-tag { margin-left: 6px; padding: 1px 6px; border-radius: var(--r-sm); background: var(--active); font-size: 11px; font-weight: 600; color: var(--text); }
 
   /* Every destination's controls share one layout (HostPanelParts.tsx): its head, then the token form or its sites,
      then a status line. They sit flat in the Where to publish card. */
