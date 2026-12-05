@@ -1,7 +1,8 @@
 /**
  * Crop and rotate in Assets (#1932): the dialog shows the picture an image was added as, turned as its edit says, with
  * the crop drawn over it. Turning, a shape, a drag of the box or a handle (Escape puts a drag back), and the arrow keys
- * change only the dialog's own draft; Apply sends the edit as the engine takes it, and Restore original sends none.
+ * change only the dialog's own draft, which the fields under the picture show to the pixel and the status line names;
+ * Apply sends the edit as the engine takes it, and Restore original sends none.
  * The real dialog runs in a real browser with the editor's styles, which size the picture and the handles.
  */
 import { existsSync, readFileSync } from 'node:fs';
@@ -125,6 +126,10 @@ describe.skipIf(!browserInstalled)('Crop and rotate (#1932)', { timeout: 30_000 
     const crop = (await page.locator('.crop-dialog-crop').boundingBox())!;
     return { stage, crop, scale: stage.width };
   };
+  /** What the fields under the picture say: the crop's size, then where it sits. */
+  const fields = () => page.$$eval('.crop-dialog-input', (els) => (els as HTMLInputElement[]).map((e) => Number(e.value)));
+  const size = async () => (await fields()).slice(0, 2).join(' × ');
+  const status = () => page.locator('.crop-dialog-status').textContent();
 
   it('names what Rotate left and Rotate right do with the app tooltip, not a native title (#2973)', async () => {
     await open(photo());
@@ -133,11 +138,11 @@ describe.skipIf(!browserInstalled)('Crop and rotate (#1932)', { timeout: 30_000 
     const left = page.getByRole('button', { name: 'Rotate left' });
     expect(await left.getAttribute('title')).toBeNull();
     await left.hover();
-    await expect.poll(() => page.locator('.tip').innerText()).toBe('A quarter turn anticlockwise');
+    await expect.poll(() => page.locator('.tip').innerText()).toBe('Rotate left\nA quarter turn anticlockwise');
     await page.getByRole('button', { name: 'Rotate right' }).focus();
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Tab');
-    await expect.poll(() => page.locator('.tip').innerText()).toBe('A quarter turn clockwise');
+    await expect.poll(() => page.locator('.tip').innerText()).toBe('Rotate right\nA quarter turn clockwise');
     // The reason is also the button's description for a screen reader, and the tooltip itself is hidden from one.
     expect(await page.getByRole('button', { name: 'Rotate right' }).getAttribute('aria-description')).toBe('A quarter turn clockwise');
   });
@@ -146,7 +151,8 @@ describe.skipIf(!browserInstalled)('Crop and rotate (#1932)', { timeout: 30_000 
     await open(photo());
     // The picture as it was added, from the preview.
     expect(loaded).toEqual(['/assets/team-1a2b3c4d.jpg']);
-    await expect.poll(() => page.locator('.crop-dialog-size').textContent()).toBe('400 × 300 px · the original as it was added');
+    await expect.poll(size).toBe('400 × 300');
+    expect(await status()).toBe('The whole picture, as it was added');
     // Nothing to apply yet, and no original to restore: the picture is as it was added.
     expect(await apply().isDisabled()).toBe(true);
     expect(await page.getByRole('button', { name: 'Restore original' }).count()).toBe(0);
@@ -155,7 +161,8 @@ describe.skipIf(!browserInstalled)('Crop and rotate (#1932)', { timeout: 30_000 
     const { stage, crop } = await boxes();
     expect(stage.height).toBeGreaterThan(stage.width);
     expect(crop).toEqual(stage);
-    await expect.poll(() => page.locator('.crop-dialog-size').textContent()).toBe('300 × 400 px from the 400 × 300 original');
+    await expect.poll(size).toBe('300 × 400');
+    expect(await status()).toBe('Rotated 90° right · from the 400 × 300 original');
     await apply().click();
     expect(await applied()).toEqual([{ rotate: 90 }]);
   });
@@ -163,15 +170,20 @@ describe.skipIf(!browserInstalled)('Crop and rotate (#1932)', { timeout: 30_000 
   it('holds a chosen shape, its direction following a turn', async () => {
     await open(photo());
     await page.getByRole('radio', { name: '16:9' }).click();
-    await expect.poll(() => page.locator('.crop-dialog-size').textContent()).toBe('400 × 225 px from the 400 × 300 original');
+    await expect.poll(size).toBe('400 × 225');
+    expect(await status()).toBe('16:9 · from the 400 × 300 original');
     // Only corners resize a held shape.
     expect(await page.locator('.crop-dialog-handle').count()).toBe(4);
     await page.getByRole('radio', { name: 'Tall' }).click();
-    await expect.poll(() => page.locator('.crop-dialog-size').textContent()).toBe('169 × 300 px from the 400 × 300 original');
+    await expect.poll(size).toBe('169 × 300');
+    // Held tall, the shape is written the way it is held, in the tray and the status alike.
+    expect(await status()).toBe('9:16 · from the 400 × 300 original');
+    expect(await page.getByRole('radio', { name: '9:16' }).getAttribute('aria-checked')).toBe('true');
     // Turned, a tall crop of the wide picture is a wide crop of the tall one.
     await page.getByRole('button', { name: 'Rotate left' }).click();
     expect(await page.getByRole('radio', { name: 'Wide' }).getAttribute('aria-checked')).toBe('true');
-    await expect.poll(() => page.locator('.crop-dialog-size').textContent()).toBe('300 × 169 px from the 400 × 300 original');
+    await expect.poll(size).toBe('300 × 169');
+    expect(await status()).toBe('16:9 · rotated 90° left · from the 400 × 300 original');
     // A square, as large as the turned picture holds, centred where the crop was.
     await page.getByRole('radio', { name: '1:1' }).click();
     await apply().click();
@@ -191,7 +203,7 @@ describe.skipIf(!browserInstalled)('Crop and rotate (#1932)', { timeout: 30_000 
     await page.mouse.move(cx - 100 * scale, cy - 75 * scale, { steps: 4 });
     await page.mouse.up();
     // To the pixel, as far as the pointer's own rounding allows.
-    const [w, h] = (await page.locator('.crop-dialog-size').textContent())!.match(/^(\d+) × (\d+) px/)!.slice(1).map(Number);
+    const [w, h] = await fields();
     expect(Math.abs(w - 300)).toBeLessThanOrEqual(1);
     expect(Math.abs(h - 225)).toBeLessThanOrEqual(1);
     // The box moves, and stops at the picture's edge.
@@ -219,13 +231,14 @@ describe.skipIf(!browserInstalled)('Crop and rotate (#1932)', { timeout: 30_000 
     await page.getByRole('button', { name: 'Left edge' }).focus();
     for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight');
     const { scale } = await boxes().then((b) => ({ scale: b.stage.width / 400 }));
-    const step = Math.max(1, Math.round(10 / scale));
-    await page.getByRole('group', { name: /^Crop,/ }).focus();
+    // Shift is ten of the picture's pixels, or ten of the dialog's on a picture drawn smaller; a plain arrow is one.
+    const step = Math.max(10, Math.round(10 / scale));
+    await page.getByRole('group', { name: 'Crop frame' }).focus();
     await page.keyboard.press('ArrowLeft');
     await apply().click();
-    // The left edge went in three steps; the box then moved back one pixel's step, as far as the picture let it.
+    // The left edge went in three steps; the box then moved back one of the picture's pixels.
     const [edit] = await applied();
-    expect(edit).toEqual({ rotate: 0, crop: { x: 3 * step - Math.max(1, Math.round(1 / scale)), y: 0, width: 400 - 3 * step, height: 300 } });
+    expect(edit).toEqual({ rotate: 0, crop: { x: 3 * step - 1, y: 0, width: 400 - 3 * step, height: 300 } });
   });
 
   it('starts from an image’s edit, made of its source, and restores the original', async () => {
@@ -233,13 +246,15 @@ describe.skipIf(!browserInstalled)('Crop and rotate (#1932)', { timeout: 30_000 
     await open(edited);
     // The source is shown, never the edited picture.
     expect(loaded).toEqual(['/assets/team-1a2b3c4d.jpg']);
-    await expect.poll(() => page.locator('.crop-dialog-size').textContent()).toBe('200 × 100 px from the 400 × 300 original');
+    await expect.poll(size).toBe('200 × 100');
+    expect(await status()).toBe('As it is now · 2:1 · rotated 90° right · from the 400 × 300 original');
     expect(await apply().isDisabled()).toBe(true);
     await page.getByRole('button', { name: 'Restore original' }).click();
     expect(await applied()).toEqual([null]);
-    // Reset is the dialog's own: back to the whole picture, unturned, which Apply would then restore.
-    await page.getByRole('button', { name: 'Reset' }).click();
-    await expect.poll(() => page.locator('.crop-dialog-size').textContent()).toBe('400 × 300 px · the original as it was added');
+    // Start over is the dialog's own: back to the whole picture, unturned, which Apply would then restore.
+    await page.getByRole('button', { name: 'Start over' }).click();
+    await expect.poll(size).toBe('400 × 300');
+    expect(await status()).toBe('The whole picture, as it was added');
     await apply().click();
     expect(await applied()).toEqual([null, null]);
   });
