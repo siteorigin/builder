@@ -19,7 +19,8 @@ import { applyOperations } from '@engine/apply';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState, ResolvedTableValue, TableValue } from '@shared/types';
 
-// What the callbacks below use in the page: the Node project type-checks this file without the DOM's types.
+// What the callbacks below use in the page, and the elements they are given: the Node project type-checks this file
+// without the DOM's types.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 declare const document: any;
 declare const getComputedStyle: (el: unknown) => any;
@@ -281,11 +282,11 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
       expect(await page.getByRole('region', { name: 'Table' }).count()).toBe(1);
       expect(await page.locator('[role="region"][tabindex="0"]').count()).toBe(4);
       // Other attributes reach the region, but not ones that would take its role, tab stop or name, however spelled.
-      expect(await page.locator('.prices').evaluate((r) => [r.getAttribute('data-kind'), r.getAttributeNames().filter((n: string) => /^(role|tabindex|aria-)/.test(n))])).toEqual(['prices', ['role', 'tabindex', 'aria-label']]);
+      expect(await page.locator('.prices').evaluate((r: any) => [r.getAttribute('data-kind'), r.getAttributeNames().filter((n: string) => /^(role|tabindex|aria-)/.test(n))])).toEqual(['prices', ['role', 'tabindex', 'aria-label']]);
 
       const hours = page.locator('[role="region"]').first();
-      expect(await hours.locator('thead th').evaluateAll((cells) => cells.map((c) => c.getAttribute('scope')))).toEqual(['col', 'col', 'col', 'col', 'col']);
-      expect(await hours.locator('tbody th').evaluateAll((cells) => cells.map((c) => [c.getAttribute('scope'), c.textContent]))).toEqual([
+      expect(await hours.locator('thead th').evaluateAll((cells: any[]) => cells.map((c: any) => c.getAttribute('scope')))).toEqual(['col', 'col', 'col', 'col', 'col']);
+      expect(await hours.locator('tbody th').evaluateAll((cells: any[]) => cells.map((c: any) => [c.getAttribute('scope'), c.textContent]))).toEqual([
         ['row', 'Monday'],
         ['row', 'Tuesday']
       ]);
@@ -307,16 +308,16 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
       expect(await page.locator('caption').allTextContents()).toEqual(['Opening hours', 'Opening hours']);
     });
     await serve({}, async (page, problems) => {
-      const first = await page.locator('table').first().evaluate((t) => t.outerHTML);
+      const first = await page.locator('table').first().evaluate((t: any) => t.outerHTML);
       const link = page.locator('[role="region"]').first().getByRole('link', { name: 'About us' });
-      await link.evaluate((a) => ((a as { kept?: boolean }).kept = true));
+      await link.evaluate((a: any) => ((a as { kept?: boolean }).kept = true));
       await page.getByRole('button', { name: 'More' }).click();
       expect(await page.locator('.prices tbody tr').count()).toBe(2);
       await hydrate(page);
       expect(problems).toEqual([]);
       // Hydration adopted the server's elements rather than drawing new ones, and drew them as the server did.
-      expect(await link.evaluate((a) => (a as { kept?: boolean }).kept)).toBe(true);
-      expect(await page.locator('table').first().evaluate((t) => t.outerHTML)).toBe(first);
+      expect(await link.evaluate((a: any) => (a as { kept?: boolean }).kept)).toBe(true);
+      expect(await page.locator('table').first().evaluate((t: any) => t.outerHTML)).toBe(first);
       // The hydrated table follows what it is given.
       await page.getByRole('button', { name: 'More' }).click();
       await expect.poll(() => page.locator('.prices tbody tr').allTextContents()).toEqual(['Consultation$350', 'Booking$4,800', 'Follow-up$90']);
@@ -351,7 +352,7 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
     await serve({ dir }, async (page) => {
       const hours = page.locator('[role="region"]').first();
       const style = (selector: string) =>
-        hours.locator(selector).first().evaluate((el) => {
+        hours.locator(selector).first().evaluate((el: any) => {
           const s = getComputedStyle(el);
           const box = el.getBoundingClientRect();
           const range = document.createRange();
@@ -377,7 +378,7 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
       const plusFirst = await hours
         .locator('tbody td:nth-child(3) > bdi')
         .first()
-        .evaluate((bdi) => {
+        .evaluate((bdi: any) => {
           const text = document.createTreeWalker(bdi, NodeFilter.SHOW_TEXT).nextNode()!;
           const at = (i: number) => {
             const r = document.createRange();
@@ -398,15 +399,15 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
         const region = page.locator('[role="region"]').first();
         const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
         expect(pageWidth).toBeLessThanOrEqual(width);
-        expect(await region.evaluate((r) => r.scrollWidth > r.clientWidth)).toBe(true);
+        expect(await region.evaluate((r: any) => r.scrollWidth > r.clientWidth)).toBe(true);
         await page.keyboard.press('Tab');
-        expect(await region.evaluate((r) => r === document.activeElement)).toBe(true);
+        expect(await region.evaluate((r: any) => r === document.activeElement)).toBe(true);
         const heading = region.getByRole('rowheader', { name: 'Monday' });
         const startBefore = (await heading.boundingBox())!;
         for (let i = 0; i < 30; i++) await page.keyboard.press(dir === 'ltr' ? 'ArrowRight' : 'ArrowLeft');
         // Scrolled to its far end: the last column wholly inside the region, clear of the pinned headings.
         const lastShown = () =>
-          region.evaluate((r) => {
+          region.evaluate((r: any) => {
             const box = r.getBoundingClientRect();
             const head = r.querySelector('tbody th').getBoundingClientRect();
             const last = r.querySelector('tbody td:last-child').getBoundingClientRect();
@@ -415,8 +416,8 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
             return inside && clear;
           });
         await expect.poll(lastShown).toBe(true);
-        expect(await region.evaluate((r) => Math.abs(r.scrollLeft))).toBeGreaterThan(50);
-        expect(await heading.evaluate((h) => getComputedStyle(h).position)).toBe('sticky');
+        expect(await region.evaluate((r: any) => Math.abs(r.scrollLeft))).toBeGreaterThan(50);
+        expect(await heading.evaluate((h: any) => getComputedStyle(h).position)).toBe('sticky');
         const startAfter = (await heading.boundingBox())!;
         expect(Math.abs(startAfter.x - startBefore.x)).toBeLessThan(1);
       });
@@ -427,7 +428,7 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
     await serve({ width: 360 }, async (page) => {
       await page.emulateMedia({ media: 'print' });
       const region = page.locator('[role="region"]').first();
-      const printed = await region.evaluate((r) => {
+      const printed = await region.evaluate((r: any) => {
         const table = r.querySelector('table')!;
         const first = r.querySelector('tbody th')!;
         const cell = r.querySelector('tbody td')!;
@@ -443,7 +444,7 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
       expect(printed).toEqual({ overflow: 'visible', fits: true, head: 'table-header-group', row: 'avoid', pinned: 'static', minWidth: '0px' });
       // On screen, the same table scrolls.
       await page.emulateMedia({ media: 'screen' });
-      expect(await region.evaluate((r) => getComputedStyle(r).overflowX)).toBe('auto');
+      expect(await region.evaluate((r: any) => getComputedStyle(r).overflowX)).toBe('auto');
     });
   });
 });
