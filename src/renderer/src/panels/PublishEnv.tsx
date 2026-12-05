@@ -735,7 +735,8 @@ export function PublishEnvSection({ env, disabled }: { env: HostingEnvState; dis
       {setup ? (
         setup.names.length > 0 && <SetupIntro at={setup.at} />
       ) : (
-        !!variables?.length && (
+        // Not beside a problem: rows kept from an earlier read may be out of date.
+        !env.problem && !!variables?.length && (
           <>
             <p className="publish-env-intro">The site’s code reads these. Values stay hidden once entered.</p>
             <Disclosure className="publish-env-how" summary="How variables work" testId="publish-env-how">

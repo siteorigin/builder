@@ -3247,13 +3247,14 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         const value = box('.web-server-app-value')!;
         const text = box('.web-server-app-value > code, .web-server-app-value > .faint')!;
         const hint = box('.web-server-app-hint');
-        return { top: Math.min(box('dt')!.top, value.top), valueH: value.height, textH: text.height, valueBottom: value.bottom, hint: hint && { top: hint.top, bottom: hint.bottom } };
+        return { top: Math.min(box('dt')!.top, value.top), copyBottom: box('.copy-text')?.bottom ?? null, valueH: value.height, textH: text.height, valueBottom: value.bottom, hint: hint && { top: hint.top, bottom: hint.bottom } };
       })
     );
     expect(rows.length).toBe(6);
     for (const [i, row] of rows.entries()) {
-      // The Copy button adds no height to the value's line.
+      // The Copy button adds no height to the value's line, and stays clear of its hint.
       expect(row.valueH).toBeLessThanOrEqual(row.textH + 1);
+      if (row.copyBottom !== null && row.hint) expect(row.copyBottom).toBeLessThanOrEqual(row.hint.top);
       if (!row.hint || i === rows.length - 1) continue;
       const own = row.hint.top - row.valueBottom;
       const next = rows[i + 1].top - row.hint.bottom;
@@ -4534,6 +4535,12 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await page.waitForTimeout(200);
       expect(await section().count()).toBe(0);
       expect(await page.getByText('The site’s code reads no variables.').count()).toBe(0);
+      await page.context().close();
+      // The same on any host: a Netlify site whose code reads none.
+      await open({ state: full(), setup: "window.__binding = { ...window.__binding, mode: 'full' }; window.__env = [];" });
+      await expect.poll(() => page.evaluate("window.__calls.filter((c) => c[0] === 'env').length")).toBeGreaterThan(0);
+      await page.waitForTimeout(200);
+      expect(await section().count()).toBe(0);
     });
 
     it('says to publish first where the app isn’t set up for the site yet, and offers each one to set once it is', async () => {
