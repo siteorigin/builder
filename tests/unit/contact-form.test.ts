@@ -2404,6 +2404,21 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         expect(new URL(page.url()).pathname).toBe('/contact/');
         await Promise.all([page.waitForURL(`${ORIGIN}/thanks/`), page.evaluate('window.reported()')]);
       });
+      // A form in the footer, left behind as the visitor moves to another page while it waits, sends again there.
+      await withForm({}, async ({ page, field, button, status, nextPost, inShell, leave }) => {
+        await page.evaluate(`void (window.report = new Promise(() => {}))`);
+        await leave();
+        await inShell(props);
+        await fill(field);
+        await button.click();
+        await (await nextPost()).respond(200);
+        await expect.poll(status).toBe(SENT);
+        await page.evaluate(`history.pushState({}, '', '/about/'); window.navigated()`);
+        await fill(field);
+        await button.click();
+        await (await nextPost()).respond(200);
+        expect(new URL(page.url()).pathname).toBe('/about/');
+      });
       // A report that never settles holds the visitor a second, then they go.
       await withForm(props, async ({ page, field, button, nextPost }) => {
         await page.evaluate(`void (window.report = new Promise(() => {}))`);

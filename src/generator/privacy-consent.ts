@@ -156,7 +156,8 @@ export function consentScript(key: string, policy: string, cookies: string, goog
 	const tell = () => {
 		if (root.getAttribute(${scriptString(CONSENT_CHOICE_ATTR)}) === choice) return;
 		choice ? root.setAttribute(${scriptString(CONSENT_CHOICE_ATTR)}, choice) : root.removeAttribute(${scriptString(CONSENT_CHOICE_ATTR)});
-		d.dispatchEvent(new Event(${scriptString(CONSENT_CHOICE_EVENT)}));
+		// The prototype method: a form named "dispatchEvent" on the page would outweigh the document's own.
+		EventTarget.prototype.dispatchEvent.call(d, new Event(${scriptString(CONSENT_CHOICE_EVENT)}));
 	};
 	// Where focus goes back to: the form that opened the banner while it is there, else the Privacy settings button.
 	const back = () => (opener?.isConnected ? opener : d.querySelector('[data-so-consent="settings"]'));

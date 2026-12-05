@@ -258,8 +258,9 @@ export function adaptFormSource(source: string): string | null {
 
 \tfunction submit(event) {
 \t\tif (!so_webmcp || !event.agentInvoked || typeof event.respondWith !== 'function') return so_send(event);
-\t\t// A message already on its way answers for itself; this request is told so and sends nothing.
-\t\tif (status === 'sending') {
+\t\t// A message already on its way (or one sent, on its way to the page after sending) answers for itself; this request
+\t\t// is told so and sends nothing.
+\t\tif (status === 'sending' || leaving) {
 \t\t\tconst busy = so_send(event);
 \t\t\tevent.respondWith(busy.then(() => ({ sent: false, message: 'The form is already sending a message.' })));
 \t\t\treturn;
