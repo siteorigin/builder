@@ -34,7 +34,7 @@ function packageDir(name: string, from: string): string | null {
   }
 }
 
-type Manifest = { dependencies?: unknown; optionalDependencies?: Record<string, string>; peerDependencies?: unknown; os?: unknown; cpu?: unknown; libc?: unknown };
+type Manifest = { main?: unknown; dependencies?: unknown; optionalDependencies?: Record<string, string>; peerDependencies?: unknown; os?: unknown; cpu?: unknown; libc?: unknown };
 
 /** Whether `m` names `name` among what it depends on. */
 function dependsOn(m: Manifest | null, name: string): boolean {
@@ -85,13 +85,15 @@ export function viteNativeBinaries(dir: string, machine: Machine = { platform: p
       const found = packageDir(dep, owner.dir);
       const m = found && manifest(found);
       if (!found || !m || !fits(m, machine)) continue;
+      // A binding package's entry is its binary (Rolldown's); a package whose entry is code loads the binary beside it
+      // (fsevents').
       let names: string[];
       try {
-        names = readdirSync(found);
+        names = typeof m.main === 'string' && m.main.endsWith('.node') ? [m.main] : readdirSync(found).filter((n) => n.endsWith('.node'));
       } catch {
         continue;
       }
-      for (const n of names.filter((n) => n.endsWith('.node')).sort()) {
+      for (const n of names.sort()) {
         try {
           const file = realpathSync(join(found, n));
           if (!files.includes(file)) files.push(file);

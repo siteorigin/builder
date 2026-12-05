@@ -1137,19 +1137,27 @@ describe('a start macOS’s security check holds up (#3439)', () => {
       'With syspolicyd not busy, something other than the check may be holding the load.'
     ]);
     await stopped(dev, again.w);
-    // A load that fails says nothing of the check: it is still known stuck.
+    // A load that fails says nothing of the check, nor does a step past one never said to have ended: still stuck.
     const failed = natives(dev);
     begin(failed.w, FSEVENTS, FSEVENTS_ID);
     end(failed.w, FSEVENTS, false);
     failed.w.emit('message', { type: 'step', step: 'loading' });
     expect(nativeCheckStuck('/project')).toBe(true);
     await stopped(dev, failed.w);
-    // The check works again (the Mac restarted, say): the binary loads, and is known stuck no longer.
+    const skipped = natives(dev);
+    begin(skipped.w, FSEVENTS, FSEVENTS_ID);
+    skipped.w.emit('message', { type: 'step', step: 'loading' });
+    expect(nativeCheckStuck('/project')).toBe(true);
+    await stopped(dev, skipped.w);
+    // The check works again (the Mac restarted, say): the binary loads, just in time, and is known stuck no longer.
     const cleared = natives(dev);
     begin(cleared.w, FSEVENTS, FSEVENTS_ID);
-    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.advanceTimersByTimeAsync(START_LIMITS.stuckCheckMs - 1_000);
     end(cleared.w, FSEVENTS);
     expect(nativeCheckStuck('/project')).toBe(false);
+    // Loaded is progress: what comes next has the step's full limit, not what is left of that short while.
+    await vi.advanceTimersByTimeAsync(START_LIMITS.stuckCheckMs);
+    expect(dev.status.state).toBe('starting');
     cleared.w.emit('message', { type: 'step', step: 'loading' });
     cleared.w.emit('message', { type: 'ready', url: 'http://127.0.0.1:1' });
     await vi.advanceTimersByTimeAsync(0);
@@ -1169,6 +1177,15 @@ describe('a start macOS’s security check holds up (#3439)', () => {
     const first = await heldOnWatcher(dev);
     await vi.advanceTimersByTimeAsync(START_LIMITS.stepMs);
     await stopped(dev, first.w);
+    // The same file under another project's path (a link to it): the short while, and both projects known stuck.
+    const linked = new DevServer('/other');
+    const link = natives(linked);
+    begin(link.w, 'node_modules/shared/fsevents.node', FSEVENTS_ID);
+    await vi.advanceTimersByTimeAsync(START_LIMITS.stuckCheckMs);
+    expect((linked.status as Stopped).message).toBe(CHECK_STILL_STUCK);
+    await stopped(linked, link.w);
+    expect(nativeCheckStuck('/project')).toBe(true);
+    expect(nativeCheckStuck('/other')).toBe(true);
     // A read-only project's private copy (a stage of its own each time) needs the same check.
     const staged = new DevServer('/stage-1', async () => true, '/project');
     const copy = natives(staged);
@@ -1183,13 +1200,6 @@ describe('a start macOS’s security check holds up (#3439)', () => {
     await vi.advanceTimersByTimeAsync(START_LIMITS.stuckCheckMs);
     expect((staged2.status as Stopped).message).toBe(CHECK_STILL_STUCK);
     await stopped(staged2, copy2.w);
-    // The same file under another project's path (a link to it).
-    const linked = new DevServer('/other');
-    const link = natives(linked);
-    begin(link.w, 'node_modules/shared/fsevents.node', FSEVENTS_ID);
-    await vi.advanceTimersByTimeAsync(START_LIMITS.stuckCheckMs);
-    expect((linked.status as Stopped).message).toBe(CHECK_STILL_STUCK);
-    await stopped(linked, link.w);
     // Another project's own copy of the same binary, though, has its own check: the full limit.
     const other = new DevServer('/another');
     const own = natives(other);
@@ -1292,6 +1302,7 @@ describe('looking at syspolicyd (#3439)', () => {
 
   it('reads its CPU use from ps, and nothing when it is not there', () => {
     expect(syspolicydCpu('  0.0 launchd\n 97,5 syspolicyd\n  1.2 Finder\n')).toBe(97.5);
+    expect(syspolicydCpu('  0.0 launchd\n100 syspolicyd\n')).toBe(100);
     expect(syspolicydCpu('  0.0 launchd\n  0.0 syspolicyd-helper\n')).toBeNull();
   });
 

@@ -1130,7 +1130,7 @@ const STUCK_KEPT = 16;
 export function nativeCheckStuck(dir: string): boolean {
   if (!stuckChecks.length) return false;
   const real = canonicalDir(dir);
-  return stuckChecks.some((c) => c.project === real);
+  return stuckChecks.some((c) => c.project === dir || canonicalDir(c.project) === real);
 }
 
 /** A binary's path from its package on (`@rolldown/binding-darwin-arm64/rolldown-binding.darwin-arm64.node`). */
@@ -1196,7 +1196,7 @@ export function sampleSyspolicyd(limitMs: number, command: readonly [string, str
       return finish(undefined);
     }
     child.on('error', () => finish(undefined));
-    child.stdout?.on('error', () => finish(undefined));
+    child.stdout?.on('error', () => end());
     child.stdout?.on('data', (d: Buffer) => {
       out += d.toString();
       if (out.length > 4_000_000) end();
@@ -1523,8 +1523,8 @@ export class DevServer {
      * and whether macOS's check was known stuck on it (or on the project's copy of it before) then.
      */
     let native: { file: string; id: string | null; binary: string; at: number; stuck: boolean } | null = null;
-    /** The project, as the record of checks known stuck names it. */
-    const project = canonicalDir(this.project);
+    /** The project, as the record of checks known stuck names it (as given: nothing on disk is looked at to start). */
+    const project = this.project;
     await new Promise<void>((resolve) => {
       // Given up on only once a step has gone on too long: a start that keeps moving is waited for however long it
       // takes, and one stuck on a step ends within the limit, with the step it stuck on (#3264).
@@ -1556,11 +1556,12 @@ export class DevServer {
       const checkStuck = (held: NonNullable<typeof native>, at: number) => {
         const message = held.stuck ? CHECK_STILL_STUCK : CHECK_STUCK;
         trace('preview', `worker ${worker} stalled loading ${held.file}: macOS’s security check of it ${held.stuck ? 'is still' : 'appears'} stuck`);
-        // One record per file; a private copy's file goes with the copy, so its record is the project's copies'.
+        // One record per file in each project; a private copy's file goes with the copy, so its record is the
+        // project's copies'.
         const id = this.dir === this.project ? held.id : null;
         for (let i = stuckChecks.length - 1; i >= 0; i--) {
           const c = stuckChecks[i];
-          if (c.id === id && (id !== null || (c.project === project && c.binary === held.binary))) stuckChecks.splice(i, 1);
+          if (c.id === id && c.project === project && (id !== null || c.binary === held.binary)) stuckChecks.splice(i, 1);
         }
         stuckChecks.push({ project, id, binary: held.binary, file: held.file });
         if (stuckChecks.length > STUCK_KEPT) stuckChecks.shift();
@@ -1616,6 +1617,8 @@ export class DevServer {
           if (!native || typeof m.file !== 'string' || m.file.slice(0, 1000) !== native.file) return;
           const done = native;
           native = null;
+          // Ended: progress, whatever its limit was. The next binary, or the next step, is given its own.
+          watch();
           if (m.ok !== true) return;
           for (let i = stuckChecks.length - 1; i >= 0; i--) {
             if (!sameCheck(stuckChecks[i], { project, id: done.id, binary: done.binary })) continue;

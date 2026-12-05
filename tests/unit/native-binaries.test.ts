@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -32,8 +32,10 @@ const TOOLS = {
     name: 'rolldown',
     optionalDependencies: { '@rolldown/binding-darwin-arm64': '1', '@rolldown/binding-darwin-x64': '1', '@rolldown/binding-linux-x64-gnu': '1', '@rolldown/binding-linux-x64-musl': '1', '@rolldown/binding-win32-x64-msvc': '1' }
   },
-  'node_modules/@rolldown/binding-darwin-arm64/package.json': { os: ['darwin'], cpu: ['arm64'] },
+  'node_modules/@rolldown/binding-darwin-arm64/package.json': { os: ['darwin'], cpu: ['arm64'], main: 'rolldown-binding.darwin-arm64.node' },
   'node_modules/@rolldown/binding-darwin-arm64/rolldown-binding.darwin-arm64.node': '',
+  // Left beside it by an older version: not its entry, never loaded.
+  'node_modules/@rolldown/binding-darwin-arm64/a-leftover.node': '',
   'node_modules/@rolldown/binding-linux-x64-gnu/package.json': { os: ['linux'], cpu: ['x64'], libc: ['glibc'] },
   'node_modules/@rolldown/binding-linux-x64-gnu/rolldown-binding.linux-x64-gnu.node': '',
   'node_modules/@rolldown/binding-linux-x64-musl/package.json': { os: ['linux'], cpu: ['x64'], libc: ['musl'] },
@@ -140,10 +142,16 @@ describe('the preview worker’s start (#3439)', () => {
       deliver({ data: { type: 'start', dir: at } });
       await vi.waitFor(() => expect(posted.some((m) => m.type === 'start-failed')).toBe(true), { timeout: 10_000 });
       Object.defineProperty(process, 'platform', platform);
-      expect(posted.filter((m) => m.type === 'native').every((m) => /^\d+:\d+$/.test(m.id ?? ''))).toBe(true);
+        // Each file named by the device and inode macOS remembers its check by.
+      for (const m of posted.filter((m) => m.type === 'native')) {
+        const st = statSync(join(at, m.file!));
+        expect(m.id).toBe(`${st.dev}:${st.ino}`);
+      }
       return posted
         .filter((m) => ['step', 'native', 'native-loaded', 'dlopen', 'start-failed'].includes(m.type))
-        .map((m) => (m.type === 'step' ? m.step : m.type === 'native' ? `begin ${m.file}` : m.type === 'native-loaded' ? `${m.ok ? 'loaded' : 'failed'} ${m.file}` : m.type === 'dlopen' ? `dlopen ${m.file}` : m.type));
+        .map((m) =>
+          m.type === 'step' ? m.step : m.type === 'native' ? `begin ${m.file}` : m.type === 'native-loaded' ? `${m.ok === true ? 'loaded' : m.ok === false ? 'failed' : 'said nothing'} ${m.file}` : m.type === 'dlopen' ? `dlopen ${m.file}` : m.type
+        );
     };
     const binding = join('node_modules', '@rolldown', 'binding-here', 'binding.node');
     const watcher = join('node_modules', 'fsevents', 'fsevents.node');
