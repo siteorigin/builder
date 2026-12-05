@@ -582,6 +582,70 @@ describe('instance.swapComponent', () => {
     expect(after.map((f) => f.name)).toEqual(['billing-email', 'field']);
   });
 
+  /** A design of the project's own holding a heading and tables under the given names. */
+  const tabled = (s: ProjectState, componentId: string, tables: Record<string, string>) =>
+    projectDesign(s, {
+      componentId,
+      name: componentId,
+      category: 'content',
+      properties: {
+        heading: structuredClone(catalogueComponent(s.site.themeId, 'data.table')!.properties.heading),
+        ...Object.fromEntries(Object.entries(tables).map(([k, label]) => [k, { ...structuredClone(catalogueComponent(s.site.themeId, 'data.table')!.properties.table), label }]))
+      },
+      build: (b) => b.el('root', 'section', {}, [b.text('heading', 'h2', { $prop: 'heading' })])
+    });
+  const HOURS = { columns: [{ id: 'col_day', label: 'Day' }], rows: [{ id: 'row_1', cells: { col_day: [{ text: 'Monday' }] } }] };
+  const placedTable = () => {
+    const { s } = project();
+    const r = applyOperations(s, [{ type: 'node.insert', owner: owner(s), parentId: null, componentId: 'data.table', newNodeId: 'n_table', props: { table: HOURS } }] as EditOperation[]);
+    return r.state;
+  };
+
+  it('carries the one table left on each side though their names differ, and the preview lists it (#3445)', () => {
+    const s = placedTable();
+    const target = tabled(s, 'pricing.sheet', { prices: 'Prices' });
+    const before = structuredClone(inst(s, 'n_table').props.table);
+    const plan = planSwap(s, owner(s), home(s), inst(s, 'n_table'), target);
+    expect(plan.props.prices).toEqual(before);
+    expect(plan.kept).toContainEqual({ from: 'Table', to: 'Prices' });
+    expect(plan.dropped.map((d) => d.label)).not.toContain('Table');
+    const r = swap(s, 'n_table', { definitionId: target.id }, true);
+    expect(inst(r.state, 'n_table').props.prices).toEqual(before);
+    expect(r.results[0].kept).toContain('Prices');
+  });
+
+  it('names the lone table as dropped, with why, where the new design refuses it (#3445)', () => {
+    const s = placedTable();
+    const target = tabled(s, 'pricing.required', { prices: 'Prices' });
+    target.properties.prices.required = true;
+    const node = { ...inst(s, 'n_table'), props: { table: { columns: HOURS.columns, rows: [] } } };
+    const plan = planSwap(s, owner(s), home(s), node, target);
+    expect(plan.dropped).toContainEqual({ label: 'Table', reason: expect.any(String) });
+    expect(plan.kept.map((k) => k.to)).not.toContain('Prices');
+  });
+
+  it('carries no table when either side has more than one left unmatched (#3445)', () => {
+    const s = placedTable();
+    const two = tabled(s, 'pricing.two', { prices: 'Prices', hours: 'Hours' });
+    const into = planSwap(s, owner(s), home(s), inst(s, 'n_table'), two);
+    expect(into.dropped).toContainEqual({ label: 'Table' });
+    expect(into.kept.map((k) => k.from)).not.toContain('Table');
+    expect(into.props.prices).toBeUndefined();
+    expect(into.props.hours).toBeUndefined();
+    const one = tabled(s, 'pricing.one', { fees: 'Fees' });
+    const outOf = planSwap(s, owner(s), home(s), { id: 'n_plan', kind: 'instance', definitionId: two.id, props: { prices: HOURS, hours: HOURS } }, one);
+    expect(outOf.dropped.map((d) => d.label)).toEqual(expect.arrayContaining(['Prices', 'Hours']));
+    expect(outOf.props.fees).toBeUndefined();
+  });
+
+  it('pairs the tables left after a name match (#3445)', () => {
+    const s = placedTable();
+    const from = tabled(s, 'pricing.from', { table: 'Table', extra: 'Extra' });
+    const to = tabled(s, 'pricing.to', { table: 'Table', prices: 'Prices' });
+    const node: InstanceNode = { id: 'n_plan', kind: 'instance', definitionId: from.id, props: { table: HOURS, extra: HOURS } };
+    expect(planSwap(s, owner(s), home(s), node, to).kept).toContainEqual({ from: 'Extra', to: 'Prices' });
+  });
+
   it('plans the same change it makes, before the new design is installed', () => {
     const { s, find } = project();
     const id = find('hero.split');

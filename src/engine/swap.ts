@@ -179,6 +179,17 @@ function matchNames<S extends PropSchema>(from: Record<string, S>, to: Record<st
 }
 
 /**
+ * Where the names leave exactly one table on each side, the old one goes to the new one: there is nowhere else for it
+ * (#3445). With more on either side, which goes where would be a guess.
+ */
+function pairLoneTables(from: Record<string, PropSchema>, to: Record<string, PropSchema>, map: Map<string, string>): void {
+  const taken = new Set(map.values());
+  const left = Object.keys(from).filter((k) => from[k].type === 'table' && !taken.has(k));
+  const open = Object.keys(to).filter((k) => to[k].type === 'table' && !map.has(k));
+  if (left.length === 1 && open.length === 1) map.set(open[0], left[0]);
+}
+
+/**
  * Item fields of one list matched with another's: at least one field that holds content must match, and between lists
  * of different names one that says what the items are (a label or a caption alone does not).
  */
@@ -312,6 +323,7 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
   const sourceProps = Object.fromEntries(Object.entries(source.properties).filter(([, s]) => !(s.type === 'list' && s.feed)));
   const targetProps = Object.fromEntries(Object.entries(target.properties).filter(([, s]) => !(s.type === 'list' && s.feed)));
   const map = matchNames<PropSchema>(sourceProps, targetProps, propFits, false);
+  pairLoneTables(sourceProps, targetProps, map);
   const carried = new Set<string>();
   /** Which list of the new design each list of the old one went to, for the styles of single items. */
   const listTo = new Map<string, string>();
