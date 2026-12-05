@@ -19,6 +19,7 @@ import { GenerationCache } from '@generator/cache';
 import { RUNTIME_DIR, STYLES_DIR, entryFile, generateProject, pageFile, publishedState } from '@generator/index';
 import { archiveFile } from '@generator/archive';
 import { siteEntries } from '@shared/collections';
+import { archivePages } from '@shared/archives';
 import { APPEAR_FILE, APPEAR_TIMING, usesAppear } from '@generator/appear';
 import { executeTool, toolsForRun, type ToolHost } from '@agent/tools';
 import { ProjectSession } from '../../src/main/project/session';
@@ -423,12 +424,28 @@ describe('the site’s motion style on a collection’s layouts (#3506)', () => 
   });
 
   it('ships the observer only while an entry or archive page shows the layout', () => {
-    // Pages turned off: the layouts are kept, but no page shows them.
-    const dataOnly = apply(lift(notesSite({ detail: false, archive: false })), ...entry());
+    // Pages turned off: the entry and both layouts are kept, and still take the site's entrance, but no page shows them.
+    const shown = apply(lift(notesSite()), ...entry());
+    expect(usesAppear(shown)).toBe(true);
+    const dataOnly = apply(shown, { type: 'collection.update', collectionId: 'notes', pages: { detail: false, archive: false } } as EditOperation);
+    expect(Object.keys(dataOnly.collections.notes.entries)).toEqual(['en_first']);
+    for (const owner of [template, archive]) expect(layoutOf(dataOnly, owner).rootIds.map((id) => resolveEntrance(dataOnly, owner, id).source), owner.kind).toEqual(['site']);
     expect(siteEntries(dataOnly)).toEqual([]);
-    expect(layoutOf(dataOnly, template).rootIds.map((id) => resolveEntrance(dataOnly, template, id).source)).toEqual(['site']);
+    expect(archivePages(dataOnly)).toEqual([]);
     expect(usesAppear(dataOnly)).toBe(false);
-    expect(plays(generateProject(dataOnly))).toBe(false);
+    const off = generateProject(dataOnly);
+    expect(plays(off)).toBe(false);
+    expect(off.has(archiveFile('/notes/'))).toBe(false);
+    // An index whose address a page holds has no archive page, so its layout's section plays nowhere.
+    const held = structuredClone(lift(notesSite({ detail: true, archive: true })));
+    held.pages[held.site.homePageId].route = '/notes/';
+    expect(layoutOf(held, archive).rootIds.map((id) => resolveEntrance(held, archive, id).source)).toEqual(['site']);
+    expect(archivePages(held)).toEqual([]);
+    expect(usesAppear(held)).toBe(false);
+    // Another collection's index showing a layout without an entrance does not turn it on either.
+    const other = apply(held, { type: 'collection.create', collectionId: 'events', name: 'Events', kind: 'editorial', route: '/events/', pages: { detail: true, archive: true } } as EditOperation);
+    expect(archivePages(other).map((a) => a.collectionId)).toEqual(['events']);
+    expect(usesAppear(other)).toBe(false);
     // Entry pages without an index: the observer ships for the entries, and only once one has a page.
     const noIndex = lift(notesSite({ detail: true, archive: false }));
     expect(usesAppear(noIndex)).toBe(false);
@@ -629,6 +646,11 @@ describe('the entrance a section or container gets', () => {
       expect(resolveEntrance(inLayout.s, layout, inLayout.id)).toEqual({ preset: 'lift', source: 'site' });
       expect(resolveEntrance(apply(inLayout.s, appear(layout, inLayout.id, 'fade')), layout, inLayout.id)).toEqual({ preset: 'fade', source: 'node' });
       expect(resolveEntrance(apply(inLayout.s, appear(layout, inLayout.id, 'none')), layout, inLayout.id)).toEqual({ preset: undefined, source: 'off' });
+      // Its design's own choice comes before the site's, `none` included.
+      const root = def.tree!.rootIds[0];
+      const design: OwnerRef = { kind: 'component', id: def.id };
+      expect(resolveEntrance(apply(inLayout.s, appear(design, root, 'fade')), layout, inLayout.id)).toEqual({ preset: 'fade', source: 'design' });
+      expect(resolveEntrance(apply(inLayout.s, appear(design, root, 'none')), layout, inLayout.id)).toEqual({ preset: undefined, source: 'design' });
       const inner = applyOperations(inLayout.s, [{ type: 'node.insert', owner: layout, parentId: tree!.rootIds[0], primitive: 'container' }]);
       expect(resolveEntrance(inner.state, layout, inner.results[0].nodeId as string)).toEqual(NOTHING);
     }
