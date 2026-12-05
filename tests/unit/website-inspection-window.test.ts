@@ -6,6 +6,7 @@
  * the inspection is over.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { forgetOwnIntegrations } from '@shared/integrations';
 
 type Filter = (details: { url: string; resourceType: string; method: string }, done: (r: { cancel: boolean }) => void) => void;
 
@@ -194,6 +195,19 @@ describe('the website inspection windows', () => {
     // Read in a world of its own; and once over, nothing goes out of the session.
     expect(at('Page.createIsolatedWorld')).toBeLessThan(at('Runtime.evaluate'));
     expect(await passes(partition, 'https://kloof.example.org/late.png')).toBe(false);
+  });
+
+  it('leaves out the open project’s self-hosted analytics before any build of it remembered them (#3609)', async () => {
+    const site = { integrations: { rybbit: { siteId: 'a1b2c3d4e5f6', host: 'https://rybbit.inspect-test.example' } } };
+    const script = { url: 'https://rybbit.inspect-test.example/api/script.js', resourceType: 'script', method: 'GET' };
+    const config = { url: 'https://rybbit.inspect-test.example/api/site/tracking-config/a1b2c3d4e5f6', resourceType: 'xhr', method: 'GET' };
+    expect(requestRefusal(script, 0).cancel).toBe(false);
+    await createWebsiteInspector({ site: () => site }).inspect('https://kloof.example.org/');
+    expect(requestRefusal(script, 0).cancel).toBe(true);
+    expect(requestRefusal(config, 0).cancel).toBe(true);
+    // The rest of that host still loads.
+    expect(requestRefusal({ ...script, url: 'https://rybbit.inspect-test.example/logo.png', resourceType: 'image' }, 0).cancel).toBe(false);
+    forgetOwnIntegrations();
   });
 
   it('takes no picture when the model cannot see one', async () => {
