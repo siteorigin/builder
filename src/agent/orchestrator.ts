@@ -1460,7 +1460,7 @@ const noCodeMotion = (managed: boolean): string =>
  * without it learns "none" from the appear field's own description.
  */
 const MOTION_GUIDANCE =
-  '\n\nMotion: entrances are fade, lift, scale-subtle or none. Motion for the whole site is one update_site_brand call (motionEntrance, motionSpeed, pageTransition: cross-fade for a calm move between pages). Subtle or calmer: fade, or leisurely speed. Livelier: lift, brisk speed. To stop one section animating, set its appear to "none" and keep the site style. Never animate the header, footer, navigation or long-form text. Stagger only short lists. Keep each section\'s own entrance.';
+  '\n\nMotion: entrances are fade, lift, scale-subtle or none. Motion for the whole site is one update_site_brand call (motionEntrance, motionSpeed, pageTransition). Subtle or calmer: fade, or leisurely speed. Livelier: lift, brisk speed. To stop one section animating, set its appear to "none" and keep the site style. Never animate the header, footer, navigation or long-form text. Stagger only short lists. Keep each section\'s own entrance.';
 
 /** Sections and elements the author locked (#2404): only told to a run that can change the site while the project has one. */
 const LOCK_GUIDANCE =

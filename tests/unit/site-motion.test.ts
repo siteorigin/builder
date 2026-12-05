@@ -20,7 +20,7 @@ import { RUNTIME_DIR, STYLES_DIR, entryFile, generateProject, pageFile, publishe
 import { archiveFile } from '@generator/archive';
 import { siteEntries } from '@shared/collections';
 import { archivePages } from '@shared/archives';
-import { APPEAR_FILE, APPEAR_TIMING, usesAppear } from '@generator/appear';
+import { APPEAR_FILE, APPEAR_TIMING, siteEntrances, usesAppear } from '@generator/appear';
 import { executeTool, toolsForRun, type ToolHost } from '@agent/tools';
 import { ProjectSession } from '../../src/main/project/session';
 import { projectDesign } from './fixtures/packs';
@@ -35,8 +35,6 @@ const motion = (value: SiteMotion | null): EditOperation => ({ type: 'token.setM
 const appear = (owner: OwnerRef, nodeId: string, value: unknown): EditOperation => ({ type: 'node.setContent', owner, nodeId, field: 'appear', value });
 const lift = (s: ProjectState) => apply(s, motion({ entrance: 'lift', speed: 'standard' }));
 const NOTHING = { preset: undefined, source: undefined };
-/** The top-level sections of Home that take their entrance from the site's style. */
-const fromSiteMotion = (s: ProjectState) => home(s).rootIds.filter((id) => resolveEntrance(s, page(s), id).source === 'site');
 
 /** A placement of `def` added to the top level of `owner`, at the end; returns it. */
 function place(s: ProjectState, owner: OwnerRef, def: { id: string }): { s: ProjectState; id: string } {
@@ -103,7 +101,7 @@ describe('the site’s motion style', () => {
     expect(siteMotion(s.tokens)).toEqual({ entrance: 'none', speed: 'standard', pageTransition: 'cross-fade' });
     expect(sitePageTransition(s.tokens)).toBe('cross-fade');
     // A cross-fade alone gives no section an entrance.
-    expect(fromSiteMotion(s)).toEqual([]);
+    expect(siteEntrances(s, page(s))).toEqual({});
     // The same style again is no change; None is stored as no page transition.
     expect(applyOperations(s, [motion({ entrance: 'none', speed: 'standard', pageTransition: 'cross-fade' })]).state.tokens).toEqual(s.tokens);
     s = apply(s, motion({ entrance: 'lift', speed: 'standard', pageTransition: 'none' }));
