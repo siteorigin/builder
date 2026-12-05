@@ -172,6 +172,8 @@ export function Canvas() {
   // On a site with a dark palette, the canvas can show either palette whatever this computer's setting: the frame's
   // own color scheme is what the page's prefers-color-scheme reads (see styles.css), never the editor's Appearance.
   const frameScheme = useStore((s) => (s.previewScheme !== 'system' && hasDarkPalette(s.snapshot?.state.tokens) ? s.previewScheme : undefined));
+  // The page as a visitor who asks for reduced motion sees it (#3491), which the pictures kept of it never are.
+  const reducedMotion = useStore((s) => s.previewReducedMotion);
   const zoomSetting = useStore((s) => s.zoom);
   const mode = useStore((s) => s.mode);
   // An entry previewed in the site (#578): leaving the preview goes back to its writer, with the Posts panel.
@@ -3639,7 +3641,8 @@ export function Canvas() {
   // As the frame shows the page now: in the scheme it is given, the author's Light or Dark included.
   const keptNow = keptFrameIn(frameScheme ?? systemScheme);
   const keptBitmap = useKeptPicture(snapshot?.dir, snapshot?.keptPage, firstOpening);
-  const keptShown = showsKeptPage(firstWait, snapshot?.keptPage, keptNow, !!keptBitmap, selection ? refKey(selection) : '');
+  // Pictured as this computer's setting shows the page: never in place of one shown with reduced motion (#3491).
+  const keptShown = !reducedMotion && showsKeptPage(firstWait, snapshot?.keptPage, keptNow, !!keptBitmap, selection ? refKey(selection) : '');
   keptShownRef.current = keptShown;
   // The picture gone another way (Preview, a page problem, the canvas resized): a page waiting under it is ready now.
   useEffect(() => {
@@ -3687,8 +3690,9 @@ export function Canvas() {
   // Measured in the frame as it is pictured: only while the frame shows the page in the scheme it is pictured in, and
   // again whenever that frame, the element or the page changes.
   const pagePlaces = useStore((s) => s.pagePlaces);
-  const keptPlace = keptReport && !frameScheme && state && pageId ? placeOn(state, pagePlaces, pageId) : null;
-  const keptPlaceKey = keptReport && !frameScheme && pageId ? `${keptReport}\n${keptPlace ? refKey(keptPlace) : ''}` : null;
+  // Nor while it shows reduced motion, which can lay the page out otherwise than the picture (#3491).
+  const keptPlace = keptReport && !frameScheme && !reducedMotion && state && pageId ? placeOn(state, pagePlaces, pageId) : null;
+  const keptPlaceKey = keptReport && !frameScheme && !reducedMotion && pageId ? `${keptReport}\n${keptPlace ? refKey(keptPlace) : ''}` : null;
   useEffect(() => {
     if (!keptPlaceKey || !keptReport || !workspaceKey) return;
     const frame = JSON.parse(keptReport) as KeptFrame;

@@ -40,30 +40,36 @@ export interface ReducedMotionPreview {
 }
 
 export function reducedMotionPreview(dbg: MotionDebugger): ReducedMotionPreview {
-  let on = false;
-  // Ours: a session someone else attached (none does today) is never taken over or ended.
-  let ours = false;
+  // What the author asked for last, which every change in the queue works towards.
+  let wanted = false;
+  // The session this started, while it lasts: a session someone else attached (none does today) is never taken over
+  // or ended. Each one is its own object, so work begun for an earlier one never acts on a later one.
+  let attachment: { frames: Set<Promise<void>> } | null = null;
   // Each change waits for the one before, so an on and an off in quick succession end as the last one asked.
   let queue: Promise<void> = Promise.resolve();
 
   const quiet = (p: Promise<unknown>) => p.then(() => undefined, () => undefined);
 
   const onMessage = (_e: unknown, method: string, params: unknown) => {
-    if (method !== 'Target.attachedToTarget' || !isAttached(params)) return;
+    const mine = attachment;
+    if (method !== 'Target.attachedToTarget' || !mine || !isAttached(params)) return;
     const { sessionId, targetInfo, waitingForDebugger } = params;
-    // A frame: told before it runs anything, and followed into the frames it holds. Anything else (a worker) only goes on.
-    const told = targetInfo.type === 'iframe' && on ? Promise.all([quiet(dbg.sendCommand('Emulation.setEmulatedMedia', REDUCE, sessionId)), quiet(dbg.sendCommand('Target.setAutoAttach', FOLLOW, sessionId))]) : Promise.resolve();
-    // Always let it go on, told or not: a frame left waiting would never load.
-    void told.then(() => (waitingForDebugger && dbg.isAttached() ? quiet(dbg.sendCommand('Runtime.runIfWaitingForDebugger', {}, sessionId)) : undefined));
+    // A frame: told before it runs anything, and followed into the frames it holds. Anything else (a worker) only goes
+    // on. Every frame the session follows is told, whatever is asked meanwhile: an off ends the session, and with it
+    // the override, and an on asked while an off waits in the queue finds this session still there to keep.
+    const told = targetInfo.type === 'iframe' ? Promise.all([quiet(dbg.sendCommand('Emulation.setEmulatedMedia', REDUCE, sessionId)), quiet(dbg.sendCommand('Target.setAutoAttach', FOLLOW, sessionId))]) : Promise.resolve();
+    // Always let it go on, told or not: a frame left waiting would never load. A session that has ended let it go itself.
+    const done = told.then(() => (waitingForDebugger && attachment === mine ? quiet(dbg.sendCommand('Runtime.runIfWaitingForDebugger', {}, sessionId)) : undefined));
+    mine.frames.add(done);
+    void done.then(() => mine.frames.delete(done));
   };
   // The session went from under us (the window closed): nothing to undo, and a later on starts afresh.
   const onDetach = () => {
-    if (!ours) return;
-    release(false);
+    if (attachment) release(false);
   };
 
   const release = (detach: boolean) => {
-    ours = false;
+    attachment = null;
     dbg.removeListener('message', onMessage);
     dbg.removeListener('detach', onDetach);
     if (detach && dbg.isAttached()) {
@@ -75,26 +81,27 @@ export function reducedMotionPreview(dbg: MotionDebugger): ReducedMotionPreview 
     }
   };
 
-  const apply = async (want: boolean) => {
-    if (want && !ours) {
+  const apply = async () => {
+    if (wanted && !attachment) {
       if (dbg.isAttached()) return; // Someone else's session: left alone, and the canvas shows the computer's setting.
       try {
         dbg.attach('1.3');
       } catch {
-        on = false;
         return;
       }
-      ours = true;
+      const mine = { frames: new Set<Promise<void>>() };
+      attachment = mine;
       dbg.on('message', onMessage);
       dbg.on('detach', onDetach);
-      // The frames already there arrive at once (not waiting), and every frame made from now on, waiting.
+      // The frames already there arrive at once (not waiting), and every frame made from now on, waiting. Done once
+      // every frame already there has been told.
       try {
         await dbg.sendCommand('Target.setAutoAttach', FOLLOW);
+        await Promise.all([...mine.frames]);
       } catch {
-        on = false;
-        release(true);
+        if (attachment === mine) release(true);
       }
-    } else if (!want && ours) {
+    } else if (!wanted && attachment) {
       // Ending the session drops every override it made and lets any frame still waiting on it go on.
       release(true);
     }
@@ -102,10 +109,10 @@ export function reducedMotionPreview(dbg: MotionDebugger): ReducedMotionPreview 
 
   return {
     set(next) {
-      on = next;
-      queue = queue.then(() => apply(on)).catch(() => undefined);
+      wanted = next;
+      queue = queue.then(apply).catch(() => undefined);
       return queue;
     },
-    isOn: () => on && ours
+    isOn: () => attachment !== null
   };
 }

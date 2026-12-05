@@ -10,12 +10,27 @@ import { reducedMotionPreview, type MotionDebugger } from '../../src/main/reduce
 
 type Sent = { method: string; params?: object; sessionId?: string };
 
+type Gate = { method: string; sessionId?: string; wait: Promise<void>; fail?: boolean };
+
+/** A promise and what settles it, for holding a command's answer back. */
+function deferred() {
+  let resolve!: () => void;
+  const wait = new Promise<void>((r) => (resolve = r));
+  return { wait, resolve };
+}
+
 function fakeDebugger(opts: { failAttach?: boolean; foreign?: boolean } = {}) {
   let attached = !!opts.foreign;
   const sent: Sent[] = [];
+  /** Answers held back, each for the next command it matches (its session's, or the window's without one). */
+  const gates: Gate[] = [];
+  /** Called as each command is sent, before it is answered. */
+  let onSend: ((s: Sent) => void) | null = null;
   const listeners = { message: new Set<(...a: never[]) => void>(), detach: new Set<(...a: never[]) => void>() };
-  const dbg: MotionDebugger & { sent: Sent[]; emit(method: string, params: unknown): void; lose(): void; listenerCount(): number } = {
+  const dbg: MotionDebugger & { sent: Sent[]; gates: Gate[]; onSend(fn: (s: Sent) => void): void; emit(method: string, params: unknown): void; lose(): void; listenerCount(): number } = {
     sent,
+    gates,
+    onSend: (fn) => void (onSend = fn),
     isAttached: () => attached,
     attach() {
       if (opts.failAttach) throw new Error('Debugger is already attached to the target');
@@ -26,7 +41,15 @@ function fakeDebugger(opts: { failAttach?: boolean; foreign?: boolean } = {}) {
     },
     async sendCommand(method, params, sessionId) {
       if (!attached) throw new Error('No target available');
-      sent.push({ method, params, sessionId });
+      const s = { method, params, sessionId };
+      sent.push(s);
+      onSend?.(s);
+      const at = gates.findIndex((g) => g.method === method && g.sessionId === sessionId);
+      if (at >= 0) {
+        const [gate] = gates.splice(at, 1);
+        await gate.wait;
+        if (gate.fail) throw new Error('Target closed');
+      }
       return {};
     },
     on(event: 'message' | 'detach', listener: (...a: never[]) => void) {
@@ -111,7 +134,7 @@ describe('reduced-motion preview', () => {
     expect(preview.isOn()).toBe(false);
   });
 
-  it('lets a frame that arrives as it is turned off go on, untold', async () => {
+  it('lets a frame that arrives as it is turned off go with the session', async () => {
     const dbg = fakeDebugger();
     const preview = reducedMotionPreview(dbg);
     await preview.set(true);
@@ -119,9 +142,78 @@ describe('reduced-motion preview', () => {
     dbg.emit('Target.attachedToTarget', frame('late', true));
     await off;
     await settle();
-    // Ending the session lets a frame still waiting on it go on; nothing is sent once it has gone.
+    // Ending the session drops what it told the frame and lets the frame go on; nothing is sent once it has gone.
     expect(dbg.isAttached()).toBe(false);
-    expect(dbg.sent.filter((s) => s.sessionId === 'late' && s.method === 'Emulation.setEmulatedMedia')).toHaveLength(0);
+    expect(dbg.sent.filter((s) => s.sessionId === 'late' && s.method === 'Runtime.runIfWaitingForDebugger')).toHaveLength(0);
+  });
+
+  it('answers once every frame already there has been told', async () => {
+    const dbg = fakeDebugger();
+    const held = deferred();
+    dbg.gates.push({ method: 'Emulation.setEmulatedMedia', sessionId: 'canvas', wait: held.wait });
+    // The canvas, already there, arrives as the window's session starts following frames.
+    dbg.onSend((s) => {
+      if (s.method === 'Target.setAutoAttach' && !s.sessionId) dbg.emit('Target.attachedToTarget', frame('canvas', false));
+    });
+    const preview = reducedMotionPreview(dbg);
+    let answered = false;
+    const on = preview.set(true).then(() => (answered = true));
+    await settle();
+    expect(answered).toBe(false);
+    held.resolve();
+    await on;
+    expect(answered).toBe(true);
+  });
+
+  it('tells a frame that arrives while an off and an on wait behind a slow start', async () => {
+    const dbg = fakeDebugger();
+    const held = deferred();
+    dbg.gates.push({ method: 'Target.setAutoAttach', wait: held.wait });
+    const preview = reducedMotionPreview(dbg);
+    const first = preview.set(true);
+    await settle();
+    void preview.set(false);
+    dbg.emit('Target.attachedToTarget', frame('canvas', true));
+    const last = preview.set(true);
+    held.resolve();
+    await first;
+    await last;
+    await settle();
+    expect(preview.isOn()).toBe(true);
+    expect(dbg.sent.filter((s) => s.sessionId === 'canvas').map((s) => s.method)).toEqual(['Emulation.setEmulatedMedia', 'Target.setAutoAttach', 'Runtime.runIfWaitingForDebugger']);
+  });
+
+  it('keeps an on asked while a start that fails is still under way', async () => {
+    const dbg = fakeDebugger();
+    const held = deferred();
+    dbg.gates.push({ method: 'Target.setAutoAttach', wait: held.wait, fail: true });
+    const preview = reducedMotionPreview(dbg);
+    const first = preview.set(true);
+    await settle();
+    const again = preview.set(true);
+    held.resolve();
+    await first;
+    await again;
+    // The first start failed and let its session go; the second one asked for started afresh.
+    expect(preview.isOn()).toBe(true);
+    expect(dbg.isAttached()).toBe(true);
+  });
+
+  it('never acts for a session that has ended on the one after it', async () => {
+    const dbg = fakeDebugger();
+    const preview = reducedMotionPreview(dbg);
+    await preview.set(true);
+    const held = deferred();
+    dbg.gates.push({ method: 'Emulation.setEmulatedMedia', sessionId: 'old', wait: held.wait });
+    dbg.emit('Target.attachedToTarget', frame('old', true));
+    await settle();
+    await preview.set(false);
+    await preview.set(true);
+    held.resolve();
+    await settle();
+    await settle();
+    // The ended session let its frame go itself: the new one sends nothing for it.
+    expect(dbg.sent.filter((s) => s.sessionId === 'old' && s.method === 'Runtime.runIfWaitingForDebugger')).toHaveLength(0);
   });
 
   it('starts afresh after the window’s session goes from under it', async () => {

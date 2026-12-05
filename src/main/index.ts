@@ -216,6 +216,8 @@ controller.keepPages({
 });
 // The hidden windows belong to the project's previews: they close with the project, not only with the editor.
 controller.onSessionClosed = () => {
+  // The next project's preview starts as this computer's setting says, before its first frame can be told otherwise (#3491).
+  if (win && !win.isDestroyed()) void motionPreviews.get(win.webContents)?.set(false);
   keptCamera.dispose();
   thumbCapturer.dispose();
   reviewShooter.dispose();
@@ -1911,9 +1913,9 @@ async function createWindow() {
     win?.show();
   });
   // An editor page loaded afresh starts with the computer's own setting, as its toolbar does (#3491).
-  const editorContents = win.webContents;
-  editorContents.on('did-start-navigation', (details) => {
-    if (details.isMainFrame && !details.isSameDocument) void motionPreviews.get(editorContents)?.set(false);
+  const motionContents = win.webContents;
+  motionContents.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument) void motionPreviews.get(motionContents)?.set(false);
   });
   // Restrict navigation and new windows from the editor.
   win.webContents.on('will-navigate', (e, url) => {
