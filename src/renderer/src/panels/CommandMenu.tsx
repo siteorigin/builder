@@ -234,7 +234,7 @@ const SITE_SECTIONS: { id: string; label: string; keywords: string; section: Sit
   { id: 'site-verification', label: 'Search engine verification', keywords: 'google search console bing webmaster tools verify ownership site verification meta tag msvalidate', section: 'site-verification', icon: <BadgeCheck /> },
   { id: 'site-integrations', label: 'Integrations', keywords: 'analytics plausible umami fathom cloudflare google analytics ga4 gtag tracking stats scripts cookie consent banner gdpr privacy', section: 'site-integrations', icon: <PlugZap /> },
   { id: 'site-code', label: 'Custom code', keywords: 'head html custom css snippet scripts embed', section: 'site-code', icon: <Code2 /> },
-  { id: 'site-search', label: 'Site search', keywords: 'searchsocket search box find visitors', section: 'site-search', icon: <SearchCode /> },
+  { id: 'site-search', label: 'Site search', keywords: 'upstash vector searchsocket semantic search box find visitors', section: 'site-search', icon: <SearchCode /> },
   { id: 'site-agents', label: 'AI agents', keywords: 'llms.txt llms markdown mirrors webmcp bots ai crawlers', section: 'site-agents', icon: <Bot /> },
   { id: 'site-crawlers', label: 'Crawlers', keywords: 'robots.txt robots bots sitemap indexing', section: 'site-crawlers', icon: <Globe /> },
   { id: 'site-shopify', label: 'Shopify store', keywords: 'shopify store shop ecommerce e-commerce products catalogue catalog cart checkout mock.shop demo storefront token', section: 'site-shopify', icon: <ShoppingBag />, gate: 'host' },

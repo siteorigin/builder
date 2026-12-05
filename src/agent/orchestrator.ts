@@ -3637,7 +3637,7 @@ export class Orchestrator {
         const without = [
           review.changes.length ? `a form's ${FORM_ROUTING_PROPS.join(', ')}, or the design or code that decides them` : '',
           review.headCode ? 'the site’s headCode' : '',
-          review.search ? `the site's search (its SearchSocket provider or endpoint: searches would go to ${review.search.after})` : '',
+          review.search ? `the site's search (its Upstash search (SearchSocket) provider or endpoint: searches would go to ${review.search.after})` : '',
           review.consent ? 'the site’s privacyConsent (keep it on)' : ''
         ]
           .filter(Boolean)

@@ -4900,7 +4900,7 @@ describe('favicon and Site search in the site search tool (#1950)', () => {
     expect(lastResult(adapter.requests[3])).toMatchObject({ error: { code: 'VALIDATION_FAILED', message: expect.stringContaining('favicon: no library image has the assetId "a_missing0"') } });
     expect(lastResult(adapter.requests[4])).toMatchObject({ error: { code: 'VALIDATION_FAILED', message: expect.stringContaining('send at least one setting') } });
     // SearchSocket with nowhere to ask is refused, with the rest of the call.
-    expect(lastResult(adapter.requests[5])).toMatchObject({ error: { code: 'VALIDATION_FAILED', message: expect.stringContaining('search.endpoint: SearchSocket needs the address') } });
+    expect(lastResult(adapter.requests[5])).toMatchObject({ error: { code: 'VALIDATION_FAILED', message: expect.stringContaining('search.endpoint: Upstash search (SearchSocket) needs the public search address') } });
     expect(session.state.site.description).not.toBe('Kept out.');
     expect(session.state.site.search).toBeUndefined();
   });

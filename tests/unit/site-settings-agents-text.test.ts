@@ -46,7 +46,7 @@ describe('Site search', () => {
   it('says in its closed heading which search the website runs', () => {
     expect(siteSearchScope(site({}))).toBe('Own index');
     expect(siteSearchScope(site({ search: { endpoint: 'https://search.example.com/api/search' } }))).toBe('Own index');
-    expect(siteSearchScope(site({ search: { provider: 'searchsocket' } }))).toBe('SearchSocket');
+    expect(siteSearchScope(site({ search: { provider: 'searchsocket' } }))).toBe('Upstash search');
   });
 
   it('asks for the SearchSocket address only once SearchSocket is chosen, and says searches fail without one that works', () => {
@@ -61,6 +61,23 @@ describe('Site search', () => {
     const working = shown({ search: { provider: 'searchsocket', endpoint: 'https://search.example.com/api/search' } });
     expect(working).not.toContain('Searches fail');
     expect(working).toContain('The editor’s preview searches this site’s own index');
+  });
+
+  it('offers Upstash search by the service’s name, with what it needs and where to set it up (#3602)', () => {
+    const own = shown({});
+    expect(own).toContain('Upstash search (SearchSocket)');
+    expect(own).not.toContain('data-testid="site-search-setup"');
+    const upstash = shown({ search: { provider: 'searchsocket' } });
+    expect(upstash).toContain('data-testid="site-search-setup"');
+    expect(upstash).toContain('Upstash Vector index');
+    // Upstash no longer offers the BGE model SearchSocket's Quickstart names; the panel names the one to pick.
+    expect(upstash).toContain('openai/text-embedding-3-small');
+    expect(upstash).toContain('UPSTASH_VECTOR_REST_URL');
+    expect(upstash).toContain('UPSTASH_VECTOR_REST_TOKEN');
+    expect(upstash).toContain('data-url="https://console.upstash.com/vector"');
+    expect(upstash).toContain('data-url="https://github.com/gregpriday/searchsocket#quickstart"');
+    expect(upstash).toContain('Create an Upstash Vector index');
+    expect(upstash).toContain('Set up and deploy SearchSocket');
   });
 });
 

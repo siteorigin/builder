@@ -14,7 +14,7 @@ import { GenerationCache } from '@generator/cache';
 import { SEARCH_HELPER_FILE, SEARCH_INDEX_FILE, SEARCH_JS, searchJs } from '@generator/search';
 import { WEBMCP_SEARCH_FILE } from '@generator/webmcp';
 import { SEARCHSOCKET_CONFIG, SEARCHSOCKET_CONFIG_FILE, finishExportedSource } from '../../src/main/export';
-import { checkSearchEndpoint, checkSearchPathPrefix, searchService } from '@shared/site-search';
+import { checkSearchEndpoint, checkSearchPathPrefix, searchService, SEARCHSOCKET_SETUP_URL, UPSTASH_VECTOR_CONSOLE_URL, UPSTASH_VECTOR_ENV } from '@shared/site-search';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { P, prop } from '@catalogue/dsl';
@@ -356,6 +356,14 @@ describe('what the website tells services that index it', () => {
     expect(written).toContain(`mode: 'static-output'`);
     expect(written).toContain(`staticOutputDir: 'build'`);
     expect(written).not.toMatch(/https:\/\/search\.example\.com|TOKEN\s*[:=]/);
+    // Its header names the service as Site settings does and leads to the same places to set it up (#3602).
+    expect(written).toContain('Upstash search (SearchSocket)');
+    expect(written).toContain('Upstash Vector');
+    expect(written).toContain(UPSTASH_VECTOR_CONSOLE_URL);
+    expect(written).toContain(SEARCHSOCKET_SETUP_URL);
+    for (const name of UPSTASH_VECTOR_ENV) expect(written).toContain(name);
+    expect(written).toContain('openai/text-embedding-3-small');
+    expect(written).toContain('Vite plugin');
     writeFileSync(join(dir, SEARCHSOCKET_CONFIG_FILE), 'export default { mine: true };\n');
     await finishExportedSource(dir, socket(withSearch()), notice);
     expect(readFileSync(join(dir, SEARCHSOCKET_CONFIG_FILE), 'utf8')).toBe('export default { mine: true };\n');

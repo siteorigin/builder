@@ -199,6 +199,7 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     ['msvalidate', 'visibility', 'site-verification'],
     ['Head HTML', 'code', 'site-code'],
     ['SearchSocket', 'search', 'site-search'],
+    ['Upstash', 'search', 'site-search'],
     ['llms.txt', 'visibility', 'site-agents'],
     ['robots.txt', 'visibility', 'site-crawlers'],
     ['Translations', 'text', 'site-visitor-text'],
