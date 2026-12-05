@@ -34,15 +34,29 @@ const ENTRY = [
 
 /** A PNG of `w` × `h` pixels as a data URL, drawn in the page. */
 const png = (page: Page, w: number, h: number, color: string) =>
-  page.evaluate(([w, h, color]) => {
+  page.evaluate<string>(`(() => {
     const c = document.createElement('canvas');
-    c.width = w as number;
-    c.height = h as number;
-    const g = c.getContext('2d')!;
-    g.fillStyle = color as string;
-    g.fillRect(0, 0, w as number, h as number);
+    c.width = ${w};
+    c.height = ${h};
+    const g = c.getContext('2d');
+    g.fillStyle = ${JSON.stringify(color)};
+    g.fillRect(0, 0, ${w}, ${h});
     return c.toDataURL('image/png');
-  }, [w, h, color] as const);
+  })()`);
+
+type Box = { left: number; right: number; top: number; height: number; width: number };
+/** Each picture's box on the page, and the column's. */
+const boxes = (page: Page) =>
+  page.evaluate<{ images: Box[]; root: Box }>(`(() => {
+    const r = (el) => { const b = el.getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, height: b.height, width: b.width }; };
+    return { images: [...document.images].map(r), root: r(document.getElementById('root')) };
+  })()`);
+/** Each component's figure: its name, how many pictures it shows, and what it says in their place. */
+const figures = (page: Page) =>
+  page.evaluate<Array<{ name: string; images: number; note: string | null }>>(
+    `[...document.querySelectorAll('figure')].map((f) => ({ name: f.querySelector('figcaption').textContent, images: f.querySelectorAll('img').length, note: f.querySelector('.turn-picture-note')?.textContent ?? null }))`
+  );
+const calls = (page: Page) => page.evaluate<string[][]>('window.calls');
 
 async function bundle(): Promise<string> {
   const out = (await build({
@@ -89,97 +103,119 @@ describe.skipIf(!browserInstalled)('the pictures of an AI turn’s components', 
     await page.context().close();
   });
 
-  const found = (captures: AiTurnCapture[]): AiTurnCaptures => ({ state: 'found', entryId: 'h1', runId: 'run_1', captures });
-  const mount = async (...answers: Array<AiTurnCaptures | 'reject'>) => {
-    await page.evaluate((a) => ((window as unknown as { answers: unknown[] }).answers = a), answers);
-    await page.evaluate(() => (window as unknown as { mount: () => void }).mount());
+  const found = (captures: AiTurnCapture[], entryId = 'h1'): AiTurnCaptures => ({ state: 'found', entryId, runId: 'run_1', captures });
+  /** Say what main answers, in order (`{ hold }`: held back until released), then show the pictures of `at`. */
+  const mount = async (answers: Array<AiTurnCaptures | 'reject' | { hold: AiTurnCaptures }>, at: [string, string] = ['h1', 'opening-1']) => {
+    await page.evaluate(`window.answers = ${JSON.stringify(answers)}`);
+    await page.evaluate(`window.mount(${JSON.stringify(at[0])}, ${JSON.stringify(at[1])})`);
   };
+  const show = (entryId: string, workspaceKey: string) => page.evaluate(`window.mount(${JSON.stringify(entryId)}, ${JSON.stringify(workspaceKey)})`);
 
   it('shows a changed component before and after, side by side, each picture loaded whole within the column', async () => {
     const before = await png(page, 600, 200, '#c33');
     const after = await png(page, 600, 300, '#36c');
-    await mount(found([{ definitionId: 'c_card', name: 'Card', state: 'ready', before, after }]));
+    await mount([found([{ definitionId: 'c_card', name: 'Card', state: 'ready', before, after }])]);
     const group = page.getByRole('group', { name: 'Components before and after this turn' });
     await group.waitFor();
-    await expect.poll(() => page.evaluate(() => [...document.images].every((i) => i.complete && i.naturalWidth > 0))).toBe(true);
+    await expect.poll(() => page.evaluate<boolean>('[...document.images].every((i) => i.complete && i.naturalWidth > 0)')).toBe(true);
     expect(await group.locator('figcaption').textContent()).toBe('Card');
     expect(await page.getByRole('img', { name: 'Card before this turn' }).getAttribute('src')).toBe(before);
     expect(await page.getByRole('img', { name: 'Card after this turn' }).getAttribute('src')).toBe(after);
-    const boxes = await page.evaluate(() => [...document.images].map((i) => i.getBoundingClientRect().toJSON() as DOMRect));
-    const root = await page.evaluate(() => document.getElementById('root')!.getBoundingClientRect().toJSON() as DOMRect);
+    const { images, root } = await boxes(page);
     // Before on the left, After on the right, on one row, neither past the column.
-    expect(boxes[0].right).toBeLessThanOrEqual(boxes[1].left);
-    expect(Math.abs(boxes[0].top - boxes[1].top)).toBeLessThan(1);
-    for (const b of boxes) {
+    expect(images[0].right).toBeLessThanOrEqual(images[1].left);
+    expect(Math.abs(images[0].top - images[1].top)).toBeLessThan(1);
+    for (const b of images) {
       expect(b.width).toBeGreaterThan(0);
       expect(b.right).toBeLessThanOrEqual(root.right + 0.5);
     }
-    // Each keeps its own proportions: the taller after picture is drawn taller.
-    expect(boxes[1].height).toBeGreaterThan(boxes[0].height);
-    expect(await page.evaluate(() => [...document.querySelectorAll('.turn-picture-label')].map((l) => l.textContent))).toEqual(['Before', 'After']);
+    // Each is drawn whole, in its own proportions (inside its 1px border): the taller after picture is drawn taller.
+    expect(images[0].height - 2).toBeCloseTo(((images[0].width - 2) * 200) / 600, 0);
+    expect(images[1].height - 2).toBeCloseTo(((images[1].width - 2) * 300) / 600, 0);
+    expect(await page.evaluate('[...document.querySelectorAll(".turn-picture-label")].map((l) => l.textContent)')).toEqual(['Before', 'After']);
+  });
+
+  it('puts After under Before in a narrow column', async () => {
+    const pic = await png(page, 600, 200, '#c33');
+    await page.evaluate(`document.getElementById('root').style.width = '220px'`);
+    await mount([found([{ definitionId: 'c_card', name: 'Card', state: 'ready', before: pic, after: pic }])]);
+    await page.getByRole('img', { name: 'Card after this turn' }).waitFor();
+    const { images, root } = await boxes(page);
+    expect(images[1].top).toBeGreaterThanOrEqual(images[0].top + images[0].height);
+    for (const b of images) expect(b.right).toBeLessThanOrEqual(root.right + 0.5);
   });
 
   it('says in place of the pictures when a pair was pruned or failed to render', async () => {
     const before = await png(page, 40, 20, '#c33');
-    await mount(
+    await mount([
       found([
         { definitionId: 'c_badge', name: 'Badge', state: 'gone' },
         { definitionId: 'c_card', name: 'Card', state: 'failed', message: 'After the change: The component threw while rendering.' },
         { definitionId: 'c_hero', name: 'Hero', state: 'ready', before, after: before }
       ])
-    );
+    ]);
     await page.getByRole('group', { name: 'Components before and after this turn' }).waitFor();
-    const figures = await page.evaluate(() => [...document.querySelectorAll('figure')].map((f) => ({ name: f.querySelector('figcaption')!.textContent, images: f.querySelectorAll('img').length, note: f.querySelector('.turn-picture-note')?.textContent ?? null })));
-    expect(figures).toEqual([
-      { name: 'Badge', images: 0, note: 'Its before and after pictures are no longer kept: only the most recent turns keep theirs.' },
+    expect(await figures(page)).toEqual([
+      { name: 'Badge', images: 0, note: 'Its before and after pictures aren’t available. Only the most recent AI turns keep theirs.' },
       { name: 'Card', images: 0, note: 'It couldn’t be pictured before and after. After the change: The component threw while rendering.' },
       { name: 'Hero', images: 2, note: null }
     ]);
   });
 
-  it('asks again while the pictures are being taken, and shows them once they are', async () => {
-    const before = await png(page, 40, 20, '#c33');
-    const after = await png(page, 40, 20, '#36c');
-    const pending = found([{ definitionId: 'c_card', name: 'Card', state: 'pending' }]);
-    await mount(pending, pending, found([{ definitionId: 'c_card', name: 'Card', state: 'ready', before, after }]));
-    await page.getByText('Picturing it before and after…').waitFor();
-    expect(await page.locator('figure').getAttribute('aria-busy')).toBe('true');
+  it('asks again while any picture is being taken, through a failed read, and stops once all are there', async () => {
+    const pic = await png(page, 40, 20, '#c33');
+    const card = { definitionId: 'c_card', name: 'Card' };
+    const hero = { definitionId: 'c_hero', name: 'Hero' };
+    await mount([
+      found([{ ...card, state: 'pending' }, { ...hero, state: 'pending' }]),
+      // The first is there while the second is still being taken.
+      found([{ ...card, state: 'ready', before: pic, after: pic }, { ...hero, state: 'pending' }]),
+      'reject',
+      found([{ ...card, state: 'ready', before: pic, after: pic }, { ...hero, state: 'ready', before: pic, after: pic }])
+    ]);
+    await page.getByText('Picturing it before and after…').first().waitFor();
+    expect(await page.locator('figure[aria-busy="true"]').count()).toBe(2);
     await page.getByRole('img', { name: 'Card after this turn' }).waitFor({ timeout: 10_000 });
-    expect(await page.locator('figure').getAttribute('aria-busy')).toBeNull();
-    const calls = await page.evaluate(() => (window as unknown as { calls: string[][] }).calls);
-    expect(calls).toHaveLength(3);
-    expect(calls.every(([entryId, key]) => entryId === 'h1' && key === 'opening-1')).toBe(true);
+    expect(await figures(page)).toEqual([
+      { name: 'Card', images: 2, note: null },
+      { name: 'Hero', images: 0, note: 'Picturing it before and after…' }
+    ]);
+    // The failed read leaves what was shown, and the next one brings the rest.
+    await page.getByRole('img', { name: 'Hero after this turn' }).waitFor({ timeout: 10_000 });
+    expect(await page.locator('figure[aria-busy="true"]').count()).toBe(0);
+    expect(await calls(page)).toEqual(Array(4).fill(['h1', 'opening-1']));
     // Once they are there, nothing more is asked.
-    await page.waitForTimeout(2000);
-    expect(await page.evaluate(() => (window as unknown as { calls: string[][] }).calls.length)).toBe(3);
+    await page.waitForTimeout(3500);
+    expect(await calls(page)).toHaveLength(4);
   });
 
   it('never shows an answer for a project or turn no longer shown, nor asks again for it', async () => {
     const pic = await png(page, 40, 20, '#c33');
     const pending = found([{ definitionId: 'c_card', name: 'Card', state: 'pending' }]);
-    const other = { state: 'found', entryId: 'h1', runId: 'run_9', captures: [{ definitionId: 'c_hero', name: 'Hero', state: 'ready', before: pic, after: pic }] } as const;
-    // The first answer, for the project opened first, is held back while another project is opened.
-    await mount({ hold: pending } as never, other);
-    await expect.poll(() => page.evaluate(() => (window as unknown as { calls: unknown[] }).calls.length)).toBe(1);
-    await page.evaluate(() => (window as unknown as { mount: (e: string, k: string) => void }).mount('h1', 'opening-2'));
-    await page.getByRole('img', { name: 'Hero after this turn' }).waitFor();
-    await page.evaluate(() => (window as unknown as { release: () => void }).release());
-    // The late answer said its pictures were still being taken: it is neither shown nor asked about again.
-    await page.waitForTimeout(2500);
-    expect(await page.evaluate(() => [...document.querySelectorAll('figcaption')].map((f) => f.textContent))).toEqual(['Hero']);
-    expect(await page.evaluate(() => (window as unknown as { calls: string[][] }).calls)).toEqual([
-      ['h1', 'opening-1'],
-      ['h1', 'opening-2']
-    ]);
+    // Another project opened, then another turn of the same project, each while the answer before it is held back.
+    for (const [i, at] of [['h1', 'opening-2'], ['h2', 'opening-1']].entries()) {
+      if (i) await page.reload();
+      const other = found([{ definitionId: 'c_hero', name: 'Hero', state: 'ready', before: pic, after: pic }], at[0]);
+      await mount([{ hold: pending }, other]);
+      await expect.poll(() => calls(page)).toHaveLength(1);
+      await show(at[0], at[1]);
+      await page.getByRole('img', { name: 'Hero after this turn' }).waitFor();
+      await page.evaluate('window.release()');
+      // The late answer said its pictures were still being taken: it is neither shown nor asked about again.
+      await page.waitForTimeout(3500);
+      expect((await figures(page)).map((f) => f.name)).toEqual(['Hero']);
+      expect(await calls(page)).toEqual([['h1', 'opening-1'], at]);
+    }
   });
 
   it('shows nothing for a turn with nothing to picture, one History let go of, or an answer that failed', async () => {
-    for (const answer of [found([]), { state: 'gone' } as const, { state: 'unavailable', message: 'That project is no longer open.' } as const, 'reject' as const]) {
+    const answers: Array<AiTurnCaptures | 'reject'> = [found([]), { state: 'gone' }, { state: 'unavailable', message: 'That project is no longer open.' }, 'reject'];
+    for (const answer of answers) {
       await page.reload();
-      await mount(answer);
-      await expect.poll(() => page.evaluate(() => (window as unknown as { calls: unknown[] }).calls.length)).toBe(1);
-      await page.waitForTimeout(50);
-      expect(await page.evaluate(() => document.getElementById('root')!.innerHTML)).toBe('');
+      await mount([answer]);
+      await expect.poll(() => calls(page)).toHaveLength(1);
+      await page.waitForTimeout(100);
+      expect(await page.evaluate('document.getElementById("root").innerHTML')).toBe('');
     }
   });
 });

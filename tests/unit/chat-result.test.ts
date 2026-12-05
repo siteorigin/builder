@@ -10,7 +10,7 @@ describe('AI result card', () => {
   it('pictures the components of its own AI step, whether or not it still offers Undo turn (#3477)', () => {
     const history = {
       entries: [
-        { id: 'h1', source: 'ai', runId: 'run_1', components: 2 },
+        { id: 'h1', source: 'ai', runId: 'run_1', components: 1 },
         { id: 'h2', source: 'ai', runId: 'run_2' },
         { id: 'h3', source: 'user', runId: 'run_3', components: 1 }
       ]
