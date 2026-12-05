@@ -180,7 +180,9 @@ describe('the handover section of an exported README', () => {
   it('says Microsoft Clarity records sessions and sets cookies, and waits for a yes on a site that asks (#3610)', () => {
     const s = handoverSite();
     s.site.integrations = { clarity: { projectId: 'abcde12345' } };
-    expect(projectHandover(s, trees(s))).toContain('- Microsoft Clarity: the service’s own account holds the data; it records visitors’ sessions and sets cookies\n');
+    const off = projectHandover(s, trees(s));
+    expect(off).toContain('- Microsoft Clarity: the service’s own account holds the data; it records visitors’ sessions and sets cookies\n');
+    expect(off).not.toContain('abcde12345');
     s.site.privacyConsent = true;
     const text = projectHandover(s, trees(s));
     expect(text).toContain('- Microsoft Clarity: the service’s own account holds the data; it records visitors’ sessions and sets cookies; it loads only after a visitor agrees\n');

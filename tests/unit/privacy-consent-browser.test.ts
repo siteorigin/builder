@@ -57,10 +57,11 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     await browser?.close();
   }, 60_000);
 
-  const open = async (options: { javaScriptEnabled?: boolean; init?: string; head?: string } = {}) => {
+  const open = async (options: { javaScriptEnabled?: boolean; init?: string; head?: string; routes?: (context: BrowserContext) => Promise<void> } = {}) => {
     context = await browser.newContext({ viewport: { width: 800, height: 600 }, javaScriptEnabled: options.javaScriptEnabled ?? true });
     context.setDefaultTimeout(5_000);
     if (options.init) await context.addInitScript(options.init);
+    await options.routes?.(context);
     tab = await context.newPage();
     tab.on('pageerror', (e) => errors.push(e.message));
     await context.route(`${SITE}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: page(options.head ?? publishedHead(state)) }));
@@ -259,9 +260,9 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
       for (const args of queued) window.clarity(...args);
       window.order.push('clarity');
     })();`;
-    await open({ head: publishedHead(clarity) });
-    await context.route('https://www.clarity.ms/**', (route) => (requests.push(route.request().url()), route.fulfill({ contentType: 'text/javascript', body: fake })));
-    await tab.reload({ waitUntil: 'load' });
+    // Clarity's hosts are answered from the first page on, so nothing could reach Microsoft before the choice.
+    await open({ head: publishedHead(clarity), routes: (c) => c.route(/^https:\/\/[^/]*clarity\.ms\//, (route) => (requests.push(route.request().url()), route.fulfill({ contentType: 'text/javascript', body: fake }))) });
+    await tab.goto(`${SITE}/blog/post`, { waitUntil: 'load' });
     await settle();
     expect(requests).toEqual([]);
     expect(await calls()).toEqual([]);
@@ -270,6 +271,12 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     expect(requests).toEqual(['https://www.clarity.ms/tag/abcde12345']);
     await expect.poll(calls).toEqual([['consentv2', { ad_Storage: 'denied', analytics_Storage: 'granted' }]]);
     expect((await context.cookies()).map((c) => c.name).sort()).toEqual(['_clck', '_clsk']);
+    // As Clarity may set them too: on the site's domain, and along the page's path; the site's own cookie stays.
+    await context.addCookies([
+      { name: '_clck', value: 'up', domain: '.consent.test', path: '/' },
+      { name: '_clsk', value: 'along', domain: 'consent.test', path: '/blog' },
+      { name: 'session', value: 'keep', domain: 'consent.test', path: '/' }
+    ]);
     // Withdrawn: Clarity hears no before the page reloads, its cookies go, and the reloaded page loads it no more.
     await tab.getByRole('button', { name: 'Privacy settings' }).click();
     requests = [];
@@ -279,7 +286,7 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
       ['consentv2', { ad_Storage: 'denied', analytics_Storage: 'granted' }],
       ['consentv2', { ad_Storage: 'denied', analytics_Storage: 'denied' }]
     ]);
-    expect(await context.cookies()).toEqual([]);
+    expect((await context.cookies()).map((c) => c.name)).toEqual(['session']);
     expect(requests).toEqual([]);
     expect(await order()).toEqual([]);
   });

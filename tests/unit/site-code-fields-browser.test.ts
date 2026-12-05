@@ -148,7 +148,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await page.getByText('A Fathom site ID is a short code of letters and digits').count()).toBe(1);
   });
 
-  it('adds Microsoft Clarity from its project ID or an address pasted for it, changes it, and removes it (#3610)', async () => {
+  it('adds Microsoft Clarity from an address pasted for its project, refuses a bad ID, changes it, and removes it (#3610)', async () => {
     await mount('integrations', site());
     await page.getByRole('button', { name: 'Add Microsoft Clarity' }).click();
     const id = page.getByRole('textbox', { name: 'Project ID' });
@@ -160,12 +160,21 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await page.keyboard.press('Enter');
     expect(await patches()).toEqual([{ integrations: { clarity: { projectId: 'abcde12345' } } }]);
     await mount('integrations', site({ integrations: { clarity: { projectId: 'abcde12345' } } }));
+    await page.getByRole('textbox', { name: 'Project ID' }).fill('not an id');
+    await page.locator('#elsewhere').click();
+    expect(await page.getByText('A Clarity project ID is a short code of letters and digits').count()).toBe(1);
+    expect(await patches()).toHaveLength(1);
     await page.getByRole('textbox', { name: 'Project ID' }).fill('https://www.clarity.ms/tag/zyxwv98765');
     await page.locator('#elsewhere').click();
     expect(await patches()).toHaveLength(2);
     expect((await patches()).at(-1)).toEqual({ integrations: { clarity: { projectId: 'zyxwv98765' } } });
     await page.getByRole('button', { name: 'Remove Microsoft Clarity' }).click();
     expect((await patches()).at(-1)).toEqual({ integrations: { clarity: null } });
+    // It says it sets cookies until visitors are asked, and then that it waits for them.
+    await mount('integrations', site({ integrations: { clarity: { projectId: 'abcde12345' } } }));
+    expect(await page.getByText('It sets cookies: where visitors must agree first, turn on Ask visitors for consent.').count()).toBe(1);
+    await mount('integrations', site({ privacyConsent: true, integrations: { clarity: { projectId: 'abcde12345' } } }));
+    expect(await page.getByText('Waits until a visitor accepts: Microsoft Clarity.').count()).toBe(1);
   });
 
   it('adds Plausible from its two settings, sends each later change alone, and says what a bad address needs', async () => {

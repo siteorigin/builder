@@ -227,7 +227,8 @@ describe('Microsoft Clarity (#3610)', () => {
     expect(run(fresh(), integrations({ clarity: { projectId: 'AbCdE12345' } })).site.integrations).toEqual({ clarity: { projectId: 'AbCdE12345' } });
     // An address pasted for it passes the operation's own check too, as Site settings and the assistant send it.
     expect(validateOperation({ type: 'site.update', integrations: { clarity: { projectId: `https://clarity.microsoft.com/projects/view/${ID}/dashboard` } } }).ok).toBe(true);
-    for (const bad of ['abc', 'abcde-12345', 'G-AB12CD34EF', '<script>', 'a'.repeat(17), 'https://www.clarity.ms/tag/', `http://www.clarity.ms/tag/${ID}`, `https://evil.example/tag/${ID}`])
+    for (const ok of ['abc123', 'a'.repeat(16)]) expect(run(fresh(), integrations({ clarity: { projectId: ok } })).site.integrations, ok).toEqual({ clarity: { projectId: ok } });
+    for (const bad of ['abc12', 'abcde-12345', 'G-AB12CD34EF', '<script>', 'a'.repeat(17), 'https://www.clarity.ms/tag/', `http://www.clarity.ms/tag/${ID}`, `https://evil.example/tag/${ID}`])
       expect(refusal(fresh(), integrations({ clarity: { projectId: bad } })), bad).toMatch(/^Microsoft Clarity: A Clarity project ID is a short code/);
     expect(refusal(fresh(), integrations({ clarity: {} }))).toMatch(/^Microsoft Clarity: Enter the project ID/);
     expect(validateOperation({ type: 'site.update', integrations: { clarity: { projectId: ID, extra: '1' } } }).ok).toBe(false);
@@ -243,6 +244,7 @@ describe('Microsoft Clarity (#3610)', () => {
     expect(head.startsWith(`${TAG}\n<script async src="https://www.googletagmanager.com/gtag/js`)).toBe(true);
     expect(head).not.toContain('consentv2');
     expect(publishedHead(s)).toContain(TAG);
+    expect(publishedHead(s)).not.toContain('consentv2');
     expect(publishedHead(s)).not.toContain('<template');
   });
 
@@ -254,6 +256,7 @@ describe('Microsoft Clarity (#3610)', () => {
     expect(showsConsent(s)).toBe(true);
     const head = publishedHead(s);
     expect(head.slice(0, head.indexOf('<template')).includes('clarity')).toBe(false);
+    expect(head).toContain(`<template id="${CONSENT_TEMPLATE_ID}">\n${TAG}\n${GRANTED}\n</template>`);
     // The script that runs the choice tells it no and expires its cookies on a withdrawal.
     expect(head).toContain(`window.clarity('consentv2', { ad_Storage: 'denied', analytics_Storage: 'denied' })`);
     expect(head).toContain('|_clck|_clsk)$/');
@@ -264,6 +267,11 @@ describe('Microsoft Clarity (#3610)', () => {
     expect(projectSummary(s, 1).site).toMatchObject({ integrations: { clarity: { projectId: ID } } });
     expect(integrationProblem(s.site, 'clarity')).toBeNull();
     expect(integrationSettings(s.site, 'clarity')).toEqual({ projectId: ID });
+    // A hand edit it cannot use is reported, and left out of the website and the AI's summary.
+    s.site.integrations = { clarity: { projectId: 'not an id' } };
+    expect(integrationProblem(s.site, 'clarity')).toMatch(/^Project ID: A Clarity project ID is a short code/);
+    expect(integrationHead(s.site)).toBe('');
+    expect(projectSummary(s, 1).site).not.toHaveProperty('integrations');
   });
 });
 
@@ -280,7 +288,7 @@ describe('Builder’s hidden windows', () => {
       'https://region1.google-analytics.com/g/collect?v=2',
       'https://www.clarity.ms/tag/abcde12345',
       'https://scripts.clarity.ms/0.8.9/clarity.js',
-      'https://k.clarity.ms/collect',
+      ...'abcdefghijklmnopqrstuvwxyz'.split('').map((l) => `https://${l}.clarity.ms/collect`),
       'https://c.bing.com/c.gif'
     ])
       expect(quietRequest(url, 'xhr'), url).toBe(true);
