@@ -3829,6 +3829,8 @@ function followItemLinks(state: ProjectState, def: ComponentDefinition, op: Op<'
   return moved;
 }
 
+const SPAN_KEYS = new Set(['text', 'strong', 'em', 'code', 'link']);
+
 /**
  * The counted links in a property's value, as they are stored, each by where it is (a list's item by its ID), marked
  * `T` for a link on words of rich text and `L` for a link field.
@@ -3838,7 +3840,8 @@ function countedLinks(v: unknown, at = '', out = new Map<string, string>(), inTe
   else if (v && typeof v === 'object') {
     if (linkCount(v)) out.set(`${inText ? 'T' : 'L'}${at}`, JSON.stringify(v));
     else {
-      const words = inText || typeof (v as { text?: unknown }).text === 'string';
+      // A span of rich text: words and their marks, nothing else (a list's item with a text field has its ID).
+      const words = inText || (typeof (v as { text?: unknown }).text === 'string' && Object.keys(v).every((k) => SPAN_KEYS.has(k)));
       for (const [k, x] of Object.entries(v)) countedLinks(x, `${at}.${k}`, out, words);
     }
   }
