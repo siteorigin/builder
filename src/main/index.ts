@@ -862,7 +862,9 @@ function traceWindow(self: BrowserWindow) {
 
 function registerIpc() {
   handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, dev: !app.isPackaged }), { anytime: true });
-  handle('app:heldCopy', () => appClipboard.get(), { anytime: true });
+  // Waits for the packs like the Copy requests that fill it: nothing is held before they are verified, and a copied
+  // component names its theme's pack.
+  handle('app:heldCopy', () => appClipboard.get());
   // The canvas as a visitor who asks for reduced motion sees it (#3491): this window's own view, never the project's.
   handle('preview:setReducedMotion', (on: unknown) => {
     if (typeof on !== 'boolean') throw new Error('Reduced motion is on or off');
