@@ -1535,6 +1535,13 @@ export function styleFallbackCss(propId: string, raw: StyleValue): string[] {
 
 /** Where the generated CSS turns its own transitions off, whatever the theme does. */
 export const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
+/**
+ * Where an interactive state may move the element (shift, scale or turn it): only for visitors who have not asked for
+ * reduced motion. For those who have, a card stays where it rests on hover and focus, and only how it looks changes.
+ */
+export const MOTION_OK_QUERY = '(prefers-reduced-motion: no-preference)';
+/** The style properties that move an element as drawn, which a state applies only under MOTION_OK_QUERY. */
+export const STATE_MOTION_PROPS: ReadonlySet<string> = new Set(['translateX', 'translateY', 'scale', 'rotate']);
 
 /**
  * Declarations one style property needs for visitors who ask for reduced motion, at zero specificity: a transition

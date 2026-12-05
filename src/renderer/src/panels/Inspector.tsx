@@ -45,7 +45,7 @@ import {
   LockOpen
 } from 'lucide-react';
 import type { CopyOnlyGrant } from '@shared/api';
-import type { ComponentDefinition, DividerNode, ElementNode, ElementRef, GraphNode, ImageValue, InstanceNode, LinkValue, ListItem, ListProp, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles, ScalarPropSchema, StyleScope, StyleState, StyleValue, TextNode } from '@shared/types';
+import type { ComponentDefinition, DividerNode, ElementNode, ElementRef, GraphNode, ImageValue, NodeTree, InstanceNode, LinkValue, ListItem, ListProp, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles, ScalarPropSchema, StyleScope, StyleState, StyleValue, TextNode } from '@shared/types';
 import { DIVIDER_ICON, DIVIDER_SHAPES, isBinding, isCollectionLoop, isEntryBinding, isEntryListLoop, isRowLoop, isStateRef, parseStyleScopeKey, styleScopeKey } from '@shared/types';
 import { followNote } from '@shared/site-name';
 import { contentHiddenProps } from '@shared/hidden-fields';
@@ -79,7 +79,9 @@ import { catalogueComponent } from '@catalogue/index';
 import { TURNSTILE_PROP, formFieldSettingsHidden, formFieldsAsSent, formKeyNote, formServiceSetup, isFormDefinition, namesFormFields, offersFormChoices, type FormServiceSetup } from '@shared/form-contract';
 import { CHOICE_SOURCE_TYPES, takesChoiceSources } from '@shared/form-choice-sources';
 import { FormChoiceSource } from './FormChoiceSource';
-import { anchorCapable, codeImportantProps, displayName, entranceCapable, codeTakesOverrides, designAppear, enclosingRepeatProp, instancesOf, itemLinkPairs, shellMenus } from '@engine/tree';
+import { anchorCapable, codeImportantProps, displayName, entranceCapable, codeTakesOverrides, designAppear, enclosingRepeatProp, getTree, instancesOf, itemLinkPairs, shellMenus } from '@engine/tree';
+import { hoverPresetTarget } from '@engine/hover-presets';
+import type { HoverPresetsAt } from './HoverPresets';
 import { lockCommand, selectionLock, type SelectionLock } from '../lib/locks';
 import type { TableEdit } from '@engine/table';
 import { templateKindOf } from '@engine/storefront-templates';
@@ -1936,6 +1938,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
             grouped={partInInteractionGroup(def, 'root', inGroupAt(state, owner, node.id))}
             tokens={tokens}
             image={rootImage}
+            hoverPresets={presetsAt(state, owner, node, node.overrides?.root, 'root')}
             onSet={onStyle('root')}
             onReset={(sc, states) => void applyOps(styleResets({ type: 'node.resetStyles', owner, nodeId: node.id, partId: 'root' }, sc, states), forLabel(state, resetWords('Reset overrides', states), refTo(owner, node.id)))}
             target={`the ${def.name.toLowerCase()} itself`}
@@ -1973,6 +1976,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
             gridChild={styledPart === 'root' && isGridChild(state, selection, scope)}
             grouped={partInInteractionGroup(def, styledPart, inGroupAt(state, owner, node.id))}
             tokens={tokens}
+            hoverPresets={presetsAt(state, owner, node, node.overrides?.[styledPart], styledPart)}
             onSet={onCodeStyle(styledPart)}
             onPreview={previewCodeStyle(styledPart)}
             onReset={(sc, states) => void applyOps(styleResets({ type: 'node.resetStyles', owner, nodeId: node.id, partId: styledPart }, sc, states), forLabel(state, resetWords('Reset overrides', states), here, styledPart === 'root' ? undefined : def.parts[styledPart]?.label))}
@@ -2107,6 +2111,17 @@ function renderedCode(state: ProjectState, node: GraphNode): ComponentDefinition
  */
 function placementNoun(state: ProjectState, sel: ElementRef): 'section' | 'component' {
   return sel.instancePath.length > 1 || placementRole(state, sel.owner, sel.instancePath[0] ?? sel.nodeId) === 'element' ? 'component' : 'section';
+}
+
+/** Where the Inspector's hover presets go for `node` (or its part, or one item of it), or nowhere when its tree is gone. */
+function presetsAt(state: ProjectState, owner: OwnerRef, node: GraphNode, styles: ResponsiveStyles | undefined, partId?: string, itemId?: string): HoverPresetsAt | undefined {
+  let tree: NodeTree;
+  try {
+    tree = getTree(state, owner);
+  } catch {
+    return undefined;
+  }
+  return { owner, nodeId: node.id, ...(partId !== undefined ? { partId } : {}), ...(itemId !== undefined ? { itemId } : {}), target: hoverPresetTarget(state.components, tree, node, partId), styles };
 }
 
 function PartInspector({ state, selection, tokens, everywhere }: { state: ProjectState; selection: ElementRef; tokens: Tokens; everywhere?: ComponentDefinition }) {
@@ -2481,6 +2496,7 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
                 resetLabel="Reset to shared style"
                 target={thisItem}
                 layers={[...designLayers(def, part.nodeId, inst.variants), { styles: inst.overrides?.[partId!], strength: 3 }]}
+                hoverPresets={nested ? undefined : presetsAt(state, instOwner, inst, ownItemStyles, partId, itemId)}
                 onSet={(property, value, expectedRevision, inState) =>
                   commitOps(
                     [{ type: 'node.setStyle', owner: instOwner, nodeId: instNodeId, partId, itemId, ...styleAt(scope, inState), property, value }],
@@ -2536,6 +2552,7 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
                 grouped={partInInteractionGroup(def, partId!, inGroupAt(state, owner, inst.id))}
                 tokens={tokens}
                 image={partImage}
+                hoverPresets={nested ? undefined : presetsAt(state, instOwner, inst, inst.overrides?.[partId!], partId)}
                 onSet={(property, value, expectedRevision, inState) =>
                   commitOps([{ type: 'node.setStyle', owner: instOwner, nodeId: instNodeId, partId, ...styleAt(scope, inState), property, value }], styleLabel(state, property, refTo(instOwner, instNodeId), part.label, value, inState), styleKey(property, `${keyAt}:${partId}:${styleScopeKey(scope, inState)}:${property}`), expectedRevision)
                 }
@@ -2740,6 +2757,7 @@ function CodePartInspector({ state, selection, tokens }: { state: ProjectState; 
                 tokens={tokens}
                 // One item's picture: the style every item shares is the strongest rule under the item's own.
                 image={codeImage([[inst.overrides?.[partId]]])}
+                hoverPresets={presetsAt(state, owner, inst, ownItemStyles, partId, itemId)}
                 resetLabel="Reset to shared style"
                 target={thisItem}
                 onSet={(property, value, expectedRevision, inState) =>
@@ -2767,6 +2785,7 @@ function CodePartInspector({ state, selection, tokens }: { state: ProjectState; 
                 grouped={partInInteractionGroup(def, partId, inGroupAt(state, owner, inst.id))}
                 tokens={tokens}
                 image={codeImage([], itemOwnNote)}
+                hoverPresets={presetsAt(state, owner, inst, inst.overrides?.[partId], partId)}
                 onSet={(property, value, expectedRevision, inState) =>
                   commitOps(
                     [{ type: 'node.setStyle', owner, nodeId: inst.id, partId, ...styleAt(scope, inState), property, value }],
@@ -2959,6 +2978,7 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
           grouped={inGroupAt(state, owner, node.id)}
           tokens={tokens}
           image={node.kind === 'image' ? focusImage(state, devUrl, shownImage(state, selection, node.image), [], 'This picture can’t be shown here.') : undefined}
+          hoverPresets={presetsAt(state, owner, node, node.styles)}
           onSet={(property, value, expectedRevision, inState) =>
             commitOps([{ type: 'node.setStyle', owner, nodeId: node.id, ...styleAt(scope, inState), property, value }], styleLabel(state, property, refTo(owner, node.id), undefined, value, inState), styleKey(property, `${node.id}:${styleScopeKey(scope, inState)}:${property}`), expectedRevision)
           }
@@ -3776,6 +3796,7 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
           gridChild={gridChild}
           grouped={inGroupAt(state, owner, node.id)}
           image={defImage}
+          hoverPresets={presetsAt(state, owner, node, node.styles)}
           properties={followable}
           onNewProperty={canAddProperty ? followNew() : undefined}
           onSet={(property, value, expectedRevision, inState) => {

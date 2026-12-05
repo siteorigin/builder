@@ -53,6 +53,8 @@ import {
   MEDIA_QUERIES,
   containerStyleError,
   REDUCED_MOTION_QUERY,
+  MOTION_OK_QUERY,
+  STATE_MOTION_PROPS,
   TRANSLATE_DECL,
   gridTemplateShares,
   hasStateStyles,
@@ -1340,6 +1342,8 @@ function addStateRules(rules: RuleSet, raw: string, input: ResponsiveStyles, opt
       const props = input[styleScopeKey(scope, state)];
       if (!props || typeof props !== 'object') continue;
       const decls: string[] = [];
+      // A shift, scale or turn, written apart so it moves the element only for visitors who have not asked for less motion.
+      const motion: string[] = [];
       const media = opts.link ? undefined : opts.media;
       const selector = wrap(group ? groupStateSelector(base, state) : `${base}:where(${STATE_PSEUDO[state]})${state === 'selected' ? SELECTED_WEIGHT : ''}`);
       for (const k of Object.keys(props).sort((a, b) => ORDER(a) - ORDER(b) || a.localeCompare(b))) {
@@ -1358,11 +1362,17 @@ function addStateRules(rules: RuleSet, raw: string, input: ResponsiveStyles, opt
           out.splice(0, out.length, ...out.flatMap((d) => (d.startsWith('background:') ? [d.replace(/^background:/, '--so-btn-bg:'), d.replace(/^background:/, '--so-btn-bg-hover:'), 'background: var(--so-btn-bg)'] : [d])));
         if (opts.link && k === 'color') out.push(...out.map((d) => d.replace(/^color:/, '--so-btn-fg:')));
         const safe = out.filter(safeDecl);
+        if (STATE_MOTION_PROPS.has(k)) {
+          motion.push(...safe);
+          continue;
+        }
         decls.push(...safe);
         if (media && k === 'background' && safe.length && safe.some((d) => d.startsWith('background:'))) decls.push(...paintDecls(backgroundImageLayers(props[k])));
       }
-      if (!decls.length) continue;
-      rules.states[state][scope].push(`${selector} {\n${lastCopies(decls).map((d) => `\t${opts.important ? important(d) : d};`).join('\n')}\n}`);
+      const rule = (list: string[]) => `${selector} {\n${lastCopies(list).map((d) => `\t${opts.important ? important(d) : d};`).join('\n')}\n}`;
+      if (decls.length) rules.states[state][scope].push(rule(decls));
+      // Right after the state's other rule, so it keeps its place among the states and sizes.
+      if (motion.length) rules.states[state][scope].push(`@media ${MOTION_OK_QUERY} {\n${rule(motion).replace(/^/gm, '\t')}\n}`);
     }
   }
   if (fallback.length) rules.base.push(`${wrap(`:where(${base})`)} {\n${lastCopies(fallback).map((d) => `\t${d};`).join('\n')}\n}`);
