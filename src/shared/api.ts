@@ -1279,7 +1279,7 @@ export interface ChatChange {
 }
 
 /** The sections of Site styles a change can open at (see SiteStyles): the theme and the design tokens. */
-export type SiteStylesSection = 'tok-basics' | 'tok-color' | 'tok-text' | 'tok-buttons' | 'tok-layout' | 'tok-custom';
+export type SiteStylesSection = 'tok-basics' | 'tok-color' | 'tok-text' | 'tok-buttons' | 'tok-layout' | 'tok-motion' | 'tok-custom';
 
 /**
  * The groups of the Site settings workspace (#2894, #2896), in the order its list shows them: the website's own, and
