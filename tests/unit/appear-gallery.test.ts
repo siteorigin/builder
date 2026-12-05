@@ -109,6 +109,36 @@ describe("Foundation's Gallery image entrance", () => {
     home.nodes.n_outer = { id: 'n_outer', kind: 'instance', definitionId: outer.id, props: {} } as InstanceNode;
     home.rootIds.push('n_outer');
     expect(usesAppear(s)).toBe(true);
+    // Code whose dependency has no gate of its own turns nothing on.
+    s.components[def.id] = { ...def, source: def.source!.replace(GATE, '') };
+    expect(usesAppear(s)).toBe(false);
+  });
+
+  it('counts code that passes settle to what it places, recorded as a dependency or not', () => {
+    const { s, def } = business();
+    const outer: ComponentDefinition = { ...def, id: 'cmp_outer', componentId: 'project.outer', properties: {}, source: '<script>import G from "./g.svelte";</script>\n<G imageEntrance="settle" />', dependencies: undefined };
+    s.components[outer.id] = outer;
+    const home = s.pages[s.site.homePageId];
+    home.nodes.n_outer = { id: 'n_outer', kind: 'instance', definitionId: outer.id, props: {} } as InstanceNode;
+    home.rootIds.push('n_outer');
+    expect(usesAppear(s)).toBe(true);
+    // Only comparing with it passes nothing.
+    s.components[outer.id] = { ...outer, source: "<script>let { look = 'none' } = $props();</script>\n<p>{look === 'settle' ? 'yes' : 'no'}</p>" };
+    expect(usesAppear(s)).toBe(false);
+  });
+
+  it('reads an empty placement value as the property’s default, as the page passes it', () => {
+    const { s, def, gallery } = business();
+    s.components[def.id] = { ...def, properties: { ...def.properties, imageEntrance: { ...def.properties.imageEntrance, default: 'settle' } as never } };
+    const props = (s.pages[s.site.homePageId].nodes[gallery.id] as InstanceNode).props;
+    // Placed with the default it had, none.
+    expect(usesAppear(s)).toBe(false);
+    delete props.imageEntrance;
+    expect(usesAppear(s)).toBe(true);
+    (s.pages[s.site.homePageId].nodes[gallery.id] as InstanceNode).props.imageEntrance = null;
+    expect(usesAppear(s)).toBe(true);
+    (s.pages[s.site.homePageId].nodes[gallery.id] as InstanceNode).props.imageEntrance = 'none';
+    expect(usesAppear(s)).toBe(false);
   });
 
   it('turns the entrances on and off again across cached runs as the placement’s choice changes', () => {

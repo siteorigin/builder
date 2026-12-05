@@ -66,6 +66,8 @@ function site(entrance: 'settle' | 'none'): ProjectState {
     heading: 'More work',
     images: [item('row1-a', 'image'), item('row1-b', 'link'), item('row2-a', 'none'), item('row2-b', 'image'), { image: { assetId: null, alt: '' }, caption: 'Coming soon', action: 'none' }]
   });
+  // The lower Gallery's pictures take corners of its own, from the placement's Image part.
+  (below as InstanceNode).overrides = { image: { base: { radius: '3px' } } };
   const h = home();
   for (const id of h.rootIds) delete h.nodes[id];
   h.rootIds = [];
@@ -99,8 +101,10 @@ describe('a settling Gallery, prerendered', () => {
     const keys = frames.map((f) => /data-appear-stagger="([^"]+)"/.exec(f)?.[1] ?? '');
     for (const f of frames) expect(f).toMatch(/<img [^>]*data-appear="settle"/);
     // One list per placement: the two Galleries count their own steps, each picture by its item.
-    const lists = new Set(keys.map((k) => k.split(' ')[0]));
-    expect(lists.size).toBe(2);
+    const lists = keys.map((k) => k.split(' ')[0]);
+    expect(new Set(lists.slice(0, TOP.length)).size).toBe(1);
+    expect(new Set(lists.slice(TOP.length)).size).toBe(1);
+    expect(lists[0]).not.toBe(lists[TOP.length]);
     expect(new Set(keys.map((k) => k.split(' ')[1])).size).toBe(frames.length);
     // The section keeps its own entrance (none here), and the picture with nothing chosen shows its placeholder at once.
     expect(settled.body).not.toMatch(/<section [^>]*data-appear/);
@@ -116,10 +120,10 @@ describe('a settling Gallery, prerendered', () => {
 
 if (!ENGINES.length) describe.skip('a settling Gallery in a browser (needs Chromium or WebKit)', () => it('runs in a browser', () => {}));
 
-type Read = { state: string | null; step: string | null; opacity: string; animation: string; frame: number[]; image: number[]; radius: string; overflow: string; fit: string };
+type Read = { state: string | null; step: string | null; opacity: string; frameOpacity: string; delay: string; animation: string; frame: number[]; image: number[]; radius: string; overflow: string; fit: string };
 const img = (asset: string) => `document.querySelector('img[alt="${asset} photo"]')`;
 const READ = (asset: string) =>
-  `(() => { const el = ${img(asset)}; const cs = getComputedStyle(el); const box = (r) => [r.left, r.top + scrollY, r.width, r.height].map((n) => Math.round(n * 10) / 10); const outer = el.parentElement.matches('.so-img-frame') ? el.parentElement : el; return { state: el.getAttribute('data-appear-state'), step: el.getAttribute('data-appear-step'), opacity: cs.opacity, animation: cs.animationName, frame: box(outer.getBoundingClientRect()), image: box(el.getBoundingClientRect()), radius: getComputedStyle(outer).borderTopLeftRadius, overflow: getComputedStyle(outer).overflow, fit: cs.objectFit }; })()`;
+  `(() => { const el = ${img(asset)}; const cs = getComputedStyle(el); const box = (r) => [r.left, r.top + scrollY, r.width, r.height].map((n) => Math.round(n * 10) / 10); const outer = el.parentElement.matches('.so-img-frame') ? el.parentElement : el; return { state: el.getAttribute('data-appear-state'), step: el.getAttribute('data-appear-step'), opacity: cs.opacity, frameOpacity: getComputedStyle(outer).opacity, delay: cs.animationDelay, animation: cs.animationName, frame: box(outer.getBoundingClientRect()), image: box(el.getBoundingClientRect()), radius: getComputedStyle(outer).borderTopLeftRadius, overflow: getComputedStyle(outer).overflow, fit: cs.objectFit }; })()`;
 const stateOf = (asset: string) => `${img(asset)}.getAttribute('data-appear-state')`;
 
 describe.each(ENGINES)('a settling Gallery in %s', { timeout: 30_000 }, (_name, engine) => {
@@ -160,6 +164,7 @@ describe.each(ENGINES)('a settling Gallery in %s', { timeout: 30_000 }, (_name, 
         expect(now.frame, asset).toEqual(was.frame);
         expect(now.image, asset).toEqual(was.frame);
         expect(now.radius, asset).toBe(was.radius);
+        expect(now.radius, asset).toBe(BELOW.includes(asset) ? '3px' : now.radius);
         expect(now.radius, asset).not.toBe('0px');
         expect(now.fit, asset).toBe('cover');
         expect(now.overflow, asset).toBe('clip');
@@ -175,7 +180,7 @@ describe.each(ENGINES)('a settling Gallery in %s', { timeout: 30_000 }, (_name, 
   it('shows every picture without JavaScript', async () => {
     const { page, close } = await open({ script: false });
     try {
-      for (const asset of [...TOP, ...BELOW]) expect(await read(page, asset)).toMatchObject({ state: null, opacity: '1', animation: 'none' });
+      for (const asset of [...TOP, ...BELOW]) expect(await read(page, asset)).toMatchObject({ state: null, opacity: '1', frameOpacity: '1', animation: 'none' });
     } finally {
       await close();
     }
@@ -187,6 +192,9 @@ describe.each(ENGINES)('a settling Gallery in %s', { timeout: 30_000 }, (_name, 
     try {
       for (const asset of TOP) expect(await read(page, asset), asset).toMatchObject({ state: null, opacity: '1', animation: 'none' });
       for (const asset of BELOW) expect(await read(page, asset), asset).toMatchObject({ state: 'waiting', opacity: '0' });
+      // Both pictures of the first row loaded before they come into view, so they come in together, by their steps.
+      await page.evaluate(`for (const a of ['row1-a', 'row1-b']) document.querySelector('img[alt="' + a + ' photo"]').loading = 'eager'`);
+      await page.waitForFunction(`['row1-a', 'row1-b'].every((a) => { const el = document.querySelector('img[alt="' + a + ' photo"]'); return el.complete && el.naturalWidth > 0; })`);
       // The first row's bottom at the foot of the screen, so the second row stays below it.
       await page.evaluate(`window.scrollTo(0, ${img('row1-a')}.parentElement.getBoundingClientRect().bottom + scrollY - innerHeight + 8)`);
       await page.waitForFunction(`${stateOf('row1-a')} === 'running' && ${stateOf('row1-b')} === 'running'`);
@@ -194,6 +202,8 @@ describe.each(ENGINES)('a settling Gallery in %s', { timeout: 30_000 }, (_name, 
       // The second of the row waits one step behind the first.
       expect(a.step).toBe(null);
       expect(b.step).toBe('1');
+      expect(a.delay).toBe('0s');
+      expect(b.delay).toBe('0.09s');
       expect(a.animation).toContain('so-appear-settle');
       // Still below the screen: still waiting.
       expect((await read(page, 'row2-a')).state).toBe('waiting');
@@ -206,14 +216,17 @@ describe.each(ENGINES)('a settling Gallery in %s', { timeout: 30_000 }, (_name, 
     const { page, close } = await open();
     try {
       const before = await read(page, 'row2-a');
-      await page.evaluate(`${img('row2-a')}.scrollIntoView({ block: 'center' })`);
+      await page.evaluate(`${img('row2-a')}.scrollIntoView({ block: 'center', behavior: 'instant' })`);
       await page.waitForFunction(`${stateOf('row2-a')} === 'running'`);
       await page.waitForFunction(`${stateOf('row2-a')} === null`, undefined, { timeout: 5_000 });
       const after = await read(page, 'row2-a');
       expect(after).toMatchObject({ state: null, opacity: '1', animation: 'none' });
       expect(after.frame).toEqual(before.frame);
-      await page.evaluate('window.scrollTo(0, 0)');
-      await page.evaluate(`${img('row2-a')}.scrollIntoView({ block: 'center' })`);
+      // Scrolled away (at once, past Foundation's smooth scrolling) and back, it simply shows.
+      await page.evaluate("window.scrollTo({ top: 0, behavior: 'instant' })");
+      await page.waitForFunction(`${img('row2-a')}.getBoundingClientRect().top >= innerHeight`);
+      await page.evaluate(`${img('row2-a')}.scrollIntoView({ block: 'center', behavior: 'instant' })`);
+      await page.waitForFunction(`(() => { const r = ${img('row2-a')}.getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0; })()`);
       await page.waitForTimeout(100);
       expect(await read(page, 'row2-a')).toMatchObject({ state: null, opacity: '1', animation: 'none' });
     } finally {
@@ -224,9 +237,12 @@ describe.each(ENGINES)('a settling Gallery in %s', { timeout: 30_000 }, (_name, 
   it('shows a waiting picture when its link or button takes keyboard focus', async () => {
     const { page, close } = await open();
     try {
-      expect((await read(page, 'row1-b')).state).toBe('waiting');
-      await page.evaluate(`${img('row1-b')}.closest('a').focus({ preventScroll: true })`);
-      expect(await read(page, 'row1-b')).toMatchObject({ state: null, opacity: '1' });
+      // One opens full size, one follows a link.
+      for (const asset of ['row1-a', 'row1-b']) {
+        expect((await read(page, asset)).state, asset).toBe('waiting');
+        await page.evaluate(`${img(asset)}.closest('a[href], button').focus({ preventScroll: true })`);
+        expect(await read(page, asset), asset).toMatchObject({ state: null, opacity: '1' });
+      }
     } finally {
       await close();
     }
@@ -235,7 +251,7 @@ describe.each(ENGINES)('a settling Gallery in %s', { timeout: 30_000 }, (_name, 
   it('shows every picture in print and for a visitor who asks for reduced motion', async () => {
     const reduced = await open({ reducedMotion: 'reduce' });
     try {
-      for (const asset of BELOW) expect(await read(reduced.page, asset), asset).toMatchObject({ state: null, opacity: '1', animation: 'none' });
+      for (const asset of BELOW) expect(await read(reduced.page, asset), asset).toMatchObject({ state: null, opacity: '1', frameOpacity: '1', animation: 'none' });
     } finally {
       await reduced.close();
     }
@@ -243,7 +259,7 @@ describe.each(ENGINES)('a settling Gallery in %s', { timeout: 30_000 }, (_name, 
     try {
       expect((await read(page, 'row2-b')).state).toBe('waiting');
       await page.emulateMedia({ media: 'print' });
-      for (const asset of BELOW) expect(await read(page, asset), asset).toMatchObject({ opacity: '1', animation: 'none' });
+      for (const asset of BELOW) expect(await read(page, asset), asset).toMatchObject({ opacity: '1', frameOpacity: '1', animation: 'none' });
     } finally {
       await close();
     }
