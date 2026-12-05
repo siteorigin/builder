@@ -15,7 +15,8 @@ export { SessionRoom } from './session-room';
 /**
  * The relay's front door. It allocates rooms, sends each room's traffic to that room's SessionRoom object, and turns
  * away anything malformed before an object is woken. It holds no state of its own: rooms live in their objects, and
- * nothing about a project, a person or an account is stored anywhere.
+ * nothing about a project, a person or an account is stored anywhere. On HTTPS, a page asked for over plain HTTP is
+ * sent to HTTPS (toHttps), and no HTML it serves may be rewritten on its way out (untransformed).
  *
  * Its refusals are a line of text for the app and the viewer's script, and a page (pages.ts) for a browser opening the
  * address in a tab: a guest following a mistyped or ended link, or opening the preview on its own.
@@ -38,20 +39,62 @@ export { SessionRoom } from './session-room';
  */
 export default {
   async fetch(request, env): Promise<Response> {
-    const url = new URL(request.url);
-    const origin = relayOrigin(env);
-    const preview = origin === false ? null : previewHost(url, origin);
-    const response = await route(request, env, url, origin, preview);
-    if (!isRefusal(response) || !negotiable(request)) return response;
-    varyByNegotiation(response.headers);
-    // A host the relay does not answer for has no invite links, whatever its path looks like.
-    const kind = refusalKind(url, preview, response.status, !origin || url.origin === origin);
-    if (wantsFramedPage(request)) return framedRefusalPage(request, response, kind, null);
-    if (!wantsPage(request)) return response;
-    const room = !preview && kind === 'room-address' ? `/s/${url.pathname.split('/')[2]}` : null;
-    return refusalPage(request, response, kind, markFor(url, origin, preview), room ? { label: 'Open the invite link', href: room } : undefined);
+    return untransformed(await answer(request, env));
   }
 } satisfies ExportedHandler<Env>;
+
+/** The relay's answer to one request, before it goes out (untransformed). */
+async function answer(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url);
+  const origin = relayOrigin(env);
+  const secure = origin ? toHttps(request, url, origin) : null;
+  if (secure) return secure;
+  const preview = origin === false ? null : previewHost(url, origin);
+  const response = await route(request, env, url, origin, preview);
+  if (!isRefusal(response) || !negotiable(request)) return response;
+  varyByNegotiation(response.headers);
+  // A host the relay does not answer for has no invite links, whatever its path looks like.
+  const kind = refusalKind(url, preview, response.status, !origin || url.origin === origin);
+  if (wantsFramedPage(request)) return framedRefusalPage(request, response, kind, null);
+  if (!wantsPage(request)) return response;
+  const room = !preview && kind === 'room-address' ? `/s/${url.pathname.split('/')[2]}` : null;
+  return refusalPage(request, response, kind, markFor(url, origin, preview), room ? { label: 'Open the invite link', href: room } : undefined);
+}
+
+/**
+ * A page asked for over plain HTTP from a relay that runs on HTTPS, at its own host or a room's preview: the same
+ * address over HTTPS. Someone typing the address, or an invite link pasted with `http://`, gets the page rather than
+ * "Not found". Anything that is not a page (a socket, a ticket) is refused over plain HTTP as before.
+ */
+function toHttps(request: Request, url: URL, origin: string): Response | null {
+  const relay = new URL(origin);
+  if (relay.protocol !== 'https:' || isHttps(request, url) || !negotiable(request)) return null;
+  const secure = new URL(url);
+  secure.protocol = 'https:';
+  secure.port = relay.port;
+  // Only to a host the relay serves over HTTPS, which its certificate covers: any other name under its domain (one more
+  // level down, say) would be a TLS error where it is now "Not found".
+  if (secure.origin !== origin && !previewHost(secure, origin)) return null;
+  return new Response(null, { status: 301, headers: { location: secure.href, 'cache-control': 'public, max-age=3600' } });
+}
+
+/**
+ * Every HTML page (or XHTML) the relay serves, its own and the host's tunnelled ones, reaches the browser as the relay sent it.
+ * Cloudflare rewrites HTML on its way out unless a response says not to: with Web Analytics on for the zone, it adds
+ * its beacon script to every page, which in a preview would run inside the host's site and report guests' visits to
+ * it. `no-transform` stops that and every other edge rewrite. It stops the edge compressing these pages too, which
+ * the Worker cannot do in its place (the edge rewrites Accept-Encoding before the Worker sees it); the rest of what the
+ * relay serves, the preview's styles, scripts and images among it, is left as it was, and compressed.
+ */
+function untransformed(response: Response): Response {
+  if (response.webSocket || !/^(text\/html|application\/xhtml\+xml)\s*(;|$)/i.test(response.headers.get('content-type') ?? '')) return response;
+  const cache = response.headers.get('cache-control');
+  if (cache?.split(',').some((directive) => directive.trim().toLowerCase() === 'no-transform')) return response;
+  // A copy, as a response from a Durable Object or a rewriter may not be changed; it keeps the body, status and reason.
+  const copy = new Response(response.body, response);
+  copy.headers.set('cache-control', cache ? `${cache}, no-transform` : 'no-transform');
+  return copy;
+}
 
 async function route(request: Request, env: Env, url: URL, origin: string | null | false, preview: PreviewHost | null): Promise<Response> {
   if (origin === false) return textResponse(503, 'This relay’s RELAY_ORIGIN is not an origin.');

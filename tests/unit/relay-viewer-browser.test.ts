@@ -134,6 +134,44 @@ const heading = async (s: Scene) => (await preview(s)).textContent('h1');
 const frameCount = (s: Scene) => s.tab.locator('iframe').count();
 
 describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, () => {
+  it('says nothing to the frame before the site is in it', async () => {
+    // Until its first page arrives, the frame is a blank page of the viewer's own origin: a message for the preview's
+    // origin is refused there, which Firefox and Safari report as an error. Anything posted to it is recorded.
+    const s = await scene({
+      init: `(() => {
+        if (window.top !== window) return;
+        const blank = (window.__blankPosts = []);
+        window.__blankWatched = 0;
+        const read = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentWindow').get;
+        Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', { configurable: true, get() {
+          const win = read.call(this);
+          try {
+            if (win && win.location.href === 'about:blank' && !win.__watched) {
+              const post = win.postMessage.bind(win);
+              win.__watched = true;
+              window.__blankWatched++;
+              win.postMessage = (message, target) => (blank.push(message && message.type), post(message, target));
+            }
+          } catch {}
+          return win;
+        } });
+      })();`
+    });
+    try {
+      await admit(s, await ask(s));
+      await wait(300);
+      const seen = await s.tab.evaluate(() => {
+        const page = globalThis as unknown as { __blankPosts: string[]; __blankWatched: number };
+        return { __blankPosts: page.__blankPosts, __blankWatched: page.__blankWatched };
+      });
+      // The watch was on: the viewer read its frame's window while the frame was still blank.
+      expect(seen.__blankWatched).toBeGreaterThan(0);
+      expect(seen.__blankPosts).toEqual([]);
+    } finally {
+      await s.done();
+    }
+  });
+
   it('asks for a name, waits for the host, and shows nothing of the site until the guest is let in', async () => {
     const s = await scene();
     try {

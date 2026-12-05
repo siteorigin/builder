@@ -10,7 +10,9 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { StaticPreviews } from '../../src/main/static-preview';
 import { statusPage } from '../../src/shared/status-page';
-import { admittedGuest, openRoom, startRelay, wait, type Relay } from './relay-harness';
+import { PREVIEW_CACHE_CONTROL } from '../../src/shared/live/preview';
+import { roomPreviewOrigin } from '../../src/shared/live/relay-url';
+import { admittedGuest, answerPreview, openRoom, startRelay, wait, type Relay } from './relay-harness';
 
 const DOCUMENT = { 'sec-fetch-dest': 'document', 'sec-fetch-mode': 'navigate', 'sec-fetch-site': 'none' };
 const ROOM = 'c'.repeat(24);
@@ -94,11 +96,53 @@ describe('the relay’s refusals', () => {
     expect([post.status, post.headers.get('allow')]).toEqual([405, 'GET, HEAD']);
   });
 
+  it('mark every HTML page no-transform, so the edge cannot rewrite it or add its analytics beacon', async () => {
+    const home = await relay.http('/', { headers: DOCUMENT });
+    expect(home.headers.get('cache-control')).toBe('public, max-age=300, no-transform');
+    expect(await home.text()).toContain('<h1>relay.test</h1>');
+    const head = await relay.http('/', { method: 'HEAD' });
+    expect(head.headers.get('cache-control')).toBe('public, max-age=300, no-transform');
+    // The invite page and a refusal page are HTML too; the viewer's files and a refusal's line of text are left alone.
+    expect((await relay.http(`/s/${ROOM}`, { headers: DOCUMENT })).headers.get('cache-control')).toBe('no-store, no-transform');
+    expect((await relay.http('/nothing-here', { headers: DOCUMENT })).headers.get('cache-control')).toBe('no-store, no-transform');
+    expect((await relay.http('/nothing-here')).headers.get('cache-control') ?? '').not.toContain('no-transform');
+    expect((await relay.http('/_viewer/mark.svg')).headers.get('cache-control') ?? '').not.toContain('no-transform');
+  });
+
+  it('leave the host’s tunnelled HTML untouched by the edge too, and its other files as the host sent them', async () => {
+    const room = await openRoom(relay);
+    const ann = await admittedGuest(relay, room);
+    const page = '<!doctype html><title>Bakery</title><h1>Fresh bread</h1>';
+    const asking = relay.http(`${room.previewOrigin}/menu`, { headers: { cookie: ann.cookie } });
+    const request = await room.host.next('preview:request');
+    expect(request.target).toBe('/menu');
+    answerPreview(room.host, request.requestId, { headers: [['content-type', 'text/html; charset=utf-8']], body: new TextEncoder().encode(page) });
+    const html = await asking;
+    expect([html.status, html.headers.get('cache-control'), await html.text()]).toEqual([200, `${PREVIEW_CACHE_CONTROL}, no-transform`, page]);
+
+    const styles = relay.http(`${room.previewOrigin}/site.css`, { headers: { cookie: ann.cookie } });
+    const css = await room.host.next('preview:request');
+    expect(css.target).toBe('/site.css');
+    answerPreview(room.host, css.requestId, { headers: [['content-type', 'text/css']], body: new TextEncoder().encode('h1{color:red}') });
+    const sheet = await styles;
+    expect([sheet.headers.get('cache-control'), await sheet.text()]).toEqual([PREVIEW_CACHE_CONTROL, 'h1{color:red}']);
+    // The type is read as a browser reads it: any case, with or without parameters, XHTML too, and nothing that merely starts alike.
+    for (const [type, transformable] of [['Text/HTML', true], ['application/xhtml+xml; charset=utf-8', true], ['text/html-extra', false]] as const) {
+      const pending = relay.http(`${room.previewOrigin}/typed`, { headers: { cookie: ann.cookie } });
+      const typed = await room.host.next('preview:request');
+      answerPreview(room.host, typed.requestId, { headers: [['content-type', type]], body: new TextEncoder().encode('<p>x</p>') });
+      const response = await pending;
+      await response.arrayBuffer();
+      expect(response.headers.get('cache-control'), type).toBe(transformable ? `${PREVIEW_CACHE_CONTROL}, no-transform` : PREVIEW_CACHE_CONTROL);
+    }
+    room.host.close();
+  });
+
   it('are a page for a browser and the same line as before for anything else, chosen by the request', async () => {
     const page = await relay.http('/s/not-a-room', { headers: DOCUMENT });
     expect(page.status).toBe(404);
     expect(page.headers.get('content-type')).toBe('text/html; charset=utf-8');
-    expect(page.headers.get('cache-control')).toBe('no-store');
+    expect(page.headers.get('cache-control')).toBe('no-store, no-transform');
     expect(page.headers.get('vary')).toBe('Sec-Fetch-Dest, Accept');
     expect(page.headers.get('content-security-policy')).toContain("default-src 'none'");
     const html = await page.text();
@@ -158,6 +202,7 @@ describe('the relay’s refusals', () => {
 
     const framed = await relay.http(at, { headers: { 'sec-fetch-dest': 'iframe', 'sec-fetch-mode': 'navigate', 'sec-fetch-site': 'same-site' } });
     expect(framed.status).toBe(401);
+    expect(framed.headers.get('cache-control')).toBe('no-store, no-transform');
     const notice = await framed.text();
     expect(notice).toContain(`<script src="${room.previewOrigin}/__siteorigin/live.js" data-refused></script>`);
     expect(notice).toContain('<h2>The preview isn’t available</h2>');
@@ -195,6 +240,46 @@ describe('the relay’s refusals', () => {
   });
 });
 
+
+describe('a relay on HTTPS', () => {
+  let relay: Relay;
+  beforeAll(async () => {
+    relay = await startRelay({ RELAY_ORIGIN: 'https://relay.test' });
+  }, 60_000);
+  afterAll(() => relay?.dispose());
+
+  it('sends a page asked for over plain HTTP to the same address over HTTPS, and nothing else', async () => {
+    // relay.http reaches the Worker over plain HTTP, as a browser typing http:// would.
+    for (const path of ['/', `/s/${ROOM}?from=mail`, '/nothing-here']) {
+      const moved = await relay.http(path, { headers: DOCUMENT });
+      expect([moved.status, moved.headers.get('location')], path).toEqual([301, `https://relay.test${path}`]);
+    }
+    const head = await relay.http('/', { method: 'HEAD' });
+    expect([head.status, head.headers.get('location')]).toEqual([301, 'https://relay.test/']);
+    // The port a plain-HTTP address names is not the relay's on HTTPS.
+    expect((await relay.http('http://relay.test:8080/s/x')).headers.get('location')).toBe('https://relay.test/s/x');
+    // A room's preview moves too; any other name under the domain is not one the relay serves over HTTPS, so stays put.
+    const preview = (await roomPreviewOrigin('https://relay.test', ROOM)).replace('https:', 'http:');
+    const previewMoved = await relay.http(`${preview}/about`);
+    expect([previewMoved.status, previewMoved.headers.get('location')]).toEqual([301, `${preview.replace('http:', 'https:')}/about`]);
+    for (const other of ['http://www.relay.test/', `http://x.${new URL(preview).hostname}/`, 'http://relay.test.example/', 'http://notrelay.test/']) {
+      const stays = await relay.http(other);
+      expect([stays.status, stays.headers.get('location')], other).toEqual([404, null]);
+    }
+    // A form and a socket are not pages to move: they are refused over plain HTTP as before.
+    const post = await relay.http('/', { method: 'POST' });
+    expect([post.status, post.headers.get('location')]).toEqual([404, null]);
+    const socket = await relay.http('/ws/host', { headers: { upgrade: 'websocket', connection: 'Upgrade', 'sec-websocket-version': '13', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==' } });
+    expect([socket.status, socket.headers.get('location')]).toEqual([404, null]);
+    // Cloudflare says how the visitor came in X-Forwarded-Proto. MF-Original-URL keeps the simulator from reading it
+    // into the URL, so the Worker sees an http: URL and only the header says otherwise.
+    const pinned = { ...DOCUMENT, 'mf-original-url': 'http://relay.test/' };
+    const viaHttps = await relay.http('/', { headers: { ...pinned, 'x-forwarded-proto': 'https' } });
+    expect([viaHttps.status, viaHttps.headers.get('location')]).toEqual([404, null]);
+    const viaHttp = await relay.http('/', { headers: { ...pinned, 'x-forwarded-proto': 'http' } });
+    expect([viaHttp.status, viaHttp.headers.get('location')]).toEqual([301, 'https://relay.test/']);
+  });
+});
 describe('the exported website’s preview pages', () => {
   let previews: StaticPreviews;
   let scratch: string;

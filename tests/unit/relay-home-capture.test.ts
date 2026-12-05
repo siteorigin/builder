@@ -29,6 +29,9 @@ const WIDTHS = {
 } as const;
 const THEMES = ['light', 'dark'] as const;
 
+/** The page's own globals, as the callbacks run in it see them (this file is typed without the DOM). */
+type InPage = { document: { images: Iterable<{ complete: boolean; naturalWidth: number }>; documentElement: { scrollWidth: number; scrollHeight: number } }; innerWidth: number; innerHeight: number };
+
 let relay: Relay;
 let browser: Browser;
 let origin: string;
@@ -57,13 +60,13 @@ describe.skipIf(!OUT || !browserInstalled)('design captures of the relay’s hom
         const response = await page.goto(`${origin}/`);
         expect(response?.status()).toBe(200);
         await page.waitForSelector('h1');
-        await page.waitForFunction(() => [...document.images].every((img) => img.complete && img.naturalWidth > 0));
+        await page.waitForFunction(() => [...(globalThis as unknown as InPage).document.images].every((img) => img.complete && img.naturalWidth > 0));
         // Verify after the settle: the page is the home page, its mark loaded, nothing was refused, and nothing scrolls sideways.
         expect(await page.locator('main.page > h1').count()).toBe(1);
         expect(await page.locator('.flow .step').count()).toBe(4);
         expect(problems, `${width} ${theme} drew without errors`).toEqual([]);
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${width} has no sideways scroll`).toBe(true);
-        if (fits) expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), `${width} fits on one screen`).toBe(true);
+        expect(await page.evaluate(() => (globalThis as unknown as InPage).document.documentElement.scrollWidth <= (globalThis as unknown as InPage).innerWidth), `${width} has no sideways scroll`).toBe(true);
+        if (fits) expect(await page.evaluate(() => (globalThis as unknown as InPage).document.documentElement.scrollHeight <= (globalThis as unknown as InPage).innerHeight), `${width} fits on one screen`).toBe(true);
         const file = join(OUT, `home--${width}--${theme}.png`);
         await page.screenshot({ path: file, fullPage: true });
         written.push(file);

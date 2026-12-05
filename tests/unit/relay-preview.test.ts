@@ -44,7 +44,7 @@ describe('tunnelled responses', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
     expect(response.headers.get('etag')).toBe('"v1"');
-    expect(response.headers.get('cache-control')).toBe(PREVIEW_CACHE_CONTROL);
+    expect(response.headers.get('cache-control')).toBe(`${PREVIEW_CACHE_CONTROL}, no-transform`);
 
     const reader = response.body!.getReader();
     const first = await reader.read();
@@ -118,10 +118,10 @@ describe('tunnelled responses', () => {
     // A host that only looks like a preview's is the relay's own (its viewer answers), never a preview.
     expect((await relay.fetch(`http://p-short.relay.test/s/${room.roomId}`, { headers: { cookie: ann.cookie } })).status).toBe(200);
     expect((await relay.fetch(`http://p-${'2'.repeat(33)}.relay.test/s/${room.roomId}`, { headers: { cookie: ann.cookie } })).status).toBe(200);
-    // A preview nested under another preview is neither, so one room's pages cannot pose as another room's viewer.
+    // A preview nested under another preview is never served as one, so one room's pages cannot pose as another room's.
     const label = new URL(room.previewOrigin).hostname.split('.')[0];
     const nested = `http://${label}.${new URL((await openRoom(relay)).previewOrigin).hostname}`;
-    expect((await relay.fetch(`${nested}/`, { headers: { cookie: ann.cookie } })).status).toBe(404);
+    expect((await relay.fetch(`${nested}/about/`, { headers: { cookie: ann.cookie } })).status).toBe(404);
     expect((await relay.fetch(`${nested}${PREVIEW_ADMISSION_PATH}`, { method: 'OPTIONS', headers: { origin: 'http://x', 'access-control-request-method': 'POST' } })).status).toBe(404);
     // A preview of no room has nothing to show.
     expect((await relay.fetch(`http://p-${'2'.repeat(32)}.relay.test/`, { headers: { cookie: ann.cookie } })).status).toBe(404);
