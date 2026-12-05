@@ -921,7 +921,7 @@ describe('projectEnv', () => {
 describe('the generated folders and a cloud drive (#3414)', () => {
   it('has its output folder made as the preview is forked, and marked never to be synced', async () => {
     const kept: string[] = [];
-    setCloudFiles({ cloudOnly: async () => false, keepLocal: async (...dirs) => (kept.push(...dirs), true) });
+    setCloudFiles({ cloudOnly: async () => false, keepLocal: async (...dirs) => (kept.push(...dirs), true), cloudOnlyFiles: async () => [], download: async () => true });
     const dir = mkdtempSync(join(tmpdir(), 'so-generated-'));
     try {
       const there: boolean[] = [];
