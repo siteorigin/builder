@@ -675,8 +675,9 @@ describe('asking visitors for consent', () => {
 
 describe('telling a service of each page a visitor moves to (#3607)', () => {
   const PAGE_CHANGES = 'src/lib/siteorigin/runtime/page-changes.js';
-  // No service Builder offers asks yet (GoatCounter and Matomo will): Fathom stands in for one that does.
+  // No service Builder offers asks yet (GoatCounter and Matomo will): Fathom and Google Analytics stand in for ones that do.
   const stub = integration('fathom');
+  const second = integration('googleAnalytics');
   const TELL = '(view) => window.views.push(view)';
   let code = TELL;
   beforeEach(() => {
@@ -685,9 +686,11 @@ describe('telling a service of each page a visitor moves to (#3607)', () => {
   });
   afterEach(() => {
     delete stub.pageChanges;
+    delete second.pageChanges;
   });
   const withStub = (...ops: EditOperation[]) => run(fresh(), integrations({ fathom: { siteId: 'ABCDEFGH' }, googleAnalytics: { measurementId: 'G-AB12CD34EF' } }), ...ops);
-  const listener = `<script>(() => {\n\tconst mark = Symbol.for("so-page-changes:fathom");\n\tif (window[mark]) return;\n\twindow[mark] = true;\n\tconst tell = ${TELL};\n\taddEventListener("${PAGE_CHANGE_EVENT}", (e) => tell({ url: e.detail.url, title: e.detail.title }));\n})();</script>`;
+  const listener = (id: string, tell: string, held = false) =>
+    `<script>(() => {\n\tconst mark = Symbol.for("so-page-changes:${id}");\n\tif (window[mark]) return;\n\twindow[mark] = true;\n\tconst tell = ${tell};\n\taddEventListener("${PAGE_CHANGE_EVENT}", (e) => {${held ? `\n\t\tif (document.documentElement.getAttribute("data-so-consent-choice") !== 'accept') return;` : ''}\n\t\ttell({ url: e.detail.url, title: e.detail.title });\n\t});\n})();</script>`;
 
   it('adds nothing to a site whose services follow page changes themselves', () => {
     delete stub.pageChanges;
@@ -705,13 +708,15 @@ describe('telling a service of each page a visitor moves to (#3607)', () => {
     expect(tellsPageChanges(s.site)).toBe(true);
     // Its listener comes first, before any service's own tags, and once however many services there are.
     const head = integrationHead(s.site);
-    expect(head.startsWith(`${listener}\n<script src="https://cdn.usefathom.com/script.js"`)).toBe(true);
+    expect(head.startsWith(`${listener('fathom', TELL)}\n<script src="https://cdn.usefathom.com/script.js"`)).toBe(true);
     expect(head.split(PAGE_CHANGE_EVENT)).toHaveLength(2);
     const files = generateProject(s);
     const layout = files.get(LAYOUT)!;
-    expect(layout).toContain(`\timport { dev } from '$app/env';\n\timport { tellPageChanges } from '../lib/siteorigin/runtime/page-changes.js';`);
+    // Called once, as the layout starts (its instance script's own statements), and never under `vite dev`.
+    const script = layout.slice(layout.indexOf('<script>'), layout.indexOf('</script>'));
+    expect(script).toContain(`\n\timport { dev } from '$app/env';\n\timport { tellPageChanges } from '../lib/siteorigin/runtime/page-changes.js';\n`);
+    expect(script).toContain('\n\tif (!dev) tellPageChanges();\n');
     expect(layout.split('tellPageChanges();')).toHaveLength(2);
-    expect(layout).toContain('\tif (!dev) tellPageChanges();');
     for (const generate of ['server', 'client'] as const) expect(() => compile(layout, { generate, filename: '+layout.svelte' })).not.toThrow();
     expect(files.get(PAGE_CHANGES)).toBe(PAGE_CHANGES_JS);
     expect(PAGE_CHANGES_JS).toContain(`new CustomEvent("${PAGE_CHANGE_EVENT}", { detail: { url: location.href, title: document.title } })`);
@@ -722,18 +727,30 @@ describe('telling a service of each page a visitor moves to (#3607)', () => {
     expect(preview.get(LAYOUT)).not.toContain(PAGE_CHANGE_EVENT);
   });
 
-  it('adds nothing for a service whose settings a hand edit left unusable', () => {
+  it('puts every service’s listener before the first service’s own tags', () => {
+    second.pageChanges = () => '(view) => window.later.push(view)';
+    const head = integrationHead(withStub().site);
+    expect(head.startsWith(`${listener('fathom', TELL)}\n${listener('googleAnalytics', '(view) => window.later.push(view)')}\n<script src="https://cdn.usefathom.com/script.js"`)).toBe(true);
+  });
+
+  it('adds nothing for a service whose settings a hand edit left unusable, or that asks with nothing', () => {
     const s = withStub();
     (s.site.integrations as Record<string, unknown>).fathom = { siteId: '!' };
     expect(tellsPageChanges(s.site)).toBe(false);
     expect(generateProject(s).has(PAGE_CHANGES)).toBe(false);
     expect(integrationHead(s.site)).not.toContain(PAGE_CHANGE_EVENT);
+    code = '';
+    const empty = withStub();
+    expect(tellsPageChanges(empty.site)).toBe(false);
+    expect(generateProject(empty).has(PAGE_CHANGES)).toBe(false);
+    expect(generateProject(empty).get(LAYOUT)).not.toContain('tellPageChanges');
+    expect(integrationHead(empty.site)).not.toContain(PAGE_CHANGE_EVENT);
   });
 
-  it('holds the listener for the visitor’s consent, first of what waits, and asks again when it changes', () => {
+  it('holds the listener for the visitor’s consent, first of what waits, hears nothing but a yes, and asks again when it changes', () => {
     const s = withStub({ type: 'site.update', privacyConsent: true });
     const head = publishedHead(s);
-    expect(head.startsWith(`<template id="${CONSENT_TEMPLATE_ID}">\n${listener}\n`)).toBe(true);
+    expect(head.startsWith(`<template id="${CONSENT_TEMPLATE_ID}">\n${listener('fathom', TELL, true)}\n`)).toBe(true);
     expect(head.slice(0, head.indexOf('<template')).match(/<script/g)).toBeNull();
     const policy = () => /POLICY = "([0-9a-f]+)"/.exec(publishedHead(s))![1];
     const before = policy();
