@@ -10,7 +10,8 @@
  */
 import type { ComponentDefinition, NodeTree, OwnerRef, ProjectState, PropSchema } from '@shared/types';
 import { isBinding } from '@shared/types';
-import { hiddenInTree, renderedContentKnown, renderedTables, treeParents, type RenderedContent } from '@generator/checks';
+import { hiddenInTree, renderedContentKnown, treeParents, type RenderedContent } from '@generator/checks';
+import { tableOccurrencesIn } from '@generator/table-content';
 import { teaserFields } from '@shared/page-teasers';
 import { resolveLink } from '@generator/index';
 import { kitStarterCopy, type StarterAsset } from '@catalogue/starters';
@@ -406,8 +407,10 @@ function treeFindings(live: ProjectState, t: CheckedTree, copy: CopyLookup | nul
     }
   }
 
-  // A table its design starts with, every cell and column as it was.
-  for (const { nodeId, prop } of renderedTables(live, tree)) {
+  // A table its design starts with, every cell and column as it was: each table the tree shows in full (the table
+  // projection), by the placement's own property that edits it. A table a design fixes is that design's to change.
+  for (const { owner: at, nodeId, prop } of tableOccurrencesIn(live, owner, tree)) {
+    if (at.kind !== owner.kind || at.id !== owner.id) continue;
     const p = placed(nodeId);
     const schema = own(p?.def.properties, prop);
     if (!p || schema?.type !== 'table' || !schema.sampleDefault) continue;

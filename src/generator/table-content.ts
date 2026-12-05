@@ -27,7 +27,7 @@
  */
 import type { ComponentDefinition, ElementRef, GraphNode, NodeTree, OwnerRef, ProjectState, RichSpan, TableColumn, TableRow, TableValue } from '@shared/types';
 import { isBinding } from '@shared/types';
-import { cellSpans } from '@shared/table-cells';
+import { cellSpans, publishesTable } from '@shared/table-cells';
 import { SHELL_PARTS } from '@shared/page-shell';
 import { archivePages } from '@shared/archives';
 import { shellVersions, websiteShellMarks } from '@engine/tree';
@@ -63,11 +63,7 @@ export interface TableOccurrence {
   rendersAt: TableRenderSite[];
 }
 
-/** Whether a component's markup shows this property's table in full (TableProp.published). */
-export const publishesTable = (def: ComponentDefinition, prop: string): boolean => {
-  const schema = Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
-  return schema?.type === 'table' && schema.published === true;
-};
+export { publishesTable };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
