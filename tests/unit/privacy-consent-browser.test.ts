@@ -228,6 +228,30 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     expect((await context.cookies()).map((c) => c.name).sort()).toEqual(['_gat_checkout', 'session']);
   });
 
+  it('forgets the ID PostHog kept, in its cookie and in storage, when consent is withdrawn, and keeps the site’s own (#3611)', async () => {
+    await open();
+    await tab.getByRole('button', { name: 'Accept' }).click();
+    await expect.poll(order).toContain('inline after slow');
+    // As PostHog keeps them with cookies chosen: its project key in every name.
+    const ID = 'ph_phc_AbCdEf0123456789_posthog';
+    await context.addCookies([
+      { name: ID, value: '%7B%22distinct_id%22%3A%221%22%7D', domain: '.consent.test', path: '/' },
+      { name: 'session', value: 'keep', domain: 'consent.test', path: '/' }
+    ]);
+    await tab.evaluate((id) => {
+      localStorage.setItem(id, '{"distinct_id":"1"}');
+      localStorage.setItem('cart', 'keep');
+      sessionStorage.setItem('ph_phc_AbCdEf0123456789_window_id', 'w1');
+      sessionStorage.setItem('step', 'keep');
+      // A running PostHog is told to stop writing before anything is cleared.
+      (window as unknown as { posthog: unknown }).posthog = { set_config: (c: unknown) => sessionStorage.setItem('told', JSON.stringify(c)) };
+    }, ID);
+    await tab.getByRole('button', { name: 'Privacy settings' }).click();
+    await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Reject' }).click()]);
+    expect((await context.cookies()).map((c) => c.name)).toEqual(['session']);
+    expect(await tab.evaluate(() => [Object.keys(localStorage).filter((k) => !k.startsWith('so-consent')).sort(), Object.keys(sessionStorage).sort(), sessionStorage.getItem('told')])).toEqual([['cart'], ['step', 'told'], '{"disable_persistence":true}']);
+  });
+
   it('expires them too in another tab that a withdrawal reloads, on its own path', async () => {
     await open();
     await tab.getByRole('button', { name: 'Accept' }).click();
