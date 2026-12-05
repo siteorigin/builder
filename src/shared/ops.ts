@@ -29,11 +29,12 @@ import { TASK_ID, TASK_NOTE, TASK_TARGET, TASK_TITLE } from './tasks';
 
 /**
  * An integration's settings in site.update (shared/integrations.ts): each field it asks for, at most as long as it
- * keeps, every one optional here, as only the fields given change; adding it needs its required ones (apply checks).
+ * keeps (one of its values, for a choice), every one optional here, as only the fields given change; adding it needs its
+ * required ones (apply checks).
  */
 function integrationOp(id: IntegrationId, describe: Record<string, string>) {
   return z
-    .object(Object.fromEntries(integration(id).fields.map((f) => [f.key, z.string().max(f.max).optional().describe(describe[f.key])])))
+    .object(Object.fromEntries(integration(id).fields.map((f) => [f.key, (f.options ? z.enum(f.options.map((o) => o.value) as [string, ...string[]]) : z.string().max(f.max)).optional().describe(describe[f.key])])))
     .strict()
     .nullable()
     .optional();
@@ -1106,7 +1107,15 @@ export const OPERATION_SCHEMAS = {
         plausible: integrationOp('plausible', { site: 'Domain as added in Plausible ("example.com") or its snippet\'s script ID ("pa-…").', host: 'https:// origin of a self-hosted or proxied Plausible; "" for plausible.io.' }).describe('Plausible Analytics (no cookies).'),
         umami: integrationOp('umami', { websiteId: 'Umami website ID (a UUID).', host: 'https:// origin of a self-hosted Umami; "" for Umami Cloud.' }).describe('Umami (no cookies).'),
         cloudflare: integrationOp('cloudflare', { token: 'Token from its JS snippet (32 hex digits).' }).describe('Cloudflare Web Analytics (no cookies).'),
-        googleAnalytics: integrationOp('googleAnalytics', { measurementId: 'e.g. "G-XXXXXXXXXX".' }).describe('Google Analytics 4 (sets cookies).')
+        googleAnalytics: integrationOp('googleAnalytics', { measurementId: 'e.g. "G-XXXXXXXXXX".' }).describe('Google Analytics 4 (sets cookies).'),
+        posthog: integrationOp('posthog', {
+          apiKey: 'Project API key ("phc_…"), never a personal one.',
+          region: 'PostHog Cloud region; default "us".',
+          host: 'https:// address of the author\'s own reverse proxy, may have a path ("https://www.example.com/ingest"); "" sends to PostHog Cloud.',
+          storage: '"memory" (default): nothing kept in the browser; "cookies": an ID in a cookie and local storage.',
+          recordings: '"off" (default), or "on": sessions recorded where the project allows.',
+          autocapture: '"off" (default): pageviews alone; "on": clicks, form changes and heatmaps too.'
+        }).describe('PostHog product analytics (cookies only with storage "cookies").')
       })
       .strict()
       .optional()

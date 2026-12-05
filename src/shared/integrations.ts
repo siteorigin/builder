@@ -18,12 +18,16 @@
  * - Cloudflare Web Analytics: its beacon with the site's token, as
  *   https://developers.cloudflare.com/web-analytics/get-started/ describes.
  * - Google Analytics: gtag.js with the measurement ID, as https://developers.google.com/tag-platform/gtagjs/install
- *   describes. It sets cookies, so it is the one that waits for the visitor's consent while the site asks for it.
+ *   describes. It sets cookies.
+ * - PostHog: its snippet with the project API key, sending to PostHog Cloud's US or EU region or the author's own
+ *   reverse proxy, as https://posthog.com/docs/libraries/js describes. It counts a pageview on each change of address
+ *   itself (`capture_pageview: 'history_change'`). It keeps nothing in the visitor's browser, records no sessions and
+ *   autocaptures nothing unless the author chooses, so it sets cookies only when they do.
  */
 import type { SiteDoc, SiteIntegrations } from './types';
 
 /** The integrations' keys under `site.integrations`, in the order Site settings lists them. */
-export const INTEGRATION_IDS = ['fathom', 'plausible', 'umami', 'cloudflare', 'googleAnalytics'] as const;
+export const INTEGRATION_IDS = ['fathom', 'plausible', 'umami', 'cloudflare', 'googleAnalytics', 'posthog'] as const;
 export type IntegrationId = (typeof INTEGRATION_IDS)[number];
 
 /** One setting an integration asks for, as Site settings shows it and the site keeps it. */
@@ -42,6 +46,11 @@ export interface IntegrationField {
   missing?: string;
   /** It may be the site's own domain, which Site settings suggests. */
   siteDomain?: true;
+  /**
+   * A choice rather than text: the values it takes, as Site settings offers them. `text` keeps the first (its default)
+   * while none is given.
+   */
+  options?: ReadonlyArray<{ value: string; label: string }>;
   /** The value as it is kept: without the space around it, in the form the service uses. */
   text(v: unknown): string;
   /** Why a value (as `text` keeps it, and not empty) cannot be used, or null when it can. */
@@ -56,8 +65,10 @@ export interface Integration {
   /** What it does once added and working. */
   working: string;
   fields: readonly IntegrationField[];
-  /** It sets cookies: while the site asks visitors for consent, it waits for theirs. */
-  cookies?: true;
+  /** Whether, with these settings (as integrationSettings reads them), it sets cookies in the visitor's browser. */
+  cookies?(settings: Readonly<Record<string, string>>): boolean;
+  /** What it does with these settings that the author should know at a glance, said after `working`. */
+  status?(settings: Readonly<Record<string, string>>): string;
   /** Its tags for the website's <head>, from settings `integrationSettings` found usable. */
   tags(settings: Readonly<Record<string, string>>): string;
   /** Where its code is served from and reports to, when it is the service's own (not the author's own address). */
@@ -147,6 +158,72 @@ function plausibleSiteText(v: unknown): string {
   }
   return hostText(t);
 }
+
+/**
+ * A setting chosen from a few values: absent, or "", it is the first (its default), so a site that never chose has the
+ * one the integration starts with.
+ */
+function choice(key: string, label: string, info: string, options: ReadonlyArray<{ value: string; label: string }>): IntegrationField {
+  return {
+    key,
+    label,
+    info,
+    placeholder: '',
+    max: Math.max(...options.map((o) => o.value.length)),
+    optional: true,
+    options,
+    text: (v) => trimmed(v).toLowerCase() || options[0].value,
+    problem: (v) => (options.some((o) => o.value === v) ? null : `Choose ${options.map((o) => o.label).join(' or ')}.`)
+  };
+}
+
+/** PostHog Cloud's regions: where events go, where its code is served from, and its app. */
+export const POSTHOG_REGIONS = {
+  us: { api: 'https://us.i.posthog.com', assets: 'https://us-assets.i.posthog.com', app: 'https://us.posthog.com' },
+  eu: { api: 'https://eu.i.posthog.com', assets: 'https://eu-assets.i.posthog.com', app: 'https://eu.posthog.com' }
+} as const;
+/** Where PostHog's snippet loads its code from, after the address it sends to (its own region's, or the author's proxy). */
+export const POSTHOG_SCRIPT_PATH = '/static/array.js';
+/**
+ * PostHog's own snippet (https://posthog.com/docs/libraries/js), as PostHog publishes it: a stand-in `posthog` that
+ * queues calls, and the script that replaces it, loaded from the address `init` is given.
+ */
+const POSTHOG_SNIPPET =
+  '!function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],Object.defineProperty(u,"toString",{configurable:!0,enumerable:!0,writable:!0,value:function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e}}),Object.defineProperty(u.people,"toString",{configurable:!0,enumerable:!0,writable:!0,value:function(){return u.toString(1)+".people (stub)"}}),o="init capture register register_once register_for_session unregister unregister_for_session getFeatureFlag getFeatureFlagResult isFeatureEnabled reloadFeatureFlags updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures on onFeatureFlags onSessionId getSurveys getActiveMatchingSurveys renderSurvey canRenderSurvey getNextSurveyStep identify setPersonProperties group resetGroups setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags reset get_distinct_id getGroups get_session_id get_session_replay_url alias set_config startSessionRecording stopSessionRecording sessionRecordingStarted captureException loadToolbar get_property getSessionProperty createPersonProfile opt_in_capturing opt_out_capturing has_opted_in_capturing has_opted_out_capturing clear_opt_in_out_capturing debug".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);';
+/** A PostHog project API key: public, made to be in a website's code (a personal API key, phx_…, is never one). */
+const POSTHOG_KEY = /^phc_[A-Za-z0-9_-]{8,96}$/;
+/** The longest proxy address kept. */
+const POSTHOG_PROXY_MAX = 200;
+/**
+ * The address of the author's own PostHog proxy, as kept: https:// added when it was left out, and the trailing slash
+ * dropped, so PostHog's own paths follow it. It may have a path (https://www.example.com/ingest), which a proxy on the
+ * site's own host often has. Anything else (a query, a user name, an address that cannot be read) is kept as typed, for
+ * its check to say why.
+ */
+function posthogProxyText(v: unknown): string {
+  const t = trimmed(v);
+  if (!t) return '';
+  try {
+    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : `https://${t}`);
+    return url.username || url.password || url.search || url.hash || /[?#]/.test(t) ? t : `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return t;
+  }
+}
+/** Why a proxy address cannot be used: an https address, with a plain path at most, which needs no escaping in a script. */
+function posthogProxyProblem(v: string): string | null {
+  const problem = 'Enter the https:// address your PostHog proxy answers at, such as https://ph.example.com or https://www.example.com/ingest, or leave it empty.';
+  try {
+    const url = new URL(v);
+    if (Object.values(POSTHOG_REGIONS).some((r) => r.api === url.origin || r.assets === url.origin)) return 'That is PostHog Cloud’s own address: choose its region, and leave this empty.';
+    const path = url.pathname.replace(/\/$/, '');
+    return url.protocol === 'https:' && HOST.test(url.hostname) && /^(?:\/[A-Za-z0-9._~-]+)*$/.test(path) && `${url.origin}${path}` === v ? null : problem;
+  } catch {
+    return problem;
+  }
+}
+/** PostHog's region as kept, US for any other. */
+const posthogRegion = (s: Readonly<Record<string, string>>) => (s.region === 'eu' ? POSTHOG_REGIONS.eu : POSTHOG_REGIONS.us);
 
 /** The integrations Builder offers, in the order Site settings lists them. */
 export const INTEGRATIONS: readonly Integration[] = [
@@ -267,7 +344,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     name: 'Google Analytics',
     summary: 'Visits and how they use the site, in Google Analytics 4. Sets cookies.',
     working: 'Added. Counts visits to the published website, never the editor’s preview.',
-    cookies: true,
+    cookies: () => true,
     fields: [
       {
         key: 'measurementId',
@@ -284,6 +361,71 @@ export const INTEGRATIONS: readonly Integration[] = [
     tags: (s) =>
       `<script async src="${GTAG_SCRIPT}?id=${s.measurementId}"></script>\n<script>window.dataLayer = window.dataLayer || [];\nfunction gtag() { dataLayer.push(arguments); }\ngtag('js', new Date());\ngtag('config', '${s.measurementId}');</script>`,
     origins: [new URL(GTAG_SCRIPT).origin, ...GOOGLE_ANALYTICS_REPORTS]
+  },
+  {
+    id: 'posthog',
+    name: 'PostHog',
+    summary: 'Product analytics: visits, events and, if you choose, session recordings and cookies.',
+    working: 'Added. Counts visits to the published website, never the editor’s preview.',
+    fields: [
+      {
+        key: 'apiKey',
+        label: 'Project API key',
+        info: 'The project API key in your PostHog project’s settings, starting phc_. It is public, made to be in a website’s code.',
+        placeholder: 'phc_…',
+        max: 100,
+        missing: 'Enter the project API key from your PostHog project’s settings.',
+        text: trimmed,
+        problem: (v) => (POSTHOG_KEY.test(v) ? null : v.startsWith('phx_') ? 'That is a personal API key, which must never be in a website: use the project API key, starting phc_.' : 'A PostHog project API key starts phc_, from your project’s settings.')
+      },
+      choice('region', 'Region', 'Where your PostHog Cloud project is: the address you sign in at, us.posthog.com or eu.posthog.com.', [
+        { value: 'us', label: 'US' },
+        { value: 'eu', label: 'EU' }
+      ]),
+      {
+        key: 'host',
+        label: 'Proxy address',
+        info: 'Only for a reverse proxy of your own that passes requests on to PostHog: the address it answers at, such as https://ph.example.com or https://www.example.com/ingest. Leave it empty to send to PostHog Cloud.',
+        placeholder: POSTHOG_REGIONS.us.api,
+        max: POSTHOG_PROXY_MAX,
+        optional: true,
+        text: posthogProxyText,
+        problem: posthogProxyProblem
+      },
+      choice('storage', 'Cookies', 'Memory only: PostHog keeps nothing in the visitor’s browser, so each visit counts as a new visitor. Cookies: it keeps an ID in a cookie and local storage, to know a visitor who comes back.', [
+        { value: 'memory', label: 'Memory only' },
+        { value: 'cookies', label: 'Cookies' }
+      ]),
+      choice('recordings', 'Session recordings', 'Off: no session is recorded. On: sessions are recorded when your PostHog project has session replay turned on.', [
+        { value: 'off', label: 'Off' },
+        { value: 'on', label: 'On' }
+      ]),
+      choice('autocapture', 'Autocapture', 'Off: PostHog counts pageviews alone. On: it also records clicks, form changes and heatmaps, as your PostHog project allows.', [
+        { value: 'off', label: 'Off' },
+        { value: 'on', label: 'On' }
+      ])
+    ],
+    cookies: (s) => s.storage === 'cookies',
+    status: (s) => `${s.storage === 'cookies' ? 'Sets cookies' : 'Sets no cookies'}, and ${s.recordings === 'on' ? 'records sessions where your PostHog project allows' : 'records no sessions'}.`,
+    // The key and the addresses are checked to need no escaping, and JSON writes them as script strings all the same.
+    tags: (s) => {
+      const options = {
+        api_host: s.host || posthogRegion(s).api,
+        // Behind a proxy, PostHog's own links (its toolbar) still go to the project's region.
+        ...(s.host ? { ui_host: posthogRegion(s).app } : {}),
+        // One pageview for the page loaded, and one for each page the website's own navigation shows, Back and Forward too.
+        capture_pageview: 'history_change',
+        person_profiles: 'identified_only',
+        persistence: s.storage === 'cookies' ? 'localStorage+cookie' : 'memory',
+        // Off unless chosen; on, the project's own settings decide.
+        ...(s.recordings === 'on' ? {} : { disable_session_recording: true }),
+        ...(s.autocapture === 'on' ? {} : { autocapture: false, capture_dead_clicks: false, capture_heatmaps: false })
+      };
+      return `<script>${POSTHOG_SNIPPET}\nposthog.init(${JSON.stringify(s.apiKey)}, ${JSON.stringify(options)});</script>`;
+    },
+    origins: Object.values(POSTHOG_REGIONS).flatMap((r) => [r.api, r.assets]),
+    // Its code, its settings, and where it sends events, flags and recordings, at the proxy.
+    ownRequests: (s) => (s.host ? [POSTHOG_SCRIPT_PATH, `/array/${s.apiKey}/config.js`, `/array/${s.apiKey}/config`, '/i/v0/e/', '/e/', '/flags/', '/decide/', '/s/'].map((p) => `${s.host}${p}`) : [])
   }
 ];
 
@@ -381,7 +523,7 @@ export const INTEGRATION_ORIGINS: readonly string[] = [...new Set([...INTEGRATIO
 const ownRequests = new Set<string>();
 
 /**
- * Remembers the addresses of a site's self-hosted integrations (a Plausible or Umami at the author's own address),
+ * Remembers the addresses of a site's self-hosted integrations (a Plausible or Umami at the author's own address, a PostHog proxy),
  * so Builder's hidden windows send nothing to them either: called as a website is built to be opened there (an export
  * checking its pages, a review edition). Kept while the project is open, so rechecking an earlier build of the site,
  * made before its address changed, is quiet too. Only those exact addresses: anything else served from the same host still loads.
@@ -405,14 +547,25 @@ export function integrationRequest(url: string): boolean {
   }
 }
 
-/**
- * Whether one of Builder's hidden windows leaves a request out: an integration's, or a beacon (navigator.sendBeacon,
- * which analytics in the author's own head code report visits with), so checking a page is never a visit.
- */
-export const quietRequest = (url: string, resourceType: string): boolean => resourceType === 'ping' || integrationRequest(url);
+/** Whether a script is PostHog's code, wherever a proxy serves it from: its snippet always loads it at POSTHOG_SCRIPT_PATH. */
+function posthogScript(url: string, resourceType: string): boolean {
+  try {
+    return resourceType === 'script' && new URL(url).pathname.endsWith(POSTHOG_SCRIPT_PATH);
+  } catch {
+    return false;
+  }
+}
 
 /**
- * The tags of the integrations served from the author's own address (a self-hosted Plausible or Umami): code from an
+ * Whether one of Builder's hidden windows leaves a request out: an integration's, or a beacon (navigator.sendBeacon,
+ * which analytics in the author's own head code report visits with), so checking a page is never a visit. PostHog's
+ * code is left out at any proxy: without it its snippet never starts, so a site whose proxy this run never built (one
+ * published before, opened by its address) reports nothing either.
+ */
+export const quietRequest = (url: string, resourceType: string): boolean => resourceType === 'ping' || integrationRequest(url) || posthogScript(url, resourceType);
+
+/**
+ * The tags of the integrations served from the author's own address (a self-hosted Plausible or Umami, a PostHog proxy): code from an
  * origin Builder does not know, which the assistant changes only with the author's say, as it does the head code
  * (engine/head-code-review.ts).
  */

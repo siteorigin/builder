@@ -21,7 +21,7 @@ import { CONSENT_CHOICE_ATTR, CONSENT_CHOICE_EVENT, TURNSTILE_BOX_ATTR, showsTur
  * text), so a page served as plain HTML has them too; the script answers their clicks wherever they are. A choice is
  * remembered for 180 days under the project's own key (and its published path), with a fingerprint of what waits: adding an analytics service,
  * or changing one, asks again. Opened again from its button, the banner shows the choice in force and closes without
- * changing it. Withdrawing consent expires Google Analytics' cookies and reloads the page, so what loaded stops. The editor's preview has
+ * changing it. Withdrawing consent expires Google Analytics' and PostHog's cookies (and PostHog's stored ID) and reloads the page, so what loaded stops. The editor's preview has
  * none of it, as it has no integrations or head code.
  */
 
@@ -122,10 +122,21 @@ export function consentScript(key: string, policy: string): string {
 			if (value === 'reject') cookie(NO + '; path=/; max-age=' + DAYS * 86400 + '; samesite=lax');
 		}
 	};
-	// Google Analytics' cookies: a withdrawal expires those this page can see wherever they may have been set, on the
-	// host or a domain above it, at the root or along the page's path, so none is sent once the page reloads.
-	const TRACKED = /^(?:_ga(?:_.+)?|_gid|_gat(?:_(?:gtag_)?(?:UA|G)[-_].+)?)$/;
+	// Google Analytics' cookies, and PostHog's (ph_ and its project key, phc_…): a withdrawal expires those this page can
+	// see wherever they may have been set, on the host or a domain above it, at the root or along the page's path, so
+	// none is sent once the page reloads.
+	const TRACKED = /^(?:_ga(?:_.+)?|_gid|_gat(?:_(?:gtag_)?(?:UA|G)[-_].+)?|ph_phc_.+)$/;
+	// PostHog keeps its visitor's ID in local and session storage too, under the same names.
+	const STORED = /^ph_phc_/;
 	const forget = () => {
+		// PostHog, while it runs, stops writing first, so the page going never stores it again.
+		try { window.posthog?.set_config?.({ disable_persistence: true }); } catch {}
+		for (const name of ['localStorage', 'sessionStorage']) {
+			try {
+				const store = window[name];
+				for (const key of Object.keys(store)) if (STORED.test(key)) store.removeItem(key);
+			} catch {}
+		}
 		const names = new Set(cookie().split('; ').map((c) => c.split('=')[0]).filter((n) => TRACKED.test(n)));
 		if (!names.size) return;
 		const paths = ['/'], domains = [''], parts = location.hostname.split('.');
