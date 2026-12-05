@@ -290,7 +290,7 @@ const FILTERS: Array<{ value: CategoryFilter; label: string }> = [{ value: 'all'
  * The added ones are listed first, then the rest by what they are for, both narrowed by a search and a category filter.
  * A row filtered out is hidden, never unmounted, and every row and heading is a keyed sibling, so what is typed in a
  * row stays with it as the list is narrowed or the row moves. A service being added, one with a setting typed or
- * refused and not saved, and the one just added or removed stay in view whatever the filter says.
+ * refused and not saved, and those worked in since the search or filter changed stay in view whatever it says.
  */
 export function IntegrationFields({ site, turnstile = false, onChange }: { site: SiteDoc; turnstile?: boolean; onChange: (patch: Record<string, unknown>) => unknown }) {
   const added = addedIntegrations(site);
@@ -304,15 +304,15 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
   const [problems, setProblems] = useState<Record<string, DraftProblem | null>>({});
   const stopAdding = () => (setAdding(null), setTyped({}), setAddProblem(null));
   const [query, setQuery] = useState('');
-  // The row with focus: it never hides from under the author, as when a refused value is typed back to the saved one.
-  const [focused, setFocused] = useState<string | null>(null);
   const [filter, setFilter] = useState<CategoryFilter>('all');
   // Typed in an added integration's field and not saved yet, by `${id}.${key}`.
   const [unsaved, setUnsaved] = useState<Record<string, boolean>>({});
-  // The service just added or removed, kept in view until the search or filter next changes.
-  const [kept, setKept] = useState<string | null>(null);
-  const search = (q: string) => (setQuery(q), setKept(null), setFocused(null));
-  const narrow = (f: CategoryFilter) => (setFilter(f), setKept(null), setFocused(null));
+  // The services worked in (focused, added or removed) since the search or filter last changed, kept in view until it
+  // changes again: a row never hides as focus leaves it, which would move the others from under a click.
+  const [kept, setKept] = useState<ReadonlySet<string>>(new Set<string>());
+  const keep = (id: string) => setKept((all) => (all.has(id) ? all : new Set(all).add(id)));
+  const search = (q: string) => (setQuery(q), setKept(new Set()));
+  const narrow = (f: CategoryFilter) => (setFilter(f), setKept(new Set()));
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   // Added or removed from its button or form, a row moves in the list: focus goes with it.
@@ -325,13 +325,12 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
     const active = document.activeElement;
     // Only focus the move took, or left behind in the row: never from where the author has gone since.
     if (!row || (active && active !== document.body && !row.contains(active))) return;
-    if (row.hidden) searchRef.current?.focus();
-    else row.querySelector<HTMLElement>(to.added ? 'input' : 'button.site-integration-toggle')?.focus();
+    row.querySelector<HTMLElement>(to.added ? 'input' : 'button.site-integration-toggle')?.focus();
   });
-  // Cancel and Escape take the form away with the focus in it: it goes to the service's Add button, or to the search.
-  const cancelAdding = (id: Integration['id']) => ((follow.current = { id, added: false }), setFocused(null), stopAdding());
+  // Cancel and Escape take the form away with the focus in it: it goes to the service's Add button.
+  const cancelAdding = (id: Integration['id']) => ((follow.current = { id, added: false }), stopAdding());
   const matches = (i: Integration) => (filter === 'all' || i.category === filter) && integrationMatches(i, query);
-  const busy = (id: string) => adding === id || kept === id || focused === id || (added.includes(id as Integration['id']) && (Object.entries(unsaved).some(([k, v]) => v && k.startsWith(`${id}.`)) || Object.entries(problems).some(([k, v]) => v && k.startsWith(`${id}.`))));
+  const busy = (id: string) => adding === id || kept.has(id) || (added.includes(id as Integration['id']) && (Object.entries(unsaved).some(([k, v]) => v && k.startsWith(`${id}.`)) || Object.entries(problems).some(([k, v]) => v && k.startsWith(`${id}.`))));
   const shows = (i: Integration) => matches(i) || busy(i.id);
   const found = LISTED.filter(matches).length;
   // A service removed any way (its button, Undo, the assistant) takes its fields, and what was wrong in them, with it.
@@ -435,14 +434,14 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
           // Both before the change is sent: the project can show the service added before the call returns.
           const to = { id, added: true };
           follow.current = to;
-          setKept(id);
+          keep(id);
           const done = await onChange({ integrations: { [id]: settings } });
           setSaving(false);
           if (done !== null) stopAdding();
           else if (follow.current === to) follow.current = null;
         };
         return (
-          <div className={`site-integration${on ? ' on' : ''}`} key={id} data-integration={id} hidden={!shows(integration)} onFocus={() => setFocused(id)} onBlur={(e) => e.currentTarget.contains(e.relatedTarget) || setFocused(null)} role="group" aria-labelledby={`integration-${id}`}>
+          <div className={`site-integration${on ? ' on' : ''}`} key={id} data-integration={id} hidden={!shows(integration)} onFocus={() => keep(id)} role="group" aria-labelledby={`integration-${id}`}>
             <div className="site-integration-head">
               <div className="site-integration-name">
                 <span id={`integration-${id}`}>{name}</span>
@@ -459,7 +458,7 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
                   onClick={async () => {
                     const to = { id, added: false };
                     follow.current = to;
-                    setKept(id);
+                    keep(id);
                     // Refused, the row stays added, with what is typed in it.
                     if ((await onChange({ integrations: { [id]: null } })) === null && follow.current === to) follow.current = null;
                   }}
