@@ -1,9 +1,9 @@
 import type { ProjectState, SiteDoc } from '@shared/types';
-import { GOOGLE_CONSENT_DENIED, asksConsent, integrationHead } from '@shared/integrations';
+import { CONSENT_CHOICE_ATTR, GOOGLE_CONSENT_DENIED, asksConsent, integrationHead } from '@shared/integrations';
 import { siteMount } from '@shared/crawler-policy';
 import { CONSENT_SLOT_ATTR, CONSENT_SLOT_NAME, headCodeByConsent, headCodeWithoutComments, siteHeadCode } from '@shared/site-code';
 import { sha256Hex } from '@shared/sha256';
-import { CONSENT_CHOICE_ATTR, CONSENT_CHOICE_EVENT, TURNSTILE_BOX_ATTR, showsTurnstile } from './turnstile';
+import { CONSENT_CHOICE_EVENT, TURNSTILE_BOX_ATTR, showsTurnstile } from './turnstile';
 
 /**
  * Asking visitors before analytics and marketing load (#1946), for a site that asks (SiteDoc.privacyConsent). The

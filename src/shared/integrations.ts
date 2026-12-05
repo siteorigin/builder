@@ -25,6 +25,10 @@
  *   tag.
  *
  * While the site asks visitors for consent, every integration waits for theirs, cookieless ones included.
+ *
+ * A published website moves between its pages without reloading (SvelteKit's router). Every service above follows
+ * that itself; one that counts only the page a visitor first opens asks to hear of each page after it
+ * (Integration.pageChanges), and the website's layout then tells it (PAGE_CHANGE_EVENT).
  */
 import type { SiteDoc, SiteIntegrations } from './types';
 
@@ -70,6 +74,16 @@ interface IntegrationBase {
   fields: readonly IntegrationField[];
   /** The names of the cookies it sets, matched whole: a withdrawal of consent expires these (and only these) on the site's pages. */
   cookies?: RegExp;
+  /**
+   * For a service that counts only the page a visitor first opens: a JavaScript function expression, called with
+   * `{ url, title }` (the address bar's address and the document's title, once the page has changed) for each page the
+   * visitor moves to after it without a reload, Back and Forward included (PAGE_CHANGE_EVENT). The service's own tags
+   * count the first page; this is never called for it. On a site that asks for consent it is set up only once the
+   * visitor accepts, ahead of every tag that waits, so it can be called before the service's own script has loaded: it
+   * goes through the service's own queue, or keeps the page until the script is there. A service that follows page
+   * changes itself (Fathom's `data-spa="auto"`, Plausible, Umami, Cloudflare) has none.
+   */
+  pageChanges?(settings: Readonly<Record<string, string>>): string;
   /** Where its code is served from and reports to, when it is the service's own (not the author's own address). */
   origins: readonly string[];
   /**
@@ -653,19 +667,57 @@ export function googleTag(ids: readonly string[], consent: boolean): string {
 export const usesGoogleTag = (site: Pick<SiteDoc, 'integrations'>): boolean => usableIntegrations(site).some(({ integration: i }) => i.googleTagId);
 
 /**
- * What the integrations add to the published website's <head>, one tag per line: the Google services together, as one
- * Google tag where the first of them stands.
+ * The window event the published website's layout sends after each page a visitor moves to without a reload, for the
+ * integrations that ask to hear of it (Integration.pageChanges), with `{ url, title }` as its detail
+ * (generator/runtime-files.ts, PAGE_CHANGES_JS).
+ */
+export const PAGE_CHANGE_EVENT = 'siteorigin:pageview';
+
+/**
+ * The attribute on <html> that says what a visitor of a site that asks for consent chose ("accept" or "reject"; none
+ * while they have not), as the consent script sets it (generator/privacy-consent.ts).
+ */
+export const CONSENT_CHOICE_ATTR = 'data-so-consent-choice';
+
+/** What each usable integration that asks to hear of page changes is handed them with (Integration.pageChanges). */
+function pageChangeCode(site: Pick<SiteDoc, 'integrations'>): Array<{ id: IntegrationId; code: string }> {
+  return usableIntegrations(site).flatMap(({ integration: i, settings }) => {
+    const code = i.pageChanges?.(settings);
+    return code ? [{ id: i.id, code }] : [];
+  });
+}
+
+/** Whether one of the integrations the website runs asks to hear of each page change (Integration.pageChanges). */
+export const tellsPageChanges = (site: Pick<SiteDoc, 'integrations'>): boolean => pageChangeCode(site).length > 0;
+
+/**
+ * The classic script that hands an integration each page change, once per document however often it runs: each gets
+ * its own copy of the event's detail, so one cannot change what the next hears. On a site that asks for consent it
+ * hands on nothing while the visitor's choice is anything but yes: it exists only once they accept, and a yes taken
+ * back reloads the page, but a reload the page's own code holds up leaves it in place.
+ */
+function pageChangeListener(id: IntegrationId, code: string, consent: boolean): string {
+  const held = consent ? `\n\t\tif (document.documentElement.getAttribute(${JSON.stringify(CONSENT_CHOICE_ATTR)}) !== 'accept') return;` : '';
+  return `<script>(() => {\n\tconst mark = Symbol.for(${JSON.stringify(`so-page-changes:${id}`)});\n\tif (window[mark]) return;\n\twindow[mark] = true;\n\tconst tell = ${code};\n\taddEventListener(${JSON.stringify(PAGE_CHANGE_EVENT)}, (e) => {${held}\n\t\ttell({ url: e.detail.url, title: e.detail.title });\n\t});\n})();</script>`;
+}
+
+/**
+ * What the integrations add to the published website's <head>, one tag per line: first the scripts that hand page
+ * changes to the integrations that ask for them, so that on a site that asks for consent they are there as soon as
+ * the visitor accepts, before any service's own code has loaded; then every integration's own tags, the Google
+ * services together, as one Google tag where the first of them stands.
  */
 export function integrationHead(site: Pick<SiteDoc, 'integrations' | 'privacyConsent'>): string {
   const usable = usableIntegrations(site);
+  const consent = asksConsent(site);
+  const listeners = pageChangeCode(site).map(({ id, code }) => pageChangeListener(id, code, consent));
   const google = [...new Set(usable.flatMap(({ integration: i, settings }) => (i.googleTagId ? [i.googleTagId(settings)] : [])))];
   let googled = false;
-  return usable
-    .flatMap(({ integration: i, settings }) => {
-      if (!i.googleTagId) return [i.tags(settings)];
-      if (googled) return [];
-      googled = true;
-      return [googleTag(google, asksConsent(site))];
-    })
-    .join('\n');
+  const tags = usable.flatMap(({ integration: i, settings }) => {
+    if (!i.googleTagId) return [i.tags(settings)];
+    if (googled) return [];
+    googled = true;
+    return [googleTag(google, consent)];
+  });
+  return [...listeners, ...tags].join('\n');
 }
