@@ -112,6 +112,13 @@ describe('the addresses a missing picture may be downloaded from', () => {
     expect((await located(['http://127.0.0.1/a.jpg'], undefined, false))[0]).toMatchObject({ problem: 'it is on the web (127.0.0.1), and only pictures in the chosen folder are imported' });
   });
 
+  it('keeps a short identity for an inline picture, however long its address (#3647)', async () => {
+    const long = `data:image/png;base64,${'A'.repeat(5000)}`;
+    const items = await located([long, `${long}B`]);
+    expect(items.map((m) => m.picture!.length < 100)).toEqual([true, true]);
+    expect(items[0].picture).not.toBe(items[1].picture);
+  });
+
   it('offers none for a picture found in the folder, nor for a Markdown folder’s', async () => {
     const root = temp();
     const { mkdirSync, writeFileSync } = await import('node:fs');
