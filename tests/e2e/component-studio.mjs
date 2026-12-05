@@ -3,7 +3,8 @@
 // and width change what the preview shows without changing the project; a click picks the design's own part, whose
 // style is edited there (with Undo and Redo); Done goes back to the page; and the Command menu opens it again. There
 // its placement role (#661) is chosen with Undo and Redo, and Insert then puts it inside a section, where the
-// Inspector calls the placement a component.
+// Inspector calls the placement a component. With nothing selected in the studio, its overview (#3462) lists where
+// it is used, switches the preview's variant, and goes to the placement.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { createProject, eventually, launch, MOD, scratch, step } from './harness.mjs';
@@ -284,6 +285,42 @@ await win.screenshot({ path: join(SHOTS, 'component-studio-nested-inspector.png'
 await openRail('Layers');
 await win.locator(`[role="treeitem"][data-owner="page:${pageId}"][data-node="${holder}"]`).click();
 await eventually(async () => assert.match(await inspector.locator('.insp-kind-label').first().innerText(), /^Section · /, 'a section of the page is still a section'));
+
+step('with nothing selected, the studio’s overview says where it is used and goes there (#3462)');
+await win.locator('.canvas').focus();
+await win.keyboard.press(`${MOD}+K`);
+await win.locator('.cmdk').waitFor();
+await win.keyboard.type(`${def.name} studio`);
+await win.locator('.cmdk [role="option"]', { hasText: 'in Component Studio' }).first().click();
+await band.filter({ hasText: `${def.name} in Component Studio` }).waitFor();
+await inStudio(`[data-so-node="${root}"]`).first().waitFor({ timeout: 60000 });
+const overview = inspector.locator('[data-studio-overview]');
+const selectedRef = async () => JSON.parse((await win.locator('.canvas').getAttribute('data-selected-ref')) ?? 'null');
+await eventually(async () => assert.deepEqual(await selectedRef(), { owner: { kind: 'component', id: defId }, instancePath: [], nodeId: root }, 'the studio opens with the whole design selected'), 15000);
+assert.equal(await overview.count(), 0, 'the overview waits while the design’s root is selected');
+await win.locator('.canvas').focus();
+await win.keyboard.press('Escape');
+await overview.waitFor();
+assert.equal(await selectedRef(), null, 'nothing is selected');
+assert.equal(await band.count(), 1, 'the studio stays open');
+const homeTitle = (await snapshot()).state.pages[pageId].title;
+assert.deepEqual(await overview.locator('[data-studio-overview-places] button').allInnerTexts(), [homeTitle], 'its one placement, on the home page');
+// A variant chosen there is shown in the preview and the band, and saves nothing.
+const overviewed = await snapshot();
+assert.equal(await overview.locator(`[data-overview-axis="${axis}"]`).inputValue(), axisDef.default, 'the studio opens on the default look');
+await overview.locator(`[data-overview-axis="${axis}"]`).selectOption(option);
+await frame.locator(`.so-${defKey(defId)}--${axis}-${option}`).first().waitFor({ timeout: 30000 });
+assert.equal(await band.locator(`[data-studio-axis="${axis}"]`).inputValue(), option, 'the band shows the same option');
+await win.screenshot({ path: join(SHOTS, 'component-studio-overview.png') });
+await overview.locator(`[data-overview-axis="${axis}"]`).selectOption(axisDef.default);
+await frame.locator(`.so-${defKey(defId)}--${axis}-${option}`).first().waitFor({ state: 'detached', timeout: 30000 });
+assert.equal((await snapshot()).revision, overviewed.revision, 'choosing a variant there saves nothing');
+await overview.getByRole('button', { name: homeTitle, exact: true }).click();
+await band.waitFor({ state: 'detached' });
+await eventually(async () => assert.equal((await selectedRef())?.nodeId, nested, 'the placement is selected on its page'), 15000);
+await eventually(async () => assert.equal(await framePath(), '/', 'the canvas shows the home page'), 30000);
+await eventually(async () => assert.ok((await win.locator('.ov-selected').count()) >= 1, 'and outlined on the page'), 30000);
+assert.equal((await snapshot()).revision, overviewed.revision, 'going there saves nothing');
 
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');
 await app.close();

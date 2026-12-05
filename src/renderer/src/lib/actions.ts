@@ -1790,6 +1790,38 @@ export function setStudioView(patch: Partial<StudioView>) {
   setState({ definitionMode: { ...dm, studio: { ...dm.studio, ...patch } } });
 }
 
+/**
+ * Show one option of a variant axis in Component Studio's preview, from its band or the Inspector's overview. Showing
+ * another option of the axis whose look is being styled lets the Style section go back to the base design, so a style
+ * is never set on a look that is not on screen.
+ */
+export function showStudioVariant(definitionId: string, axis: string, option: string) {
+  const s = getState();
+  const dm = s.definitionMode;
+  if (!dm?.studio || dm.definitionId !== definitionId) return;
+  const look = s.variantStyle;
+  if (look?.definitionId === definitionId && look.axis === axis && look.variant !== option) setState({ variantStyle: null });
+  setStudioView({ variants: { ...dm.studio.variants, [axis]: option } });
+}
+
+/**
+ * Edit with AI for the component open in Component Studio as a whole: the chat opens in Edit with nothing inside the
+ * component selected (so the request is about all of it, see chatTarget's composerScope) and never site-wide, and its
+ * message box takes focus.
+ */
+export function askAiAboutComponent(definitionId: string) {
+  const s = getState();
+  if (s.definitionMode?.definitionId !== definitionId || !s.definitionMode.studio) return;
+  if (!aiChatOffered(s) && !aiChatUnavailable(s)) return;
+  const unavailable = aiChatUnavailable(s);
+  if (unavailable) return void toast(unavailable, 'info');
+  // Asked from the studio's Preview, what Edit would select again is let go too: back in Edit, the request stays about
+  // the whole component rather than the part selected before Preview.
+  setState({ aiOpen: true, selection: null, layerSet: null, chatMode: 'edit', chatTargetSite: null, chatContextEnabled: { page: true, scope: 'selection' }, ...(s.mode === 'preview' ? { previewReturn: null } : {}) });
+  saveLocal({ chatMode: 'edit' });
+  setTimeout(() => (document.querySelector<HTMLElement>('#editor-ai .composer textarea') ?? document.querySelector<HTMLElement>('#editor-ai .ai-column-title'))?.focus(), 50);
+}
+
 /** A selection made without being scrolled to (see setMode and selectOnPage). */
 let unscrolled: ElementRef | null = null;
 

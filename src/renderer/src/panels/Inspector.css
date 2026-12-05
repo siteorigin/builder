@@ -150,6 +150,18 @@
   .contract-uses > ul { margin: 0; padding-left: 34px; }
   .contract-preview .insert-live { max-width: 100%; }
   .insp-note { margin: 0; font-size: 12px; line-height: 1.5; }
+  /* Component Studio's overview of the component as a whole (#3462): Edit with AI, then where it is used (a way to each
+     placement), its variants shown in the preview, and where it came from. */
+  .studio-overview { display: flex; flex-direction: column; gap: 14px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+  .studio-overview-ai { align-self: flex-start; }
+  .studio-overview-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .studio-overview-head { margin: 0; font-size: 12px; font-weight: 600; color: var(--text-2); }
+  .studio-overview-places { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; margin: 0 0 0 -6px; padding: 0; list-style: none; }
+  .studio-overview-places > li { max-width: 100%; min-width: 0; }
+  .studio-overview-places .insp-mini { max-width: 100%; min-width: 0; }
+  .studio-overview-places .insp-mini > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .studio-overview-places .insp-mini[aria-disabled='true'] { color: var(--text-3); }
+  .studio-overview-lineage { margin: 0; padding: 0; list-style: none; font-size: 12px; line-height: 1.5; color: var(--text-2); }
   /* The SEO view's and the writer's one line (#2899): nothing of theirs is inspected here. */
   .insp-workspace-note { padding: 12px 14px; }
   .insp-condition-test { display: flex; gap: 6px; margin-top: 6px; }
