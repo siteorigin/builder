@@ -12,7 +12,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { designModifiers, entranceModifiers } from '@engine/tree';
 import { defFile, generateProject, pageFile } from '@generator/index';
-import { APPEAR_CSS, appearJs } from '@generator/appear';
+import { appearCss, appearJs } from '@generator/appear';
 import { compile } from 'svelte/compiler';
 import { projectDesign } from './fixtures/packs';
 import { HERO } from './fixtures/appear-designs';
@@ -261,9 +261,10 @@ describe('direction and delay through structural edits', () => {
 
 describe('the observer and its rules', () => {
   it('adds a lift from above and a step rule for every wait up to the cap, only for motion on screens', () => {
+    const APPEAR_CSS = appearCss();
     expect(APPEAR_CSS).toContain('@keyframes so-appear-drop { from { transform: translateY(-1.25rem); } }');
     expect(APPEAR_CSS).toMatch(/\[data-appear="lift"\]\[data-appear-from="above"\]\[data-appear-state="running"\]:not\(:focus-within\) \{ animation-name: so-appear-fade, so-appear-drop; \}/);
-    for (const step of [1, 2, 3, 4, 5, 6]) expect(APPEAR_CSS).toContain(`[data-appear-step="${step}"] { animation-delay: ${step * 90}ms; }`);
+    for (const step of [1, 2, 3, 4, 5, 6]) expect(APPEAR_CSS).toContain(`[data-appear-step="${step}"] { animation-delay: calc(var(--so-appear-step) * ${step}); }`);
     expect(APPEAR_CSS).not.toContain('[data-appear-step="7"]');
     const outside = APPEAR_CSS.replace(/@media screen and \(prefers-reduced-motion: no-preference\) \{[\s\S]*?\n\}\n/, '');
     expect(outside).not.toMatch(/\[data-appear/);
