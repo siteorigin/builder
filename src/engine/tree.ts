@@ -877,10 +877,7 @@ export const SO_APPEAR_DELAY_ATTR = /(?<![\w-])data-appear-delay\s*=\s*\{\s*so_a
  * beside `data-appear={so_appear}` (`data-appear-from={so_appear_from}`, `data-appear-delay={so_appear_delay}`).
  */
 export function entranceModifiers(state: ProjectState, def: ComponentDefinition | undefined, depth = 0): { from: boolean; delay: boolean } {
-  if (!def || depth > 10) return { from: false, delay: false };
-  // A design's file converted to code keeps its design's contract: the file takes what the design's root did.
-  if (def.kind === 'code' && def.generatedFrom && Object.hasOwn(state.components, def.generatedFrom)) return entranceModifiers(state, state.components[def.generatedFrom], depth + 1);
-  if (!entranceCapable(state, def)) return { from: false, delay: false };
+  if (!def || depth > 10 || !entranceCapable(state, def)) return { from: false, delay: false };
   if (def.kind === 'code') return { from: placedBeside(def.source, SO_APPEAR_FROM_ATTR), delay: placedBeside(def.source, SO_APPEAR_DELAY_ATTR) };
   const root = def.tree?.nodes[def.tree.rootIds[0]];
   // A root heading takes its placement's entrance as any root does, a lift and its direction included.
@@ -892,7 +889,9 @@ export function entranceModifiers(state: ProjectState, def: ComponentDefinition 
  * observer reads an entrance's options only from the element it animates.
  */
 function placedBeside(source: string | undefined, attr: RegExp): boolean {
-  return [...(source ?? '').matchAll(/<[A-Za-z][^<>]*>/g)].some(([tag]) => SO_APPEAR_ATTR.test(tag) && attr.test(tag));
+  // An opening tag, its attribute expressions (`{a > b}`) included; markup commented out places nothing.
+  const markup = (source ?? '').replace(/<!--[\s\S]*?-->/g, '');
+  return [...markup.matchAll(/<[A-Za-z](?:[^<>{}]|\{(?:[^{}]|\{[^{}]*\})*\})*>/g)].some(([tag]) => SO_APPEAR_ATTR.test(tag) && attr.test(tag));
 }
 
 /** Whether code places its placement's lift direction (`so_appear_from`) beside its entrance. */

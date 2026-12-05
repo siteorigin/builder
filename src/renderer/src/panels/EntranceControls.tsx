@@ -1,7 +1,8 @@
 import type { AppearDelay, AppearFrom, ElementNode, EntranceEffect, ImageAppearPreset, ImageNode, InstanceNode, OwnerRef, ProjectState, RepeatNode, TextNode } from '@shared/types';
-import { APPEAR_DELAYS, APPEAR_FROMS, APPEAR_PRESETS, IMAGE_APPEAR_PRESETS, TEXT_APPEAR_PRESETS, isAppearDelay, isAppearFrom, isAppearPreset, isBinding, isHeadingTag, isImageAppearPreset, isRichHeading, isTextAppearPreset } from '@shared/types';
+import { APPEAR_DELAYS, APPEAR_FROMS, APPEAR_PRESETS, IMAGE_APPEAR_PRESETS, TEXT_APPEAR_PRESETS, isAppearDelay, isAppearFrom, isAppearPreset, isImageAppearPreset, isTextAppearPreset } from '@shared/types';
 import { designModifiers, entranceCapable, entranceModifiers } from '@engine/tree';
 import { inheritedEntrance, resolveEntrance, type EntranceResolution, type EntranceSource } from '@engine/entrance';
+import { wordsCapable } from '@engine/schema';
 import { applyOps, getState } from '../store';
 import { Field, SwitchRow } from '../components/ui';
 import { Disclosure } from '../components/Disclosure';
@@ -57,7 +58,7 @@ function EntranceOptions({ state, owner, node, preset }: { state: ProjectState; 
   const placed = node.kind === 'instance';
   const def = placed ? state.components[node.definitionId] : undefined;
   // Body text (a heading changed to a paragraph) keeps only what it can clear.
-  const takes = placed ? entranceModifiers(state, def) : { from: node.kind === 'element', delay: node.kind !== 'text' || isHeadingTag(node.tag) || isBinding(node.tag) || (node.rich === true && isRichHeading(node.text)) };
+  const takes = placed ? entranceModifiers(state, def) : { from: node.kind === 'element', delay: node.kind !== 'text' || wordsCapable(owner.kind === 'component' ? state.components[owner.id] : undefined, node) };
   const design = placed ? designModifiers(state, def) : {};
   const from = (node.kind === 'element' || node.kind === 'instance') && isAppearFrom(node.appearFrom) ? node.appearFrom : undefined;
   const delay = isAppearDelay(node.appearDelay) ? node.appearDelay : undefined;

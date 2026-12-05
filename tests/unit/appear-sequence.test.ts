@@ -123,15 +123,9 @@ describe('direction and delay operations', () => {
     // Without the entrance itself, neither reaches the page, nor on another element than the one that comes in.
     expect(entranceModifiers(s, code('<section data-appear-delay={so_appear_delay}></section>'))).toEqual({ from: false, delay: false });
     expect(entranceModifiers(s, code('<section data-appear={so_appear}><div data-appear-from={so_appear_from} data-appear-delay={so_appear_delay}></div></section>'))).toEqual({ from: false, delay: false });
-  });
-
-  it('lets a design’s generated file, edited and converted, take what its design takes', () => {
-    const { s, seq } = fresh();
-    const generated = generateProject(s).get(defFile(s.components[seq.id]))!;
-    const converted = { id: 'conv', componentId: 'project.conv', name: 'Converted', kind: 'code', owner: 'project', category: 'custom', properties: {}, parts: {}, source: generated, generatedFrom: seq.id } as unknown as ComponentDefinition;
-    // Its markup writes the props with fallbacks, which code opting in by hand never does.
-    expect(entranceModifiers(s, { ...converted, generatedFrom: undefined } as ComponentDefinition)).toEqual({ from: false, delay: false });
-    expect(entranceModifiers(s, converted)).toEqual({ from: true, delay: true });
+    // A comparison inside the tag is still the tag; the same markup commented out is not.
+    expect(entranceModifiers(s, code('<section class:wide={cols > 2} data-appear={so_appear} data-appear-delay={so_appear_delay}></section>'))).toEqual({ from: false, delay: true });
+    expect(entranceModifiers(s, code('<section data-appear={so_appear}></section><!-- <div data-appear={so_appear} data-appear-from={so_appear_from}> -->'))).toEqual({ from: false, delay: false });
   });
 
   it('lets a placement lift a heading-root design from above, though the heading’s own reveal never travels', () => {
