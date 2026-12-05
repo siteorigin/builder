@@ -702,11 +702,13 @@ export interface DuplicateProjectOptions {
  * opening only. `component`: a component's design, by its definition ID, pasted as a fresh placement of that same
  * definition; `theme` is set for one installed from a theme, unchanged (owner 'theme'), with where it came from. One
  * of the project's own is captured as it was copied, with what it places, its styles and its pictures, which the app
- * keeps for a Paste into another project (#3475): `id` names that capture, and `role` how Insert places it there.
+ * keeps for a Paste into another project (#3475): `id` names that capture, `role` how Insert places it there, and
+ * `origin` where the component first came from (engine/component-package originOf), which a component it lands as there
+ * shares. `stays` says why one can't go into another project, when it can't.
  */
 export type HeldCopy =
   | { kind: 'element'; dir: string; projectId: string }
-  | { kind: 'component'; id: string; dir: string; projectId: string; definitionId: string; label: string; role: 'section' | 'element'; theme?: { packId: string; componentId: string } };
+  | { kind: 'component'; id: string; dir: string; projectId: string; definitionId: string; label: string; role: 'section' | 'element'; origin?: string; stays?: string; theme?: { packId: string; componentId: string } };
 export type ComponentCopy = Extract<HeldCopy, { kind: 'component' }>;
 
 export type DuplicateProjectResult = { ok: true; dir: string; name: string } | { ok: false; field: 'name' | 'location' | 'form'; message: string };

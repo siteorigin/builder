@@ -2,6 +2,7 @@ import type { ComponentCopy, HeldCopy } from '@shared/api';
 import type { ComponentPackage } from '@shared/component-package';
 import type { ProjectState } from '@shared/types';
 import type { PackageCollection } from '@engine/component-package';
+import { originOf } from '@shared/component-lineage';
 import { definitionRole } from '@engine/insert-role';
 import { newId } from '@shared/ids';
 
@@ -63,8 +64,9 @@ export function componentCopy(state: ProjectState, dir: string, definitionId: st
   if (def.category === 'shell') return { ok: false, message: `The ${def.name.toLowerCase()} is shared by the pages that show it, so it isn’t copied.` };
   // Installed from a theme and unchanged: the theme's original, which a later paste into another project installs.
   const theme = def.owner === 'theme' && def.componentId ? { packId: def.provenance?.pack ?? state.site.themeId, componentId: def.componentId } : undefined;
+  const origin = originOf(def, state.manifest.projectId);
   return {
     ok: true,
-    copy: { kind: 'component', id: newId('cp', 12), dir, projectId: state.manifest.projectId, definitionId: def.id, label: def.name, role: definitionRole(state, def.id), ...(theme ? { theme } : {}) }
+    copy: { kind: 'component', id: newId('cp', 12), dir, projectId: state.manifest.projectId, definitionId: def.id, label: def.name, role: definitionRole(state, def.id), ...(origin ? { origin } : {}), ...(theme ? { theme } : {}) }
   };
 }

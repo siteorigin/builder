@@ -43,3 +43,22 @@ export function readLineage(v: unknown): ComponentLineage | null {
     ...(l.ai ? { ai: true as const } : {})
   };
 }
+
+/**
+ * Where a component came from, as provenance records it: the ID it first had and the project that made it, which an
+ * imported one carries on through later exports, so a component reached by two routes is still one. A theme's own
+ * component is the theme's in every project. Undefined for a project's own component from a package that doesn't say
+ * which project (one made by hand): it shares an origin with nothing.
+ */
+export function originFields(def: Pick<ComponentDefinition, 'id' | 'owner' | 'provenance'>, projectId: string | undefined): { importedFrom: string; importedFromProject?: string } | undefined {
+  const p = def.provenance;
+  if (p?.importedFrom) return { importedFrom: p.importedFrom, ...(p.importedFromProject ? { importedFromProject: p.importedFromProject } : {}) };
+  if (def.owner !== 'project') return { importedFrom: def.id };
+  return projectId ? { importedFrom: def.id, importedFromProject: projectId } : undefined;
+}
+
+/** Where a component came from (see originFields), as one string to compare. `projectId` is the project it is in now. */
+export function originOf(def: Pick<ComponentDefinition, 'id' | 'owner' | 'provenance'>, projectId: string | undefined): string | undefined {
+  const o = originFields(def, projectId);
+  return o && `${o.importedFromProject ?? ''}/${o.importedFrom}`;
+}

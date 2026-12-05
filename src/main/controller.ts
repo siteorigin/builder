@@ -5140,9 +5140,10 @@ export class Controller {
     const state = s.state;
     const r = componentCopy(state, s.dir, definitionId);
     if (!r.ok || state.components[definitionId].owner !== 'project') return r;
+    // Taken from the project as it was when Copy was pressed, which may close meanwhile: the copy is the author's still.
     const capture = await this.captureComponent(s.dir, state, definitionId);
-    // Closed, or another project opened, while it was captured: copied after the author left it, it is no copy of theirs.
-    return this.openedAs(key) === s ? { ...r, capture } : { ok: false, message: 'That project is no longer open.' };
+    // One that can't travel still pastes in its own project; the editor is told why it goes no further.
+    return { ok: true, copy: capture.ok ? r.copy : { ...r.copy, stays: capture.message }, capture };
   }
 
   /** The package of the component `definitionId` as `state` has it, read from the project in `dir` (#3475), or why not. */

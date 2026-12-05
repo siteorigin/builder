@@ -660,10 +660,10 @@ export interface State {
   /**
    * What Copy last took, for the menus that offer Paste (kept by lib/clipboard). Never saved. Content copied from a page
    * (`element`) pastes in the opening it was copied in (`opening`); a component (#3467) in the project it was copied in
-   * (`dir` and `projectId`, as the app's clipboard names it), opened again or not, and one of that project's own
-   * (not `theme`) in any other project too (#3475).
+   * (`dir` and `projectId`, as the app's clipboard names it), opened again or not, and one that `travels` (#3475) in
+   * any other project too.
    */
-  copyNote: { kind: 'element'; opening: string; label: string; count: number } | { kind: 'component'; dir: string; projectId: string; definitionId: string; label: string; count: 1; theme: boolean } | null;
+  copyNote: { kind: 'element'; opening: string; label: string; count: number } | { kind: 'component'; dir: string; projectId: string; definitionId: string; label: string; count: 1; travels: boolean } | null;
   setState: (p: Partial<State>) => void;
 }
 

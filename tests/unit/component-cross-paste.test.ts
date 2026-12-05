@@ -52,6 +52,7 @@ const { createStarterState } = await import('@catalogue/starters');
 const { validateState } = await import('@engine/validate');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { importAsset, stopMediaWorker } = await import('../../src/main/project/assets');
+const { collectionsRead } = await import('@engine/component-package');
 const { Controller } = await import('../../src/main/controller');
 const { updateSettings } = await import('../../src/main/settings');
 
@@ -161,6 +162,7 @@ describe('pasting a copied component into another project (#3475)', () => {
     const held = await copy(c, 'Pricing card');
     expect(held.copy).toMatchObject({ kind: 'component', label: 'Pricing card', role: 'section', dir: source });
     expect(held.capture).toMatchObject({ ok: true, links: 1, collections: [] });
+    expect(held.copy.stays).toBeUndefined();
     // The source closes as the target opens, and is then gone altogether: the copy needs nothing of it.
     expect((await c.trustAndOpen(target)).ok).toBe(true);
     rmSync(source, { recursive: true, force: true });
@@ -247,6 +249,9 @@ describe('pasting a copied component into another project (#3475)', () => {
     const stuck = await copy(c, 'Pricing card');
     expect(stuck.copy.definitionId).toBe(card.id);
     expect(stuck.capture).toMatchObject({ ok: false, message: expect.stringMatching(/Waves/) });
+    // The editor is told why, at Copy; a copy that travels says nothing of the kind.
+    expect(stuck.copy.stays).toBe((stuck.capture as { message: string }).message);
+    expect(theme.copy.stays).toBeUndefined();
     expect((await c.trustAndOpen(await projectFolder('Target'))).ok).toBe(true);
     const s = c.session!;
     const at = s.revision;
@@ -310,5 +315,37 @@ describe('pasting a copied component into another project (#3475)', () => {
     expect(r).toMatchObject({ ok: true, name: 'Badge' });
     expect(s.state.components[r.definitionId!]).toMatchObject({ kind: 'code', owner: 'project' });
     expect(steps(s).at(-1)?.label).toBe('Paste Badge');
+  });
+});
+
+describe('the collections a copied design reads (#3475)', () => {
+  it('names each once: a loop’s, a connected list’s, a form question’s, and the one a list of posts is set to', () => {
+    const state = createStarterState('blank', 'Source', false);
+    state.collections = { posts: { settings: { name: 'Journal' } }, team: { settings: { name: 'People' } } } as unknown as typeof state.collections;
+    const feed = { id: 'feed', name: 'Post list', properties: { posts: { type: 'list', feed: 'entries', item: {} }, collection: { type: 'string', default: '' } }, tree: { rootIds: [], nodes: {} } };
+    const pinned = { ...feed, id: 'pinned', name: 'Team list', properties: { ...feed.properties, collection: { type: 'string', default: 'team' } } };
+    const card = {
+      id: 'card',
+      name: 'Card',
+      properties: {},
+      tree: {
+        rootIds: ['loop'],
+        nodes: {
+          loop: { id: 'loop', kind: 'repeat', list: { $query: { collectionId: 'posts' } }, children: [] },
+          list: { id: 'list', kind: 'instance', definitionId: 'other', props: {}, listSources: { people: { query: { collectionId: 'team' }, fields: {} } } },
+          form: { id: 'form', kind: 'instance', definitionId: 'other', props: {}, choiceSources: { q1: { query: { collectionId: 'events' }, labelField: 'title' } } },
+          news: { id: 'news', kind: 'instance', definitionId: 'feed', props: { collection: 'news' } },
+          any: { id: 'any', kind: 'instance', definitionId: 'feed', props: {} }
+        }
+      }
+    };
+    expect(collectionsRead(state, [card, feed, pinned] as never)).toEqual([
+      { id: 'posts', name: 'Journal', by: 'Card' },
+      { id: 'team', name: 'People', by: 'Card' },
+      { id: 'events', name: 'events', by: 'Card' },
+      { id: 'news', name: 'news', by: 'Card' }
+    ]);
+    // A list of posts with no collection of its own lists whichever the project has: it needs none.
+    expect(collectionsRead(state, [{ ...card, tree: { rootIds: ['any'], nodes: { any: card.tree.nodes.any } } }, feed] as never)).toEqual([]);
   });
 });

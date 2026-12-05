@@ -86,7 +86,7 @@ describe('a component as the app’s clipboard holds it', () => {
     expect(gallery.owner).toBe('theme');
     expect(componentCopy(state, '/sites/studio', gallery.id)).toEqual({
       ok: true,
-      copy: { kind: 'component', id: expect.stringMatching(/^cp_/), dir: '/sites/studio', projectId: state.manifest.projectId, definitionId: gallery.id, label: gallery.name, role: 'section', theme: { packId: state.site.themeId, componentId: 'media.gallery' } }
+      copy: { kind: 'component', id: expect.stringMatching(/^cp_/), dir: '/sites/studio', projectId: state.manifest.projectId, definitionId: gallery.id, label: gallery.name, role: 'section', origin: `/${gallery.id}`, theme: { packId: state.site.themeId, componentId: 'media.gallery' } }
     });
     // Each copy is one of its own, which a Paste into another project names (#3475).
     const [a, b] = [componentCopy(state, '/sites/studio', gallery.id), componentCopy(state, '/sites/studio', gallery.id)];

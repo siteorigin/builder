@@ -375,6 +375,99 @@ describe('Copy component', () => {
   });
 });
 
+describe('a component pasted into another project (#3475)', () => {
+  /** The project shown as another one, with what `edit` changes of it: the same session underneath, behind the stub. */
+  const asAnother = (edit: (st: typeof session.state) => typeof session.state = (st) => st) =>
+    setState({ snapshot: { ...getState().snapshot!, state: edit({ ...session.state, manifest: { ...session.state.manifest, projectId: 'another' } }) } as ProjectSnapshot });
+
+  it('goes beside a selected placement of the component it would land as, and into one of another', async () => {
+    const made = await bridge.project.apply(
+      {
+        operations: [
+          {
+            type: 'component.upsert',
+            name: 'Callout',
+            insertAs: 'element',
+            properties: {},
+            nodes: [
+              { kind: 'element', id: 'root', tag: 'div', children: ['body'] },
+              { kind: 'slot', id: 'body', slot: 'content' }
+            ],
+            slots: { content: { label: 'Content' } }
+          }
+        ]
+      },
+      { label: 'Make a callout' }
+    );
+    expect(made.ok).toBe(true);
+    const definitionId = made.results![0].definitionId as string;
+    actions.selectPage(contactId());
+    await actions.insert({ definitionId }, 'Callout');
+    await pending;
+    const placed = getState().selection!;
+    await copyComponent(definitionId, 'Callout');
+    const held = app.get() as ComponentCopy;
+    expect(held.origin).toBe(`${session.state.manifest.projectId}/${definitionId}`);
+    const section = Object.values(session.state.pages[contactId()].nodes).find((n) => n.kind === 'instance' && Object.values(n.slots ?? {}).some((ids) => ids.includes(placed.nodeId))) as InstanceNode;
+    const index = Object.values(section.slots!).find((ids) => ids.includes(placed.nodeId))!.indexOf(placed.nodeId);
+    // Another project's Callout of its own, which the paste would not land as: the copy goes into its slot.
+    clipboard.forgetCopy();
+    asAnother();
+    setState({ selection: placed });
+    expect(clipboard.pasteCopy()).toBe(true);
+    await vi.waitFor(() => expect(bridge.project.pasteComponent).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(bridge.project.pasteComponent).mock.calls[0][1]).toEqual({ owner: contact(), parentId: placed.nodeId, slot: 'content' });
+    await pending;
+    // One that came from the Callout copied, which the paste lands as again: beside it, as Insert puts another of it.
+    asAnother((st) => ({ ...st, components: { ...st.components, [definitionId]: { ...st.components[definitionId], provenance: { importedFrom: definitionId, importedFromProject: session.state.manifest.projectId } } } }));
+    setState({ selection: placed });
+    expect(clipboard.pasteCopy()).toBe(true);
+    await vi.waitFor(() => expect(bridge.project.pasteComponent).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(bridge.project.pasteComponent).mock.calls[1][1]).toEqual({ owner: contact(), parentId: section.id, slot: Object.keys(section.slots!).find((k) => section.slots![k].includes(placed.nodeId)), index: index + 1 });
+  });
+
+  it('says at Copy when it can’t go into another project, and is then offered only in its own', async () => {
+    const { definitionId } = await pricingCard();
+    vi.spyOn(bridge.project, 'copyComponent').mockImplementationOnce((id: string, key: string) =>
+      app.copy(
+        () => {
+          const r = componentCopy(session.state, dir, id);
+          return key === opening && r.ok ? { ok: true as const, copy: { ...r.copy, stays: 'The image “Waves” is missing from the project folder.' } } : { ok: false as const, message: 'That project is no longer open.' };
+        },
+        (r) => (r.ok ? r.copy : null)
+      )
+    );
+    await copyComponent(definitionId, 'Pricing card');
+    expect(lastToast()?.text).toBe('Copied Pricing card. Paste it on any page of this project with ⌘V to add another. It can’t go into another project: The image “Waves” is missing from the project folder.');
+    actions.selectPage(contactId());
+    expect(items().paste).toMatchObject({ label: 'Paste Pricing card', disabled: false });
+    asAnother();
+    expect(items().paste).toMatchObject({ label: 'Paste', disabled: true });
+  });
+
+  it('falls back to a component copied before when one asked for in a project that then closed is refused', async () => {
+    const { definitionId } = await pricingCard();
+    await copyComponent(definitionId, 'Pricing card');
+    const first = app.get() as ComponentCopy;
+    // Copy component again, which the app refuses once the project has closed meanwhile.
+    let refuse!: () => void;
+    vi.spyOn(bridge.project, 'copyComponent').mockImplementationOnce(() => app.copy(() => new Promise<{ ok: false; message: string }>((r) => (refuse = () => r({ ok: false, message: 'That project is no longer open.' }))), () => null));
+    const gallery = nodeOf(homeId(), sectionOf('media.gallery')).definitionId;
+    expect(clipboard.copyComponent(gallery)).toBe(true);
+    clipboard.forgetCopy();
+    refuse();
+    // The next project: Pricing card, which the app still holds, is what Paste pastes.
+    opening = 'opening#next';
+    refresh(null);
+    asAnother();
+    actions.selectPage(contactId());
+    await vi.waitFor(() => expect(items().paste).toMatchObject({ label: 'Paste Pricing card', disabled: false }));
+    expect(clipboard.pasteCopy()).toBe(true);
+    await vi.waitFor(() => expect(bridge.project.pasteComponent).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(bridge.project.pasteComponent).mock.calls[0][0]).toBe(first.id);
+  });
+});
+
 describe('one clipboard: the latest copy wins', () => {
   it('replaces a copied component with copied content, and copied content with a component', async () => {
     const { definitionId } = await pricingCard();
