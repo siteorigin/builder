@@ -436,7 +436,9 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
         speed: args.motionSpeed ?? current?.speed ?? 'standard',
         ...(pageTransition === 'none' ? {} : { pageTransition })
       };
-      if (next.entrance !== current?.entrance || next.speed !== current?.speed || next.pageTransition !== current?.pageTransition) ops.push({ type: 'token.setMotion', motion: next });
+      // A site without a style already shows no entrance at the standard speed and changes pages at once.
+      const was = current ?? { entrance: 'none', speed: 'standard' };
+      if (next.entrance !== was.entrance || next.speed !== was.speed || next.pageTransition !== was.pageTransition) ops.push({ type: 'token.setMotion', motion: next });
     }
   }
   // A dark palette turned on again brings back the colors it had (src/engine/apply.ts tokenSetColorScheme).
