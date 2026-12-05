@@ -89,7 +89,8 @@ import {
   isStylePropRef,
   styleBindingProblem,
   stylePropVar,
-  STYLE_BINDING_KINDS
+  STYLE_BINDING_KINDS,
+  partStyleControls
 } from '@shared/styles';
 import { RANGE_WIDTHS, SCRIM_PROPERTY_CSS, SCRIM_VAR, backgroundImageAt, backgroundImageDecls, paintDecls, resetDecls } from './background';
 import { hasBackgroundImage } from '@shared/background-image';
@@ -1550,16 +1551,21 @@ function findParallaxNodes(state: ProjectState): readonly string[] {
     const placedDef = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
     if (!placedDef) return;
     const design = designCalled(state, placedDef);
-    const mark = (partId: string, styles: ResponsiveStyles | undefined) => {
+    const mark = (partId: string, styles: ResponsiveStyles | undefined, item = false) => {
       if (!setsParallax(styles)) return;
       const def = calledFor(placedDef, design, partId);
+      // A code component's part is framed by its own code, told per placement (see codeParallaxFrame); never per item.
+      if (def.kind === 'code') {
+        if (!item && codeParallaxFrame(def, partId, styles)) out.add(`${def.id}/${partId}`);
+        return;
+      }
       const nodeId = Object.hasOwn(def.parts, partId) ? def.parts[partId].nodeId : partId === 'root' ? def.tree?.rootIds[0] : undefined;
       if (def.tree && nodeId) out.add(`${def.id}/${nodeId}`);
     };
     for (const partId of Object.keys(n.overrides ?? {})) mark(partId, n.overrides![partId]);
     for (const partId of Object.keys(n.itemOverrides ?? {})) {
       const items = n.itemOverrides![partId]?.items;
-      if (items && typeof items === 'object') for (const own of Object.values(items)) mark(partId, own);
+      if (items && typeof items === 'object') for (const own of Object.values(items)) mark(partId, own, true);
     }
   };
   const walk = (tree: NodeTree, defId = '') => {
@@ -1587,6 +1593,20 @@ function parallaxFrame(state: ProjectState, def: ComponentDefinition | null | un
   if (!node || (node.kind !== 'image' && node.kind !== 'element')) return undefined;
   if (!parallaxNodes(state).has(`${def?.id ?? ''}/${node.id}`)) return undefined;
   return node.kind === 'image' ? 'image' : isCarouselTrack(node) ? undefined : 'box';
+}
+
+/**
+ * How one part of a code component's placement is framed for parallax: where the placement turns Parallax on for a
+ * part the component offers it on (its manifest lists `parallax`, see partStyleControls), a box when that part also
+ * takes a background image and an image otherwise. The code draws the frame itself, told which parts through `so_px`
+ * (see emitInstance): a box takes the host class and the moving layer as its first child, an image is given `frame`.
+ * Undefined for every other part, and for the parts of a design, which parallaxFrame frames from its tree.
+ */
+function codeParallaxFrame(def: ComponentDefinition, partId: string, styles: ResponsiveStyles | undefined): ParallaxFrame | undefined {
+  if (def.kind !== 'code' || !setsParallax(styles)) return undefined;
+  const controls = partStyleControls(def, partId);
+  if (!controls?.includes('parallax')) return undefined;
+  return controls.includes('backgroundImage') ? 'box' : 'image';
 }
 
 /** The background image options for an element that can carry one (see RuleOpts.media). */
@@ -2000,7 +2020,7 @@ function overrideOpts(state: ProjectState, def: ComponentDefinition, inst: Insta
     under: [def.tree?.nodes[nodeId]?.styles, ...selectedVariantStyles(def, inst.variants, nodeId)].filter(Boolean) as ResponsiveStyles[],
     important: stylesCode(state, def, partId),
     media: mediaFor(state, designMedia(state, def, nodeId) || hasBackgroundImage(inst.overrides?.[partId]), files),
-    frame: parallaxFrame(state, def, def.tree?.nodes[nodeId])
+    frame: parallaxFrame(state, def, def.tree?.nodes[nodeId]) ?? codeParallaxFrame(def, partId, inst.overrides?.[partId])
   };
 }
 
@@ -4419,6 +4439,11 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
   // The first section's images load eagerly through every definition between the page and the image.
   if (takesEager(ctx.state, def)) {
     if (!ctx.items.length && (ctx.def || ctx.firstSection)) attrs.push(ctx.def ? 'so_eager={so_eager}' : 'so_eager={true}');
+  }
+  // A code placement that turns Parallax on for a part its code frames tells the code which, on a page or in a design.
+  if (def.kind === 'code') {
+    const drifting = Object.keys(node.overrides ?? {}).filter((pid) => codeParallaxFrame(calledFor(def, design, pid), pid, node.overrides![pid])).sort();
+    if (drifting.length) attrs.push(`so_px={${js(Object.fromEntries(drifting.map((pid) => [pid, true])))}}`);
   }
   // Instance overrides at page level are applied through generated override classes. Code components get the
   // same map, and their root override also through `class`, which every code component places on its root.
