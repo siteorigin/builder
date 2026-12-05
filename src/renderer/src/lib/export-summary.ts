@@ -1,4 +1,5 @@
-import { hasArchivePages, isDraftEntry, type SiteEntry } from '@shared/collections';
+import { hasArchivePages, isDraftEntry, routeOwners, type SiteEntry } from '@shared/collections';
+import { resolveRedirects } from '@shared/redirects';
 import type { SeoFinding } from '@shared/seo';
 import type { Diagnostic, ExportBrowserCheck, ExportFormat, ExportLayoutTarget } from '@shared/api';
 import type { PageDoc, ProjectState } from '@shared/types';
@@ -73,7 +74,16 @@ export interface CatalogueCount {
  */
 export type StorePages = { shop: boolean } & ({ by: 'server' } | { by: 'browser' } | { by: 'build'; counts: { products: CatalogueCount; collections: CatalogueCount } | null });
 
-/** The addresses the website's own content holds (pages, entries, archives, old addresses), to compare as the build does. */
+/**
+ * The addresses the website `live` (the published site) holds with content of its own, where the store makes no page:
+ * its pages, entries and collection archives, and the old addresses it keeps working. An old address that leads
+ * nowhere is never written, and holds none.
+ */
+export function siteOwnRoutes(live: ProjectState): string[] {
+  return [...routeOwners(live).flatMap((o) => (o.kind === 'redirect' ? [] : [o.route])), ...resolveRedirects(live, 'website').live.map((r) => r.from)];
+}
+
+/** The addresses the website's own content holds (siteOwnRoutes), to compare as the build does. */
 const ownRoutes = (routes: readonly string[]) => new Set(routes.map((r) => r.toLowerCase()));
 
 /**

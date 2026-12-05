@@ -177,6 +177,26 @@ const ENDPOINTS_BRIDGE = `
 `;
 
 /**
+ * The bridge with the store's count for the website card (#3605) held until the test settles it (window.__settle, the
+ * last asked), each count and stop recorded on window.__calls.
+ */
+const COUNT_BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: () => any('')
+  });
+  window.__calls = [];
+  window.__settle = null;
+  const project = new Proxy({}, { get: (_, key) =>
+    key === 'shopifyCatalogueCount' ? (...a) => new Promise((resolve) => { window.__calls.push(['count', ...a]); window.__settle = resolve; })
+    : key === 'stopShopifyCatalogue' ? async (...a) => void window.__calls.push(['stop', ...a])
+    : key === 'reviewEditions' ? async () => []
+    ${NO_GIT}
+    : any('project.' + String(key)) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
+`;
+
+/**
  * The bridge with the website export held until the test settles it (window.__settle), each export and stop recorded on
  * window.__calls, and the export's stages sent by the test with window.__emit (#1891).
  */
@@ -986,6 +1006,39 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await row.getByRole('button', { name: 'Go to Site search' }).count()).toBe(1);
     // Nothing stops the export.
     expect(await inReach()).toEqual([true, true]);
+  });
+
+  it('counts a connected store’s products and collections on the website card, asking again only for a new count (#3605)', async () => {
+    const blank = createStarterState('business', 'Test Studio', false);
+    const store = { connectionId: 'shop-live1', provider: 'shopify', mode: 'live', shopDomain: 'harbour-lane.myshopify.com', apiVersion: '2026-10' };
+    const state = { ...blank, site: { ...blank.site, shopify: store } } as ProjectState;
+    await open(1480, 920, { quiet: true, state, bridge: COUNT_BRIDGE });
+    const line = page.getByTestId('export-pages');
+    const calls = () => page.evaluate<unknown[][]>('window.__calls');
+    // Named while the store is counted.
+    await expect.poll(calls).toEqual([['count', 'w1', expect.stringMatching(/^export-count-/)]]);
+    expect(await line.innerText()).toBe('The website publishes 3 pages: Home, About and Contact. It also publishes the shop, with pages for the store’s products and collections, up to 500 of each.');
+    await page.evaluate(`window.__settle({ ok: true, connectionId: 'shop-live1', products: { count: 48, more: false }, collections: { count: 7, more: false } })`);
+    await expect.poll(() => line.innerText()).toBe('The website publishes 3 pages: Home, About and Contact. It also publishes the shop, with pages for 48 products and 7 collections.');
+    // Built in visitors' browsers instead: nothing is counted, and the count is stopped.
+    const first = ((await calls())[0] as string[])[2];
+    await page.evaluate(`window.__setProject({ ...window.__getProject(), site: { ...window.__getProject().site, storefront: { prerender: false } } })`);
+    await expect.poll(() => line.innerText()).toBe('The website publishes 3 pages: Home, About and Contact. It also publishes the shop. The store’s product and collection pages load in visitors’ browsers.');
+    expect((await calls()).slice(1)).toEqual([['stop', first]]);
+    // Built again: counted again, never shown the count from before, which may be out of date.
+    await page.evaluate(`window.__setProject({ ...window.__getProject(), site: { ...window.__getProject().site, storefront: {} } })`);
+    await expect.poll(async () => (await calls()).length).toBe(3);
+    expect(await line.innerText()).toContain('up to 500 of each.');
+    // A store that doesn't answer leaves it uncounted.
+    await page.evaluate(`window.__settle({ ok: false, message: 'The store could not answer. Try again.' })`);
+    expect(await line.innerText()).toContain('up to 500 of each.');
+    // Closing the dialog stops a count still under way.
+    await page.evaluate('window.__reopen()');
+    await expect.poll(async () => (await calls()).length).toBe(5);
+    const asked = (await calls()).map((c) => c[0]);
+    expect(asked).toEqual(['count', 'stop', 'count', 'stop', 'count']);
+    expect((await calls())[3]).toEqual(['stop', ((await calls())[2] as string[])[2]]);
+    expect(errors).toEqual([]);
   });
 
   it('names a header notice past its end date before the export, leading to its End date (#2136)', async () => {
