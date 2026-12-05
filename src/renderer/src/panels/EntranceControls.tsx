@@ -95,16 +95,17 @@ const IMAGE_HINTS = {
 export function ImageEntranceField({ owner, node }: { owner: OwnerRef; node: ImageNode }) {
   // The value last sent and not yet landed: a second change made before the first lands (an edge, then Settle in)
   // builds on it rather than on what the Inspector last drew, so neither undoes the other.
-  const sent = useRef<string | undefined>(undefined);
+  const sent = useRef<{ value: string; seq: number } | undefined>(undefined);
   const set = (value: string, what: string) => {
-    sent.current = value;
+    const mine = { value, seq: (sent.current?.seq ?? 0) + 1 };
+    sent.current = mine;
     void applyOps([{ type: 'node.setContent', owner, nodeId: node.id, field: 'appear', value: value || null }], named(what, owner, node.id)).finally(() => {
-      if (sent.current === value) sent.current = undefined;
+      if (sent.current === mine) sent.current = undefined;
     });
   };
   const preset = isImageAppearPreset(node.appear) ? node.appear : undefined;
   const reveal = revealParts(preset);
-  const latest = () => revealParts(sent.current ?? preset) ?? reveal ?? { edge: 'bottom' as RevealEdge, settle: false };
+  const latest = () => revealParts(sent.current ? sent.current.value : preset) ?? reveal ?? { edge: 'bottom' as RevealEdge, settle: false };
   const kind = reveal ? 'reveal' : preset ? 'settle' : 'none';
   const choose = (next: string) => set(next === 'reveal' ? revealPreset('bottom', false) : next === 'settle' ? 'settle' : '', next === 'none' ? 'Clear entrance' : 'Set entrance');
   return (
