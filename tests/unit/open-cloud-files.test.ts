@@ -45,7 +45,7 @@ const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const { sha } = await import('../../src/main/project/fsutil');
-const { DOWNLOADS_AT_ONCE, setCloudFiles } = await import('../../src/main/runtime/cloud-files');
+const { DOWNLOADS_AT_ONCE, darwinCloudFiles, setCloudFiles } = await import('../../src/main/runtime/cloud-files');
 
 const dirs: string[] = [];
 const controllers: InstanceType<typeof Controller>[] = [];
@@ -273,5 +273,23 @@ describe('opening a project a cloud drive left in the cloud only (#3413)', () =>
     expect(sent.at(-1)).toBeNull();
     expect(existsSync(join(dir, '.siteorigin/lock.json'))).toBe(false);
     expect(c.snapshot()).toBeNull();
+  });
+});
+
+describe('the macOS look and download', () => {
+  it.runIf(process.platform === 'darwin')('finds no file in the cloud only in a local project, and reads a file through to download it', async () => {
+    const dir = temp('local-files');
+    mkdirSync(join(dir, 'src', 'routes'), { recursive: true });
+    const page = join(dir, 'src', 'routes', '+page.svelte');
+    writeFileSync(page, '<h1>Hi</h1>');
+    mkdirSync(join(dir, 'node_modules', 'vite'), { recursive: true });
+    writeFileSync(join(dir, 'node_modules', 'vite', 'package.json'), '{}');
+    expect(await darwinCloudFiles.cloudOnlyFiles(dir)).toEqual([]);
+    expect(await darwinCloudFiles.cloudOnlyFiles(dir, { first: true })).toEqual([]);
+    expect(await darwinCloudFiles.download(page, new AbortController().signal)).toBe(true);
+    expect(await darwinCloudFiles.download(join(dir, 'missing.svelte'), new AbortController().signal)).toBe(false);
+    const stopped = new AbortController();
+    stopped.abort();
+    expect(await darwinCloudFiles.download(page, stopped.signal)).toBe(false);
   });
 });
