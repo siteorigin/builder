@@ -77,7 +77,7 @@ describe('where creating the preview server spends its time (#3416)', () => {
     let t = 0;
     const said: string[] = [];
     const timer = createTimer((m) => said.push(m), () => t);
-    const [first, last] = timer.plugins as Array<{ config: { handler: () => void }; configureServer: { handler: () => void } }>;
+    const [first, last] = timer.plugins as unknown as Array<{ config: { handler: () => void }; configureServer: { handler: () => void } }>;
     t = 100;
     first.config.handler();
     t = 300;
@@ -102,7 +102,7 @@ describe('where creating the preview server spends its time (#3416)', () => {
     let t = 0;
     const said: string[] = [];
     const timer = createTimer((m) => said.push(m), () => t);
-    const [first] = timer.plugins as Array<{ config: { handler: () => void } }>;
+    const [first] = timer.plugins as unknown as Array<{ config: { handler: () => void } }>;
     t = 50;
     expect(timer.done()).toEqual([{ part: 'config load', ms: 50 }]);
     t = 80;
