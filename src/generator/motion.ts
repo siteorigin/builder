@@ -515,6 +515,8 @@ export function marquee(node, options) {
 		set(node, '--so-marquee-shift', -distance + 'px');
 		set(node, '--so-marquee-duration', (Math.abs(distance) / pace).toFixed(2) + 's');
 		node.setAttribute('data-so-marquee', 'moving');
+		// A page without the site's stylesheet (a component previewed alone) has nothing to move it: the row as written.
+		if (getComputedStyle(row).animationName !== 'so-motion-marquee') return still();
 		// A copy made afresh while the row moves starts where the row is, so the two stay one track.
 		const [moving] = row.getAnimations?.() ?? [];
 		for (const a of copy.getAnimations?.() ?? []) if (moving && a.currentTime !== moving.currentTime) a.currentTime = moving.currentTime;

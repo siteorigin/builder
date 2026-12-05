@@ -79,12 +79,12 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
   });
 
   /** The page with the helpers started, or without them (`script: false`). */
-  async function open(options: BrowserContextOptions & { instrument?: boolean; before?: string; script?: boolean; speed?: MotionSpeed } = {}): Promise<{ page: Page; close: () => Promise<void> }> {
-    const { instrument, before = '', script: run = true, speed = 'standard', ...contextOptions } = options;
+  async function open(options: BrowserContextOptions & { instrument?: boolean; before?: string; script?: boolean; speed?: MotionSpeed; rules?: boolean } = {}): Promise<{ page: Page; close: () => Promise<void> }> {
+    const { instrument, before = '', script: run = true, speed = 'standard', rules = true, ...contextOptions } = options;
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...contextOptions });
     const page = await context.newPage();
     const script = run ? `<script type="module">${before}\n${motionJs(instrument)}\n${START}</script>` : '';
-    await page.setContent(`<!doctype html><html><head><meta charset="utf-8"><style>${PAGE_CSS}\n${motionCss(speed)}</style></head><body>${BODY}${script}</body></html>`, { waitUntil: 'domcontentloaded' });
+    await page.setContent(`<!doctype html><html><head><meta charset="utf-8"><style>${PAGE_CSS}\n${rules ? motionCss(speed) : ''}</style></head><body>${BODY}${script}</body></html>`, { waitUntil: 'domcontentloaded' });
     if (run) await page.waitForFunction('window.__ready === true');
     return { page, close: () => context.close() };
   }
@@ -231,7 +231,7 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
           shift: t.style.getPropertyValue('--so-marquee-shift'),
           duration: t.style.getPropertyValue('--so-marquee-duration'),
           animation: getComputedStyle(row).animationName,
-          gap: copy.getBoundingClientRect().left - row.getBoundingClientRect().right
+          gap: Math.round((copy.getBoundingClientRect().left - row.getBoundingClientRect().right) * 100) / 100
         };
       })()`);
       // Eight logos of 100px and their 16px gaps, then one more gap before the copy: 928px, at the brisk pace of 60px/s.
@@ -271,6 +271,18 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
       await page.evaluate(`document.getElementById('ticker').style.width = '1240px'`);
       await page.waitForFunction(`!document.getElementById('ticker').hasAttribute('data-so-marquee')`);
       expect(await traces(page)).toMatchObject({ rows: 1, tickerStyle: 'width: 1240px;', rowStyle: null });
+    } finally {
+      await close();
+    }
+  });
+
+  it('leaves a row as written on a page without the helpers’ rules', async () => {
+    // A component previewed alone, without the site's stylesheet: nothing would move it, so nothing is copied or clipped.
+    const { page, close } = await open({ rules: false });
+    try {
+      await settled(page);
+      expect(await traces(page)).toMatchObject({ rows: 1, tickerStyle: 'width: 400px;', rowStyle: null });
+      expect(await page.evaluate(`document.getElementById('ticker').hasAttribute('data-so-marquee')`)).toBe(false);
     } finally {
       await close();
     }
