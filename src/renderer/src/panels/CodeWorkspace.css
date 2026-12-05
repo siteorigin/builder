@@ -174,8 +174,11 @@
   .cw-check-summary .spinner { width: 12px; height: 12px; border-top-color: var(--text-2); }
   .cw-check-when { margin-left: 2px; color: var(--text-3); }
   /* As long as its problems, up to the room there is. */
-  .cw-check-problems { flex: 0 1 auto; min-height: 0; overflow: auto; margin: 0; padding: 0; list-style: none; border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--raised); scrollbar-width: thin; scrollbar-color: var(--border-control) transparent; }
+  /* Sized to its problems, and never squeezed under a few readable lines (or its one row) in a short window: the
+     panel scrolls instead. */
+  .cw-check-problems { flex: 0 1 auto; min-height: 64px; overflow: auto; margin: 0; padding: 0; list-style: none; border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--raised); scrollbar-width: thin; scrollbar-color: var(--border-control) transparent; }
   .cw-check-problems li + li { border-top: 1px solid var(--border); }
+  .cw-check-problems:not(:has(> li + li)) { min-height: 0; flex-shrink: 0; }
   .cw-problem { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 6px 10px; border: 0; background: none; color: var(--text); font-size: 12.5px; line-height: 1.45; text-align: left; }
   button.cw-problem:hover { background: var(--hover); }
   button.cw-problem:focus-visible { outline-offset: -2px; }

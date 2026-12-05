@@ -200,7 +200,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await page.keyboard.type('export const b = 2;');
     await page.locator('.code-chip.unsaved').waitFor();
     await save(page);
-    await page.getByText('Saved to the file. The preview shows it.').waitFor();
+    await page.getByText('Saved to the file.', { exact: true }).waitFor();
     expect((await calls()).filter((c) => c[0] === 'save')).toEqual([['save', 'src/lib/util.js', 'export const a = 1;\nexport const b = 2;', 'h-util']]);
     expect((await calls()).some((c) => c[0] === 'validate')).toBe(false);
   });
@@ -246,7 +246,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     expect((await calls()).filter((c) => c[0] === 'create')).toHaveLength(2);
     await form.getByRole('button', { name: 'Cancel' }).click();
     await save(page);
-    await page.getByText('Saved to the file. The preview shows it.').waitFor();
+    await page.getByText('Saved to the file.', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Rename', exact: true }).click();
     const to = page.getByLabel('Rename to');
     expect(await to.inputValue()).toBe('src/lib/helpers.test.ts');
@@ -354,7 +354,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     // The choice made, focus is back in the code.
     await page.waitForFunction(`document.activeElement?.classList.contains('cm-content')`);
     await save(page);
-    await page.getByText('Saved to the file. The preview shows it.').waitFor();
+    await page.getByText('Saved to the file.', { exact: true }).waitFor();
     // Saved over the newer version it was shown, never over the one first read.
     expect((await calls()).filter((c) => c[0] === 'save').map((c) => c[3])).toEqual(['h-util', 'h-theirs']);
     // Another round: kept again, then reverted, shows what is on disk, with nothing left to save.
@@ -439,7 +439,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+a' : 'Control+a');
     await page.keyboard.type('export function POST() {}');
     await save(page);
-    await page.getByText('Saved to the file. The preview shows it.').waitFor();
+    await page.getByText('Saved to the file.', { exact: true }).waitFor();
     await expect.poll(() => pane.getByRole('combobox', { name: 'Method' }).inputValue()).toBe('POST');
     // Changed on disk by another editor while edited here: the tester follows the code on disk, which the preview runs.
     await page.locator('.cm-content').click();
@@ -625,7 +625,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await page.getByRole('button', { name: 'Check Svelte files' }).click();
     await page.waitForFunction(`window.__calls.some((c) => c[0] === 'run' && c[1] === 'svelte')`);
     await page.evaluate(`window.__emit('project-check:update', { runId: 'r1', task: 'svelte', opening: 'w1', status: 'failed', lines: [], problems: [{ file: 'src/lib/Card.svelte', line: 1, message: 'Unexpected token' }, { file: 'src/routes/+page.svelte', line: 4, message: 'Generated' }], summary: '2 of 9 Svelte files did not compile.', startedAt: 1, endedAt: 2 })`);
-    await page.getByText('2 of 9 Svelte files did not compile.').waitFor();
+    await page.locator('.cw-check-summary').getByText('2 of 9 Svelte files did not compile.').waitFor();
     // A generated file is named, not opened: it is the app's.
     expect(await page.locator('span.cw-problem', { hasText: 'src/routes/+page.svelte' }).count()).toBe(1);
     await page.getByRole('button', { name: /src\/lib\/Card\.svelte:1/ }).click();
@@ -748,7 +748,9 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await page.waitForFunction(`window.__calls.some((c) => c[0] === 'run' && c[1] === 'svelte')`);
     await page.evaluate(`window.__emit('project-check:update', { runId: 'r1', task: 'svelte', opening: 'w1', status: 'failed', lines: [], problems: [{ file: 'src/lib/Card.svelte', line: 1, message: 'Unexpected token' }], summary: '1 of 9 Svelte files did not compile.', startedAt: 1, endedAt: 2 })`);
     await page.locator('.cw-check-problems').waitFor();
-    expect((await box('.cw-check-problems')).height).toBeGreaterThanOrEqual(64);
+    // The list is sized to its problems: a few readable lines (64px), or all of a shorter list, never squeezed.
+    const fit = (await page.evaluate(`(() => { const l = document.querySelector('.cw-check-problems'); return { height: l.getBoundingClientRect().height, all: l.scrollHeight }; })()`)) as { height: number; all: number };
+    expect(fit.height).toBeGreaterThanOrEqual(Math.min(64, fit.all));
     // Reached by scrolling the panel, inside the checks.
     await page.evaluate(`(() => { const p = document.querySelector('.cw-checks-panel:not([hidden])'); p.scrollTop = p.scrollHeight; })()`);
     const list = await box('.cw-check-problems');
@@ -807,9 +809,10 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await page.locator('.cw-preview-what', { hasText: 'with its saved defaults' }).waitFor();
     const prepared = (await calls()).filter((c) => c[0] === 'prepare');
     expect(prepared.slice(-2)).toEqual([['prepare', def.id, { assumedMinutes: 8 }], ['prepare', def.id]]);
-    // The preview is shown, not an error in its place.
+    // The preview is shown, not an error in its place. (What the stub page throws once loaded is said over the frame,
+    // in the overlay, which is not one.)
     await page.waitForFunction(`document.querySelector('.cw-preview iframe')?.getAttribute('src') === ${json(`${PREVIEW}/__preview/${def.id}`)}`);
-    expect(await page.locator('.cw-preview [role="alert"]').count()).toBe(0);
+    expect(await page.locator('.cw-preview [role="alert"]:not(.over)').count()).toBe(0);
   });
 
   it('keeps property labels, code names and component names whole in the Properties tab (#3154)', async () => {
