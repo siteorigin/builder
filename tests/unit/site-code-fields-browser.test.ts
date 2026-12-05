@@ -4,7 +4,7 @@
  * save one at a time; a removal sends its null; the consent switch says what waits for it; code the check refuses stays
  * in its field unsent, and code it takes is sent as typed.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
@@ -265,11 +265,48 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await listed()).toEqual(['Fathom Analytics', 'Umami']);
   });
 
+  it('keeps hidden rows out of sight under the app’s styles, filters added services too, and narrows by both at once', async () => {
+    await mount('integrations', site({ integrations: { umami: { websiteId: '94db1cb1-74f4-4a40-ad6c-962362670409' }, googleAnalytics: { measurementId: 'G-AB12CD34EF' } } }));
+    await page.addStyleTag({ content: readFileSync(resolve('src/renderer/src/panels/SiteStyles.css'), 'utf8') });
+    await page.getByRole('radio', { name: 'No cookies' }).click();
+    expect(await listed()).toEqual(['Umami', 'Cloudflare Web Analytics', 'Plausible Analytics', 'Fathom Analytics']);
+    await searchBox().fill('cloud analytics');
+    expect(await listed()).toEqual(['Cloudflare Web Analytics']);
+    expect(await headings()).toEqual(['Visit counts without cookies']);
+    await searchBox().press('Escape');
+    expect(await page.getByRole('radio', { name: 'No cookies' }).getAttribute('aria-checked')).toBe('true');
+    expect(await listed()).toHaveLength(4);
+    await searchBox().fill('analytics');
+    await page.getByRole('radio', { name: 'Advertising' }).click();
+    expect(await listed()).toEqual(['Google Analytics']);
+  });
+
+  it('keeps the row in view while focus is in it, and moves focus to the search when Cancel hides it', async () => {
+    await mount('integrations', site({ integrations: { fathom: { siteId: 'ABCDEFGH' } } }));
+    const id = page.getByRole('textbox', { name: 'Site ID' });
+    await id.fill('no!');
+    await page.locator('#elsewhere').click();
+    await searchBox().fill('umami');
+    await id.fill('ABCDEFGH');
+    await expect.poll(listed).toEqual(['Fathom Analytics', 'Umami']);
+    await searchBox().focus();
+    await expect.poll(listed).toEqual(['Umami']);
+    await page.getByRole('button', { name: 'Add Umami' }).click();
+    await page.getByRole('button', { name: 'Cancel adding Umami' }).click();
+    await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Add Umami');
+    await page.getByRole('button', { name: 'Add Umami' }).click();
+    await searchBox().fill('google');
+    await page.getByRole('button', { name: 'Cancel adding Umami' }).click();
+    await expect.poll(() => page.evaluate('document.activeElement?.id')).toBe('site-integration-search');
+  });
+
   it('takes focus with a service as adding or removing it moves its row', async () => {
     await mount('integrations', site());
     await page.getByRole('button', { name: 'Add Umami' }).click();
     await page.getByRole('textbox', { name: 'Website ID' }).fill('94db1cb1-74f4-4a40-ad6c-962362670409');
-    await page.keyboard.press('Enter');
+    // A filter that leaves Umami out, chosen with its form open: added, it stays in view.
+    await page.getByRole('radio', { name: 'Advertising' }).click();
+    await page.getByRole('textbox', { name: 'Website ID' }).press('Enter');
     const update = (s: unknown) => page.evaluate((next) => (globalThis as unknown as { update(s: unknown): void }).update(next), s);
     await update(site({ integrations: { umami: { websiteId: '94db1cb1-74f4-4a40-ad6c-962362670409' } } }));
     expect((await listed())[0]).toBe('Umami');
@@ -277,7 +314,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await page.getByRole('button', { name: 'Remove Umami' }).focus();
     await page.keyboard.press('Enter');
     await update(site());
-    expect(await listed()).toEqual(ALL);
+    expect(await listed()).toEqual(['Umami', 'Google Analytics']);
     await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Add Umami');
   });
 

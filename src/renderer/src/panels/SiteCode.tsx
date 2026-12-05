@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Search } from 'lucide-react';
 import type { SiteDoc } from '@shared/types';
 import { GLOBAL_CSS_MAX, globalCssProblem, hasCode, HEAD_CODE_MAX, headCodeByConsent, headCodeProblem, siteHeadCode, type CodeProblem } from '@shared/site-code';
@@ -207,6 +207,8 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
   const [kept, setKept] = useState<string | null>(null);
   const search = (q: string) => (setQuery(q), setKept(null));
   const narrow = (f: CategoryFilter) => (setFilter(f), setKept(null));
+  // The row with focus: it never hides from under the author, as when a refused value is typed back to the saved one.
+  const [focused, setFocused] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   // Added or removed from its button or form, a row moves in the list: focus goes with it.
@@ -219,13 +221,25 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
     const active = document.activeElement;
     // Only focus the move took, or left behind in the row: never from where the author has gone since.
     if (!row || (active && active !== document.body && !row.contains(active))) return;
-    row.querySelector<HTMLElement>(to.added ? 'input' : 'button.site-integration-toggle')?.focus();
+    if (row.hidden) searchRef.current?.focus();
+    else row.querySelector<HTMLElement>(to.added ? 'input' : 'button.site-integration-toggle')?.focus();
   });
+  // Cancel and Escape take the form away with the focus in it: it goes to the service's Add button, or to the search.
+  const cancelAdding = (id: Integration['id']) => ((follow.current = { id, added: false }), stopAdding());
   const matches = (i: Integration) => (filter === 'all' || i.category === filter) && integrationMatches(i, query);
-  const busy = (id: string) => adding === id || kept === id || (added.includes(id as Integration['id']) && (Object.entries(unsaved).some(([k, v]) => v && k.startsWith(`${id}.`)) || Object.entries(problems).some(([k, v]) => v && k.startsWith(`${id}.`))));
+  const busy = (id: string) => adding === id || kept === id || focused === id || (added.includes(id as Integration['id']) && (Object.entries(unsaved).some(([k, v]) => v && k.startsWith(`${id}.`)) || Object.entries(problems).some(([k, v]) => v && k.startsWith(`${id}.`))));
   const shows = (i: Integration) => matches(i) || busy(i.id);
   const found = LISTED.filter(matches).length;
-  const forget = <T,>(all: Record<string, T>, id: string) => Object.fromEntries(Object.entries(all).filter(([k]) => !k.startsWith(`${id}.`)));
+  // A service removed any way (its button, Undo, the assistant) takes its fields, and what was wrong in them, with it.
+  const addedKey = added.join();
+  useEffect(() => {
+    const gone = <T,>(all: Record<string, T>) => {
+      const rest = Object.entries(all).filter(([k]) => added.some((id) => k.startsWith(`${id}.`)));
+      return rest.length === Object.keys(all).length ? all : Object.fromEntries(rest);
+    };
+    setProblems(gone);
+    setUnsaved(gone);
+  }, [addedKey]);
   const mine = LISTED.filter((i) => added.includes(i.id));
   // The headings and rows in order, as one list of siblings.
   const groups = [
@@ -308,15 +322,16 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
           setSaving(true);
           const settings = Object.fromEntries(Object.entries(typedSettings(integration, typed)).filter(([, v]) => v !== ''));
           // Both before the change is sent: the project can show the service added before the call returns.
-          follow.current = { id, added: true };
+          const to = { id, added: true };
+          follow.current = to;
           setKept(id);
           const done = await onChange({ integrations: { [id]: settings } });
           setSaving(false);
           if (done !== null) stopAdding();
-          else follow.current = null;
+          else if (follow.current === to) follow.current = null;
         };
         return (
-          <div className={`site-integration${on ? ' on' : ''}`} key={id} data-integration={id} hidden={!shows(integration)} role="group" aria-labelledby={`integration-${id}`}>
+          <div className={`site-integration${on ? ' on' : ''}`} key={id} data-integration={id} hidden={!shows(integration)} onFocus={() => setFocused(id)} onBlur={(e) => e.currentTarget.contains(e.relatedTarget) || setFocused(null)} role="group" aria-labelledby={`integration-${id}`}>
             <div className="site-integration-head">
               <div className="site-integration-name">
                 <span id={`integration-${id}`}>{name}</span>
@@ -331,12 +346,11 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
                   className="btn btn-sm site-integration-toggle"
                   aria-describedby={`integration-${id}-summary`}
                   onClick={async () => {
-                    follow.current = { id, added: false };
+                    const to = { id, added: false };
+                    follow.current = to;
                     setKept(id);
                     // Refused, the row stays added, with what is typed in it.
-                    if ((await onChange({ integrations: { [id]: null } })) === null) return void (follow.current = null);
-                    setProblems((all) => forget(all, id));
-                    setUnsaved((all) => forget(all, id));
+                    if ((await onChange({ integrations: { [id]: null } })) === null && follow.current === to) follow.current = null;
                   }}
                 >
                   Remove<span className="sr-only"> {name}</span>
@@ -380,7 +394,7 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
                 );
               })}
             {!on && adding === id && (
-              <form className="site-integration-add" onSubmit={add} onKeyDown={(e) => e.key === 'Escape' && !saving && (e.preventDefault(), stopAdding())}>
+              <form className="site-integration-add" onSubmit={add} onKeyDown={(e) => e.key === 'Escape' && !saving && (e.preventDefault(), cancelAdding(id))}>
                 {fields.map((field, i) => (
                   <Field key={field.key} label={fieldLabel(field)} info={field.info} error={addProblem?.key === field.key && <span role="alert">{addProblem.message}</span>}>
                     <input
@@ -402,7 +416,7 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
                   </Field>
                 ))}
                 <div className="site-integration-actions">
-                  <button type="button" className="btn btn-sm" disabled={saving} onClick={stopAdding}>
+                  <button type="button" className="btn btn-sm" disabled={saving} onClick={() => cancelAdding(id)}>
                     Cancel<span className="sr-only"> adding {name}</span>
                   </button>
                   <button type="submit" className="btn btn-sm btn-primary" disabled={saving}>
