@@ -10,6 +10,7 @@ import { existsSync } from 'node:fs';
 import { crc32, deflateSync } from 'node:zlib';
 import { chromium, webkit, type Browser, type BrowserContextOptions, type BrowserType, type Page, type Route } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { compile } from 'svelte/compiler';
 import type { AssetRecord, ComponentDefinition, ImageNode, InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { makeInstance } from '@engine/install';
@@ -52,7 +53,7 @@ const picture = (id: string): AssetRecord => ({ id, name: id, file: `static/asse
  */
 function site(settle: boolean): ProjectState {
   const s = createStarterState('blank', 'Settle Studio', false);
-  for (const id of ['lead', 'held', 'broken', 'plain']) s.assets.assets[id] = picture(id);
+  for (const id of ['lead', 'held', 'broken', 'plain', 'capped', 'wide', 'stalled']) s.assets.assets[id] = picture(id);
   const appear = settle ? { appear: 'settle' as const } : {};
   const lead = projectDesign(s, {
     componentId: 'project.lead',
@@ -61,17 +62,23 @@ function site(settle: boolean): ProjectState {
     parts: { root: { nodeId: 'root', label: 'Lead' } },
     build: (b) => b.el('root', 'section', { name: 'Lead', styles: { base: { minHeight: '760px' } } }, [b.image('photo', prop('photo'), { name: 'Photo', styles: { base: { width: '320px' } } })])
   });
-  const card = projectDesign(s, {
-    componentId: 'project.photo-card',
-    name: 'Photo card',
-    properties: { photo: P.image('Photo') },
-    parts: { root: { nodeId: 'root', label: 'Photo card' } },
-    build: (b) =>
-      b.el('root', 'section', { name: 'Photo card', styles: { base: { paddingBlock: '48px', paddingInline: '40px', marginBlockEnd: '900px' } } }, [
-        b.image('photo', prop('photo'), { name: 'Photo', styles: { base: { width: 'fill', aspectRatio: '4 / 3', objectFit: 'cover', objectPosition: '20% 50%', radius: '24px' } } })
-      ])
-  });
-  for (const def of [lead, card]) Object.assign(def.tree!.nodes.photo as ImageNode, appear);
+  const cardOf = (key: string, photo: Record<string, string>) =>
+    projectDesign(s, {
+      componentId: `project.${key}-card`,
+      name: `${key} card`,
+      properties: { photo: P.image('Photo') },
+      parts: { root: { nodeId: 'root', label: 'Photo card' } },
+      build: (b) =>
+        b.el('root', 'section', { name: 'Photo card', styles: { base: { paddingBlock: '48px', paddingInline: '40px', marginBlockEnd: '900px' } } }, [
+          b.image('photo', prop('photo'), { name: 'Photo', styles: { base: { objectFit: 'cover', radius: '24px', ...photo } } })
+        ])
+    });
+  // Full width at 4:3, cropped off-centre; a fixed width whose height is capped below its picture's, cropped to its
+  // bottom; and a ratio other than its picture's own.
+  const card = cardOf('framed', { width: 'fill', aspectRatio: '4 / 3', objectPosition: '20% 50%' });
+  const capped = cardOf('capped', { width: '400px', maxHeight: '240px', objectPosition: '50% 100%' });
+  const wide = cardOf('wide', { width: 'fill', aspectRatio: '16 / 9' });
+  for (const def of [lead, card, capped, wide]) Object.assign(def.tree!.nodes.photo as ImageNode, appear);
   const home = s.pages[s.site.homePageId];
   const place = (def: ComponentDefinition, asset: string) => {
     const placed: InstanceNode = makeInstance(def, { photo: { assetId: asset, alt: `${asset} photo` } });
@@ -82,6 +89,9 @@ function site(settle: boolean): ProjectState {
   place(card, 'held');
   place(card, 'broken');
   place(card, 'plain');
+  place(capped, 'capped');
+  place(wide, 'wide');
+  place(card, 'stalled');
   return s;
 }
 
@@ -89,7 +99,9 @@ function site(settle: boolean): ProjectState {
 async function page(settle: boolean): Promise<{ body: string; css: string }> {
   const s = site(settle);
   const files = generateProject(s);
-  const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
+  // The site's stylesheets, and the generated components' own styles, as SvelteKit bundles them.
+  const own = [...files].filter(([path]) => path.endsWith('.svelte')).map(([path, source]) => compile(source, { filename: path, generate: 'client', css: 'external' }).css?.code ?? '');
+  const css = [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), ...own].join('\n');
   return { body: await renderRoute(files, pageFile(s.pages[s.site.homePageId])), css };
 }
 
@@ -103,7 +115,7 @@ beforeAll(async () => {
 describe('a settling image, prerendered', () => {
   it('sits in a frame that is the image to the page, with the preset on the picture inside it', () => {
     const frames = settled.body.match(/<picture class="so-img so-img-frame [^"]*"[^>]*>\s*<img [^>]*>/g) ?? [];
-    expect(frames).toHaveLength(4);
+    expect(frames).toHaveLength(7);
     for (const frame of frames) {
       expect(frame).toMatch(/<img [^>]*data-appear="settle"/);
       // The image's own classes are its frame's; the picture inside carries none of them.
@@ -119,11 +131,11 @@ describe('a settling image, prerendered', () => {
 
 if (!ENGINES.length) describe.skip('settling images in a browser (needs Chromium or WebKit)', () => it('runs in a browser', () => {}));
 
-type Read = { state: string | null; opacity: string; animation: string; transform: string; frame: number[]; image: number[]; overflow: string };
+type Read = { state: string | null; opacity: string; animation: string; transform: string; frame: number[]; image: number[]; overflow: string; fit: string };
 const img = (asset: string) => `document.querySelector('img[alt="${asset} photo"]')`;
 /** The image's entrance state, opacity, animation and scale, and its frame's box and its own (left, top, width, height). */
 const READ = (asset: string) =>
-  `(() => { const el = ${img(asset)}; const cs = getComputedStyle(el); const box = (r) => [r.left, r.top + scrollY, r.width, r.height].map((n) => Math.round(n * 10) / 10); return { state: el.getAttribute('data-appear-state'), opacity: cs.opacity, animation: cs.animationName, transform: cs.transform, frame: box(el.parentElement.getBoundingClientRect()), image: box(el.getBoundingClientRect()), overflow: getComputedStyle(el.parentElement).overflow }; })()`;
+  `(() => { const el = ${img(asset)}; const cs = getComputedStyle(el); const box = (r) => [r.left, r.top + scrollY, r.width, r.height].map((n) => Math.round(n * 10) / 10); return { state: el.getAttribute('data-appear-state'), opacity: cs.opacity, animation: cs.animationName, transform: cs.transform, frame: box(el.parentElement.getBoundingClientRect()), image: box(el.getBoundingClientRect()), overflow: getComputedStyle(el.parentElement).overflow, fit: cs.objectFit + ' ' + cs.objectPosition }; })()`;
 const stateOf = (asset: string) => `${img(asset)}.getAttribute('data-appear-state')`;
 
 describe.each(ENGINES)('settling images in %s', { timeout: 20_000 }, (_name, engine) => {
@@ -153,6 +165,8 @@ describe.each(ENGINES)('settling images in %s', { timeout: 20_000 }, (_name, eng
       if (path === '/') return route.fulfill({ status: 200, contentType: 'text/html', body: html });
       if (path.includes('broken')) return route.fulfill({ status: 404, body: '' });
       if (path.includes('held')) await held;
+      // Never answered while the page is open.
+      if (path.includes('stalled')) await new Promise(() => {});
       return route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
     });
     const page = await context.newPage();
@@ -166,12 +180,13 @@ describe.each(ENGINES)('settling images in %s', { timeout: 20_000 }, (_name, eng
     const plain = await open({ which: still, script: false });
     const framed = await open({ script: false });
     try {
-      for (const asset of ['lead', 'held', 'plain']) {
+      for (const asset of ['lead', 'held', 'plain', 'capped', 'wide']) {
         const box = await plain.page.evaluate<number[]>(`(() => { const r = ${img(asset)}.getBoundingClientRect(); return [r.left, r.top + scrollY, r.width, r.height].map((n) => Math.round(n * 10) / 10); })()`);
         const now = await read(framed.page, asset);
         expect(now.frame, asset).toEqual(box);
-        // The picture fills its frame, which clips it.
+        // The picture fills its frame, which clips it, so its fit and focus crop it as they crop the bare image.
         expect(now.image, asset).toEqual(box);
+        expect(now.fit, asset).toEqual(await plain.page.evaluate<string>(`(() => { const cs = getComputedStyle(${img(asset)}); return cs.objectFit + ' ' + cs.objectPosition; })()`));
         expect(now.overflow).toBe('clip');
       }
     } finally {
@@ -210,7 +225,7 @@ describe.each(ENGINES)('settling images in %s', { timeout: 20_000 }, (_name, eng
       // Larger than its frame, easing towards it, while the frame stays exactly where it was.
       const scale = Number(/^matrix\(([^,]+)/.exec(now.transform)?.[1]);
       expect(scale).toBeGreaterThan(1);
-      expect(scale).toBeLessThanOrEqual(1.04);
+      expect(scale).toBeLessThanOrEqual(1.03);
       expect(now.frame).toEqual(before.frame);
       expect(now.image[2]).toBeGreaterThan(now.frame[2]);
       expect(parseFloat(now.opacity)).toBeLessThan(1);
@@ -237,6 +252,20 @@ describe.each(ENGINES)('settling images in %s', { timeout: 20_000 }, (_name, eng
       await page.evaluate(`${img('plain')}.scrollIntoView({ block: 'center' })`);
       await page.waitForTimeout(100);
       expect(await read(page, 'plain')).toMatchObject({ state: null, opacity: '1', animation: 'none' });
+    } finally {
+      release();
+      await close();
+    }
+  });
+
+  it('shows an image whose picture never arrives once it has waited long enough', async () => {
+    const { page, release, close } = await open();
+    try {
+      await page.evaluate(`${img('stalled')}.scrollIntoView({ block: 'center' })`);
+      await page.waitForTimeout(300);
+      expect((await read(page, 'stalled')).state).toBe('waiting');
+      await page.waitForFunction(`${stateOf('stalled')} === null`, undefined, { timeout: 5_000 });
+      expect(await read(page, 'stalled')).toMatchObject({ opacity: '1', animation: 'none' });
     } finally {
       release();
       await close();

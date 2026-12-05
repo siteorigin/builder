@@ -2030,7 +2030,8 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
             <DraftInput value={node.anchor ?? ''} placeholder="e.g. pricing" onCommit={(v) => void applyOps([{ type: 'node.setContent', owner, nodeId: node.id, field: 'anchor', value: v.trim() }], forLabel(state, v.trim() ? 'Set anchor' : 'Clear anchor', here))} />
           </Field>
         )}
-        {entrance && <EntranceField owner={owner} node={node} design={designAppear(state, def)} />}
+        {/* One left from before the component changed shows, so it can be cleared. */}
+        {(entrance || node.appear !== undefined) && <EntranceField owner={owner} node={node} design={designAppear(state, def)} />}
         {webMcpOn(state.site) && isWebMcpForm(def) && <FormToolFields state={state} owner={owner} node={node} def={def} />}
         {dev && (
           <p className="mono faint insp-note" style={{ userSelect: 'text' }}>
@@ -3777,7 +3778,7 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
           <FormToolFields state={state} owner={owner} node={node} def={placedDef} />
         </Section>
       )}
-      {(node.kind === 'element' || node.kind === 'repeat' || node.kind === 'image' || (node.kind === 'instance' && entranceCapable(state, placedDef))) && (
+      {(node.kind === 'element' || node.kind === 'repeat' || node.kind === 'image' || (node.kind === 'instance' && (entranceCapable(state, placedDef) || node.appear !== undefined))) && (
         <Section
           title="Entrance"
           id="def-entrance"

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ElementRef, InstanceNode, ProjectState } from '@shared/types';
+import type { ElementRef, ImageNode, InstanceNode, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { executeTool, FOCUSED_WINDOW_TOKENS, toolsForRun, type ToolHost } from '@agent/tools';
@@ -185,6 +185,19 @@ describe('choosing the definition tools', () => {
     expect(gone).toMatchObject({ mode: 'definition', focused: true });
     expect(names(gone.tools)).toEqual(['read_component', 'search_assets', 'request_clarification']);
     void owner;
+  });
+
+  it('sets and clears the settle-in entrance of an image in the design (#3493)', async () => {
+    const { session, id } = await hero();
+    const image = Object.values(session.state.components[id].tree!.nodes).find((n) => n.kind === 'image')!;
+    expect(prop(tool(definitionTools(session.state, { definitionId: id, nodeId: image.id })!, 'edit_definition_node'), 'content', 'appear').enum).toEqual(['', 'settle']);
+    const host = hostFor(session, authorityOf(session.state, id, null));
+    const nodeNow = () => session.state.components[id].tree!.nodes[image.id] as ImageNode;
+    expect((await run(host, 'edit_definition_node', { nodeId: image.id, content: { appear: 'settle' } })).ok).toBe(true);
+    expect(nodeNow().appear).toBe('settle');
+    expect(errorOf(await run(host, 'edit_definition_node', { nodeId: image.id, content: { appear: 'lift' } })).code).toBeTruthy();
+    expect((await run(host, 'edit_definition_node', { nodeId: image.id, content: { appear: '' } })).ok).toBe(true);
+    expect(Object.hasOwn(nodeNow(), 'appear')).toBe(false);
   });
 
   it('offers a part picked inside a placement in the design its own styles alone', async () => {

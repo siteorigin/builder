@@ -13,11 +13,11 @@ import { applyOperations } from '@engine/apply';
 import { entranceCapable } from '@engine/tree';
 import { RUNTIME_DIR, STYLES_DIR, defFile, generateProject, pageFile } from '@generator/index';
 import { APPEAR_CSS, APPEAR_FILE, appearJs, usesAppear } from '@generator/appear';
-import { IMAGE_SVELTE } from '@generator/runtime-files';
+import { IMAGE_SVELTE, imageSvelte } from '@generator/runtime-files';
 import { staticHtmlVerdict } from '@generator/static-pages';
-import { placementFields, placementFieldsSchema, placementOps } from '@agent/placement-fields';
+import { placementFields } from '@agent/placement-fields';
+import { nodeFields } from '@agent/selection';
 import { managedComponentSchema } from '@agent/managed-component';
-import type { FieldIssue } from '@agent/macros';
 import { projectDesign } from './fixtures/packs';
 
 const home = (s: ProjectState) => s.pages[s.site.homePageId];
@@ -129,19 +129,14 @@ describe('an image’s entrance through operations', () => {
 });
 
 describe('an image’s entrance for the AI', () => {
-  it('offers a selected image settle or none, and refuses a section’s preset', () => {
+  it('offers a selected image its entrance as one of its props, settle or none', () => {
     const { s, image } = withImage();
     const node = home(s).nodes[image];
-    const fields = placementFields(s, undefined, node);
-    expect(fields.get('appear')).toBe(null);
-    expect(placementFieldsSchema(fields, node).appear).toMatchObject({ enum: ['', 'settle', 'none'] });
-    const issues: FieldIssue[] = [];
-    expect(placementOps(owner(s), image, { appear: 'settle' }, fields, '', issues, node)).toEqual([appear(owner(s), image, 'settle')]);
-    expect(placementOps(owner(s), image, { appear: 'lift' }, fields, '', issues, node)).toEqual([]);
-    expect(issues).toEqual([{ field: 'appear', message: expect.stringMatching(/an image's entrance is settle/) }]);
-    // A heading still has none.
-    const heading = { ...node, kind: 'text' } as never;
-    expect(placementFields(s, undefined, heading).get('appear')).toMatch(/only sections, containers and images/);
+    expect(nodeFields(node).appear).toMatchObject({ type: 'enum', options: [{ value: '' }, { value: 'settle' }] });
+    // Not a second time as a placement field, and a heading still has none.
+    expect(placementFields(s, undefined, node).get('appear')).toMatch(/props\.appear/);
+    expect(placementFields(s, undefined, { ...node, kind: 'text' } as never).get('appear')).toMatch(/only sections, containers and images/);
+    expect(nodeFields({ ...node, kind: 'text' } as never)).not.toHaveProperty('appear');
   });
 
   it('lets the AI give an image in a design it builds the settle-in entrance', () => {
@@ -166,7 +161,7 @@ describe('an image’s entrance in the generated site', () => {
       const files = generateProject(s, { instrument });
       expect(files.get(pageFile(home(s)))).toMatch(/<SoImage image=\{[^}]*\}[^>]*\bdata-appear="settle"/);
       const helper = files.get(imageFile)!;
-      expect(helper).toContain("<picture class={['so-img', 'so-img-frame', className]} {...rest}>");
+      expect(helper).toContain("<picture class={['so-img', 'so-img-frame', className]} {...frameAttrs}>");
       expect(helper).toContain("const framed = $derived(appear === 'settle' && !!image?.src);");
       expect(files.get(runtime)).toBe(appearJs(instrument));
       expect(files.get(`${STYLES_DIR}/site.css`)).toContain(APPEAR_CSS);
@@ -175,14 +170,16 @@ describe('an image’s entrance in the generated site', () => {
   });
 
   it('moves only the image, inside its frame, and only on a screen where motion is welcome', () => {
-    expect(APPEAR_CSS).toContain('@keyframes so-appear-settle { from { transform: scale(1.04); } }');
+    expect(APPEAR_CSS).toContain('@keyframes so-appear-settle { from { transform: scale(1.03); } }');
     const motion = APPEAR_CSS.match(/@media screen and \(prefers-reduced-motion: no-preference\) \{[\s\S]*?\n\}\n/)![0];
     expect(motion).toContain('.so-img-frame > [data-appear="settle"][data-appear-state="running"] { animation-name: so-appear-fade, so-appear-settle; }');
-    // The frame's layout holds everywhere (print, no JavaScript), and gives way to any style of the image's own.
-    const outside = APPEAR_CSS.replace(motion, '');
-    expect(outside).toContain(':where(.so-img-frame) {');
-    expect(outside).toContain('overflow: clip');
-    expect(outside).not.toMatch(/\[data-appear/);
+    expect(APPEAR_CSS.replace(motion, '')).not.toMatch(/\[data-appear/);
+    // The frame's layout is the image helper's own, so it holds wherever SoImage draws it (an isolated preview, print,
+    // without JavaScript), and gives way to any style of the image's.
+    const helper = imageSvelte(true);
+    expect(helper).toMatch(/:global\(:where\(\.so-img-frame\)\) \{[^}]*display: flex;[^}]*overflow: clip;/);
+    expect(helper).toMatch(/:global\(\.so-img-frame > img\) \{[^}]*align-self: stretch;[^}]*object-fit: inherit;[^}]*object-position: inherit;/);
+    expect(IMAGE_SVELTE).not.toContain('so-img-frame');
   });
 
   it('marks each photo of a staggered gallery with its item, and a cover with nothing more', () => {
@@ -208,6 +205,14 @@ describe('an image’s entrance in the generated site', () => {
     expect(staticHtmlVerdict(s, s.site.homePageId)).toMatchObject({ static: true });
     s = apply(s, [appear(owner(s), image, 'settle')]);
     expect(staticHtmlVerdict(s, s.site.homePageId)).toMatchObject({ static: false, blocker: 'appear' });
+  });
+
+  it('lets a placement entrance an image-root design cannot place block nothing', () => {
+    const { s, placed } = withDesign(PHOTO);
+    // Left from before the design became one image (rebuilt with an image at its root).
+    (home(s).nodes[placed.id] as InstanceNode).appear = 'lift';
+    expect(usesAppear(s)).toBe(false);
+    expect(staticHtmlVerdict(s, s.site.homePageId)).toMatchObject({ static: true });
   });
 
   it('lets the observer take the settle preset, wait for a picture to load, and let go of its listeners', () => {

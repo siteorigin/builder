@@ -485,7 +485,7 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
       if (s.fallbackAlt !== undefined && text(s.fallbackAlt, 300)) (n as { fallbackAlt?: unknown }).fallbackAlt = text(s.fallbackAlt, 300);
       if (s.appear !== undefined && s.appear !== 'none' && s.appear !== '') {
         if (!isImageAppearPreset(s.appear)) refuse('an image\'s entrance is settle or none.');
-        (n as ImageNode).appear = s.appear;
+        (n as ImageNode).appear = s.appear as ImageNode['appear'];
       }
       return n;
     }

@@ -101,7 +101,12 @@ export function imageSvelte(settle = false): string {
        ? `
 	const framed = $derived(appear === 'settle' && !!image?.src);
 	// The placeholder has nothing to settle: it shows at once. Any other entrance is the image's own, as ever.
-	const entrance = $derived(appear === 'settle' && !image?.src ? {} : { 'data-appear': appear, 'data-appear-stagger': stagger });`
+	const entrance = $derived(appear === 'settle' && !image?.src ? {} : { 'data-appear': appear, 'data-appear-stagger': stagger });
+	// In a frame, what only an <img> understands (its handlers, how it loads, what it says to assistive technology)
+	// stays on it; the frame takes the rest: classes, styles, IDs and other marks.
+	const imageOnly = (key) => /^(on|aria-)|^(role|title|crossorigin|usemap|ismap|loading|decoding|fetchpriority|referrerpolicy|draggable|elementtiming)$/i.test(key);
+	const imageAttrs = $derived(Object.fromEntries(Object.entries(rest).filter(([key]) => imageOnly(key))));
+	const frameAttrs = $derived(Object.fromEntries(Object.entries(rest).filter(([key]) => !imageOnly(key))));`
        : ''
    }
 	const fallback = $derived(String(fallbackAlt ?? '').trim());
@@ -142,11 +147,11 @@ export function imageSvelte(settle = false): string {
     settle
       ? `
 	{#if framed}
-		<picture class={['so-img', 'so-img-frame', className]} {...rest}>
+		<picture class={['so-img', 'so-img-frame', className]} {...frameAttrs}>
 			{#each sources as source (source.type)}
 				<source type={source.type} srcset={source.srcset} {sizes} />
 			{/each}
-			{@render picture(undefined, {})}
+			{@render picture(undefined, imageAttrs)}
 		</picture>
 	{:else if sources.length}`
       : `
@@ -187,7 +192,30 @@ export function imageSvelte(settle = false): string {
 	   parent, taking a gap of their own above the picture. They are never drawn, so they take no place either. */
 	source {
 		display: none;
+	}${
+    settle
+      ? `
+	/* A picture settling in sits in its frame, which is the image to the page: it takes the image's place, size and
+	   styles, and clips the picture, which fills it (stretched to a frame whose height is capped too) and keeps its
+	   fit and focus. Any style of the image's beats these. */
+	:global(:where(.so-img-frame)) {
+		display: flex;
+		max-width: 100%;
+		min-height: 0;
+		overflow: clip;
 	}
+	:global(.so-img-frame > img) {
+		flex: 1 1 auto;
+		align-self: stretch;
+		width: 100%;
+		min-width: 0;
+		height: auto;
+		max-width: none;
+		object-fit: inherit;
+		object-position: inherit;
+	}`
+      : ''
+  }
 </style>
 `;
 }

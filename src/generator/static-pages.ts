@@ -14,6 +14,7 @@
  */
 import type { ComponentDefinition, InstanceNode, NodeTree, PageDoc, ProjectState } from '@shared/types';
 import { isAppearPreset, isBinding, isImageAppearPreset, slotFallback } from '@shared/types';
+import { entranceCapable } from '@engine/tree';
 import { showsPart, type ShellPart } from '@shared/page-shell';
 import { pageLanguage, siteLanguage } from '@shared/languages';
 import { shellFor } from '@engine/tree';
@@ -348,7 +349,8 @@ class Checker {
           const placed = at ?? defName(def) ?? here;
           // A design's root takes its placement's choice first: turned off, what it places is placed with its own root off.
           const choice = id === rootId ? 'none' : n.appear;
-          if (isAppearPreset(choice)) return { blocker: 'appear', name: placed };
+          // One its component cannot place (left from before the component changed) plays nowhere.
+          if (isAppearPreset(choice) && entranceCapable(this.state, def)) return { blocker: 'appear', name: placed };
           // A list connected to a collection that visitors browse gets the browse controls, which run in its script.
           const sources: unknown = n.listSources;
           if (sources !== undefined && sources !== null) {

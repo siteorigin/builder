@@ -5,7 +5,7 @@
  */
 import { variantOptions } from '@shared/variants';
 import { z } from 'zod';
-import { DIVIDER_ICON, DIVIDER_SHAPES, STYLE_SCOPES, STYLE_STATES, TEXT_TAGS, isBinding, isGroupStyleState, type ButtonAppearance, type ComponentDefinition, type ElementRef, type GraphNode, type NodeTree, type OwnerRef, type ProjectState, type PropSchema } from '@shared/types';
+import { DIVIDER_ICON, DIVIDER_SHAPES, IMAGE_APPEAR_PRESETS, STYLE_SCOPES, STYLE_STATES, TEXT_TAGS, isBinding, isGroupStyleState, type ButtonAppearance, type ComponentDefinition, type ElementRef, type GraphNode, type NodeTree, type OwnerRef, type ProjectState, type PropSchema } from '@shared/types';
 import { BACKGROUND_IMAGE, STYLE_TOKEN_REF, type EditOperation } from '@shared/ops';
 import { TILE_SIZE } from '@shared/background-image';
 import { CONTAINER_SCOPE_HELP, STATE_STYLE_WORDS, STYLE_PROPS, isStateStyleProp, placementStyleControls, stateStyleError, styleOptionWords } from '@shared/styles';
@@ -121,7 +121,10 @@ const APPEARANCES: readonly ButtonAppearance[] = ['primary', 'secondary', 'text'
 /** Content fields of a basic element, expressed as properties so one tool edits every kind of selection. */
 const NODE_FIELDS: Partial<Record<GraphNode['kind'], Record<string, PropSchema>>> = {
   text: { text: { type: 'string', label: 'Text', default: '', multiline: true, maxLength: 20000 }, tag: choice('HTML tag: heading level, paragraph, or inline, quote, term or caption text', TEXT_TAG_CHOICES) },
-  image: { image: { type: 'image', label: 'Image', default: { assetId: null, alt: '' } } },
+  image: {
+    image: { type: 'image', label: 'Image', default: { assetId: null, alt: '' } },
+    appear: choice('Entrance: "settle" fades the photo in while it eases to its size inside its frame, the first time it scrolls into view; "" for none', ['', ...IMAGE_APPEAR_PRESETS])
+  },
   link: {
     label: { type: 'string', label: 'Button label', default: '' },
     link: { type: 'link', label: 'Destination', default: { type: 'none', target: '' } },
@@ -308,7 +311,7 @@ export function selectionTools(state: ProjectState, target: SelectionTarget | nu
   const variants = r.def && !reach ? [...new Set(variantOptions(r.def).map((o) => o.id))] : [];
   const byAxis = r.def && !reach ? variantsJsonSchema(r.def, true) : null;
   // The anchor, entrance and form tool are the whole placement's (or element's), so a selected part never offers them.
-  const own = reach ? {} : placementFieldsSchema(placementFields(state, r.def, r.node), r.node);
+  const own = reach ? {} : placementFieldsSchema(placementFields(state, r.def, r.node));
   if (Object.keys(shown).length || variants.length || Object.keys(own).length)
     tools.push({
       name: 'update_selected_props',
@@ -471,7 +474,7 @@ export async function runSelectionTool(name: keyof typeof SELECTION_ARGS, args: 
     // A selected part shows none of them: they change the whole placement.
     const fields = placementFields(state, r.def, r.node);
     if (selectedPartReach(r, target)) for (const f of fields.keys()) fields.set(f, `belongs to the whole ${r.def?.name ?? 'section'}, not the selected part`);
-    const own = placementOps(owner, nodeId, a, fields, '', issues, r.node);
+    const own = placementOps(owner, nodeId, a, fields, '', issues);
     if (issues.length) return fieldError(issues, note);
     const ops: EditOperation[] = Object.entries(props).map(([prop, value]) =>
       r.node.kind === 'instance' ? { type: 'instance.setProp', owner, nodeId, prop, value } : { type: 'node.setContent', owner, nodeId, field: prop as ContentField, value }

@@ -16,6 +16,9 @@ import { entranceCapable } from '@engine/tree';
 
 export const APPEAR_FILE = 'appear.js';
 
+/** How long an image in view waits for its picture before it simply shows (a slow or failed source), in ms. */
+const IMAGE_WAIT_MS = 2500;
+
 /** The longest stagger, in steps: later items that enter together start with the last of them. */
 const MAX_STEP = 4;
 const STEP_MS = 90;
@@ -29,20 +32,17 @@ const STEP_MS = 90;
  * and scale animate `transform`, which the editor's own shift, scale and turn styles (`translate`, `scale`, `rotate`)
  * never use, so a moved card lands where it was placed. Keyboard focus inside shows an element at once.
  *
- * An image that settles in sits in a frame (SoImage's <picture class="so-img so-img-frame">, or one code writes),
- * which takes the image's place, size and styles in print and without JavaScript too, while the image fills it and
- * keeps its fit and focus (inherited). Only the image moves, scaling towards its size inside the frame, which clips it
- * at its corners, so the box never moves and its crop holds. An unframed image marked to settle only fades. The
- * frame's own rules are `:where()`, so any style of the image's beats them.
+ * An image that settles in sits in a frame (SoImage's <picture class="so-img so-img-frame">, whose own rules lay it
+ * out wherever SoImage draws it), which takes the image's place, size and styles, while the image fills it. Only the
+ * image moves, scaling towards its size inside the frame, which clips it at its corners, so the box never moves and
+ * its crop holds. An unframed image marked to settle only fades.
  */
 export const APPEAR_CSS = `/* Entrances (runtime/${APPEAR_FILE}): only what that script arms, only on screens and without reduced motion. */
 @keyframes so-appear-wait { from, to { opacity: 0; } }
 @keyframes so-appear-fade { from { opacity: 0; } }
 @keyframes so-appear-lift { from { transform: translateY(1.25rem); } }
 @keyframes so-appear-scale { from { transform: scale(0.96); } }
-@keyframes so-appear-settle { from { transform: scale(1.04); } }
-:where(.so-img-frame) { display: block; max-width: 100%; min-height: 0; overflow: clip; }
-.so-img-frame > img { display: block; width: 100%; height: 100%; max-width: none; object-fit: inherit; object-position: inherit; }
+@keyframes so-appear-settle { from { transform: scale(1.03); } }
 @media screen and (prefers-reduced-motion: no-preference) {
   [data-appear][data-appear-state="waiting"]:not(:focus-within) { animation: so-appear-wait 1s paused both; }
   [data-appear][data-appear-state="running"]:not(:focus-within) { animation: so-appear-fade 0.6s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
@@ -71,7 +71,7 @@ export function appearJs(instrument = false): string {
 /**
  * Entrances: an element marked data-appear (fade, lift or scale-subtle, or settle for an image) that is still below
  * the screen when the page starts comes in the first time it scrolls into view. An image comes in once it has loaded
- * (its loading is the browser's, as ever), and one that fails to load shows at once. Everything shows without this script, in print and for
+ * (its loading is the browser's, as ever); one that fails to load, or takes too long, simply shows. Everything shows without this script, in print and for
  * visitors who ask for reduced motion: the site's stylesheet only animates what this script arms (data-appear-state),
  * and only on screens where motion is welcome. Items of a list marked data-appear-stagger (with the item's ID) that
  * come into view together start one after another, each list counting its own. The attribute names the list, then
@@ -87,19 +87,26 @@ export function observeAppear() {
 	// Every element this script has marked, waiting or coming in, so it can always let go of it, attached or not.
 	const marked = new Set();
 	let checked = new WeakSet();
-	// Images in view, or seen in view, whose picture has not loaded yet: each comes in when it has.
+	// Images seen in view whose picture has not loaded yet, each with the time it gives up waiting and simply shows:
+	// each comes in when it loads while still in view (inView, kept from the observer's own reports).
 	const loading = new Set();
+	const inView = new Set();
+	const limits = new Map();
 	let pending = [];
 	let timer = 0;
 	let on = false;
 	const clear = (el) => {
 		marked.delete(el);
 		loading.delete(el);
+		inView.delete(el);
+		clearTimeout(limits.get(el));
+		limits.delete(el);
 		io.unobserve(el);
 		el.removeAttribute('data-appear-state');
 		el.removeAttribute('data-appear-step');
 	};
 	const io = new IntersectionObserver((entries) => {
+		for (const e of entries) if (loading.has(e.target)) e.isIntersecting ? inView.add(e.target) : inView.delete(e.target);
 		const entering = entries.filter((e) => e.isIntersecting && marked.has(e.target) && e.target.getAttribute('data-appear-state') === 'waiting').map((e) => e.target);
 		entering.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
 		// Each list counts its own steps: a key names its list, then (after a space) its item.
@@ -118,6 +125,8 @@ export function observeAppear() {
 				}
 				if (!el.complete) {
 					loading.add(el);
+					inView.add(el);
+					if (!limits.has(el)) limits.set(el, setTimeout(() => loading.has(el) && clear(el), ${IMAGE_WAIT_MS}));
 					continue;
 				}
 			}
@@ -142,10 +151,13 @@ export function observeAppear() {
 	const loaded = (e) => {
 		const el = e.target;
 		if (!loading.has(el)) return;
-		loading.delete(el);
 		if (e.type === 'error' || !el.naturalWidth) return clear(el);
-		const box = el.getBoundingClientRect();
-		if (box.bottom <= 0 || box.top >= innerHeight || box.right <= 0 || box.left >= innerWidth) return;
+		const shown = inView.has(el);
+		loading.delete(el);
+		inView.delete(el);
+		clearTimeout(limits.get(el));
+		limits.delete(el);
+		if (!shown) return;
 		io.unobserve(el);
 		el.setAttribute('data-appear-state', 'running');
 	};

@@ -8,7 +8,7 @@
  * which neither tool reaches; upsert_managed_component sets it.
  */
 import { z } from 'zod';
-import { APPEAR_PRESETS, IMAGE_APPEAR_PRESETS, type ComponentDefinition, type GraphNode, type OwnerRef, type ProjectState } from '@shared/types';
+import { APPEAR_PRESETS, type ComponentDefinition, type GraphNode, type OwnerRef, type ProjectState } from '@shared/types';
 import { isWebMcpForm, WEBMCP_DESCRIPTION_MAX, WEBMCP_TYPED_NAME_MAX } from '@shared/webmcp';
 import type { EditOperation } from '@shared/ops';
 import { anchorCapable, entranceCapable } from '@engine/tree';
@@ -19,9 +19,6 @@ export const PLACEMENT_FIELDS = ['anchor', 'appear', 'webmcpToolName', 'webmcpTo
 export type PlacementField = (typeof PLACEMENT_FIELDS)[number];
 
 const APPEAR_CHOICES = ['', ...APPEAR_PRESETS, 'none'] as const;
-/** An image's: it settles in or simply shows ("" and "none" alike). */
-const IMAGE_APPEAR_CHOICES = ['', ...IMAGE_APPEAR_PRESETS, 'none'] as const;
-const IMAGE_APPEAR_DESCRIPTION = 'Entrance on scroll: "settle" fades the image in while it eases to its size inside its frame; "" or "none": it simply shows.';
 
 const DESCRIPTIONS: Record<PlacementField, string> = {
   anchor: 'The #id links jump to, such as "pricing".',
@@ -69,7 +66,7 @@ export function placementFields(state: ProjectState, def: ComponentDefinition | 
   if (node && node.kind !== 'instance') {
     const anchored = node.kind !== 'repeat' && node.kind !== 'slot';
     out.set('anchor', anchored ? null : 'a list or slot has no anchor');
-    out.set('appear', node.kind === 'element' || node.kind === 'image' ? null : 'only sections, containers and images have an entrance');
+    out.set('appear', node.kind === 'element' ? null : node.kind === 'image' ? 'an image\'s entrance is one of its props (props.appear)' : 'only sections, containers and images have an entrance');
     for (const f of ['webmcpToolName', 'webmcpToolDescription'] as const) out.set(f, 'only a contact or signup form has a WebMCP tool');
     return out;
   }
@@ -84,9 +81,8 @@ export function placementFields(state: ProjectState, def: ComponentDefinition | 
 }
 
 /** The JSON schema of the fields a node can take, for the selection tool, built for the one element selected. */
-export function placementFieldsSchema(fields: Map<PlacementField, string | null>, node?: GraphNode): Record<string, JsonSchema> {
-  const image: JsonSchema = { type: 'string', enum: [...IMAGE_APPEAR_CHOICES], description: IMAGE_APPEAR_DESCRIPTION };
-  return Object.fromEntries(PLACEMENT_FIELDS.filter((f) => fields.get(f) === null).map((f) => [f, f === 'appear' && node?.kind === 'image' ? image : SCHEMAS[f]]));
+export function placementFieldsSchema(fields: Map<PlacementField, string | null>): Record<string, JsonSchema> {
+  return Object.fromEntries(PLACEMENT_FIELDS.filter((f) => fields.get(f) === null).map((f) => [f, SCHEMAS[f]]));
 }
 
 /**
@@ -108,9 +104,8 @@ export const PLACEMENT_LIST = z.array(z.object({ index: z.number().int().min(0),
  * issue at `at` + its name; what the value must be (an anchor's form, a name's letters, one anchor per page) is the
  * engine's to check, as for an edit in the Inspector.
  */
-export function placementOps(owner: OwnerRef, nodeId: string, sent: PlacementArgs, fields: Map<PlacementField, string | null>, at: string, issues: FieldIssue[], node?: GraphNode): EditOperation[] {
+export function placementOps(owner: OwnerRef, nodeId: string, sent: PlacementArgs, fields: Map<PlacementField, string | null>, at: string, issues: FieldIssue[]): EditOperation[] {
   const ops: EditOperation[] = [];
-  const image = node?.kind === 'image';
   for (const field of PLACEMENT_FIELDS) {
     const v = sent[field];
     if (v === undefined) continue;
@@ -121,11 +116,7 @@ export function placementOps(owner: OwnerRef, nodeId: string, sent: PlacementArg
       issues.push({ field: `${at}${field}`, message: why });
       continue;
     }
-    if (field === 'appear' && image && !(IMAGE_APPEAR_CHOICES as readonly string[]).includes(v)) {
-      issues.push({ field: `${at}${field}`, message: `an image's entrance is ${IMAGE_APPEAR_PRESETS.join(', ')}, none, or "" for none` });
-      continue;
-    }
-    if (field === 'appear' && !image && !(APPEAR_CHOICES as readonly string[]).includes(v)) {
+    if (field === 'appear' && !(APPEAR_CHOICES as readonly string[]).includes(v)) {
       issues.push({ field: `${at}${field}`, message: `must be one of ${APPEAR_PRESETS.join(', ')}, none, or "" for the design's own` });
       continue;
     }
