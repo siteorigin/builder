@@ -282,7 +282,7 @@ describe('role operations', () => {
       expect(canEditOperation('viewer', type)).toBe(false);
       expect(canEditOperation('copy-editor', type), type).toBe((COPY_EDITOR_OPERATIONS as readonly string[]).includes(type));
     }
-    expect([...COPY_EDITOR_OPERATIONS].sort()).toEqual(['entry.create', 'entry.update', 'instance.setProp', 'node.setContent', 'page.update']);
+    expect([...COPY_EDITOR_OPERATIONS].sort()).toEqual(['entry.create', 'entry.update', 'instance.editTable', 'instance.setProp', 'node.setContent', 'page.update']);
   });
 
   it('refuses code, settings, theme, import and asset-library edits to both roles', () => {

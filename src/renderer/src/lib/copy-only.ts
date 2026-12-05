@@ -43,7 +43,8 @@ export function copyEditableText(state: ProjectState, ref: ElementRef): boolean 
 /**
  * The properties of this placement a copy editor may change, in the design's order: those the grant names for its
  * design, on a component placed on a page, each with a value of its own or its design's default, never one that
- * comes from elsewhere.
+ * comes from elsewhere. A granted table is not one: its cells and column names are changed one at a time, never the
+ * whole table, and its editor is not offered yet (#3458).
  */
 export function copyEditablePropsOf(state: ProjectState, grant: CopyOnlyGrant, ref: ElementRef): string[] {
   const node = pageNode(state, ref);
@@ -51,7 +52,9 @@ export function copyEditablePropsOf(state: ProjectState, grant: CopyOnlyGrant, r
   const def = own(state.components, node.definitionId);
   const granted = own(grant.props, node.definitionId);
   if (!def || !Array.isArray(granted)) return [];
-  return Object.keys(def.properties).filter((prop) => granted.includes(prop) && !isBinding(own(node.props, prop)));
+  return Object.entries(def.properties)
+    .filter(([prop, schema]) => schema.type !== 'table' && granted.includes(prop) && !isBinding(own(node.props, prop)))
+    .map(([prop]) => prop);
 }
 
 /**
@@ -112,6 +115,8 @@ export function copyBatchProblem(state: ProjectState, grant: CopyOnlyGrant, oper
       if (field !== undefined) return { message: `Only the host can change “${(own(collection.settings.fields, field)?.label ?? field).slice(0, 60)}”.`, operationIndex };
       continue;
     }
+    // The host takes a granted table's cell text and column names (#3457); this editor offers neither yet (#3458).
+    if (op.type === 'instance.editTable') return { message: 'Only the host can change that.', operationIndex };
     if (op.type !== 'node.setContent' && op.type !== 'instance.setProp') return { message: 'A copy editor changes only text and pictures.', operationIndex };
     const ref: ElementRef = { owner: op.owner, instancePath: [], nodeId: op.nodeId };
     if (op.type === 'node.setContent' && !copyEditableText(state, ref)) return { message: 'A copy editor changes only the written words of a text element on a page.', operationIndex };

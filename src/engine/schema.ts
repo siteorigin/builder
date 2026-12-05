@@ -18,8 +18,8 @@ import { ICONS } from '@shared/icons';
 import { resolveAssetIcon } from '@shared/asset-icons';
 
 const PROP_TYPES = ['string', 'richtext', 'number', 'boolean', 'enum', 'link', 'image', 'video', 'audio', 'icon', 'choices', 'token', 'shopify', 'list', 'table', 'object'] as const;
-/** The property types a live session's Copy Editor may be allowed to change (see engine/copy-editor.ts). */
-const COPY_EDITABLE_TYPES: readonly string[] = ['string', 'richtext', 'image'];
+/** The property types a live session's Copy Editor may be allowed to change (see engine/copy-editor.ts): a table's cell text and column names (#3457). */
+const COPY_EDITABLE_TYPES: readonly string[] = ['string', 'richtext', 'image', 'table'];
 /** Token groups a token property can choose from. A text style is several values at once, so no style can bind one. */
 const TOKEN_PROP_GROUPS: readonly TokenGroup[] = ['color', 'font', 'space', 'container', 'radius', 'shadow', 'border'];
 
@@ -134,9 +134,10 @@ export function normalizePropSchema(raw: unknown, state: ProjectState, name: str
   if (r.required !== undefined && typeof r.required !== 'boolean') fail(`${label}: required must be true or false.`);
   if (r.required) out.required = true;
   if (r.copyEditable !== undefined && r.copyEditable !== false) {
-    // Copy a live session's Copy Editor may change: a component's own text or picture, never a field of a list or object.
+    // Copy a live session's Copy Editor may change: a component's own text or picture, or its table's cell text and
+    // column names, never a field of a list or object.
     if (r.copyEditable !== true) fail(`${label}: copyEditable must be true or false.`);
-    if (inList || !COPY_EDITABLE_TYPES.includes(type)) fail(`${label}: only a component's own text, rich text or image property can be copyEditable.`);
+    if (inList || !COPY_EDITABLE_TYPES.includes(type)) fail(`${label}: only a component's own text, rich text, image or table property can be copyEditable.`);
     out.copyEditable = true;
   }
   if (r.sampleDefault !== undefined && r.sampleDefault !== false) {
