@@ -848,13 +848,21 @@ export function entranceCapable(state: ProjectState, def: ComponentDefinition | 
 }
 
 /**
- * The entrance a design gives its root (`appear`), which a placement shows unless it chooses its own: the root
- * container's, or, for a root that places another design, that placement's choice or else its design's.
+ * What a design chooses for its root's entrance (`appear`), which a placement shows unless it chooses its own: the root
+ * container's choice, or, for a root that places another design, that placement's choice or else its design's. `none`
+ * is a choice too: the design asks for no entrance, so the site's motion style passes it by (engine/entrance.ts).
+ * Undefined: the design chooses nothing (a value the editor does not know is none, as the site ignores it).
  */
-export function designAppear(state: ProjectState, def: ComponentDefinition | undefined, depth = 0): AppearPreset | undefined {
+export function designEntrance(state: ProjectState, def: ComponentDefinition | undefined, depth = 0): AppearPreset | 'none' | undefined {
   if (!def || def.kind !== 'managed' || !def.tree || depth > 10) return undefined;
   const root = def.tree.nodes[def.tree.rootIds[0]];
-  if (root?.kind === 'element') return isAppearPreset(root.appear) ? root.appear : undefined;
-  if (root?.kind !== 'instance' || root.appear === 'none') return undefined;
-  return isAppearPreset(root.appear) ? root.appear : designAppear(state, state.components[root.definitionId], depth + 1);
+  if (root?.kind !== 'element' && root?.kind !== 'instance') return undefined;
+  if (root.appear === 'none' || isAppearPreset(root.appear)) return root.appear;
+  return root.kind === 'instance' ? designEntrance(state, state.components[root.definitionId], depth + 1) : undefined;
+}
+
+/** The entrance a design gives its root (see designEntrance), or none: what its placements show unless they choose their own. */
+export function designAppear(state: ProjectState, def: ComponentDefinition | undefined): AppearPreset | undefined {
+  const chosen = designEntrance(state, def);
+  return chosen === 'none' ? undefined : chosen;
 }

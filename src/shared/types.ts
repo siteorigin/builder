@@ -609,8 +609,12 @@ export interface ElementNode extends NodeBase {
    * collapsing element by its children, a repeat by its list). A child that always renders keeps this one.
    */
   collapseEmpty?: boolean;
-  /** How the container enters when it first scrolls into view. Absent: it is simply there. */
-  appear?: AppearPreset;
+  /**
+   * How the container enters when it first scrolls into view. Absent: it is simply there, unless it is one of a page's
+   * top-level sections and the site has a motion style (see engine/entrance.ts); `none`: no entrance even then. On a
+   * design's root, a placement's own choice comes first.
+   */
+  appear?: AppearPreset | 'none';
   /**
    * Makes a list (a literal `ul` with no link or action of its own) a carousel track: it scrolls sideways and snaps
    * to each item, and the runtime helper adds Previous and Next buttons and a count of the slides showing once the
@@ -794,8 +798,9 @@ export interface InstanceNode extends NodeBase {
   keepsText?: string[];
   /**
    * How the section enters when it first scrolls into view, on its component's root element. Absent: the design's own
-   * choice for its root; `none`: no entrance here, whatever the design chooses. Managed components, and code that places
-   * it as `data-appear={so_appear}` (see entranceCapable), which has no entrance of its own for `none` to turn off.
+   * choice for its root, else, for one of a page's top-level sections, the site's motion style (see engine/entrance.ts);
+   * `none`: no entrance here, whatever the design or the site chooses. Managed components, and code that places it as
+   * `data-appear={so_appear}` (see entranceCapable), which has no entrance of its own for `none` to turn off.
    */
   appear?: AppearPreset | 'none';
   /**
@@ -1099,6 +1104,19 @@ export const COLOR_SCHEME_MODES: readonly ColorSchemeMode[] = ['single', 'system
 /** A colour of the dark palette: a colour, or another colour token followed within the dark palette. */
 export type DarkColorValue = string | { token: string };
 
+/** How quickly the site's entrances play: shorter and quicker (`brisk`), the presets' own timing, or slower. */
+export type MotionSpeed = 'brisk' | 'standard' | 'leisurely';
+export const MOTION_SPEEDS: readonly MotionSpeed[] = ['brisk', 'standard', 'leisurely'];
+
+/**
+ * The site's own motion style (TokensDoc `motion`, read through shared/motion.ts): the entrance the top-level sections
+ * of its pages take when neither they nor their design choose one (`none`: no entrance), and how quickly entrances play.
+ */
+export interface SiteMotion {
+  entrance: AppearPreset | 'none';
+  speed: MotionSpeed;
+}
+
 export interface TokensDoc {
   schemaVersion: number;
   overrides: Record<string, TokenValue>;
@@ -1118,6 +1136,11 @@ export interface TokensDoc {
    * keeps these beside them. Absent: `darkOverrides` is the palette as made (or there is none).
    */
   darkPending?: true;
+  /**
+   * The site's motion style (see shared/motion.ts, engine/entrance.ts). Absent: the site has none, and each section and
+   * container shows only the entrance it or its design chooses, as it always did.
+   */
+  motion?: SiteMotion;
 }
 
 // ---------------------------------------------------------------------------

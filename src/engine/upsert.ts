@@ -445,8 +445,8 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
       if (s.ariaLabel !== undefined && text(s.ariaLabel)) n.ariaLabel = text(s.ariaLabel) as ElementNode['ariaLabel'];
       if (s.collapseEmpty) n.collapseEmpty = true;
       if (s.interactionGroup) n.interactionGroup = true;
-      if (s.appear !== undefined && s.appear !== 'none' && s.appear !== '') {
-        if (!isAppearPreset(s.appear)) refuse('an entrance is fade, lift, scale-subtle or none.');
+      if (s.appear !== undefined && s.appear !== '') {
+        if (s.appear !== 'none' && !isAppearPreset(s.appear)) refuse('an entrance is fade, lift, scale-subtle or none.');
         n.appear = s.appear as ElementNode['appear'];
       }
       if (s.carousel) {

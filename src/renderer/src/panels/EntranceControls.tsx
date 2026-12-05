@@ -31,7 +31,8 @@ export function EntranceField({ owner, node, design }: { owner: OwnerRef; node: 
   const set = (value: string) =>
     void applyOps([{ type: 'node.setContent', owner, nodeId: node.id, field: 'appear', value: value || null }], named(value && value !== 'none' ? 'Set entrance' : value ? 'Turn entrance off' : 'Clear entrance', owner, node.id));
   const placement = node.kind === 'instance';
-  const value = node.appear === 'none' || isAppearPreset(node.appear) ? node.appear : '';
+  // A container's `none` (kept for the site's motion style) shows as None, as no entrance does.
+  const value = isAppearPreset(node.appear) || (placement && node.appear === 'none') ? node.appear : '';
   return (
     <Field label="Entrance" hint={HINT}>
       <select className="select" value={value} onChange={(e) => set(e.target.value)}>

@@ -987,7 +987,8 @@ export function overlayProblem(def: ComponentDefinition, node: GraphNode): strin
   if (node.carousel !== undefined) return 'is a dialog or drawer, which cannot also be a carousel’s slides.';
   if (node.collapseEmpty) return 'is a dialog or drawer, which stays in the page while closed and cannot hide when everything inside it is hidden.';
   if (node.anchor !== undefined) return 'is a dialog or drawer with an anchor of its own, which each placement would share; its buttons open it instead.';
-  if (node.appear !== undefined) return 'is a dialog or drawer, which opens rather than entering as the page scrolls, so it takes no entrance.';
+  // `none` asks for no entrance, which a dialog or drawer never has: it keeps it, for when it is a container again.
+  if (node.appear !== undefined && node.appear !== 'none') return 'is a dialog or drawer, which opens rather than entering as the page scrolls, so it takes no entrance.';
   const roots = new Set(tree.rootIds);
   const seen = new Set<string>([node.id]);
   for (let at = findParent(tree, node.id); at?.parentId && !seen.has(at.parentId); at = findParent(tree, at.parentId)) {

@@ -101,7 +101,10 @@ const CHILDREN = z.array(NODE_ID).max(200).optional().describe('IDs of the nodes
 const NODE_HEAD = { id: NODE_ID.describe('Its ID in the design, such as "title" or "card".'), name: z.string().max(60).optional(), anchor: z.string().max(62).optional() };
 /** A placed component's property value: text (a link, an icon or a token ID too), a number, yes/no, or an image. */
 const PROP_VALUE = z.union([z.string(), z.number(), z.boolean(), IMAGE]);
-const APPEAR = z.enum(APPEAR_PRESETS as unknown as [string, ...string[]]).optional().describe('How it enters when first scrolled into view.');
+const APPEAR = z
+  .enum([...APPEAR_PRESETS, 'none'] as unknown as [string, ...string[]])
+  .optional()
+  .describe('How it enters when first scrolled into view. "none": turned off, whatever a design or the site\'s motion style would give it.');
 
 const NODE = z.discriminatedUnion('kind', [
   z
