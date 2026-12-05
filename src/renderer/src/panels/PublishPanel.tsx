@@ -733,7 +733,7 @@ function FirstPublishSteps({ url, host, formPage, unverified, disabled, revealDo
           <li data-testid="publish-next-form">
             <span className="publish-next-row">
               <strong>{formPage.form === 'signup' ? 'Test your signup form' : 'Test your contact form'}</strong>
-              <button type="button" className="btn btn-sm" title={`Open the ${formPage.title} page`} onClick={() => void api.app.openExternal(formPage.url)}>
+              <button type="button" className="btn btn-sm" onClick={() => void api.app.openExternal(formPage.url)}>
                 <ExternalLink size={13} aria-hidden /> <span className="label">Open the {formPage.title} page</span>
               </button>
             </span>
