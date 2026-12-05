@@ -1,5 +1,6 @@
 import type { ElementNode, EntranceEffect, ImageAppearPreset, ImageNode, InstanceNode, OwnerRef, ProjectState, RepeatNode, TextNode } from '@shared/types';
 import { APPEAR_PRESETS, IMAGE_APPEAR_PRESETS, TEXT_APPEAR_PRESETS, isAppearPreset, isImageAppearPreset, isTextAppearPreset } from '@shared/types';
+import { entranceCapable } from '@engine/tree';
 import { inheritedEntrance, resolveEntrance, type EntranceResolution, type EntranceSource } from '@engine/entrance';
 import { applyOps, getState } from '../store';
 import { Field, SwitchRow } from '../components/ui';
@@ -36,7 +37,6 @@ export function appearSummary(state: ProjectState, owner: OwnerRef, node: Elemen
   const entrance = resolveEntrance(state, owner, node.id);
   return entrance.source ? entranceWords(entrance) : undefined;
 }
-}
 
 const HINT = 'Plays the first time it scrolls into view. Without JavaScript, in print and for visitors who ask for reduced motion, it simply shows.';
 const WORDS_HINT = 'Its words rise in one after another the first time it scrolls into view. A heading that can’t be split without changing how it wraps fades in whole. Without JavaScript, in print and for visitors who ask for reduced motion, it simply shows.';
@@ -66,6 +66,8 @@ export function EntranceField({ state, owner, node }: { state: ProjectState; own
   // A value the editor does not know (a hand-edited file) is no choice, as it is to the site.
   const value = isAppearPreset(node.appear) || node.appear === 'none' ? node.appear : '';
   const inherited = inheritedEntrance(state, owner, node.id);
+  // A choice left from before the component changed: it can only be cleared (the engine refuses any other).
+  const leftover = node.kind === 'instance' && !entranceCapable(state, state.components[node.definitionId]);
   return (
     <Field
       label="Entrance"
@@ -78,9 +80,11 @@ export function EntranceField({ state, owner, node }: { state: ProjectState; own
     >
       <select className="select" value={value} onChange={(e) => set(e.target.value)}>
         <option value="">Follow ({inherited.source ? entranceWords(inherited) : 'no entrance'})</option>
-        <option value="none">None</option>
+        <option value="none" disabled={leftover}>
+          None
+        </option>
         {APPEAR_PRESETS.map((p) => (
-          <option key={p} value={p}>
+          <option key={p} value={p} disabled={leftover}>
             {APPEAR_LABELS[p]}
           </option>
         ))}

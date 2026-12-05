@@ -77,10 +77,14 @@ function project() {
   const owner: OwnerRef = { kind: 'page', id: home };
   const def = projectDesign(s0, HERO);
   const r = applyOperations(s0, [
-    { type: 'node.insert', owner, parentId: null, index: 0, componentId: 'layout.section' },
+    { type: 'node.insert', owner, parentId: null, index: 0, definitionId: def.id },
     { type: 'node.insert', owner, parentId: null, definitionId: def.id }
   ]);
-  return { s: r.state, home, owner, def, section: r.results[0].nodeId as string, hero: r.results[1].nodeId as string };
+  // One placement stays; the other is detached into a plain container.
+  const detached = applyOperations(r.state, [{ type: 'component.detachInstance', owner, nodeId: r.results[0].nodeId as string }]);
+  const box = detached.results[0].nodeId as string;
+  expect(detached.state.pages[home].nodes[box].kind).toBe('element');
+  return { s: detached.state, home, owner, def, box, hero: r.results[1].nodeId as string };
 }
 
 describe.skipIf(!browserInstalled)('where an entrance comes from, in the Inspector (#3498)', { timeout: 30_000 }, () => {
@@ -89,7 +93,7 @@ describe.skipIf(!browserInstalled)('where an entrance comes from, in the Inspect
   let context: BrowserContext;
   let page: Page;
   let errors: string[];
-  const { s, home, owner, def, section, hero } = project();
+  const { s, home, owner, def, box, hero } = project();
   const lift = apply(s, { type: 'token.setMotion', motion: { entrance: 'lift', speed: 'standard' } });
   const choose = (st: ProjectState, nodeId: string, value: string | null) => apply(st, { type: 'node.setContent', owner, nodeId, field: 'appear', value });
 
@@ -141,7 +145,7 @@ describe.skipIf(!browserInstalled)('where an entrance comes from, in the Inspect
   const summary = () => page.getByRole('button', { name: /^Advanced/ }).innerText();
 
   it('names each source on a section and a container, with what following gives', async () => {
-    for (const id of [section, hero]) {
+    for (const id of [box, hero]) {
       expect(await field(s, id)).toEqual({ effective: 'None', chosen: '', options: options('no entrance') });
       expect(await field(lift, id)).toEqual({ effective: 'Lift · from Site styles', chosen: '', options: options('Lift · from Site styles') });
       expect(await field(choose(lift, id, 'fade'), id)).toEqual({ effective: 'Fade · set here', chosen: 'fade', options: options('Lift · from Site styles') });
@@ -150,27 +154,35 @@ describe.skipIf(!browserInstalled)('where an entrance comes from, in the Inspect
     const designed = apply(lift, { type: 'node.setContent', owner: { kind: 'component', id: def.id }, nodeId: def.tree!.rootIds[0], field: 'appear', value: 'fade' });
     expect(await field(designed, hero)).toEqual({ effective: 'Fade · from the design', chosen: '', options: options('Fade · from the design') });
     expect(await field(choose(designed, hero, 'none'), hero)).toEqual({ effective: 'None · turned off here', chosen: 'none', options: options('Fade · from the design') });
+    expect(await field(choose(designed, hero, 'lift'), hero)).toEqual({ effective: 'Lift · set here', chosen: 'lift', options: options('Fade · from the design') });
+    await show(designed, hero);
+    expect(await summary()).toContain('Fade · from the design');
+    await show(choose(designed, hero, 'lift'), hero);
+    expect(await summary()).toContain('Lift · set here');
+    const still = apply(s, { type: 'token.setMotion', motion: { entrance: 'none', speed: 'standard' } });
+    expect(await field(still, hero)).toEqual({ effective: 'None · from Site styles', chosen: '', options: options('None · from Site styles') });
   });
 
   it('says the entrance and its source in the section’s summary line', async () => {
-    for (const id of [section, hero]) {
+    for (const id of [box, hero]) {
       await show(lift, id);
       expect(await summary()).toContain('Lift · from Site styles');
       await show(choose(lift, id, 'none'), id);
       expect(await summary()).toContain('None · turned off here');
       await show(s, id);
-      expect(await summary()).not.toMatch(/Lift|None|Fade/);
+      expect(await summary()).not.toMatch(/Lift|None|Fade|Subtle|from|here/);
     }
   });
 
   it('writes one edit for a preset, None and Follow', async () => {
-    for (const id of [section, hero]) {
+    for (const id of [box, hero]) {
       for (const [from, pick, value] of [
         [lift, 'fade', 'fade'],
         // The inherited preset, chosen: an override all the same.
         [lift, 'lift', 'lift'],
         [lift, 'none', 'none'],
-        [choose(lift, id, 'fade'), '', null]
+        [choose(lift, id, 'fade'), '', null],
+        [choose(lift, id, 'none'), '', null]
       ] as const) {
         await show(from, id);
         await page.evaluate('window.calls.length = 0');
@@ -178,6 +190,8 @@ describe.skipIf(!browserInstalled)('where an entrance comes from, in the Inspect
         await expect.poll(() => page.evaluate('window.calls.length')).toBe(1);
         const sent = await page.evaluate<string>('JSON.stringify(window.calls[0])');
         expect(sent).toContain(JSON.stringify([{ type: 'node.setContent', owner, nodeId: id, field: 'appear', value }]));
+        // Its own undo step: nothing joins it to the change before.
+        expect(sent).not.toContain('coalesceKey');
       }
     }
   });

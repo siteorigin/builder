@@ -221,7 +221,11 @@ describe('the entrance a section or container gets', () => {
     let s = lift(start);
     const follow = (st: ProjectState) => inheritedEntrance(st, page(st), hero);
     for (const chosen of ['fade', 'none']) expect(follow(apply(s, appear(page(s), hero, chosen)))).toEqual({ preset: 'lift', source: 'site' });
+    const still = apply(s, motion({ entrance: 'none', speed: 'standard' }), appear(page(s), hero, 'fade'));
+    expect(follow(still)).toEqual({ preset: undefined, source: 'site' });
+    expect(follow(apply(s, appear(design, def.tree!.rootIds[0], 'none'), appear(page(s), hero, 'fade')))).toEqual({ preset: undefined, source: 'design' });
     s = apply(s, appear(design, def.tree!.rootIds[0], 'scale-subtle'), appear(page(s), hero, 'fade'));
+    expect(resolveEntrance(s, page(s), hero)).toEqual({ preset: 'fade', source: 'node' });
     expect(follow(s)).toEqual({ preset: 'scale-subtle', source: 'design' });
     expect(inheritedEntrance(s, page(s), 'gone')).toEqual(NOTHING);
   });

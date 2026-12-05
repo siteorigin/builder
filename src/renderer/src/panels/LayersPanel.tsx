@@ -1375,10 +1375,15 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
   // In the design of the component being edited, a node shown or hidden by a rule says so: the rule can hide it
   // on the canvas, where only this row still finds it.
   const conditions = ownerDef && definitionMode?.definitionId === owner.id ? describeConditions(ownerDef, n) : [];
-  // The entrance the layer gets and where from (engine/entrance.ts): named when it enters, or was turned off here.
+  // The entrance the layer gets and where from (engine/entrance.ts). The row tags a layer that enters, or was turned off
+  // here; its name says the source of any, a design's or the site's `none` included.
   const entrance = resolveEntrance(state, owner, id);
   const entranceTag = entrance.preset ? APPEAR_LABELS[entrance.preset] : entrance.source === 'off' ? 'No entrance' : '';
-  const entranceNote = entranceTag && entrance.source ? `${entrance.preset ? `${entranceTag} entrance` : 'entrance'} ${ENTRANCE_SOURCE_WORDS[entrance.source]}` : '';
+  const entranceNote = !entrance.source
+    ? ''
+    : entrance.source === 'off'
+      ? `entrance ${ENTRANCE_SOURCE_WORDS.off}`
+      : `${entrance.preset ? `${APPEAR_LABELS[entrance.preset]} entrance` : 'no entrance,'} ${ENTRANCE_SOURCE_WORDS[entrance.source]}`;
   const title = [label.full, path.length ? `In ${path.join(' › ')}` : '', custom ? MADE_HERE : '', sentence(vis.note), entranceNote && entranceWords(entrance), ...conditions].filter(Boolean).join('\n');
   // Locked (#2404), inside a locked layer, or holding one: it stays where it is, as it is.
   const locks = treeLocks(tree);
