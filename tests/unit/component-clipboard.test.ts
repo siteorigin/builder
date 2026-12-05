@@ -72,6 +72,7 @@ let clipboard: {
   copiedHere: () => unknown;
   componentPastePlace: (definitionId: string) => { at: unknown; refusal: string | null };
 };
+let attach: { copyToAttach: (s: EditorState) => { definitionId: string; label: string } | null };
 let menus: { copyPasteItems: (a: { copy: (() => void) | null; paste: (() => void) | null }) => Item[] };
 const getState = () => store.getState();
 const setState = (p: Partial<EditorState>) => store.setState(p);
@@ -87,6 +88,7 @@ async function loadEditor() {
   store = await load('../../src/renderer/src/store');
   clipboard = await load('../../src/renderer/src/lib/clipboard');
   menus = await load('../../src/renderer/src/panels/CopyPaste');
+  attach = await load('../../src/renderer/src/lib/chatCopiedComponent');
 }
 
 const dirs: string[] = [];
@@ -379,5 +381,28 @@ describe('one clipboard: the latest copy wins', () => {
     expect(clipboard.pasteCopy()).toBe(true);
     await vi.waitFor(() => expect(roots(contactId())).toHaveLength(count + 1));
     expect(session.state.components[nodeOf(contactId(), roots(contactId()).at(-1)!).definitionId].componentId).toBe('media.gallery');
+  });
+});
+
+describe('the copied component offered to an AI chat message (#3476)', () => {
+  it('is the component Copy component holds in this project, and nothing else on the clipboard', async () => {
+    const { definitionId } = await pricingCard();
+    expect(attach.copyToAttach(getState())).toBeNull();
+    await copyComponent(definitionId, 'Pricing card');
+    expect(attach.copyToAttach(getState())).toEqual({ definitionId, label: 'Pricing card' });
+    // Another project open: not offered.
+    const shown = getState().snapshot!;
+    setState({ snapshot: { ...shown, state: { ...session.state, manifest: { ...session.state.manifest, projectId: 'another' } } } as ProjectSnapshot });
+    expect(attach.copyToAttach(getState())).toBeNull();
+    setState({ snapshot: shown });
+    // Deleted from the project since it was copied: not offered.
+    setState({ snapshot: { ...shown, state: { ...session.state, components: Object.fromEntries(Object.entries(session.state.components).filter(([id]) => id !== definitionId)) } } as ProjectSnapshot });
+    expect(attach.copyToAttach(getState())).toBeNull();
+    setState({ snapshot: shown });
+    // Content copied from a page replaces it, and is never offered.
+    setState({ selection: ref(home(), roots(session.state.site.homePageId)[0]) });
+    expect(clipboard.copySelection()).toBe(true);
+    await vi.waitFor(() => expect(clipboard.copiedHere()).toMatchObject({ kind: 'element' }));
+    expect(attach.copyToAttach(getState())).toBeNull();
   });
 });

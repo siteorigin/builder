@@ -3789,6 +3789,8 @@ async function putBackRequest(conversationId: string, request: Pick<ChatMessage,
       chatDrafts: withDraft(getState().chatDrafts, conv.id, user.text),
       chatImages: withImages(getState().chatImages, conv.id, originalImages),
       chatTextFiles: withTextFiles(getState().chatTextFiles, conv.id, originalFiles),
+      // The copied component it was sent with (#3476), by the ID it named then.
+      chatCopiedComponent: withAttachedCopy(getState().chatCopiedComponent, conv.id, ctx?.copiedComponent && typeof ctx.copiedComponent.definitionId === 'string' ? ctx.copiedComponent : null),
       // Editing a component everywhere happens in Edit, never in Preview.
       ...(view ? { ...(view.pageId ? { pageId: view.pageId } : {}), definitionMode: view.definitionMode, ...(view.definitionMode ? { mode: 'edit' as const } : {}) } : {}),
       selection: view?.selection ?? null,

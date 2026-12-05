@@ -10827,7 +10827,11 @@ describe('a copied component attached to a message (#3476)', () => {
   const homeOf = (st: ProjectState) => st.pages[st.site.homePageId];
   const sectionOf = (st: ProjectState, componentId: string) => homeOf(st).rootIds.find((id) => st.components[(homeOf(st).nodes[id] as InstanceNode).definitionId]?.componentId === componentId)!;
   const defOf = (st: ProjectState, componentId: string) => (homeOf(st).nodes[sectionOf(st, componentId)] as InstanceNode).definitionId;
-  const editorContext = (req: CanonicalModelRequest) => JSON.parse(/<editor_context>\n([\s\S]*)\n<\/editor_context>/.exec((req.items.at(-1) as { text: string }).text)![1]);
+  /** The request's <editor_context>, from the user message that carries it. */
+  const editorContext = (req: CanonicalModelRequest) => {
+    const user = [...req.items].reverse().find((i) => i.kind === 'user' && i.text.includes('<editor_context>')) as { text: string };
+    return JSON.parse(/<editor_context>\n([\s\S]*?)\n<\/editor_context>/.exec(user.text)![1]);
+  };
   const lastResult = (req: CanonicalModelRequest) => JSON.parse((req.items.at(-1) as { content: string }).content);
   /** A project component named as the testimonials are, and a card that goes inside a section: names that could mislead. */
   const prepare = (s: ProjectState) => {
