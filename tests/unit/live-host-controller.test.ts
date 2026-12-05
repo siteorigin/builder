@@ -568,8 +568,7 @@ describe('a live session hosted by the open project', () => {
     await host([{ type: 'node.setBinding', owner: comp, nodeId: block, field: 'prop', prop: 'table', binding: { $prop: 'hours' } }]);
     const placed = (await host([{ type: 'node.insert', owner, parentId: null, definitionId: design }]))[0].nodeId as string;
     // The guests are told the table is theirs to reword.
-    const shared = (await rpc(guest, 'project.snapshot', [])) as { ok: true; result: LiveProjectSnapshot };
-    expect(shared.result.readOnly?.copyOnly?.props[design]).toEqual(['hours']);
+    expect(c.guestSnapshot(c.snapshot()!.workspaceKey)!.copyEditable[design]).toEqual(['hours']);
     const cell = (rowId: string, columnId: string, value: unknown) => ({ type: 'instance.editTable', owner, nodeId: placed, prop: 'hours', action: 'setCell', rowId, columnId, value });
     const table = () => (c.session!.state.pages[owner.id].nodes[placed] as { props: { hours?: typeof hours } }).props.hours ?? hours;
     const file = join(dir, `siteorigin/pages/${owner.id}.json`);
