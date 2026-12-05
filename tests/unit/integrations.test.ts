@@ -468,6 +468,9 @@ describe('Simple Analytics, Pirsch and Rybbit (#3609)', () => {
       [{ pirsch: {} }, /^Pirsch: Enter the identification code/],
       [{ rybbit: { siteId: 'a1b2c3' } }, /^Rybbit: A Rybbit site ID is 12 letters and digits/],
       [{ rybbit: { siteId: '0' } }, /^Rybbit: A Rybbit site ID/],
+      [{ rybbit: { siteId: '2147483648' } }, /^Rybbit: A Rybbit site ID/],
+      // An address with no host is no hostname: it is refused, never taken for an empty one.
+      [{ simpleAnalytics: { hostname: 'file:///tmp' } }, /^Simple Analytics: Enter the domain/],
       [{ rybbit: { siteId: 'g1b2c3d4e5f6' } }, /^Rybbit: A Rybbit site ID/],
       [{ rybbit: { host: 'https://rybbit.example.com' } }, /^Rybbit: Enter the site ID/],
       [{ rybbit: { siteId: RYBBIT, host: 'http://rybbit.example.com' } }, /^Rybbit: Enter the https:\/\/ address your own Rybbit is served from/],
@@ -488,6 +491,14 @@ describe('Simple Analytics, Pirsch and Rybbit (#3609)', () => {
       ['integrations.rybbit', expect.stringMatching(/“hots” is not one of its settings \(siteId, host\)/)]
     ]);
     expect(integrationHead(s.site)).toBe(`<script defer src="https://api.pirsch.io/pa.js" id="pianjs" data-code="${PIRSCH}"></script>`);
+    // Nor is a hostname with no host taken for none, or a setting with an empty name for no setting at all.
+    for (const settings of [{ hostname: 'file:///tmp' }, { '': 'typo' }]) {
+      const odd = fresh();
+      odd.site.integrations = { simpleAnalytics: settings } as never;
+      expect(integrationSettings(odd.site, 'simpleAnalytics'), JSON.stringify(settings)).toBeNull();
+      expect(validateState(odd).filter((d) => d.code === 'INTEGRATION_INVALID').map((d) => d.site), JSON.stringify(settings)).toEqual(['integrations.simpleAnalytics']);
+    }
+    expect(run(fresh(), integrations({ rybbit: { siteId: '2147483647' } })).site.integrations?.rybbit).toEqual({ siteId: '2147483647' });
   });
 
   it('asks the author before the AI points Rybbit at an address of its own choosing', () => {
