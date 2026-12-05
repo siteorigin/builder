@@ -23,7 +23,10 @@ const UUID = '94db1cb1-74f4-4a40-ad6c-962362670409';
 const ALL = {
   fathom: { siteId: 'ABCDEFGH' },
   plausible: { site: 'example.com' },
+  simpleAnalytics: {},
+  pirsch: { code: 'zddEQ4e6QGDno9GCe6dofGgWARPEyJWt' },
   umami: { websiteId: UUID },
+  rybbit: { siteId: 'a1b2c3d4e5f6' },
   cloudflare: { token: '0123456789abcdef0123456789abcdef' },
   googleAnalytics: { measurementId: 'G-TEST1234' }
 };
@@ -45,7 +48,10 @@ const page = (head: string) =>
 const SCRIPTS: Record<string, string> = {
   'https://cdn.usefathom.com/script.js': `window.fathom = { trackEvent: (name, options) => calls.push(['fathom', name, options ?? null]) };`,
   'https://plausible.io/js/script.js': `window.plausible = (name, options) => { calls.push(['plausible', name, options.props]); setTimeout(options.callback, 10); };`,
+  'https://scripts.simpleanalyticscdn.com/latest.js': `window.sa_event = (name, metadata, callback) => { calls.push(['simpleAnalytics', name, metadata]); setTimeout(callback, 10); };`,
+  'https://api.pirsch.io/pa.js': `window.pirsch = (name, options) => (calls.push(['pirsch', name, options.meta]), Promise.resolve());`,
   'https://cloud.umami.is/script.js': `window.umami = { track: (name, data) => (calls.push(['umami', name, data]), Promise.resolve({ ok: true })) };`,
+  'https://app.rybbit.io/api/script.js': `window.rybbit = { event: (name, properties) => { calls.push(['rybbit', name, properties]); } };`,
   'https://static.cloudflareinsights.com/beacon.min.js': `window.cloudflareLoaded = true;`,
   'https://www.googletagmanager.com/gtag/js?id=G-TEST1234': `const run = (a) => { if (a[0] !== 'event') return; const { event_callback, ...params } = a[2]; calls.push(['ga', a[1], params]); setTimeout(event_callback, 10); };
 for (const a of dataLayer) run(a);
@@ -79,13 +85,13 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     tab = await context.newPage();
     tab.on('pageerror', (e) => errors.push(e.message));
     await context.route(`${SITE}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: page(head) }));
-    await context.route(/^https:\/\/(?:cdn\.usefathom\.com|plausible\.io|cloud\.umami\.is|static\.cloudflareinsights\.com|www\.googletagmanager\.com)\//, async (route) => {
+    await context.route(/^https:\/\/(?:cdn\.usefathom\.com|plausible\.io|scripts\.simpleanalyticscdn\.com|api\.pirsch\.io|cloud\.umami\.is|app\.rybbit\.io|static\.cloudflareinsights\.com|www\.googletagmanager\.com)\//, async (route) => {
       if (delay) await new Promise((done) => setTimeout(done, delay));
       const body = SCRIPTS[route.request().url()];
       await (body === undefined ? route.abort() : route.fulfill({ contentType: 'text/javascript', body }));
     });
     // Anything the stand-ins do not answer (a report) never leaves.
-    await context.route(/^https:\/\/(?!cdn\.usefathom\.com|plausible\.io|cloud\.umami\.is|static\.cloudflareinsights\.com|www\.googletagmanager\.com)/, (route) => route.abort());
+    await context.route(/^https:\/\/(?!cdn\.usefathom\.com|plausible\.io|scripts\.simpleanalyticscdn\.com|api\.pirsch\.io|cloud\.umami\.is|app\.rybbit\.io|static\.cloudflareinsights\.com|www\.googletagmanager\.com)/, (route) => route.abort());
     await tab.goto(`${SITE}/`, { waitUntil: 'load' });
   };
 
@@ -102,23 +108,27 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
   it('records one event in each service that takes them, by the form’s name, and leaves Cloudflare alone', async () => {
     await open(publishedHead(site(ALL)));
     await expect.poll(() => tab.evaluate('typeof window.umami?.track')).toBe('function');
-    expect(await sent('contact')).toBe(4);
+    expect(await sent('contact')).toBe(7);
     expect(await calls()).toEqual(
       expect.arrayContaining([
         ['fathom', 'Form submitted: contact', null],
         ['plausible', 'Form submitted', { form: 'contact' }],
+        // Simple Analytics' event names are letters, digits and underscores.
+        ['simpleAnalytics', 'form_submitted', { form: 'contact' }],
+        ['pirsch', 'Form submitted', { form: 'contact' }],
         ['umami', 'Form submitted', { form: 'contact' }],
+        ['rybbit', 'Form submitted', { form: 'contact' }],
         ['ga', 'form_submitted', { form_id: 'contact', send_to: 'G-TEST1234', event_timeout: 1000 }]
       ])
     );
-    expect(await calls()).toHaveLength(4);
+    expect(await calls()).toHaveLength(7);
     expect(await tab.evaluate('window.cloudflareLoaded')).toBe(true);
     // Every send counts, and nothing else does: a signal without a form's name is no form.
     await sent('newsletter');
     await sent('');
     await sent({ name: 'Ada' });
-    expect(((await calls()) as unknown[][]).filter((c) => JSON.stringify(c).includes('newsletter'))).toHaveLength(4);
-    expect(await calls()).toHaveLength(8);
+    expect(((await calls()) as unknown[][]).filter((c) => JSON.stringify(c).includes('newsletter'))).toHaveLength(7);
+    expect(await calls()).toHaveLength(14);
   });
 
   it('waits for a service whose script is still loading, and calls nothing once consent is withdrawn meanwhile', async () => {
@@ -126,8 +136,8 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     await open(publishedHead(site(ALL, true)), 600);
     await tab.getByRole('button', { name: 'Accept' }).click();
     expect(await tab.evaluate('typeof window.umami')).toBe('undefined');
-    expect(await sent('contact')).toBe(4);
-    expect(await calls()).toHaveLength(4);
+    expect(await sent('contact')).toBe(7);
+    expect(await calls()).toHaveLength(7);
     await context.close();
     // Withdrawn while they load (the choice cleared before the reload): the services still loading call nothing. Google's
     // gtag() is written inline, so it took the event at once, while the visitor still agreed.
@@ -135,7 +145,7 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     await tab.getByRole('button', { name: 'Accept' }).click();
     const pending = sent('contact');
     await tab.evaluate(`document.documentElement.removeAttribute('data-so-consent-choice')`);
-    expect(await pending).toBe(4);
+    expect(await pending).toBe(7);
     await tab.waitForTimeout(100);
     expect(await calls()).toEqual([['ga', 'form_submitted', { form_id: 'contact', send_to: 'G-TEST1234', event_timeout: 1000 }]]);
   });
@@ -170,11 +180,11 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     await tab.getByRole('button', { name: 'Privacy settings' }).click();
     await tab.getByRole('button', { name: 'Accept' }).click();
     await expect.poll(() => tab.evaluate('typeof window.umami?.track')).toBe('function');
-    expect(await sent('contact')).toBe(4);
-    expect(await calls()).toHaveLength(4);
+    expect(await sent('contact')).toBe(7);
+    expect(await calls()).toHaveLength(7);
     // The choice cleared, as a withdrawal does before the page reloads: nothing more is recorded.
     await tab.evaluate(`document.documentElement.removeAttribute('data-so-consent-choice')`);
     await sent('contact');
-    expect(await calls()).toHaveLength(4);
+    expect(await calls()).toHaveLength(7);
   });
 });
