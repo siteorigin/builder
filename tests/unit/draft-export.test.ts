@@ -244,7 +244,7 @@ describe('exporting a project with a draft', () => {
     ]).state;
     await (await ProjectSession.create(dir, state)).close();
     const c = await open(dir);
-    const search = { message: expect.stringMatching(/^Site search asks SearchSocket, but no Search address is set, so every search on the website fails\./), destination: { kind: 'site', field: 'search' } };
+    const search = { message: expect.stringMatching(/^Site search uses Upstash search \(SearchSocket\), but no Search address is set, so every search on the website fails\./), destination: { kind: 'site', field: 'search' } };
     const r = await c.buildStaticTo(join(temp('out'), 'site'));
     expect(r.ok).toBe(true);
     expect(r.notes?.[0].destination?.kind).toBe('form');

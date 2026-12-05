@@ -85,11 +85,11 @@ const CRAWLER_POLICY_ARG = z
   })
   .strict();
 
-/** Which search the site's own Site search runs: its index, or a SearchSocket service. */
+/** Which search the site's own Site search runs: its index, or Upstash search (a SearchSocket deployment). */
 const SEARCH_ARG = z
   .object({
     provider: z.enum(['builtin', 'searchsocket']).optional(),
-    endpoint: text(SEARCH_ENDPOINT_MAX).describe('SearchSocket https://…/api/search address.'),
+    endpoint: text(SEARCH_ENDPOINT_MAX).describe('Public https://…/api/search address of the author\'s SearchSocket deployment.'),
     pathPrefix: text(SEARCH_PATH_PREFIX_MAX).describe('Only results under it ("/docs/").'),
     scrollToText: z.boolean().optional()
   })
@@ -116,7 +116,7 @@ export const SITE_SEO_ARGS = z
     webmcp: z.boolean().optional().describe('WebMCP: contact and signup forms and site search as tools AI agents in visitors\' browsers can use.'),
     identity: IDENTITY_ARG.nullable().optional().describe('The publisher, for search and AI answer engines. Its email, telephone, address and hours also show in every section, link and footer row that shows the old value or a sample.'),
     crawlerPolicy: CRAWLER_POLICY_ARG.nullable().optional().describe('robots.txt.'),
-    search: SEARCH_ARG.nullable().optional().describe("Site search: its own index (builtin) or SearchSocket."),
+    search: SEARCH_ARG.nullable().optional().describe("Site search: its own index (builtin) or Upstash search (searchsocket): an Upstash Vector index (https://console.upstash.com/vector) and a SearchSocket deployment holding its keys (https://github.com/gregpriday/searchsocket#quickstart), set up by the author; only its address goes here."),
     verification: z
       .object(Object.fromEntries(VERIFICATION_SERVICES.map(({ id }) => [id, text(VERIFICATION_INPUT_MAX)])) as Record<VerificationServiceId, ReturnType<typeof text>>)
       .strict()
@@ -138,7 +138,7 @@ export const SITE_SEO_DESCRIPTION =
   'Set how search engines and AI agents find and read the whole site: whether search engines may list it at all (noindex), description, public address, language, link preview image (a library assetId), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy, verification codes and Fathom, none needing Developer mode. Send only what changes; "" or [] clears a field, null resets identity or crawlerPolicy, and inside them only the fields given change. Identity only from facts the user gave.';
 /** A focused run's description, with the favicon and Site search its tool also sets (#1950). */
 export const SITE_SEO_FOCUSED_DESCRIPTION =
-  'Set how search engines and AI agents find and read the whole site: whether search engines may list it at all (noindex), description, public address, language, link preview image and favicon (library assetIds), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy, which search the site\'s Site search runs (search: its own index, or a SearchSocket service), verification codes and Fathom, none needing Developer mode. Send only what changes; "" or [] clears a field, null resets identity, crawlerPolicy or search, and inside them only the fields given change. Identity only from facts the user gave.';
+  'Set how search engines and AI agents find and read the whole site: whether search engines may list it at all (noindex), description, public address, language, link preview image and favicon (library assetIds), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy, which search the site\'s Site search runs (search: its own index, or Upstash search through the author's SearchSocket deployment), verification codes and Fathom, none needing Developer mode. Send only what changes; "" or [] clears a field, null resets identity, crawlerPolicy or search, and inside them only the fields given change. Identity only from facts the user gave.';
 export const SITE_SEO_BRIEF = '"" or [] clears; null resets identity, crawlerPolicy or search. favicon is a library image assetId. Identity only from facts the user gave.';
 
 /** The page tool's schema; `onlyPageId` is the one page a run limited to it may change. */
@@ -203,12 +203,12 @@ export async function runSiteSeo(args: SiteSeoArgs, host: ToolHost, callId: stri
   if (search === null) update.search = null;
   else if (search && Object.keys(given(search)).length) {
     update.search = given(search);
-    // SearchSocket with no address to ask would leave the website's search answering nothing.
+    // Upstash search with no address to ask would leave the website's search answering nothing.
     const now = state.site.search;
     const provider = search.provider ?? (now?.provider === 'searchsocket' ? 'searchsocket' : 'builtin');
     const endpoint = search.endpoint !== undefined ? search.endpoint.trim() : (now?.endpoint ?? '');
     // Only a call that turns it on or clears its address: a path or option staged before the address is set is kept.
-    if (provider === 'searchsocket' && !endpoint && (search.provider === 'searchsocket' || search.endpoint !== undefined)) issues.push({ field: 'search.endpoint', message: 'SearchSocket needs the address of its search service (https://…/api/search): send endpoint with it' });
+    if (provider === 'searchsocket' && !endpoint && (search.provider === 'searchsocket' || search.endpoint !== undefined)) issues.push({ field: 'search.endpoint', message: 'Upstash search (SearchSocket) needs the public search address of the author\'s SearchSocket deployment (https://…/api/search): send endpoint with it' });
   }
 
   if (identity === null) update.identity = null;

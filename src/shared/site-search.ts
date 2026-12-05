@@ -1,18 +1,34 @@
 /**
- * Which search the website's Site search runs: its own index, written with the site (generator/search.ts), or a
- * SearchSocket service the author hosts elsewhere (https://github.com/gregpriday/searchsocket), which indexes the built
- * website and answers searches semantically. The site only ever asks the service's public search address: whatever
+ * Which search the website's Site search runs: its own index, written with the site (generator/search.ts), or Upstash
+ * search: a SearchSocket deployment the author hosts elsewhere (https://github.com/gregpriday/searchsocket), which
+ * indexes the built website into an Upstash Vector index and answers searches by meaning as well as words. The site only ever asks the service's public search address: whatever
  * keys the service needs stay with the service, never in the website.
  *
  * Stored on the site as `search` while it says anything; absent, the site searches its own index.
  */
 import type { SiteDoc, SiteSearchSettings } from './types';
 
+/**
+ * What Site settings, notes and the AI call the external search: the Upstash service the author signs up for, and the
+ * SearchSocket library that runs it. The stored provider stays `searchsocket`, the protocol the website speaks.
+ */
+export const SEARCH_SERVICE_NAME = 'Upstash search (SearchSocket)';
+
 /** The search services Site search can use, with what Site settings calls them. */
 export const SEARCH_PROVIDERS = [
   ['builtin', 'This site’s own index'],
-  ['searchsocket', 'SearchSocket']
+  ['searchsocket', SEARCH_SERVICE_NAME]
 ] as const;
+
+/**
+ * Where Upstash search is set up. SearchSocket keeps its index in Upstash Vector (not the separate Upstash Search
+ * product): a Hybrid index that embeds text itself, with an Upstash-hosted dense model and BM25, created in the
+ * console. Its Quickstart covers the SvelteKit hook that serves /api/search and deploying it with the two variables.
+ */
+export const UPSTASH_VECTOR_CONSOLE_URL = 'https://console.upstash.com/vector';
+export const SEARCHSOCKET_SETUP_URL = 'https://github.com/gregpriday/searchsocket#quickstart';
+/** The two variables indexing and the deployment read; never the website's or Site settings'. */
+export const UPSTASH_VECTOR_ENV = ['UPSTASH_VECTOR_REST_URL', 'UPSTASH_VECTOR_REST_TOKEN'] as const;
 
 export type SearchProvider = (typeof SEARCH_PROVIDERS)[number][0];
 

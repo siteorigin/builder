@@ -37,7 +37,7 @@ import { MAX_UI_STATES, acceptedTypes, bindingProblem, bindingSlots, boundSchema
 import { isCarouselTrack } from '@generator/card-links';
 import { apacheRuleMessage, EXCESS_RULES_MESSAGE, excessHostRules, overlongHostRules, overlongRuleMessage, unwrittenApacheRules } from '@generator/host-redirects';
 import { showsSiteSearch } from '@generator/webmcp';
-import { checkSearchEndpoint, searchService } from '@shared/site-search';
+import { checkSearchEndpoint, SEARCH_SERVICE_NAME, searchService } from '@shared/site-search';
 import { declaredTokens, findTokenCycle, forEachTokenPropRef } from './tokens';
 import { darkValue } from '@shared/color-scheme';
 import { siteShowsCode, blankPages, describeDraftLink, emptySectionMessage, emptySections, layoutPinProblems, missingSectionLinks, netlifyFormClashes, layoutOutline, pageHeadings, publicationPlan, shownArchiveLayouts, unfilledImages, unlinkedButtons, unlinkedMenuLinks, type CheckParts, type HeadingReview, type OutlineHeading, type DraftLink, type FormNameClash } from '@generator/checks';
@@ -1335,7 +1335,7 @@ export function websiteForm(state: ProjectState): 'contact' | 'signup' | null {
 }
 
 /**
- * The website's Site search while it asks SearchSocket with no search address that works (none set, or a hand-edited
+ * The website's Site search while it asks Upstash search (SearchSocket) with no search address that works (none set, or a hand-edited
  * one that can't be used): the website is written all the same, and every search on it fails (#1903). The note leads
  * to Site search, where the address is set or the site's own index chosen; the saved address itself is not repeated.
  * Null when the published website shows no Site search, searches its own index, or has an address that works.
@@ -1348,8 +1348,8 @@ export function searchSocketNote(state: ProjectState): ExportNote | null {
   const fix = 'Set the Search address, or choose This site’s own index, in Site settings › Site search, then export again.';
   const message =
     check && !check.ok
-      ? `Site search asks SearchSocket at an address that can’t be used, so every search on the website fails. ${check.message} ${fix}`
-      : `Site search asks SearchSocket, but no Search address is set, so every search on the website fails. ${fix}`;
+      ? `Site search uses ${SEARCH_SERVICE_NAME} at an address that can’t be used, so every search on the website fails. ${check.message} ${fix}`
+      : `Site search uses ${SEARCH_SERVICE_NAME}, but no Search address is set, so every search on the website fails. ${fix}`;
   return { message, destination: { kind: 'site', field: 'search' } };
 }
 
