@@ -14,7 +14,7 @@ import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { generateProject, publishedHead, STYLES_DIR } from '@generator/index';
 import { CONSENT_CSS, CONSENT_KEYS, CONSENT_TEMPLATE_ID, consentStorageKey, publishedHeadParts, showsConsent } from '@generator/privacy-consent';
-import { addedIntegrations, forgetOwnIntegrations, integration, integrationCookies, integrationHead, integrationProblem, integrationSettings, quietRequest, rememberOwnIntegrations } from '@shared/integrations';
+import { addedIntegrations, forgetOwnIntegrations, googleTag, integration, integrationCookies, integrationHead, integrationProblem, integrationSettings, quietRequest, rememberOwnIntegrations } from '@shared/integrations';
 import { headCodeChange } from '@engine/head-code-review';
 import { headCodeByConsent } from '@shared/site-code';
 import { projectSummary } from '../../src/agent/context';
@@ -180,6 +180,44 @@ describe('the analytics services', () => {
       [{ umami: { websiteId: UUID, collector: '/stats/collect' } }, /^Umami: Umami’s script sends visits to an address ending \/api\/send/]
     ] as const)
       expect(refusal(fresh(), integrations(patch)), JSON.stringify(patch)).toMatch(message);
+  });
+
+  it('tells Google the visitor’s consent in Consent Mode v2 on a site that asks, and is Google’s own snippet on one that does not', () => {
+    const s = run(fresh(), integrations({ googleAnalytics: { measurementId: 'G-AB12CD34EF' }, fathom: { siteId: 'ABCDEFGH' } }), { type: 'site.update', privacyConsent: true });
+    // Every signal denied by default, then analytics storage alone granted, before the ID is configured and gtag.js loads.
+    expect(integrationHead(s.site).split('\n')).toEqual([
+      '<script src="https://cdn.usefathom.com/script.js" data-site="ABCDEFGH" data-spa="auto" defer></script>',
+      '<script>window.dataLayer = window.dataLayer || [];',
+      'function gtag() { dataLayer.push(arguments); }',
+      "gtag('consent', 'default', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' });",
+      "gtag('consent', 'update', { analytics_storage: 'granted' });",
+      "gtag('js', new Date());",
+      "gtag('config', 'G-AB12CD34EF');</script>",
+      '<script async src="https://www.googletagmanager.com/gtag/js?id=G-AB12CD34EF"></script>'
+    ]);
+    // All of it waits for the visitor, and the consent script denies every signal again on a withdrawal.
+    const head = publishedHead(s);
+    const held = head.slice(head.indexOf('<template'), head.indexOf('</template>'));
+    expect(held).toContain("gtag('consent', 'default'");
+    const script = head.slice(head.indexOf('</template>'));
+    expect(script).toContain(`window.dataLayer.push((function () { return arguments; })('consent', 'update', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' }))`);
+    // A site without the Google tag has nothing to tell it.
+    const fathom = publishedHead(run(s, integrations({ googleAnalytics: null })));
+    expect(fathom).toContain('const deny = () => {};');
+    expect(fathom).not.toContain('dataLayer');
+    // Not asked, nothing about consent: the tag as Google gives it.
+    const open = publishedHead(run(s, { type: 'site.update', privacyConsent: false }));
+    expect(open).not.toContain("'consent'");
+    expect(open).toContain(`<script async src="https://www.googletagmanager.com/gtag/js?id=G-AB12CD34EF"></script>\n<script>window.dataLayer`);
+  });
+
+  it('loads gtag.js once for every Google service on the page, each configured in turn', () => {
+    for (const consent of [false, true]) {
+      const tag = googleTag(['G-AB12CD34EF', 'AW-123456789'], consent);
+      expect(tag.match(/googletagmanager/g)).toHaveLength(1);
+      expect(tag).toContain('gtag/js?id=G-AB12CD34EF"');
+      expect(tag).toContain("gtag('config', 'G-AB12CD34EF');\ngtag('config', 'AW-123456789');</script>");
+    }
   });
 
   it('refuses settings a service cannot use, saying which and why, and changes nothing in the batch', () => {
