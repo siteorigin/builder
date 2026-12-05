@@ -18,6 +18,9 @@
     max-height: var(--export-room);
     min-height: min(var(--dialog-held, 0px), var(--export-room));
   }
+  /* While an export or a publish runs, Cancel stands where Close was and the dialog keeps the height it was started at:
+     what the job adds as it goes (a stage, a count, a bar) scrolls in the body rather than moving Cancel. */
+  .modal:has(> .modal-body > .export-dialog):has(> .modal-foot .export-cancel) { max-height: min(var(--dialog-held, var(--export-room)), var(--export-room)); }
   /* The title glyph names the dialog quietly; accent is for selection, focus and the primary action. */
   .modal:has(> .modal-body > .export-dialog) > .modal-head > svg { color: var(--text-2); }
   /* A short window keeps the task in view: the intro goes, and the export cards sit side by side where there is width. */

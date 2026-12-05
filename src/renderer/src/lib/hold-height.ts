@@ -17,6 +17,8 @@ const FOCUS_KEYS = new Set(['Tab', 'Shift', 'Control', 'Alt', 'Meta']);
 export function holdHeight(el: HTMLElement): () => void {
   // Not held until the person acts in the dialog.
   let held: number | null = null;
+  // The border box's layout height, to the fraction (offsetHeight rounds, and would grow the dialog by the remainder).
+  const size = () => parseFloat(getComputedStyle(el).height);
   const hold = (height: number) => {
     if (held !== null && height <= held) return;
     held = height;
@@ -25,9 +27,9 @@ export function holdHeight(el: HTMLElement): () => void {
   // In the capture phase, before the press, click or key changes what the dialog shows: the height it is acted on at.
   const start = (e: Event) => {
     if (held !== null || (e instanceof KeyboardEvent && FOCUS_KEYS.has(e.key))) return;
-    hold(el.offsetHeight);
+    hold(size());
   };
-  const watch = new ResizeObserver(([entry]) => held !== null && hold(entry?.borderBoxSize?.[0]?.blockSize ?? el.offsetHeight));
+  const watch = new ResizeObserver(([entry]) => held !== null && hold(entry?.borderBoxSize?.[0]?.blockSize ?? size()));
   watch.observe(el, { box: 'border-box' });
   for (const type of STARTS) el.addEventListener(type, start, true);
   return () => {

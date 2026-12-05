@@ -105,4 +105,28 @@ describe.skipIf(!browserInstalled)('dialogs that keep one height', { timeout: 30
       expect(long.foot).toBeLessThanOrEqual(size.height - size.band);
     });
   }
+
+  // What holdHeight (lib/hold-height.ts) keeps: never shorter than the height held, unless the window has less room; and
+  // while an export or a publish runs (Cancel in Close's place), never taller either, so its stages scroll in the body.
+  it('Publish keeps the height it holds, and holds still while a job runs (#3430)', async () => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.setContent(`<!doctype html><style>${css}</style><body>${DIALOGS.Publish}</body>`);
+    const hold = () => page.evaluate(`(() => { const m = document.querySelector('.modal'); m.style.setProperty('--dialog-held', getComputedStyle(m).height); })()`);
+    const job = (running: boolean) => page.evaluate(`void (document.querySelector('.modal-foot > .btn').className = 'btn${running ? ' export-cancel' : ''}')`);
+    const fits = await edges(5);
+    await edges(10);
+    await hold();
+    // Held at ten lines: five again leave it where it was.
+    const held = await edges(5);
+    expect(held.bottom - held.top).toBeGreaterThan(fits.bottom - fits.top + 150);
+    // A job starts at that height; what it adds doesn't move Cancel, and the body scrolls instead.
+    await job(true);
+    expect(await edges(14)).toEqual(held);
+    expect(await page.evaluate<boolean>(`(() => { const b = document.querySelector('.modal-body'); return b.scrollHeight > b.clientHeight; })()`)).toBe(true);
+    // Done: the dialog fits what it holds again, from the same top edge.
+    await job(false);
+    const after = await edges(14);
+    expect(after.top).toBe(held.top);
+    expect(after.bottom - after.top).toBeGreaterThan(held.bottom - held.top + 100);
+  });
 });
