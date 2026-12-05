@@ -221,5 +221,8 @@ describe('the handover section of an exported README', () => {
     s.site.privacyConsent = true;
     expect(line('Cloudflare Web Analytics')).toBe('- Cloudflare Web Analytics: the service’s own account holds the data; it sets no cookies, and loads only after a visitor agrees');
     expect(line('Google Analytics')).toBe('- Google Analytics: the service’s own account holds the data; it sets cookies, and loads only after a visitor agrees');
+    // A hand edit that leaves anything but off there still holds them (asksConsent).
+    (s.site as unknown as { privacyConsent: unknown }).privacyConsent = 'false';
+    expect(line('Cloudflare Web Analytics')).toContain('only after a visitor agrees');
   });
 });
