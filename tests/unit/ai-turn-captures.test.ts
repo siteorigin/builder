@@ -20,7 +20,7 @@ import { previewEntry, devPlugin } from '@runtime/dev-plugin';
 import { ProjectSession, type AiTurnCommitted } from '../../src/main/project/session';
 import { componentDocPath } from '../../src/main/project/documents';
 import { writeComponentPreview } from '../../src/main/runtime/component-preview';
-import { changedComponents, inlinePackFonts, readTurnCapture, TURN_CAPTURES_DIR, TurnCaptures, turnCaptureKey, writeTurnCapture, type TurnCaptureHost, type TurnCaptureRecord } from '../../src/main/runtime/ai-turn-captures';
+import { changedComponents, inlinePackFonts, readTurnCapture, TURN_CAPTURES_DIR, TURN_CAPTURES_KEPT, TurnCaptures, turnCaptureKey, writeTurnCapture, type TurnCaptureHost, type TurnCaptureRecord } from '../../src/main/runtime/ai-turn-captures';
 import type { CaptureResult } from '../../src/main/runtime/component-thumbs';
 import { readPackFile } from '../../src/main/packs/files';
 import { prop } from '@catalogue/dsl';
@@ -61,7 +61,7 @@ function project() {
 }
 
 const rootOf = (state: ProjectState, id: string) => state.components[id].tree!.rootIds[0];
-const restyle = (definitionId: string, nodeId: string, value: string) => ({ type: 'node.setStyle', owner: { kind: 'component', id: definitionId }, nodeId, scope: 'base', property: 'background', value });
+const restyle = (definitionId: string, nodeId: string, value: string) => ({ type: 'node.setStyle' as const, owner: { kind: 'component' as const, id: definitionId }, nodeId, scope: 'base' as const, property: 'background', value });
 
 async function ok(p: Promise<{ ok: boolean; error?: { message: string } }>) {
   const r = await p;
@@ -76,7 +76,12 @@ describe('the components a turn changed', () => {
     const s = await ProjectSession.create(dir, state);
     sessions.push(s);
     const turns: AiTurnCommitted[] = [];
-    s.on('ai-turn', (t: AiTurnCommitted) => turns.push(t));
+    const seen: unknown[] = [];
+    s.on('ai-turn', (t: AiTurnCommitted) => {
+      turns.push(t);
+      // Told once the step is History's.
+      seen.push(s.aiTurnComponents(t.entryId));
+    });
     const before = s.state;
     expect(await s.beginRun('run_restyle')).toBeNull();
     await ok(
@@ -104,6 +109,7 @@ describe('the components a turn changed', () => {
     expect(turns[0].before).toBe(before);
     expect(turns[0].after).toBe(s.state);
     expect(s.aiTurnComponents(entry.id)).toEqual({ entryId: entry.id, runId: 'run_restyle', components: named });
+    expect(seen).toEqual([{ entryId: entry.id, runId: 'run_restyle', components: named }]);
 
     // A turn that changed no component's own design hands nothing over, and its step names none.
     expect(await s.beginRun('run_copy')).toBeNull();
@@ -132,6 +138,14 @@ describe('the components a turn changed', () => {
     expect(changedComponents(state, recoded, [state.components[badge].sourcePath!])).toEqual([badge]);
     expect(changedComponents(state, recoded, [])).toEqual([]);
     expect(changedComponents(state, state, [componentDocPath(card)])).toEqual([card]);
+    // Its code moved to a file of another name: the new file is the one the turn wrote.
+    const moved = structuredClone(recoded) as ProjectState;
+    moved.components[badge].sourcePath = moved.components[badge].sourcePath!.replace(/\.svelte$/, '-2.svelte');
+    expect(changedComponents(state, moved, [moved.components[badge].sourcePath!])).toEqual([badge]);
+    // One the turn made, and a page the turn placed the card on, are not components it changed.
+    const made = apply(state, [{ type: 'component.createCode', name: 'Ribbon', source: '<p>r</p>\n' }]).state;
+    const ribbon = Object.values(made.components).find((d) => d.name === 'Ribbon')!;
+    expect(changedComponents(state, made, [componentDocPath(ribbon.id), ribbon.sourcePath!, `siteorigin/pages/${state.site.homePageId}.json`])).toEqual([]);
   });
 });
 
@@ -162,6 +176,22 @@ describe('what each revision is pictured with', () => {
     expect(comparisonSpecs(state, retyped, card)).toEqual({ error: expect.stringMatching(/Title property has no sample value/) });
     // A component on one side only has nothing to compare.
     expect(comparisonSpecs(state, apply(state, [{ type: 'component.remove', definitionId: card }]).state, card)).toEqual({ error: expect.any(String) });
+    // A property both start the same is left to each, as an ordinary preview shows it.
+    expect(comparisonSpecs(state, state, card)).toEqual({ before: { definitionId: card, variants: { tone: 'plain' } }, after: { definitionId: card, variants: { tone: 'plain' } } });
+  });
+
+  it('falls back to the later start, then to a choice both offer, for a property whose value changed', () => {
+    const { state, card } = project();
+    const sized = (options: string[], start: string) => {
+      const s = structuredClone(state) as ProjectState;
+      s.components[card].properties.size = { type: 'enum', label: 'Size', default: start, options: options.map((value) => ({ value, label: value })) } as never;
+      return s;
+    };
+    // The earlier start is gone from the later's choices, and the later's start is one the earlier offers.
+    expect(comparisonSpecs(sized(['small', 'large'], 'small'), sized(['large', 'huge'], 'large'), card)).toMatchObject({ before: { props: { size: 'large' } }, after: { props: { size: 'large' } } });
+    // Neither start is the other's, but a choice is both's.
+    expect(comparisonSpecs(sized(['plain', 'shared'], 'plain'), sized(['bold', 'shared'], 'bold'), card)).toMatchObject({ before: { props: { size: 'shared' } }, after: { props: { size: 'shared' } } });
+    expect(comparisonSpecs(sized(['plain'], 'plain'), sized(['bold'], 'bold'), card)).toEqual({ error: expect.stringMatching(/Size property/) });
   });
 
   it('carries each revision’s own stylesheets, loading what they name from the project’s root, and the preview takes them from its folder', async () => {
@@ -181,8 +211,13 @@ describe('what each revision is pictured with', () => {
     if ('error' in plain) throw new Error(plain.error);
     for (const path of OWN_STYLE_FILES) expect(plain.files.has(path), path).toBe(false);
 
-    expect(rootedUrls(`a { src: url('../fonts/x.woff2') } b { background: url("./y.png") } c { background: url(../../z.svg) } d { background: url(data:image/png;base64,AA) } e { background: url('/abs.png') }`, 'src/lib/siteorigin/styles/tokens.css')).toBe(
-      `a { src: url('/src/lib/siteorigin/fonts/x.woff2') } b { background: url("/src/lib/siteorigin/styles/y.png") } c { background: url(/src/lib/z.svg) } d { background: url(data:image/png;base64,AA) } e { background: url('/abs.png') }`
+    expect(
+      rootedUrls(
+        `a { src: url('../fonts/x.woff2') } b { background: url("./y.png") } c { background: url(../../z.svg) } d { background: url(data:image/png;base64,AA) } e { background: url('/abs.png') } f { background: url(paper.png) } g { background: url(https://example.com/p.png) } h { fill: url(#grad) }`,
+        'src/lib/siteorigin/styles/tokens.css'
+      )
+    ).toBe(
+      `a { src: url('/src/lib/siteorigin/fonts/x.woff2') } b { background: url("/src/lib/siteorigin/styles/y.png") } c { background: url(/src/lib/z.svg) } d { background: url(data:image/png;base64,AA) } e { background: url('/abs.png') } f { background: url(/src/lib/siteorigin/styles/paper.png) } g { background: url(https://example.com/p.png) } h { fill: url(#grad) }`
     );
 
     // The preview's page loads the copies in its folder, in the order the site's layout loads the project's.
@@ -215,7 +250,9 @@ describe('what each revision is pictured with', () => {
     const css = inlined.files.get(PREVIEW_PROJECT_STYLES[0])!;
     const bytes = await readPackFile(copies[0].pack, copies[0].file);
     expect(css).toContain(`url('data:font/woff2;base64,${bytes.toString('base64')}')`);
-    expect(css).not.toContain(`url('/${copies[0].path}')`);
+    // Every face the stylesheet loads, not only the first.
+    expect(css).not.toMatch(/url\(['"]?\/src\/lib\/siteorigin\/fonts\//);
+    expect(css.match(/url\('data:font\//g)?.length).toBe(tokens.match(/url\('\/src\/lib\/siteorigin\/fonts\//g)?.length);
     // The rest of the preview is as it was.
     expect(inlined.files.get(PREVIEW_MODULE)).toBe(made.files.get(PREVIEW_MODULE));
     // A font that cannot be read leaves the preview unmade.
@@ -327,16 +364,27 @@ describe('the pictures of a turn', () => {
     }
     const states = await Promise.all([1, 2, 3, 4, 5].map(async (i) => (await captures.read(root, 'opening-1', { entryId: `h${i}`, runId: `run_${i}`, components }))[0].state));
     // Pruned as the fourth and fifth were kept.
-    expect(states.slice(0, 2)).toEqual(['gone', 'gone']);
-    expect(states.slice(2).length).toBe(3);
-    expect(readdirSync(join(root, '.siteorigin', 'cache', TURN_CAPTURES_DIR))).toHaveLength(3);
+    expect(states).toEqual(['gone', 'gone', 'ready', 'ready', 'ready']);
+    expect(readdirSync(join(root, '.siteorigin', 'cache', TURN_CAPTURES_DIR)).sort()).toEqual([3, 4, 5].map((i) => `${turnCaptureKey({ entryId: `h${i}`, runId: `run_${i}`, definitionId: card })}.json`).sort());
+    expect(TURN_CAPTURES_KEPT).toBe(30);
+    // A clock set back since never makes the pair just kept the one pruned: the oldest of the others goes.
+    const ahead = (i: number) => new Date(Date.now() + 86_400_000 + i * 1000);
+    for (const i of [3, 4, 5]) utimesSync(join(root, '.siteorigin', 'cache', TURN_CAPTURES_DIR, `${turnCaptureKey({ entryId: `h${i}`, runId: `run_${i}`, definitionId: card })}.json`), ahead(i), ahead(i));
+    captures.add('opening-1', { entryId: 'h6', runId: 'run_6', components, before, after });
+    await captures.settled();
+    const later = await Promise.all([3, 4, 5, 6].map(async (i) => (await captures.read(root, 'opening-1', { entryId: `h${i}`, runId: `run_${i}`, components }))[0].state));
+    expect(later).toEqual(['gone', 'ready', 'ready', 'ready']);
     // Waiting pairs are bounded too: the oldest beyond the bound are let go, and read as gone.
     let release!: () => void;
     const held = new TurnCaptures(fakeHost(root, { kept: 3, hold: new Promise<void>((r) => (release = r)) }), 3);
-    for (let i = 6; i <= 10; i++) held.add('opening-1', { entryId: `h${i}`, runId: `run_${i}`, components, before, after });
-    const waiting = await Promise.all([6, 7, 8, 9, 10].map(async (i) => (await held.read(root, 'opening-1', { entryId: `h${i}`, runId: `run_${i}`, components }))[0].state));
-    // The sixth is being taken; the seventh was let go for the eighth to the tenth.
-    expect(waiting).toEqual(['pending', 'gone', 'pending', 'pending', 'pending']);
+    for (let i = 7; i <= 11; i++) held.add('opening-1', { entryId: `h${i}`, runId: `run_${i}`, components, before, after });
+    // Begun once the turn that asked has finished: the queue starts a moment later.
+    await new Promise((r) => setTimeout(r, 20));
+    for (let i = 12; i <= 13; i++) held.add('opening-1', { entryId: `h${i}`, runId: `run_${i}`, components, before, after });
+    const waiting = await Promise.all([7, 8, 9, 10, 11, 12, 13].map(async (i) => (await held.read(root, 'opening-1', { entryId: `h${i}`, runId: `run_${i}`, components }))[0].state));
+    // Of the first five, the oldest two were let go before the queue began and the third is being taken; of the three
+    // waiting behind it once the twelfth and thirteenth came, the oldest was let go.
+    expect(waiting).toEqual(['gone', 'gone', 'pending', 'gone', 'pending', 'pending', 'pending']);
     release();
     await held.settled();
   });
@@ -361,6 +409,14 @@ describe('the pictures of a turn', () => {
     await retried.settled();
     expect((await retried.read(root, 'opening-1', { entryId: 'h2', runId: 'run_2', components: [{ id: card, name: 'Card' }] }))[0].state).toBe('ready');
     expect(flaky.shots).toBe(3);
+    // One that fails as the second picture is taken takes both again, so the two come from one preview server.
+    const late = fakeHost(root, { fail: (n) => (n === 2 ? { ok: false, message: 'The component preview did not load.', transient: true } : null) });
+    const again = new TurnCaptures(late);
+    again.add('opening-1', { entryId: 'h5', runId: 'run_5', components: [{ id: card, name: 'Card' }], before, after });
+    await again.settled();
+    expect((await again.read(root, 'opening-1', { entryId: 'h5', runId: 'run_5', components: [{ id: card, name: 'Card' }] }))[0].state).toBe('ready');
+    expect(late.shots).toBe(4);
+    expect(late.released).toHaveLength(4);
     const down = fakeHost(root, { fail: () => ({ ok: false, message: 'The component preview did not load.', transient: true }) });
     const failing = new TurnCaptures(down);
     failing.add('opening-1', { entryId: 'h3', runId: 'run_3', components: [{ id: card, name: 'Card' }], before, after });
@@ -390,14 +446,25 @@ describe('the pictures of a turn', () => {
       { id: card, name: 'Card' }
     ];
     captures.add('opening-1', { entryId: 'h1', runId: 'run_1', components, before, after });
-    await new Promise((r) => setTimeout(r, 10));
+    await new Promise((r) => setTimeout(r, 20));
+    // Closed and opened again: the same opening's name, a new count.
     captures.forget();
-    host.opening = 'opening-2';
     release();
     await captures.settled();
     expect(existsSync(join(root, '.siteorigin', 'cache', TURN_CAPTURES_DIR))).toBe(false);
     expect(host.released.sort()).toEqual([...host.prepared.keys()].sort());
     expect(await captures.read(root, 'opening-1', { entryId: 'h1', runId: 'run_1', components })).toEqual(components.map((c) => ({ definitionId: c.id, name: c.name, state: 'gone' })));
+    // Another project opened meanwhile: nothing is kept for the one the turn was made in.
+    let hold!: () => void;
+    const switched = fakeHost(root, { hold: new Promise<void>((r) => (hold = r)) });
+    const other = new TurnCaptures(switched);
+    other.add('opening-1', { entryId: 'h2', runId: 'run_2', components, before, after });
+    await new Promise((r) => setTimeout(r, 20));
+    switched.opening = 'opening-2';
+    hold();
+    await other.settled();
+    expect(existsSync(join(root, '.siteorigin', 'cache', TURN_CAPTURES_DIR))).toBe(false);
+    expect(switched.released.sort()).toEqual([...switched.prepared.keys()].sort());
     // A project this app may not write to keeps none.
     const readOnly = new TurnCaptures(fakeHost(null));
     readOnly.add('opening-1', { entryId: 'h1', runId: 'run_1', components, before, after });
@@ -414,7 +481,8 @@ describe('the pictures of a turn', () => {
     expect(await readTurnCapture(root, id)).toEqual(record);
     const file = join(root, '.siteorigin', 'cache', TURN_CAPTURES_DIR, `${turnCaptureKey(id)}.json`);
     // Another pair's file under this one's name, half a pair, or something else altogether.
-    for (const body of [{ ...record, runId: 'run_2' }, { ...id, name: 'Card', before: png }, { ...id, name: 'Card', before: 'not a picture', after: png }, 'x']) {
+    const notPng = Buffer.from('GIF89a, not a PNG at all').toString('base64');
+    for (const body of [{ ...record, runId: 'run_2' }, { ...record, entryId: 'h2' }, { ...record, definitionId: 'cmp_other' }, { ...id, name: 'Card', before: png }, { ...id, name: 'Card', before: 'not a picture', after: png }, { ...id, name: 'Card', before: png, after: notPng }, 'x']) {
       writeFileSync(file, typeof body === 'string' ? body : JSON.stringify(body));
       expect(await readTurnCapture(root, id)).toBeNull();
     }

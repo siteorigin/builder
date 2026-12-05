@@ -152,25 +152,32 @@ export async function writeTurnCapture(root: string, record: TurnCaptureRecord, 
   const dir = await capturesFolder(root);
   if (!dir) return;
   await fs.mkdir(dir, { recursive: true });
-  await atomicWrite(join(dir, `${turnCaptureKey(record)}.json`), text, { durable: false });
-  await pruneTurnCaptures(dir, kept);
+  const name = `${turnCaptureKey(record)}.json`;
+  await atomicWrite(join(dir, name), text, { durable: false });
+  await pruneTurnCaptures(dir, kept, name);
 }
 
-/** Remove the oldest pairs beyond `kept`, by when each was kept (then by name). Only the editor's own files are touched. */
-async function pruneTurnCaptures(dir: string, kept: number): Promise<void> {
-  const names = (await fs.readdir(dir).catch(() => [] as string[])).filter((n) => RECORD_FILE.test(n));
-  if (names.length <= kept) return;
+/**
+ * Remove the oldest pairs beyond `kept`, by when each was kept (then by name), never `written`, the one just kept: a
+ * clock set back since makes it no older than the rest. Only the editor's own files are touched.
+ */
+async function pruneTurnCaptures(dir: string, kept: number, written: string): Promise<void> {
+  const names = (await fs.readdir(dir).catch(() => [] as string[])).filter((n) => RECORD_FILE.test(n) && n !== written);
+  if (names.length < kept) return;
   const dated = await Promise.all(names.map(async (n) => ({ n, st: await fs.lstat(join(dir, n)).catch(() => null) })));
   const files = dated.filter((d) => d.st?.isFile()).sort((a, b) => b.st!.mtimeMs - a.st!.mtimeMs || (a.n < b.n ? 1 : a.n > b.n ? -1 : 0));
-  await Promise.all(files.slice(kept).map((d) => fs.rm(join(dir, d.n), { force: true }).catch(() => undefined)));
+  await Promise.all(files.slice(Math.max(0, kept - 1)).map((d) => fs.rm(join(dir, d.n), { force: true }).catch(() => undefined)));
 }
 
 /** What the pictures need of the editor, given by the controller (and by tests). */
 export interface TurnCaptureHost {
   /** The project open now: its opening, and the folder its cache is in (null: keep nothing on disk). */
   current(): { opening: string; cacheRoot: string | null } | null;
-  /** The address of the preview server once it is ready to show previews, waiting a while for it; null when none is. */
-  server(): Promise<string | null>;
+  /**
+   * The address of the preview server once it is ready to show previews, waiting a while for it; null when none is,
+   * or as soon as the pair is no longer `wanted`.
+   */
+  server(wanted: () => boolean): Promise<string | null>;
   /** Make and write the preview of `spec` from `state`, with that state's own stylesheets, for the preview server running now. */
   prepare(state: ProjectState, spec: ComponentPreviewSpec): Promise<PreparedComponentPreview>;
   release(key: string): void;
@@ -266,6 +273,8 @@ export class TurnCaptures {
   private pump(): void {
     if (this.pumping || !this.queue.length) return;
     const run = (async () => {
+      // Begun once the turn that asked for them has finished its own work: nothing of the pictures runs inside it.
+      await new Promise((resolve) => setImmediate(resolve));
       for (let job = this.queue.shift(); job; job = this.queue.shift()) {
         try {
           await this.take(job, this.epoch);
@@ -304,7 +313,7 @@ export class TurnCaptures {
     // pictures again, so the two are always taken by one preview server.
     let last = '';
     for (let attempt = 0; attempt < 2; attempt++) {
-      const server = await this.host.server();
+      const server = await this.host.server(() => this.still(job, epoch));
       if (!this.still(job, epoch)) return;
       if (!server) return keep({ failed: 'The preview was not running.' });
       const before = await this.shoot(server, job.before, specs.before);

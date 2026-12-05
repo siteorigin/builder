@@ -1415,9 +1415,10 @@ export class Controller {
       // A project this app may not write to keeps none.
       return s && this.workspaceKey ? { opening: this.workspaceKey, cacheRoot: s.readOnly ? null : s.dir } : null;
     },
-    server: async () => {
-      // A preview that is starting (or starting again) is waited for a while.
+    server: async (wanted) => {
+      // A preview that is starting (or starting again) is waited for a while, while the pictures are still wanted.
       for (const end = Date.now() + TURN_CAPTURE_SERVER_MS; ; ) {
+        if (!wanted()) return null;
         const status = this.dev?.status;
         if (status?.state === 'ready') return (status as { url: string }).url;
         if (!this.session || Date.now() >= end) return null;

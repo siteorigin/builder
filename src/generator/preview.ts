@@ -202,12 +202,14 @@ function componentPreview(state: ProjectState, spec: ComponentPreviewSpec, opts:
 }
 
 /**
- * `css`, the stylesheet at project path `file`, with each address relative to it (`url('../fonts/…')`) made one from
- * the project's root, so a copy of it kept elsewhere still loads the project's file.
+ * `css`, the stylesheet at project path `file`, with each address relative to it (`url('../fonts/…')`, `url(paper.png)`)
+ * made one from the project's root, so a copy of it kept elsewhere still loads the project's file.
  */
 export function rootedUrls(css: string, file: string): string {
   const dir = file.split('/').slice(0, -1);
-  return css.replace(/url\(\s*(['"]?)(\.{1,2}\/[^'")]*)\1\s*\)/g, (_m, quote: string, rel: string) => {
+  return css.replace(/url\(\s*(['"]?)([^'")]*?)\1\s*\)/g, (m, quote: string, rel: string) => {
+    // Already from the root, another site's, inline data, or a fragment: the same from anywhere.
+    if (!rel || /^(?:[a-z][a-z0-9+.-]*:|\/|#)/i.test(rel)) return m;
     const parts = [...dir];
     for (const seg of rel.split('/')) {
       if (seg === '..') parts.pop();
@@ -220,10 +222,11 @@ export function rootedUrls(css: string, file: string): string {
 /**
  * What to show of definition `definitionId` in pictures of it before a change (`before`) and after it (`after`), so
  * both show the same variant and sample content (#3466). On each variant axis both have: the option the earlier one
- * started on, or else the first of its options the later still has. On each property both have: the earlier one's
- * starting value, or else the later one's, whichever both take as the same value. An axis or property only one of them
- * has shows that one's own start. An error when either has no such definition, or an axis or property both have has no
- * option or value both take: the two could not show the same thing.
+ * started on, or else the first of its options the later still has. On each property both have whose starting values
+ * differ: the earlier one's starting value, else the later one's, else (a choice) the first option both offer, whichever
+ * both take as the same value. An axis or property only one of them has, or one both start the same, shows each one's
+ * own start. An error when either has no such definition, or an axis or property both have has no option or value both
+ * take: the two could not show the same thing.
  */
 export function comparisonSpecs(before: ProjectState, after: ProjectState, definitionId: string): { before: ComponentPreviewSpec; after: ComponentPreviewSpec } | { error: string } {
   const was = Object.hasOwn(before.components, definitionId) ? before.components[definitionId] : undefined;
@@ -252,9 +255,11 @@ export function comparisonSpecs(before: ProjectState, after: ProjectState, defin
         return false;
       }
     };
-    // Neither starts with a value: both show the property empty.
-    if (then[name] === undefined && next[name] === undefined) continue;
-    const value = [then[name], next[name]].find(both);
+    // Both start from the same value (or none): each shows it as its own start, as an ordinary preview does.
+    if (JSON.stringify(then[name]) === JSON.stringify(next[name])) continue;
+    // Then a choice both offer, in the earlier one's order.
+    const shared = schema.type === 'enum' && other.type === 'enum' ? schema.options.map((o) => o.value).filter((v) => other.options.some((o) => o.value === v)) : [];
+    const value = [then[name], next[name], ...shared].find(both);
     if (value === undefined) return { error: `Its ${schema.label || name} property has no sample value both before and after the change take.` };
     props[name] = value;
   }

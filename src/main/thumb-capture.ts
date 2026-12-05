@@ -151,8 +151,11 @@ export function createThumbCapturer(): ThumbCapturer {
 
   /** The photographs asked for, one at a time: the window shows one page, and its next load would end this one's. */
   let line: Promise<unknown> = Promise.resolve();
+  /** Counted up as the camera is put away: a photograph asked for before then never opens the window again. */
+  let generation = 0;
   const queued = (server: string, path: string, frame: CaptureFrame = 'component'): Promise<CaptureResult> => {
-    const run = line.then(() => capture(server, path, frame));
+    const asked = generation;
+    const run = line.then((): Promise<CaptureResult> | CaptureResult => (asked === generation ? capture(server, path, frame) : { ok: false, message: 'The component preview was closed.', transient: true }));
     line = run.catch(() => undefined);
     return run;
   };
@@ -222,6 +225,7 @@ export function createThumbCapturer(): ThumbCapturer {
   return {
     capture: queued,
     dispose() {
+      generation++;
       abort?.('The component preview was closed.');
       close();
     }
