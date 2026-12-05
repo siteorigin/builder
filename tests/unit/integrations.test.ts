@@ -14,7 +14,7 @@ import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { generateProject, publishedHead, STYLES_DIR } from '@generator/index';
 import { CONSENT_CSS, CONSENT_KEYS, CONSENT_TEMPLATE_ID, consentStorageKey, publishedHeadParts, showsConsent } from '@generator/privacy-consent';
-import { addedIntegrations, forgetOwnIntegrations, integration, integrationHead, integrationProblem, integrationSettings, quietRequest, rememberOwnIntegrations } from '@shared/integrations';
+import { addedIntegrations, forgetOwnIntegrations, integration, integrationCookies, integrationHead, integrationProblem, integrationSettings, quietRequest, rememberOwnIntegrations } from '@shared/integrations';
 import { headCodeChange } from '@engine/head-code-review';
 import { headCodeByConsent } from '@shared/site-code';
 import { projectSummary } from '../../src/agent/context';
@@ -420,6 +420,20 @@ describe('asking visitors for consent', () => {
     expect(consentStorageKey(run(s, { type: 'site.update', baseUrl: 'https://example.com/studio/' }))).toBe(`so-consent:${s.manifest.projectId}:/studio`);
     // Without the setting, everything loads at once as before.
     expect(publishedHead(run(s, { type: 'site.update', privacyConsent: false }))).not.toContain('<template');
+  });
+
+  it('expires on withdrawal only the cookies of the services the site loads', () => {
+    const fathom = run(fresh(), integrations({ fathom: { siteId: 'ABCDEFGH' } }), { type: 'site.update', privacyConsent: true });
+    // Nothing the site loads sets a cookie: the script expires none.
+    expect(integrationCookies(fathom.site)).toBe('');
+    expect(publishedHead(fathom)).toContain('const TRACKED = null;');
+    const ga = run(fathom, integrations({ googleAnalytics: { measurementId: 'G-AB12CD34EF' } }));
+    const names = new RegExp(`^(?:${integrationCookies(ga.site)})$`);
+    expect(['_ga', '_ga_AB12CD34EF', '_gid', '_gat', '_gat_gtag_G_AB12CD34EF'].filter((n) => names.test(n))).toHaveLength(5);
+    expect(['_gat_checkout', 'session', 'x_ga', '_gax'].filter((n) => names.test(n))).toEqual([]);
+    expect(publishedHead(ga)).toContain(`const TRACKED = new RegExp(${JSON.stringify(`^(?:${integrationCookies(ga.site)})$`)});`);
+    // One whose settings cannot be used is not loaded, so its cookies are not the site's either.
+    expect(integrationCookies({ integrations: { ...fathom.site.integrations, googleAnalytics: { measurementId: 'nope' } } })).toBe('');
   });
 
   it('shows the banner after the skip link and its button after the footer, on the published website alone', () => {

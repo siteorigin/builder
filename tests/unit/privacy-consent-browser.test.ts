@@ -34,6 +34,9 @@ function site(): ProjectState {
   return applyOperations(createStarterState('blank', 'Riverside Studio', false), ops).state;
 }
 
+/** The same site with Google Analytics, which sets cookies, beside Fathom. */
+const withAnalytics = (state: ProjectState): ProjectState => applyOperations(state, [{ type: 'site.update', integrations: { googleAnalytics: { measurementId: 'G-ABC123' } } }]).state;
+
 /** The layout's Svelte markup as a page in English shows it. */
 const words = builtInVisitorText('en') as Record<string, string>;
 const plain = (svelte: string) => svelte.replace(/ lang=\{textLang\('\w+'\)\}/g, '').replace(/\{text\(\)\.(\w+)\}/g, (_, k: string) => words[k]);
@@ -77,6 +80,7 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
       await route.fulfill({ contentType: 'text/javascript', body: url.endsWith('/lib.js') ? `window.lib = true; window.order.push('lib');` : `window.slow = () => {}; window.order.push('slow');` });
     });
     await context.route('https://cdn.usefathom.com/**', (route) => (requests.push(route.request().url()), route.fulfill({ contentType: 'text/javascript', body: `window.order.push('fathom');` })));
+    await context.route('https://www.googletagmanager.com/**', (route) => (requests.push(route.request().url()), route.fulfill({ contentType: 'text/javascript', body: '' })));
     await tab.goto(`${SITE}/`, { waitUntil: 'load' });
   };
   // expect.poll calls with arguments of its own: these read the tab given, or the first.
@@ -208,8 +212,8 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     expect(await ui()).toBe('saved');
   });
 
-  it('expires the analytics cookies trackers set when consent is withdrawn, and keeps the site’s own', async () => {
-    await open();
+  it('expires the cookies Google Analytics sets when consent is withdrawn, and keeps the site’s own', async () => {
+    await open({ head: publishedHead(withAnalytics(state)) });
     await tab.goto(`${SITE}/blog/post`, { waitUntil: 'load' });
     await tab.getByRole('button', { name: 'Accept' }).click();
     await expect.poll(order).toContain('inline after slow');
@@ -229,7 +233,7 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
   });
 
   it('expires them too in another tab that a withdrawal reloads, on its own path', async () => {
-    await open();
+    await open({ head: publishedHead(withAnalytics(state)) });
     await tab.getByRole('button', { name: 'Accept' }).click();
     await expect.poll(order).toContain('inline after slow');
     const other = await context.newPage();
@@ -243,8 +247,21 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     expect(await context.cookies()).toEqual([]);
   });
 
-  it('leaves cookies alone on a first no, as nothing was accepted to take back', async () => {
+  it('leaves Google Analytics’ cookies alone on a site without it, as another app set them', async () => {
     await open();
+    await tab.getByRole('button', { name: 'Accept' }).click();
+    await expect.poll(order).toContain('inline after slow');
+    await context.addCookies([
+      { name: '_ga', value: 'GA1.1.1', domain: '.consent.test', path: '/' },
+      { name: '_gid', value: 'GA1.1.2', domain: 'consent.test', path: '/' }
+    ]);
+    await tab.getByRole('button', { name: 'Privacy settings' }).click();
+    await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Reject' }).click()]);
+    expect((await context.cookies()).map((c) => c.name).sort()).toEqual(['_ga', '_gid']);
+  });
+
+  it('leaves cookies alone on a first no, as nothing was accepted to take back', async () => {
+    await open({ head: publishedHead(withAnalytics(state)) });
     await context.addCookies([{ name: '_ga', value: 'GA1.1.1', domain: '.consent.test', path: '/' }]);
     await tab.getByRole('button', { name: 'Reject' }).click();
     await settle();
@@ -303,7 +320,7 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
   });
 
   it('follows a choice made in another tab, and asks again when it is cleared there', async () => {
-    await open();
+    await open({ head: publishedHead(withAnalytics(state)) });
     const other = await context.newPage();
     other.on('pageerror', (e) => errors.push(e.message));
     await other.goto(`${SITE}/`, { waitUntil: 'load' });

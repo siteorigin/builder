@@ -62,8 +62,8 @@ export interface Integration {
   /** What it does once added and working. */
   working: string;
   fields: readonly IntegrationField[];
-  /** It sets cookies. */
-  cookies?: true;
+  /** The names of the cookies it sets, matched whole: a withdrawal of consent expires these (and only these) on the site's pages. */
+  cookies?: RegExp;
   /** Its tags for the website's <head>, from settings `integrationSettings` found usable. */
   tags(settings: Readonly<Record<string, string>>): string;
   /** Where its code is served from and reports to, when it is the service's own (not the author's own address). */
@@ -292,7 +292,8 @@ export const INTEGRATIONS: readonly Integration[] = [
     name: 'Google Analytics',
     summary: 'Visits and how they use the site, in Google Analytics 4. Sets cookies.',
     working: 'Added. Counts visits to the published website, never the editor’s preview.',
-    cookies: true,
+    // gtag.js's own: _ga, a stream's _ga_<id>, _gid, and the throttling _gat (with a tag's suffix as gtag names it).
+    cookies: /^(?:_ga(?:_.+)?|_gid|_gat(?:_(?:gtag_)?(?:UA|G)[-_].+)?)$/,
     fields: [
       {
         key: 'measurementId',
@@ -445,6 +446,15 @@ export function ownAddressTags(site: Pick<SiteDoc, 'integrations'>): string[] {
   return usableIntegrations(site)
     .filter(({ integration: i, settings }) => (i.ownRequests?.(settings) ?? []).length > 0)
     .map(({ integration: i, settings }) => i.tags(settings));
+}
+
+/**
+ * The cookies the integrations the website runs set, as one pattern of whole names (RegExp source), or '' when none
+ * sets any: all a withdrawal of consent expires, so a cookie another app on the host set under a like name is left alone.
+ */
+export function integrationCookies(site: Pick<SiteDoc, 'integrations'>): string {
+  const own = usableIntegrations(site).flatMap(({ integration: i }) => (i.cookies ? [`(?:${i.cookies.source})`] : []));
+  return own.join('|');
 }
 
 /** What the integrations add to the published website's <head>, one tag per line. */
