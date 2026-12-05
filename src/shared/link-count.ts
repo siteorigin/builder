@@ -63,11 +63,12 @@ export function readCount(count: unknown): LinkCount | undefined {
 
 /**
  * Whether a component draws its links so that their clicks can be counted: one built in the editor draws them with the
- * site's Link, and code of its own does where it uses that, Action, or RichText (whose links are the site's Link), or
- * writes LINK_EVENT_ATTR itself. The Foundation header draws its own anchors, so its links are not offered the choice
- * until it writes the attribute.
+ * site's Link, and code of its own does where it uses that or Action, or writes LINK_EVENT_ATTR itself; the links in
+ * its rich text (`inText`) also where it renders that with RichText, whose links are the site's Link. The Foundation
+ * header draws its own anchors, so its links are not offered the choice until it writes the attribute.
  */
-export const countsLinks = (def: { source?: string }): boolean => typeof def.source !== 'string' || /\/(?:Link|Action|RichText)\.svelte['"]|data-siteorigin-event/.test(def.source);
+export const countsLinks = (def: { source?: string }, inText = false): boolean =>
+  typeof def.source !== 'string' || (inText ? /\/(?:Link|Action|RichText)\.svelte['"]|data-siteorigin-event/ : /\/(?:Link|Action)\.svelte['"]|data-siteorigin-event/).test(def.source);
 
 /**
  * The link with its clicks counted under `count` (`{}` for the link's own words), or not counted (undefined): kept

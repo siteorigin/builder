@@ -109,16 +109,32 @@ describe('a link’s count as an edit sends it', () => {
     expect(() => set('links', [...rows, { ...rows[0], id: 'i_copyrow1', label: 'Copy' }])).toThrow(/cannot be counted yet/);
   });
 
+  it('is refused on a form’s redirect, which is no link on the page, and kept in the words beside it', () => {
+    let state = fresh();
+    const owner = { kind: 'page' as const, id: state.site.homePageId };
+    const placed = applyOperations(state, [{ type: 'node.insert', owner, parentId: null, componentId: 'contact.form' } as EditOperation]);
+    state = placed.state;
+    const nodeId = placed.results.at(-1)!.nodeId as string;
+    expect(state.pages[owner.id].nodes[nodeId]).toMatchObject({ definitionId: 'foundation.contact.form' });
+    const set = (prop: string, value: unknown) => applyOperations(state, [{ type: 'instance.setProp', owner, nodeId, prop, value } as EditOperation]);
+    expect(() => set('redirect', { type: 'url', target: SHOP, count: {} })).toThrow(/cannot be counted yet/);
+    state = set('privacyNotice', `Read [our policy](${SHOP} "count=Policy").`).state;
+    expect(JSON.stringify((state.pages[owner.id].nodes[nodeId] as unknown as { props: { privacyNotice: unknown } }).props.privacyNotice)).toContain('"count":{"event":"Policy"}');
+  });
+
   it('reads a count sent back as it was while the rest of its link changes, and checks one that changes', () => {
     let state = blank();
     const owner = { kind: 'page' as const, id: state.site.homePageId };
     const r = applyOperations(state, [{ type: 'node.insert', owner, parentId: null, primitive: 'button', text: 'Book' }]);
     state = r.state;
     const nodeId = r.results.at(-1)!.nodeId as string;
-    const long = { event: 'x'.repeat(LINK_EVENT_MAX + 1) };
+    const long = { event: ` ${'x'.repeat(LINK_EVENT_MAX + 1)}` };
     (state.pages[owner.id].nodes[nodeId] as { link?: LinkValue }).link = { type: 'url', target: SHOP, count: long };
     const set = (value: unknown) => applyOperations(state, [{ type: 'node.setContent', owner, nodeId, field: 'link', value } as EditOperation]);
-    expect((set({ type: 'url', target: 'https://other.example/', newTab: true, count: long }).state.pages[owner.id].nodes[nodeId] as { link?: LinkValue }).link).toEqual({ type: 'url', target: 'https://other.example/', newTab: true, count: {} });
+    const linked = (value: unknown) => (set(value).state.pages[owner.id].nodes[nodeId] as { link?: LinkValue }).link;
+    expect(linked({ type: 'url', target: 'https://other.example/', newTab: true, count: long })).toEqual({ type: 'url', target: 'https://other.example/', newTab: true, count: {} });
+    // As the link field sends it, its name's spacing made tidy.
+    expect(linked({ type: 'url', target: 'https://other.example/', count: { event: 'x'.repeat(LINK_EVENT_MAX + 1) } })).toEqual({ type: 'url', target: 'https://other.example/', count: {} });
     expect(() => set({ type: 'url', target: SHOP, count: { event: 'y'.repeat(LINK_EVENT_MAX + 1) } })).toThrow(/at most 50 characters/);
   });
 
@@ -193,12 +209,17 @@ describe('which components offer a count for their links', () => {
     expect(countsLinks({ source: `<script>import SoLink from '../runtime/Link.svelte';</script>` })).toBe(true);
     expect(countsLinks({ source: '<a href={link.href} data-siteorigin-event={link.event}>Go</a>' })).toBe(true);
     expect(countsLinks({ source: '<a href={link.href}>Go</a>' })).toBe(false);
-    expect(countsLinks({ source: `<script>import SoRichText from '../runtime/RichText.svelte';</script>` })).toBe(true);
+    // RichText draws the links in its words with the site's Link, never a link field's.
+    const prose = { source: `<script>import SoRichText from '../runtime/RichText.svelte';</script><a href={cta.href}>Go</a>` };
+    expect([countsLinks(prose), countsLinks(prose, true)]).toEqual([false, true]);
     const pack = JSON.parse(readFileSync(resolve('resources/packs/foundation/pack.json'), 'utf8')) as { components: Array<{ id: string; source?: string; properties: unknown }> };
-    // Every Foundation section with a link or rich text draws it with the site's Link, but for the header.
-    const linking = pack.components.filter((c) => /"type":"(?:link|richtext)"/.test(JSON.stringify(c.properties)));
-    expect(linking.length).toBeGreaterThan(20);
-    expect(linking.filter((c) => !countsLinks(c)).map((c) => c.id)).toEqual(['foundation.shell.header']);
+    // Every Foundation section draws its links with the site's Link, but for the header and a form's redirect, which
+    // is no link on the page; all of their rich text does.
+    const has = (type: string) => pack.components.filter((c) => JSON.stringify(c.properties).includes(`"type":"${type}"`));
+    expect([has('link').length, has('richtext').length]).toEqual([expect.any(Number), expect.any(Number)]);
+    expect(has('link').length + has('richtext').length).toBeGreaterThan(20);
+    expect(has('link').filter((c) => !countsLinks(c)).map((c) => c.id)).toEqual(['foundation.shell.header', 'foundation.contact.form', 'foundation.block.signup']);
+    expect(has('richtext').filter((c) => !countsLinks(c, true)).map((c) => c.id)).toEqual([]);
   });
 });
 

@@ -333,6 +333,18 @@ describe.skipIf(!browserInstalled)('counted links in the Posts writer', { timeou
       ],
       'Chosen'
     ]);
+    // A line break after the chosen words is not theirs either.
+    expect(
+      await tab.evaluate<number[]>(`(() => {
+        const body = document.getElementById('body');
+        body.innerHTML = '<p><a href="https://shop.example/"><em>Chosen</em><br></a></p>';
+        const a = body.querySelector('a');
+        const r = document.createRange();
+        r.setStart(a, 0);
+        r.setEnd(a, 1);
+        return postDom.linkedWords(body, r, 'https://shop.example/').map((x) => x.querySelectorAll('br').length).concat(body.querySelectorAll('a').length);
+      })()`)
+    ).toEqual([0, 2]);
   });
 
   it('shows the mark on each anchor, reads it back, and reads whatever the link dialog leaves on the anchor', async () => {
