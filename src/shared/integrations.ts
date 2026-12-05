@@ -9,7 +9,9 @@
  * summary and the generator all read that table, so a new integration is one entry here and its schema in ops.ts.
  *
  * - Fathom Analytics: its script with the site's ID, following page changes made without a reload
- *   (`data-spa="auto"`), as https://usefathom.com/docs/script/script-advanced describes.
+ *   (`data-spa="auto"`), as https://usefathom.com/docs/script/script-advanced describes. It counts the page at the
+ *   browser's address rather than its canonical link (`data-canonical="false"`): SvelteKit changes the address before
+ *   it draws the next page, so the canonical link is still the last page's when Fathom reads it.
  * - Plausible Analytics: its script with the site's domain as Plausible knows it (`data-domain`), from plausible.io,
  *   or from the author's own address (a self-hosted Community Edition, or a proxy on their own domain), as
  *   https://plausible.io/docs/plausible-script describes. It follows page changes made without a reload itself.
@@ -19,7 +21,9 @@
  * - Pirsch: its script with the site's identification code (`data-code`), as
  *   https://docs.pirsch.io/get-started/frontend-integration describes. It follows page changes itself.
  * - Umami: its script with the website's ID, from Umami Cloud or the author's own Umami, as
- *   https://docs.umami.is/docs/tracker-configuration describes.
+ *   https://docs.umami.is/docs/tracker-configuration describes, leaving out the address's fragment
+ *   (`data-exclude-hash="true"`): a jump to an anchor on the same page, which SvelteKit records in the address, is no
+ *   new page.
  *   Plausible and Umami also take a script and a collector address of their own (#3618), for a proxy under a path of
  *   the site's own domain (/stats/js/script.js) or a renamed script, as their proxy guides set them up.
  * - Rybbit: its script with the site's ID, from Rybbit Cloud or the author's own Rybbit, as
@@ -35,7 +39,9 @@
  *   changes made without a reload itself.
  * - Google Analytics: the Google tag (gtag.js) with the measurement ID, as
  *   https://developers.google.com/tag-platform/gtagjs/install describes. It sets cookies, and it tells Google the
- *   visitor's choice in Consent Mode v2 (googleTag). Every Google service on the page shares the one Google tag.
+ *   visitor's choice in Consent Mode v2 (googleTag). Every Google service on the page shares the one Google tag. It
+ *   counts the pages a visitor opens after the first only with the web stream's "Page changes based on browser history
+ *   events" setting on, which Google keeps with the stream, out of the page's reach: Site settings says to keep it on.
  * - PostHog: its snippet with the project API key, sending to PostHog Cloud's US or EU region or the author's own
  *   reverse proxy, as https://posthog.com/docs/libraries/js describes. It counts a pageview on each change of address
  *   itself (`capture_pageview: 'history_change'`). It keeps nothing in the visitor's browser, records no sessions and
@@ -51,6 +57,8 @@
  *
  * Every one but Cloudflare's also counts the forms the website sends (#3613): `formEvent` is its call for one, which
  * the published head's listener makes (generator/form-events.ts).
+ *
+ * tests/e2e/published-analytics.ts builds a site with each and counts what each service's own script reports.
  */
 import type { SiteDoc, SiteIntegrations } from './types';
 
@@ -463,7 +471,7 @@ export const INTEGRATIONS: readonly Integration[] = [
       }
     ],
     // The ID is letters and digits alone, so it needs no escaping.
-    tags: (s) => `<script src="${FATHOM_SCRIPT}" data-site="${s.siteId}" data-spa="auto" defer></script>`,
+    tags: (s) => `<script src="${FATHOM_SCRIPT}" data-site="${s.siteId}" data-spa="auto" data-canonical="false" defer></script>`,
     origins: [new URL(FATHOM_SCRIPT).origin],
     // An event of Fathom's has a name and nothing else (bar a value in cents), so the form's name goes in it.
     formEvent: () => ({ ready: 'window.fathom?.trackEvent', send: `(form) => window.fathom.trackEvent(${JSON.stringify(`${FORM_EVENT_NAME}: `)} + form)` })
@@ -607,7 +615,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     ],
     tags: (s) => {
       const { script, hostUrl } = umamiAddresses(s);
-      return `<script defer src="${script}" data-website-id="${s.websiteId}"${hostUrl ? ` data-host-url="${hostUrl}"` : ''}></script>`;
+      return `<script defer src="${script}" data-website-id="${s.websiteId}"${hostUrl ? ` data-host-url="${hostUrl}"` : ''} data-exclude-hash="true"></script>`;
     },
     origins: [UMAMI_HOST, ...UMAMI_REPORTS],
     ownRequests: (s) => {
@@ -724,7 +732,7 @@ export const INTEGRATIONS: readonly Integration[] = [
       {
         key: 'measurementId',
         label: 'Measurement ID',
-        info: 'The ID of your web data stream in Google Analytics (Admin > Data streams), starting G-.',
+        info: 'The ID of your web data stream in Google Analytics (Admin > Data streams), starting G-. In the stream’s Enhanced measurement, under Page views, turn on “Page changes based on browser history events”, so every page of a visit is counted, not only the first.',
         placeholder: 'G-XXXXXXXXXX',
         max: 24,
         missing: 'Enter the measurement ID of your web data stream.',
