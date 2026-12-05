@@ -14516,7 +14516,7 @@
 			"componentId": "media.gallery",
 			"contractVersion": 1,
 			"name": "Gallery",
-			"description": "A responsive grid of images with optional captions. Each image can do nothing when clicked, open full size, or link to a page such as a case study.",
+			"description": "A responsive grid of images with optional captions. Each image can do nothing when clicked, open full size, or link to a page such as a case study, and the images can settle in as they scroll into view.",
 			"category": "media",
 			"tags": [
 				"gallery",
@@ -14625,6 +14625,22 @@
 					"default": [],
 					"max": 24,
 					"titleField": "caption"
+				},
+				"imageEntrance": {
+					"type": "enum",
+					"label": "Image entrance",
+					"default": "none",
+					"options": [
+						{
+							"value": "none",
+							"label": "None"
+						},
+						{
+							"value": "settle",
+							"label": "Settle in"
+						}
+					],
+					"description": "How the images come in the first time they scroll into view. Settle in fades each one in while it eases to its size inside its frame, one after another when several come into view together. Images already on screen when the page opens simply show."
 				}
 			},
 			"parts": {
@@ -14706,7 +14722,7 @@
 			"id": "foundation.media.gallery",
 			"kind": "code",
 			"owner": "theme",
-			"source": "<script>\n\t/**\n\t * Gallery: pictures in a grid, each with an optional caption. A picture can open full size in the page's image\n\t * viewer (one viewer for the whole gallery, stepping from picture to picture), follow a link, or do nothing.\n\t */\n\timport { has, thumbnail } from '../runtime/util.js';\n\timport SoAction from '../runtime/Action.svelte';\n\timport SoImage from '../runtime/Image.svelte';\n\n\tlet {\n\t\teyebrow = 'Selected work',\n\t\theading = 'Recent projects',\n\t\theadingLevel = 'h2',\n\t\tlead = '',\n\t\timages = [],\n\t\tvariant_tone = 'default',\n\t\tso_text,\n\t\tso_oi,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst uid = $props.id();\n\tconst hasIntro = $derived(has(eyebrow) || has(heading) || has(lead));\n</script>\n\n<section class={['gallery', 'so-section', `gallery--tone-${variant_tone}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<div class=\"gallery__inner\">\n\t\t{#if hasIntro}\n\t\t\t<div class=\"gallery__intro\">\n\t\t\t\t{#if has(eyebrow)}<p data-so-text={so_text?.('eyebrow')} class=\"gallery__eyebrow\">{eyebrow}</p>{/if}\n\t\t\t\t{#if has(heading)}\n\t\t\t\t\t<svelte:element data-so-text={so_text?.('heading')} this={headingLevel} class=\"gallery__heading\">{heading}</svelte:element>\n\t\t\t\t{/if}\n\t\t\t\t{#if has(lead)}<p data-so-text={so_text?.('lead')} class=\"gallery__lead\">{lead}</p>{/if}\n\t\t\t</div>\n\t\t{/if}\n\t\t{#if has(images)}\n\t\t\t<ul class={['gallery__grid', so_o?.grid]}>\n\t\t\t\t{#each images as item (item.id)}\n\t\t\t\t\t<li class=\"gallery__item\">\n\t\t\t\t\t\t<SoAction mode={item.action} link={item.link} image={item.image} group={[uid, 'photos']}>\n\t\t\t\t\t\t\t<figure class={['gallery__figure', so_o?.item, so_oi?.[item.id]?.item]}>\n\t\t\t\t\t\t\t\t<!-- A picture that opens full size shows a smaller copy here, so the full one loads only when opened. -->\n\t\t\t\t\t\t\t\t<SoImage\n\t\t\t\t\t\t\t\t\timage={item.action === 'image' ? thumbnail(item.image) : item.image}\n\t\t\t\t\t\t\t\t\tsizes=\"(min-width: 1024px) 400px, (min-width: 768px) 50vw, 100vw\"\n\t\t\t\t\t\t\t\t\tclass={['gallery__image', so_o?.image, so_oi?.[item.id]?.image]}\n\t\t\t\t\t\t\t\t/>\n\t\t\t\t\t\t\t\t{#if has(item.caption)}<figcaption data-so-text={so_text?.('images.caption', item.id)} class={['gallery__caption', so_o?.caption]}>{item.caption}</figcaption>{/if}\n\t\t\t\t\t\t\t</figure>\n\t\t\t\t\t\t</SoAction>\n\t\t\t\t\t</li>\n\t\t\t\t{/each}\n\t\t\t</ul>\n\t\t{/if}\n\t</div>\n</section>\n\n<style>\n\t.gallery {\n\t\tpadding-block: var(--so-space-section);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.gallery:where(.gallery--tone-muted) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.gallery:where(.gallery--tone-inverse) {\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t.gallery__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-2xl);\n\t\twidth: 100%;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\n\t.gallery__intro {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xs);\n\t\tmax-width: 760px;\n\t}\n\t.gallery__eyebrow {\n\t\tfont-family: var(--so-text-eyebrow-family);\n\t\tfont-size: var(--so-text-eyebrow-size);\n\t\tline-height: var(--so-text-eyebrow-line-height);\n\t\tfont-weight: var(--so-text-eyebrow-weight);\n\t\tletter-spacing: var(--so-text-eyebrow-tracking);\n\t\ttext-transform: var(--so-text-eyebrow-transform, none);\n\t\tcolor: var(--so-color-brand);\n\t}\n\t:where(.gallery--tone-inverse) .gallery__eyebrow {\n\t\tcolor: var(--so-color-accent);\n\t}\n\t.gallery__heading {\n\t\tfont-family: var(--so-text-h2-family);\n\t\tfont-size: var(--so-text-h2-size);\n\t\tline-height: var(--so-text-h2-line-height);\n\t\tfont-weight: var(--so-text-h2-weight);\n\t\tletter-spacing: var(--so-text-h2-tracking);\n\t\ttext-transform: var(--so-text-h2-transform, none);\n\t}\n\t.gallery__lead {\n\t\tmargin-block-start: var(--so-space-xs);\n\t\tmax-width: 620px;\n\t\tfont-family: var(--so-text-lead-family);\n\t\tfont-size: var(--so-text-lead-size);\n\t\tline-height: var(--so-text-lead-line-height);\n\t\tfont-weight: var(--so-text-lead-weight);\n\t\tletter-spacing: var(--so-text-lead-tracking);\n\t\ttext-transform: var(--so-text-lead-transform, none);\n\t\tcolor: var(--so-color-muted);\n\t}\n\n\t/* One column on phones, two on tablets, three from desktop. */\n\t.gallery__grid {\n\t\tdisplay: grid;\n\t\tgrid-template-columns: repeat(1, minmax(0, 1fr));\n\t\tgap: var(--so-space-lg);\n\t}\n\t.gallery__figure {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-sm);\n\t}\n\t:where(.gallery__figure) :global(.gallery__image) {\n\t\taspect-ratio: 4/3;\n\t\tobject-fit: cover;\n\t\tborder-radius: var(--so-radius-md);\n\t}\n\t.gallery__caption {\n\t\tfont-family: var(--so-text-small-family);\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\tfont-weight: var(--so-text-small-weight);\n\t\tletter-spacing: var(--so-text-small-tracking);\n\t\ttext-transform: var(--so-text-small-transform, none);\n\t\tcolor: var(--so-color-muted);\n\t}\n\n\t:where(.gallery--tone-inverse) .gallery__lead,\n\t:where(.gallery--tone-inverse) .gallery__caption {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n\n\t@media (min-width: 768px) {\n\t\t.gallery__grid {\n\t\t\tgrid-template-columns: repeat(2, minmax(0, 1fr));\n\t\t}\n\t}\n\t@media (min-width: 1024px) {\n\t\t.gallery__lead {\n\t\t\tmargin-block-start: var(--so-space-md);\n\t\t}\n\t\t.gallery__grid {\n\t\t\tgrid-template-columns: repeat(3, minmax(0, 1fr));\n\t\t}\n\t}\n</style>\n",
+			"source": "<script>\n\t/**\n\t * Gallery: pictures in a grid, each with an optional caption. A picture can open full size in the page's image\n\t * viewer (one viewer for the whole gallery, stepping from picture to picture), follow a link, or do nothing.\n\t * With the Settle in image entrance, each picture settles in the first time it scrolls into view, the ones that\n\t * come into view together one after another (the site's entrances: one still on screen as the page opens, a\n\t * printout, a page without scripts and a visitor who asks for reduced motion simply show it).\n\t */\n\timport { has, thumbnail } from '../runtime/util.js';\n\timport SoAction from '../runtime/Action.svelte';\n\timport SoImage from '../runtime/Image.svelte';\n\n\tlet {\n\t\teyebrow = 'Selected work',\n\t\theading = 'Recent projects',\n\t\theadingLevel = 'h2',\n\t\tlead = '',\n\t\timages = [],\n\t\timageEntrance = 'none',\n\t\tvariant_tone = 'default',\n\t\tso_text,\n\t\tso_oi,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst uid = $props.id();\n\tconst hasIntro = $derived(has(eyebrow) || has(heading) || has(lead));\n</script>\n\n<section class={['gallery', 'so-section', `gallery--tone-${variant_tone}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<div class=\"gallery__inner\">\n\t\t{#if hasIntro}\n\t\t\t<div class=\"gallery__intro\">\n\t\t\t\t{#if has(eyebrow)}<p data-so-text={so_text?.('eyebrow')} class=\"gallery__eyebrow\">{eyebrow}</p>{/if}\n\t\t\t\t{#if has(heading)}\n\t\t\t\t\t<svelte:element data-so-text={so_text?.('heading')} this={headingLevel} class=\"gallery__heading\">{heading}</svelte:element>\n\t\t\t\t{/if}\n\t\t\t\t{#if has(lead)}<p data-so-text={so_text?.('lead')} class=\"gallery__lead\">{lead}</p>{/if}\n\t\t\t</div>\n\t\t{/if}\n\t\t{#if has(images)}\n\t\t\t<ul class={['gallery__grid', so_o?.grid]}>\n\t\t\t\t{#each images as item (item.id)}\n\t\t\t\t\t<li class=\"gallery__item\">\n\t\t\t\t\t\t<SoAction mode={item.action} link={item.link} image={item.image} group={[uid, 'photos']}>\n\t\t\t\t\t\t\t<figure class={['gallery__figure', so_o?.item, so_oi?.[item.id]?.item]}>\n\t\t\t\t\t\t\t\t<!-- A picture that opens full size shows a smaller copy here, so the full one loads only when opened. -->\n\t\t\t\t\t\t\t\t<SoImage\n\t\t\t\t\t\t\t\t\timage={item.action === 'image' ? thumbnail(item.image) : item.image}\n\t\t\t\t\t\t\t\t\tsizes=\"(min-width: 1024px) 400px, (min-width: 768px) 50vw, 100vw\"\n\t\t\t\t\t\t\t\t\tclass={['gallery__image', so_o?.image, so_oi?.[item.id]?.image]}\n\t\t\t\t\t\t\t\t\tdata-appear={imageEntrance === 'settle' ? 'settle' : undefined}\n\t\t\t\t\t\t\t\t\tdata-appear-stagger={imageEntrance === 'settle' ? `${uid} ${item.id}` : undefined}\n\t\t\t\t\t\t\t\t/>\n\t\t\t\t\t\t\t\t{#if has(item.caption)}<figcaption data-so-text={so_text?.('images.caption', item.id)} class={['gallery__caption', so_o?.caption]}>{item.caption}</figcaption>{/if}\n\t\t\t\t\t\t\t</figure>\n\t\t\t\t\t\t</SoAction>\n\t\t\t\t\t</li>\n\t\t\t\t{/each}\n\t\t\t</ul>\n\t\t{/if}\n\t</div>\n</section>\n\n<style>\n\t.gallery {\n\t\tpadding-block: var(--so-space-section);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.gallery:where(.gallery--tone-muted) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.gallery:where(.gallery--tone-inverse) {\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t.gallery__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-2xl);\n\t\twidth: 100%;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\n\t.gallery__intro {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xs);\n\t\tmax-width: 760px;\n\t}\n\t.gallery__eyebrow {\n\t\tfont-family: var(--so-text-eyebrow-family);\n\t\tfont-size: var(--so-text-eyebrow-size);\n\t\tline-height: var(--so-text-eyebrow-line-height);\n\t\tfont-weight: var(--so-text-eyebrow-weight);\n\t\tletter-spacing: var(--so-text-eyebrow-tracking);\n\t\ttext-transform: var(--so-text-eyebrow-transform, none);\n\t\tcolor: var(--so-color-brand);\n\t}\n\t:where(.gallery--tone-inverse) .gallery__eyebrow {\n\t\tcolor: var(--so-color-accent);\n\t}\n\t.gallery__heading {\n\t\tfont-family: var(--so-text-h2-family);\n\t\tfont-size: var(--so-text-h2-size);\n\t\tline-height: var(--so-text-h2-line-height);\n\t\tfont-weight: var(--so-text-h2-weight);\n\t\tletter-spacing: var(--so-text-h2-tracking);\n\t\ttext-transform: var(--so-text-h2-transform, none);\n\t}\n\t.gallery__lead {\n\t\tmargin-block-start: var(--so-space-xs);\n\t\tmax-width: 620px;\n\t\tfont-family: var(--so-text-lead-family);\n\t\tfont-size: var(--so-text-lead-size);\n\t\tline-height: var(--so-text-lead-line-height);\n\t\tfont-weight: var(--so-text-lead-weight);\n\t\tletter-spacing: var(--so-text-lead-tracking);\n\t\ttext-transform: var(--so-text-lead-transform, none);\n\t\tcolor: var(--so-color-muted);\n\t}\n\n\t/* One column on phones, two on tablets, three from desktop. */\n\t.gallery__grid {\n\t\tdisplay: grid;\n\t\tgrid-template-columns: repeat(1, minmax(0, 1fr));\n\t\tgap: var(--so-space-lg);\n\t}\n\t.gallery__figure {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-sm);\n\t}\n\t:where(.gallery__figure) :global(.gallery__image) {\n\t\taspect-ratio: 4/3;\n\t\tobject-fit: cover;\n\t\tborder-radius: var(--so-radius-md);\n\t}\n\t.gallery__caption {\n\t\tfont-family: var(--so-text-small-family);\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\tfont-weight: var(--so-text-small-weight);\n\t\tletter-spacing: var(--so-text-small-tracking);\n\t\ttext-transform: var(--so-text-small-transform, none);\n\t\tcolor: var(--so-color-muted);\n\t}\n\n\t:where(.gallery--tone-inverse) .gallery__lead,\n\t:where(.gallery--tone-inverse) .gallery__caption {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n\n\t@media (min-width: 768px) {\n\t\t.gallery__grid {\n\t\t\tgrid-template-columns: repeat(2, minmax(0, 1fr));\n\t\t}\n\t}\n\t@media (min-width: 1024px) {\n\t\t.gallery__lead {\n\t\t\tmargin-block-start: var(--so-space-md);\n\t\t}\n\t\t.gallery__grid {\n\t\t\tgrid-template-columns: repeat(3, minmax(0, 1fr));\n\t\t}\n\t}\n</style>\n",
 			"provenance": {
 				"pack": "foundation",
 				"packVersion": "0.1.0",
@@ -22073,39 +22089,39 @@
 		},
 		"previews/block.audio--tone-card.webp": {
 			"size": 1272,
-			"sha256": "7a03879ef9fd175627ca9fdd224c1a959138ea04a3bec7816cbb6e2a5cd0a8ac"
+			"sha256": "65ab00adae9aa8eb00ce8266292b178e89d9f8ba5177db4d8c15c812e4436e64"
 		},
 		"previews/block.audio--tone-inverse.webp": {
-			"size": 1424,
-			"sha256": "6e21db4742bd25ede01252f052b69cdfbb5bbf401217ad0a459813a14a60c451"
+			"size": 1420,
+			"sha256": "70baa2f58a1a2dba160e5f3fd0b7b0a1dd4cd94d62932297ba81f11fc84c8b81"
 		},
 		"previews/block.audio.webp": {
 			"size": 1746,
-			"sha256": "0e083afb56d4616729e8de5b8bc9281610c3992b23c628de32e2f89c675bd6cb"
+			"sha256": "1f52debf2f1e47039c2db1945af621b8532ccafce6a1f56ad54ffbc35ecd2e11"
 		},
 		"previews/block.callout--tone-inverse.webp": {
-			"size": 3688,
-			"sha256": "e02d47a405f61f8044fdf388700cca260257459dc7f109c7d059419479a9d224"
+			"size": 3704,
+			"sha256": "89967db920e1567cbe99d36525faad456a627894b83720780f9490485b9fbb93"
 		},
 		"previews/block.callout--tone-muted.webp": {
-			"size": 3392,
-			"sha256": "94786bb5d2468dc74bec56a1832731602bc3982e5ca39f087939824a84dc679b"
+			"size": 3386,
+			"sha256": "93fe4bad1b22165095363e811dca7b82d187df555ea50c3c5f9bd4c8ce855793"
 		},
 		"previews/block.callout.webp": {
-			"size": 3374,
-			"sha256": "fd4a5b1d88749c2720065dd3476e1a6c669c9e1b222251ae14eca1d3a4343d08"
+			"size": 3372,
+			"sha256": "25b99fb4b94dca5d655081589f3eea4cf9b8138f7fd2ca92d1a5b428f6a1b31f"
 		},
 		"previews/block.download--tone-inverse.webp": {
-			"size": 4062,
-			"sha256": "5459f33c50b0496ab36b7da448749e4cedcdb3e7899d02a95820a926cef2716d"
+			"size": 4052,
+			"sha256": "5709906a6373cdee20e3c0bfa80bf57ea10c151b79317bfa1018bdef0363fa8c"
 		},
 		"previews/block.download--tone-muted.webp": {
 			"size": 3732,
 			"sha256": "bf27b7cf95b06ba56194ed28784f465d820632d5b3ced003f31ceffcfaf23b7a"
 		},
 		"previews/block.download.webp": {
-			"size": 3734,
-			"sha256": "eea0d4b3201693191083a048f88b5988b604db4ac0750f2878cd867a626f1630"
+			"size": 3728,
+			"sha256": "0a648f468ead75e73db682b1bf2d44420443e48d36e874c20c2c7d2f0efe99d8"
 		},
 		"previews/block.embed--tone-card.webp": {
 			"size": 270,
@@ -22128,28 +22144,28 @@
 			"sha256": "cc9fe259533d67f8eca4ec73c7d92acc5104a1cac376e132ebc0ebcc38eb4ca0"
 		},
 		"previews/block.facts--tone-inverse.webp": {
-			"size": 3062,
-			"sha256": "11786638cf7647841f8752139fc6aba637bd90bb2ab6f32ac807c3d0a33ce4e8"
+			"size": 3082,
+			"sha256": "e9f11923d91d99ffcd3302df148c8ae55b037adf05f68ec7afb4a0f66d8e4183"
 		},
 		"previews/block.facts--tone-muted.webp": {
-			"size": 2898,
-			"sha256": "b97bd39dd851f85c072499f611a8440653f4d4e7348ea468780147fb9e5ff98d"
+			"size": 2894,
+			"sha256": "21151ebf28dbcd9204d8fa7bb2e85388d25e99fefbed93409bafcfd1e874694b"
 		},
 		"previews/block.facts.webp": {
 			"size": 2874,
 			"sha256": "cc9fe259533d67f8eca4ec73c7d92acc5104a1cac376e132ebc0ebcc38eb4ca0"
 		},
 		"previews/block.feature--tone-inverse.webp": {
-			"size": 5132,
-			"sha256": "bc5d7e6b6614d3fc97f14fcfa54e9ed09fe715e9c392ed4e15e5e0ab39a7b08a"
+			"size": 5134,
+			"sha256": "50c111ca368ef4fabc3794a7cbbe4543f48978520da1720c49376420ee7a7d46"
 		},
 		"previews/block.feature--tone-muted.webp": {
-			"size": 4588,
-			"sha256": "56d39d6beeb3a6de093f2e1577519ad41a224d90a63fc0fb85c23264ffba2919"
+			"size": 4590,
+			"sha256": "591bb231a718813814c74cf2840990996d9214045157fc15801cf493b9ff5df1"
 		},
 		"previews/block.feature.webp": {
-			"size": 4684,
-			"sha256": "7faa6f315d043d0085e6c95b694aec22d3d5e1a9c2879d11ec7948baf81035f1"
+			"size": 4682,
+			"sha256": "9b332b94843f0c541970b853100964a26f74ec96afefef6130ed1356282cae2f"
 		},
 		"previews/block.map--tone-card.webp": {
 			"size": 270,
@@ -22164,8 +22180,8 @@
 			"sha256": "89f628a4aa1fb077ca87c78b97b0d91a16470dddcf3bf8b91fa3e3693b6580f1"
 		},
 		"previews/block.signup--tone-inverse.webp": {
-			"size": 4118,
-			"sha256": "c7b9dc20d1a5d1435e2fb4e8a09d8943e7c39fd43307881022c32d233b516b9c"
+			"size": 4116,
+			"sha256": "44253f133c23bad717fe207b21cc55e720c5d776ed68305d8fd70bfe7d716ff7"
 		},
 		"previews/block.signup--tone-muted.webp": {
 			"size": 3806,
@@ -22176,40 +22192,40 @@
 			"sha256": "8598ef5023b87aba56e2d5741a77a3688ae2940227ec9d292ecc9fe1b08c0b18"
 		},
 		"previews/block.stat--tone-inverse.webp": {
-			"size": 3450,
-			"sha256": "2f9dd6adf0c3b32aa77b544e8af18370c8df0155aff8934ef8f000e8973ab3db"
+			"size": 3452,
+			"sha256": "c4c58ecc847000398068031d9cdebee31df96b074b4b9731033295f185613ebe"
 		},
 		"previews/block.stat--tone-muted.webp": {
-			"size": 3070,
-			"sha256": "8c0654b38c6a85583f08f75098b9cb17b9e78d9dff24a03a73d5f8e9c46d01c2"
+			"size": 3072,
+			"sha256": "30ca79e74549c0bb6c7175af30d9db4eb35d5ef7ead132eb686a95392371034c"
 		},
 		"previews/block.stat.webp": {
-			"size": 3102,
-			"sha256": "0d4f658840f888c6f171400b7fb0d587564369739dd9d9db93e4ab4c1117851c"
+			"size": 3098,
+			"sha256": "9ea654f61d93b2f83914f3d3794db0427fbc22f13b1a6cdeca9d104e1c1936e6"
 		},
 		"previews/block.table--density-compact.webp": {
 			"size": 3714,
-			"sha256": "dc787ba10311b9e4f4ef9941b21b00c35675da4001b2d19d3a0a03cd931403ff"
+			"sha256": "b9379384e079d560c01ca3a86c1dd1251f3b6d67af891c9967e0e5e9bca86e30"
 		},
 		"previews/block.table.webp": {
-			"size": 3806,
-			"sha256": "5d1c9a5347be536ae45939d2eb5c45082d826ccaa1994f72efe6457fa4dae2ad"
+			"size": 3808,
+			"sha256": "1154b86fde0d1b8cf46515709fd5f5b7e69cf56e9678d7c139cf17efef15b9c9"
 		},
 		"previews/block.testimonial--size-featured.webp": {
-			"size": 5496,
-			"sha256": "55433cc066c14b496cb22bbd989adf28edc0bbcfc70a307c3cddb8a2e242563e"
+			"size": 5494,
+			"sha256": "8099ff62239ca08b6cf1ee8ab048b3977497f654f221a90068685e7b276d51dd"
 		},
 		"previews/block.testimonial--tone-inverse.webp": {
-			"size": 6048,
-			"sha256": "952f2b7423f8467e76a91908c82f9e2f844a2d90709c4f860b8dfd8612853f31"
+			"size": 6060,
+			"sha256": "7536ef0804292c02c7841d3392ad3fe3948f37d9fc5c9e6986b2a61794ef60e4"
 		},
 		"previews/block.testimonial--tone-muted.webp": {
-			"size": 5734,
-			"sha256": "97e9f9489176042410437ad0f69c5a1917dbe34896b914db7ed0662fcd33b2cc"
+			"size": 5732,
+			"sha256": "dd93d00bfb3e674bc861e6d435cfaffc8e5ea98ef6a89d805b975368ef10423e"
 		},
 		"previews/block.testimonial.webp": {
-			"size": 5734,
-			"sha256": "9f6f93bbc3b1874c8f1f7c224a1053b8eed67aebbd6028874f0033882aaa057b"
+			"size": 5740,
+			"sha256": "7a2d5d2a99c943130100453b55d22976b3ba4d25dab631bc8e811bb3d72aa7e5"
 		},
 		"previews/block.video--tone-card.webp": {
 			"size": 270,
@@ -22229,11 +22245,11 @@
 		},
 		"previews/blog.featured--tone-inverse.webp": {
 			"size": 5680,
-			"sha256": "0ea648dcd35449174f594157bc6c7d087cacfb6a4c89a3d474313c3e60fd544b"
+			"sha256": "3c86fa17cfb87e6b474b81d015211daea9cb0fd46199db5740e1214fdd0548aa"
 		},
 		"previews/blog.featured--tone-muted.webp": {
-			"size": 5614,
-			"sha256": "d3e86b6bc8f2a6f2a1f8c260e0856146412a07f64b3973a4ad479a96177713fe"
+			"size": 5618,
+			"sha256": "531c4416f3c310837a0af6306d7f6831e2e5e2b6f53a85b2f2fec67e02a4f2b8"
 		},
 		"previews/blog.featured.webp": {
 			"size": 5580,
@@ -22244,8 +22260,8 @@
 			"sha256": "f24b2bca3f054a00bd06fac46bb7b1ab309bbf3a96b76c1b90aec94b2c8db3eb"
 		},
 		"previews/blog.posts--layout-featured.webp": {
-			"size": 8898,
-			"sha256": "13c07ffb649b8f1dece3a6a85d33265c6bfa90427c0c885e4f2e80098447af43"
+			"size": 8874,
+			"sha256": "84142a112d73870771c6262265305e50bb191b08b5c487fa367481e087d4eb53"
 		},
 		"previews/blog.posts--layout-image-left.webp": {
 			"size": 7790,
@@ -22257,7 +22273,7 @@
 		},
 		"previews/blog.posts--layout-masonry.webp": {
 			"size": 7894,
-			"sha256": "94bf536e804ee4d3cac8cc5aff5d898879f1359eacdcb9d97f19fd8a96b5a10d"
+			"sha256": "be10c3731d680155263a33dbba7e341a82420598ebbad8c6613773177d809457"
 		},
 		"previews/blog.posts--layout-standard.webp": {
 			"size": 11186,
@@ -22265,259 +22281,259 @@
 		},
 		"previews/blog.posts--layout-text.webp": {
 			"size": 4408,
-			"sha256": "67718cfd3821a9b78a00b24f57a2dfe7b48db421bda0f406c366f1321646417f"
+			"sha256": "e2994c9cb2ca6c7750b0d06bfc143f84f2de0d4981e092b482dd108efa536fbd"
 		},
 		"previews/blog.posts--tone-inverse.webp": {
 			"size": 7542,
-			"sha256": "b147ad5975e032762d611c794d478c2a03a7209ce6faf2ef27d0e41eabc67568"
+			"sha256": "1c84c27a0f3f5acfbe7004be9c82f57e83aef3cacf102dbd715790de20ea501f"
 		},
 		"previews/blog.posts--tone-muted.webp": {
-			"size": 7070,
-			"sha256": "d6d882bafa3200014d757f40720660d0e9f8dab98070e12e3cc2dac410f22bb8"
+			"size": 7074,
+			"sha256": "11a05a8c85016a8745d61a1e3cc28e88d6a7efa27da9b7581da68f1d3142c2a0"
 		},
 		"previews/blog.posts.webp": {
-			"size": 7170,
-			"sha256": "d3beed8418287c1baac227f88981bbf6f7900bdfc1a18e553b346c2bb7f8a80a"
+			"size": 7176,
+			"sha256": "5a73eb0230519869ac6b9f1b31e4aa690ca7756e41b97d236e3f9239131364a9"
 		},
 		"previews/contact.details--tone-inverse.webp": {
-			"size": 3008,
-			"sha256": "d2162d72d321716bbbdab7f045b58bbc6e5312fc352176310b9fd3582af8d5b5"
+			"size": 3006,
+			"sha256": "1ef3177b9417427a88152f6a9ac3e6ebd0e9a33f387f577b733c1c3f2893b0da"
 		},
 		"previews/contact.details--tone-muted.webp": {
-			"size": 2680,
-			"sha256": "90b5271e1404b60e400d5bfd5c29393198f142012aa452dc42b61f0ba98da4e9"
+			"size": 2692,
+			"sha256": "590e43bd3198ff5bc5766308d4568893d2042fd9167acc7dbfee43b159fcb7ca"
 		},
 		"previews/contact.details.webp": {
 			"size": 2626,
-			"sha256": "f23227b84a7cebbdbd1f7414157652e424bdf6aee3315b3160757f322a7be1dc"
+			"sha256": "cf44463e318ced8e6dcd01ca2ac3e79c0be65a8fcfaf65e1f6599845e63d18eb"
 		},
 		"previews/contact.form--tone-inverse.webp": {
 			"size": 2162,
 			"sha256": "dd2f894444ed4d125c0b242af44f6a36ef356fd10187bd957dcf1238acdbd4d9"
 		},
 		"previews/contact.form--tone-muted.webp": {
-			"size": 2120,
-			"sha256": "27be76627fe29187e686c61ec5862e8bf224ff623a96eabfd90f737b7190a83f"
+			"size": 2122,
+			"sha256": "34533d258483d946e838c3f9ac4b8dd2f806d0475cca92982cb200b2f8d5cd75"
 		},
 		"previews/contact.form.webp": {
 			"size": 2098,
 			"sha256": "23c6c4859f798dd4be2d772a215ba3a24b8df726116fbb02658dc670ee1b4067"
 		},
 		"previews/content.media--layout-media-end.webp": {
-			"size": 3316,
-			"sha256": "8f9ed7cadc42d603479bdf00ae8e83368d393d2d350298a68a3cbed8b5d5d532"
+			"size": 3320,
+			"sha256": "fa8fc69c01c2fc05106a91a365b996dc204772da3c730208b4c5c4b5b3f64846"
 		},
 		"previews/content.media--tone-inverse.webp": {
 			"size": 3160,
-			"sha256": "4e38aba2b32ca545da22172e882d820ad171a651a15f63f0b5c75e7ac74c8a22"
+			"sha256": "b4a00ebff8d00397b6cb1c16f01efc8ebd1b157979d265aa388957317a3c96a9"
 		},
 		"previews/content.media--tone-muted.webp": {
 			"size": 2950,
-			"sha256": "eabe907f685ad781fc00e74231bee477c20b6c36ec65e1fef0c8a17656930d2c"
+			"sha256": "48789954586326a0bf3c05e07090d5c3c56c55420f3592c42053b4b9431ba8ee"
 		},
 		"previews/content.media.webp": {
-			"size": 3006,
-			"sha256": "cc434fb75074cf39d051eec6ab4cd0351c52c9238612811b2d40a095c89a16ec"
+			"size": 3008,
+			"sha256": "bf7b253c4aa98a7f0cefb78bbbbe1b06814e6cca44b3abc20b3070cb74960b56"
 		},
 		"previews/content.pages--layout-two-columns.webp": {
 			"size": 2528,
 			"sha256": "27f4616382617e2f97d0ba4a9740bb912eb9495199286bb63fada4f72595b39a"
 		},
 		"previews/content.pages--tone-inverse.webp": {
-			"size": 2586,
-			"sha256": "acd63eaf4b9e543538aeddd29cabc6d18143251a97666b4ba569d2a3e74a752f"
+			"size": 2582,
+			"sha256": "5cff917670ddf71993257b69fddbdddb651d24d1e46f88888b54d753cdd6ba34"
 		},
 		"previews/content.pages--tone-muted.webp": {
-			"size": 2506,
-			"sha256": "8a1dc6387d54c771c05737bac50c98210a4d5afd982156b9f9eb136db877ca66"
+			"size": 2504,
+			"sha256": "9bc53548befb2dc8283beeb10f4dff15a7063b3991e7163f68446187ffe822ee"
 		},
 		"previews/content.pages.webp": {
 			"size": 2528,
 			"sha256": "27f4616382617e2f97d0ba4a9740bb912eb9495199286bb63fada4f72595b39a"
 		},
 		"previews/content.steps--layout-split.webp": {
-			"size": 5054,
-			"sha256": "98f742471e60c464253886e2b91b78e4caadb710017a24936090599b7a02f528"
+			"size": 5048,
+			"sha256": "0b7b98ddf99cdadfed62a42434056b6986bcc5f87b1fc6b4d05dce54542f52de"
 		},
 		"previews/content.steps--tone-inverse.webp": {
-			"size": 3888,
-			"sha256": "9591ac562998c82fbeebf1cd2710ea913521b2cc5db55c89ea15d7c95aa6caf4"
+			"size": 3892,
+			"sha256": "223183be8a96dead4c329f665ebaf2999ba5b732387dd612fe590f043d94053b"
 		},
 		"previews/content.steps--tone-muted.webp": {
 			"size": 3758,
-			"sha256": "ddd6924aa4e50a8cffa5a4edbcf9e7b15129d78828edc909f326f424c17916de"
+			"sha256": "822a9d7f379c2572cd03b86cc46faa049bbe36ec65fda371f602a97b3e3aab2c"
 		},
 		"previews/content.steps-media--layout-media-first.webp": {
-			"size": 2864,
-			"sha256": "fc1343658da57d4a066e40c348e6c331180bb0373659f1191e964f8115467cd2"
+			"size": 2874,
+			"sha256": "a9cf0e66ab749d611201ac4a945b15f9a25f1396be3bd9106d3a8fa7ac6a98b9"
 		},
 		"previews/content.steps-media--tone-inverse.webp": {
 			"size": 3290,
-			"sha256": "59024bea4818cbb85afbddab1128ba104352068ebd66ee8df54e6b067f25063f"
+			"sha256": "e30ddb38c2be365c9774ac1b2e1be2655318cb52006b5bc7492143e1a18e413d"
 		},
 		"previews/content.steps-media--tone-muted.webp": {
-			"size": 2866,
-			"sha256": "9b9d2f2b729be65bff846b1607578c484b39c4fec8083d0c0dd24bad69962e28"
+			"size": 2864,
+			"sha256": "505889ff1077c26cdee0e9d0fd0a6828619e979b31eab742c2b1fc8b0a42c827"
 		},
 		"previews/content.steps-media.webp": {
-			"size": 2874,
-			"sha256": "4a8e8c340f9de899c6874cb63ea3564197aa53fc049c7e6657a88ce5e141c18c"
+			"size": 2872,
+			"sha256": "7faccac4e8b4c49d3aecca6c3d3e10b729b11d7a567475a2e2318c3c9dfda46d"
 		},
 		"previews/content.steps.webp": {
-			"size": 3772,
-			"sha256": "a80d00962cb667e6f1a6960940997bfbd7ec28584ba348d02f6f8075169ae9de"
+			"size": 3770,
+			"sha256": "64e3e74147ff296915ff30a98979060ca4863285e620d22173f1dca19e9b785a"
 		},
 		"previews/content.text--layout-stacked.webp": {
-			"size": 9052,
-			"sha256": "5974fac26c564ff081679c1b2778332b0a40ce89a54f98f06a3021d9f4ae0c59"
+			"size": 9054,
+			"sha256": "c60ca86b854ba5b76a2044430c4da02e4a585356a0275957e63208e4d5f9bf74"
 		},
 		"previews/content.text--tone-inverse.webp": {
-			"size": 3470,
-			"sha256": "b235b0fb7afb5321f9b792018efe0164f5e697cf42eafbe91495cb375e7ea212"
+			"size": 3468,
+			"sha256": "e18fb0f7917dfc18fcac94204f64ab6623ef97e4ddf682871f4101053612a657"
 		},
 		"previews/content.text--tone-muted.webp": {
 			"size": 3446,
-			"sha256": "7ca8f2167b67c0a9576a9ed78aeaaa44cc531e52e35b55fe1d134e1f47216a5e"
+			"sha256": "91c2152b792a4a75b6d0c3d49432b16b771726851af8808c06e542ab80093f52"
 		},
 		"previews/content.text.webp": {
-			"size": 3392,
-			"sha256": "77760eae1ec326ed8e04bdb11f215428cc51bcd663f3097c402410130006384f"
+			"size": 3390,
+			"sha256": "8b93735c7e07389e423568813a0ece9296f80b202b9880090f3ca7fabd1d3541"
 		},
 		"previews/cta.banner--layout-start.webp": {
 			"size": 3416,
-			"sha256": "304759eb26b5f06b13f3ef93581ecd3007605e5f9c24d8c85222900656973bed"
+			"sha256": "c551b3c1bb32455d9714b7aab4a74165118c502ee93b67f67d75222fc419b8b8"
 		},
 		"previews/cta.banner--tone-inverse.webp": {
-			"size": 8156,
-			"sha256": "c7d4e7f7e6e445029bd71ddd8f0e666ef2a04a7399107cecc5027a678fcb7011"
+			"size": 8144,
+			"sha256": "1ae5857024c69ee36fb1c0758c375dde035375c9742a0a174ce69f6655ad14a0"
 		},
 		"previews/cta.banner--tone-muted.webp": {
-			"size": 7566,
-			"sha256": "7a6d7ce116587d8d0cdab9202f152850c980ee7d9bfabb2dff35a69ad0f2c855"
+			"size": 7554,
+			"sha256": "982261ebc64d9bb66b870a54b727f6a92427b28cd48783e261841848c63c56c2"
 		},
 		"previews/cta.banner.webp": {
-			"size": 8340,
-			"sha256": "8e0b0c6a6c299e7b66916f78e061eb36f0e8a71cc982475506239a5ae2407507"
+			"size": 8342,
+			"sha256": "164e26b0183a68680e4b06de7ec4197d14ff25b5f4e0d0db254ab49539620f78"
 		},
 		"previews/data.table--tone-inverse.webp": {
-			"size": 1822,
-			"sha256": "44a37b2767a937e52b4dfe68430b1fad7dd960252a14c17c5dfa5398324c9ef1"
+			"size": 1800,
+			"sha256": "273d7a382bfd6b4d46c6b7b201b236675a218c43297f5f89ac3ad58c64958ccc"
 		},
 		"previews/data.table--tone-muted.webp": {
-			"size": 1814,
-			"sha256": "818cd48b8b040707226936abc4c1e02c28ef33fd07f5523454034bb8f63e2e2a"
+			"size": 1816,
+			"sha256": "0e202423d197209d566430e899efb43360d8253a7bd26c6d2871ffeaa12d8989"
 		},
 		"previews/data.table.webp": {
-			"size": 1840,
-			"sha256": "a8af82e908a401ba6c308091e765a80ddd57ccca5b4f5e876d4420c5d3e644d3"
+			"size": 1830,
+			"sha256": "24b85ecf16eea9d4d2f979de7fa7221b7fa13fc2693968b1735acc1f40918732"
 		},
 		"previews/faq.list--tone-inverse.webp": {
 			"size": 3094,
 			"sha256": "a534ebd82a23401304a861fe80a9b4caba45539d07bd435b7cba19485f56b10d"
 		},
 		"previews/faq.list--tone-muted.webp": {
-			"size": 3050,
-			"sha256": "ef253c97daafd1ba07d643282b03a1822b96a6a4f5dc14fd38b44208e360cebc"
+			"size": 3046,
+			"sha256": "00c5784dd3cebfe98106627bacfb4da2305b155e7d24d657d9ad6f2b81d36fcb"
 		},
 		"previews/faq.list.webp": {
-			"size": 3038,
-			"sha256": "bd6d1ec813c280c5b274ce9b880a63984aa9b0c3dd490c87e91222b319b93860"
+			"size": 3036,
+			"sha256": "32e147b2af0a412c7e6fb9d01ba565602cbdaf357a7008265f41f4ed49dd5797"
 		},
 		"previews/features.alternating--shape-square.webp": {
-			"size": 4160,
-			"sha256": "9a3281ed283198b82057b8f35d125ede5c3e9116c7ae547da09850556c9effed"
+			"size": 4158,
+			"sha256": "ed6897f1fa556ebafdd87eb5ba6d7a47d57c37f8744d40a8dd2c4a0e6e8886c2"
 		},
 		"previews/features.alternating--shape-wide.webp": {
-			"size": 4984,
-			"sha256": "5aa56992f8534223d3b83b56c7bcfd6ebb2bb9d91b42da0f933b418f26d7e68e"
+			"size": 4986,
+			"sha256": "705f6a9b3053c896c9fd9e0765d7ff12cc26047558a9a92ff92075e4d71f8808"
 		},
 		"previews/features.alternating--tone-inverse.webp": {
 			"size": 4988,
-			"sha256": "98fa2a0fdc27669f900e1b270379e3894e50a1ea7f4b4399745cd3af4f5ab950"
+			"sha256": "a46a2d689e819dc4b3f18e9dde6d6caa4f8773ee21e140fb072cb386a824d47c"
 		},
 		"previews/features.alternating--tone-muted.webp": {
-			"size": 4736,
-			"sha256": "f28a159a3595a1b8baab3b8b8f4d65ee6de3d7544903a7cde2c8aa1db60f72c7"
+			"size": 4742,
+			"sha256": "ebf5c077363a689039a17b1464d28cd610141e7da7a7163abcb48563aebcacdc"
 		},
 		"previews/features.alternating.webp": {
-			"size": 4796,
-			"sha256": "b1f363b615f0900c5d0855d5119ba52de1b3f68b3536e3c40973e784ac18c0fb"
+			"size": 4808,
+			"sha256": "541b493210b0ee74ec331f462d213f182906ba104acd6344cabd1df8996b37d9"
 		},
 		"previews/features.bento--layout-featured-end.webp": {
-			"size": 4334,
-			"sha256": "4bf7d5c3abec2896a321f73f57988396ada2e0be52199bd1d3e5bb6a086fbf84"
+			"size": 4364,
+			"sha256": "60033d4eac48f4a0c7a4b4fe77f1f65f4d3091779a33d12b80341a183b86c3b1"
 		},
 		"previews/features.bento--tone-inverse.webp": {
-			"size": 4468,
-			"sha256": "130abda39a958c7510e2babc24643bcdcc3b0fc8e83bdd9bdb3210e691e70e2c"
+			"size": 4466,
+			"sha256": "9882d42068b3e1531812273119117df5f12dc9385efa43eba3a855bcad6d6950"
 		},
 		"previews/features.bento--tone-muted.webp": {
-			"size": 4314,
-			"sha256": "ce35fd02265bb45eb4704d52e7779dca78a68e0884e0ec743d84a29e48ed2777"
+			"size": 4328,
+			"sha256": "6dbc2d414ef47dbc3610082f243cc53f3aa100a05f93ed5ff70cdf04d6cf67ca"
 		},
 		"previews/features.bento.webp": {
 			"size": 4362,
 			"sha256": "1f80e2abd6b64f9b95f123414a22dd78539bdd5b9b49120d701d357df9785366"
 		},
 		"previews/features.grid--layout-four-columns.webp": {
-			"size": 5382,
-			"sha256": "61ca5454c96e7227fa46760e92c5ce03119ea54b140cb1fe874149fe82cd926a"
+			"size": 5392,
+			"sha256": "92fa8ce2dc04ec4868e556ffb7bae06e8145efd3c9eb3f832f74ca52c608804a"
 		},
 		"previews/features.grid--layout-sticky-split.webp": {
-			"size": 4318,
-			"sha256": "be815fc7aebf61fb27f3091c2056ba42bf33b9671c41cd23e2a57d72d81836bb"
+			"size": 4346,
+			"sha256": "675a2da8815cadff08a05c936a6d758cfc4f8abee0af4090da3be13f75d6c077"
 		},
 		"previews/features.grid--layout-two-columns.webp": {
-			"size": 4286,
-			"sha256": "4871583a5852f6ac36c05e1d82c552fb77243c9ac2589b12dc93d6b862c74cc1"
+			"size": 4292,
+			"sha256": "9990e147a189f0b242544d29f24e56fd5bc37dafa306a809e22fae3e630708ba"
 		},
 		"previews/features.grid--tone-inverse.webp": {
-			"size": 5292,
-			"sha256": "ed9e4f37026fd1a453f7fd09b9ec5e215d3d447e674291842d2ccd2f040f172e"
+			"size": 5276,
+			"sha256": "9a9b5b1dfc4a1b4c429c1d198048cf1bdbec1cc413dd43b4f1c103bcf1d48412"
 		},
 		"previews/features.grid--tone-muted.webp": {
-			"size": 5104,
-			"sha256": "38e4113031a7aa246d56ead4fbfe033731de5b0f4b8396fa059ca0ae3abd7c65"
+			"size": 5110,
+			"sha256": "6f678714d3aeaebc8a673959429da38835f62d222def9aa289ab176e339d5de1"
 		},
 		"previews/features.grid.webp": {
-			"size": 5090,
-			"sha256": "4275a95146ce2d4a8ad4c59dd8c18dd2434b1685c9a27ecaafcae841a831c28b"
+			"size": 5098,
+			"sha256": "ee6a1b330d0043cdce01c8e1ae2a14e683a1e5593f880a39b66fb0efe5bd949d"
 		},
 		"previews/hero.centered--layout-start.webp": {
-			"size": 7382,
-			"sha256": "c66af01ef60d965a0b8049d68042d3e28f693540e3a2db50db6974f71ae0430f"
+			"size": 7372,
+			"sha256": "3a3533bc7ebea3f7013f3bc29df00f55cc7b6dff478d80c5ed15698648dfc7d4"
 		},
 		"previews/hero.centered--tone-brand.webp": {
-			"size": 7962,
-			"sha256": "1366df6c755bb817a1f421ffb465e92d498652ddcc3db28bfcf0c394b5ab6d40"
+			"size": 7980,
+			"sha256": "940009ca508078f217d725cb010a191a24313eca6814ba9a2754a5791577f3c0"
 		},
 		"previews/hero.centered--tone-inverse.webp": {
-			"size": 7526,
-			"sha256": "f35f91bef28a8b51792fa4477f50e31a46439f9adbc718aadb66859c1aab2d65"
+			"size": 7524,
+			"sha256": "619447e316971c7d0aac4c7b32c9dccadc87e9345b7bdc9f0a55f2359eef1d21"
 		},
 		"previews/hero.centered--tone-muted.webp": {
-			"size": 7360,
-			"sha256": "c92ea2f093941330b7266f35b8cdb6845947c69442415fa4042e5d9be3c0709b"
+			"size": 7364,
+			"sha256": "cfb7cc759ab80af8a291c80b1d5f7d42f8adf0776a7df81a69bed58a7a328191"
 		},
 		"previews/hero.centered.webp": {
-			"size": 7352,
-			"sha256": "1c7bb5b4443f647fcb0422b1a80213f70b6e593bee4184291f83688ca122ffb3"
+			"size": 7358,
+			"sha256": "8bed2f9c4164235ebd16575c8834e38d82417c20adb0140e213ca9a6342db2de"
 		},
 		"previews/hero.screenshot--frame-plain.webp": {
 			"size": 4108,
-			"sha256": "efd5c4e9e84853bb58f32915d201e36ba119826e3fceff876efc77943c652492"
+			"sha256": "be4f64cc0707dc9957042e37e7012429ff01aadf13951a8fda110a81ddbf6947"
 		},
 		"previews/hero.screenshot--layout-centered.webp": {
 			"size": 5038,
-			"sha256": "17af76b06b1ab0c9512d9e7b9ea52975f93fffb425a4f0b68f9aad987ae199e7"
+			"sha256": "e2d499c5f5a09f7d6aeda49b18b8d9aa84266ae8d6ac3a88ad71ebf302afc82a"
 		},
 		"previews/hero.screenshot--tone-inverse.webp": {
-			"size": 4292,
-			"sha256": "9387129c222200a9dc6546389d34c4f62d6d5eb340c8a1b95e65189bf0c447a2"
+			"size": 4302,
+			"sha256": "27685c2e1c245dfe8cef80654b8df4e8bd04d96600d0e3ca6e1edabe301ff49c"
 		},
 		"previews/hero.screenshot--tone-muted.webp": {
 			"size": 4228,
-			"sha256": "73623c6d7a56d49f854843332146216815fdfce9e860d55a3c4d80ee08c228ce"
+			"sha256": "fc2b160c32b254ffd4f48b2a1c781fad4a0f2ee5359ad9fb0efd447064332d37"
 		},
 		"previews/hero.screenshot.webp": {
 			"size": 4204,
@@ -22525,15 +22541,15 @@
 		},
 		"previews/hero.split--layout-media-start.webp": {
 			"size": 3526,
-			"sha256": "5ab6adf774cbc96b3f3b189daae0ecf6c756b285aafaf35a1a58b558d823854d"
+			"sha256": "9677f6ae6f75223b11e6a7f1196f6d620236a79cf29fa502ca7e1941fdd43dc6"
 		},
 		"previews/hero.split--tone-inverse.webp": {
-			"size": 3332,
-			"sha256": "be7a260a00fb6b77a46f9f646e9c3931f54ea01a08f851c95db43ed9c96fdea2"
+			"size": 3334,
+			"sha256": "b4b636546f84de01a121cbbb10d5a4b2f576a460b632c66d995d61ec476892d6"
 		},
 		"previews/hero.split--tone-muted.webp": {
 			"size": 3340,
-			"sha256": "f0dc60bbb7a738e6aa840f9056fc7661fc6b4ecd03559900d988ab475ecc34b4"
+			"sha256": "4cfe2c010fda7e26d26b9642236990622846302fa47f80fd7695c55abb9c5898"
 		},
 		"previews/hero.split.webp": {
 			"size": 3382,
@@ -22541,15 +22557,15 @@
 		},
 		"previews/intro.page--tone-default.webp": {
 			"size": 3602,
-			"sha256": "a7570177a33dfa6cd29f5b82c968c3c5c214b91c6115ce89bee16c9392c9b76d"
+			"sha256": "c0c2d0f2dc48217e5abe72046bb4356a3b10c5a56efc1c0b6c7d5d2cdb9d6ce3"
 		},
 		"previews/intro.page--tone-inverse.webp": {
-			"size": 3708,
-			"sha256": "a038551e6c5955c26bd7f97bde50f652f64c43d5cd61a2b1ef8cbc20a9ceec1c"
+			"size": 3710,
+			"sha256": "a336fbaed53d306ca575e576e0f51935c826010b75ee4c2939bf43e455c225ae"
 		},
 		"previews/intro.page.webp": {
-			"size": 3578,
-			"sha256": "d8786a29363283ff20ee4ea80f84eed57f990277986af25f4b6019e3d1be099c"
+			"size": 3580,
+			"sha256": "b5439ff11bde3a6654676d3e8e1e44b0d9559051f57355413c08a24604479dc8"
 		},
 		"previews/layout.section--height-medium.webp": {
 			"size": 186,
@@ -22641,7 +22657,7 @@
 		},
 		"previews/logos.strip--layout-ticker.webp": {
 			"size": 1488,
-			"sha256": "a2fdc691adc8d5066d3f6f25923708013b59dbb667b954dd52cc77654b04bd4d"
+			"sha256": "954090d29d2f12a62723d7dcd9e9c04528a737c15fcac78483635aa1d2a22136"
 		},
 		"previews/logos.strip--tone-inverse.webp": {
 			"size": 1596,
@@ -22653,15 +22669,15 @@
 		},
 		"previews/logos.strip.webp": {
 			"size": 1488,
-			"sha256": "a2fdc691adc8d5066d3f6f25923708013b59dbb667b954dd52cc77654b04bd4d"
+			"sha256": "954090d29d2f12a62723d7dcd9e9c04528a737c15fcac78483635aa1d2a22136"
 		},
 		"previews/media.audio--tone-inverse.webp": {
-			"size": 1488,
-			"sha256": "05d6ddc2c6bcdb7c4cf96a51653c923728e2cf82e3abd4e5f77d9e7acb545c29"
+			"size": 1492,
+			"sha256": "db6fd2b88b735ac1ef32d9119e095cd499b4a3937d1962fd3ab6fcc56a42d46b"
 		},
 		"previews/media.audio--tone-muted.webp": {
-			"size": 1488,
-			"sha256": "edf1aebedba399d66fa8fc30742004abc0c3dbd1ff2ee90060efad62cc4b28fc"
+			"size": 1486,
+			"sha256": "abc9b796465f9a7490a2a9d431c49c1ed8b5d078cac8d92e5f2ba8ce8441f46a"
 		},
 		"previews/media.audio.webp": {
 			"size": 1410,
@@ -22669,11 +22685,11 @@
 		},
 		"previews/media.carousel--layout-one-column.webp": {
 			"size": 2590,
-			"sha256": "1302074521566007c013155b8b9bf0b90878e83faeef8992b35d739160e3b607"
+			"sha256": "6cb8eb1257945a05808072aeac0dbfb4bd46e2c89c7c2abea7345099179b5fe5"
 		},
 		"previews/media.carousel--layout-two-columns.webp": {
 			"size": 2590,
-			"sha256": "1302074521566007c013155b8b9bf0b90878e83faeef8992b35d739160e3b607"
+			"sha256": "6cb8eb1257945a05808072aeac0dbfb4bd46e2c89c7c2abea7345099179b5fe5"
 		},
 		"previews/media.carousel--tone-inverse.webp": {
 			"size": 2666,
@@ -22681,11 +22697,11 @@
 		},
 		"previews/media.carousel--tone-muted.webp": {
 			"size": 2584,
-			"sha256": "fd7252894927035fbd598742afded180ac8e22f73c0d2985caaffb8fb90bf894"
+			"sha256": "953d2d307518530abdb2e33f0a5324b1efd0e6d1fec6b8dfdf6777dcaea3bf4e"
 		},
 		"previews/media.carousel.webp": {
 			"size": 2590,
-			"sha256": "1302074521566007c013155b8b9bf0b90878e83faeef8992b35d739160e3b607"
+			"sha256": "6cb8eb1257945a05808072aeac0dbfb4bd46e2c89c7c2abea7345099179b5fe5"
 		},
 		"previews/media.embed--tone-inverse.webp": {
 			"size": 2028,
@@ -22693,23 +22709,23 @@
 		},
 		"previews/media.embed--tone-muted.webp": {
 			"size": 1960,
-			"sha256": "9c3a6d5baa10fbcfcbb373f63932b1ede26cdb1a5e0b469215188ca79eb84a58"
+			"sha256": "1ae33b9214f96243ae67cc0e6af4d647bf79bceb9b23a1cb7a3b0ceb36f834d8"
 		},
 		"previews/media.embed.webp": {
 			"size": 2010,
-			"sha256": "f9dabe1e6e8c03369cc1fa7f82f5f31c89c45eb86915a24d39ea86e33cce612f"
+			"sha256": "4031e72ebcaa49cdbfd3732ba472913ed833a76a4f80c9b9330d21fde0e5c536"
 		},
 		"previews/media.gallery--tone-inverse.webp": {
-			"size": 3520,
-			"sha256": "89efe55d8218f4dc4519a9f611c699dc2e6aa18481fc2a71df1f023c892f4235"
+			"size": 3526,
+			"sha256": "7d81132c63ba76f7530ad61c2c527f8d1d36944f2323fffbd079001b1db773f8"
 		},
 		"previews/media.gallery--tone-muted.webp": {
 			"size": 3366,
-			"sha256": "a9eb08fa47926a77287fe74fbf60d3aba60ad8e1e7cd3018f89aacf8caefab01"
+			"sha256": "184354cde4958c244c642f7aa7813bbfc757cc65f042161a6f81a7cd5cb5e882"
 		},
 		"previews/media.gallery.webp": {
-			"size": 3362,
-			"sha256": "e943ef41605d443aa5b4e8c70bcaff8d8ed6edbf7308076cb0bc22adf1227b32"
+			"size": 3360,
+			"sha256": "12fa1231e503ed893be0c78b38dfc9de1c8856112ac30c13e77222c788da680e"
 		},
 		"previews/media.map--tone-inverse.webp": {
 			"size": 1290,
@@ -22721,91 +22737,91 @@
 		},
 		"previews/media.map.webp": {
 			"size": 1296,
-			"sha256": "8a4c87d5f8e36d8298b57cb2405548c9cfdfcb2d3049deb9b5843800c1d5e4d4"
+			"sha256": "02b16919ec89850ddfee76f640fb3631a7050dabf78aaf82914a40ff997dce51"
 		},
 		"previews/media.video--tone-inverse.webp": {
-			"size": 2464,
-			"sha256": "317ee53e7f200412c1645d774f9da2fd7bf0be3ed3f1a7cc35d6d6bc6341299e"
+			"size": 2468,
+			"sha256": "2f40e46e30cc02e98c072989e33e4bf61df0f2ddd8a2b4ba0357d49baff22e67"
 		},
 		"previews/media.video--tone-muted.webp": {
-			"size": 2442,
-			"sha256": "c36d426f233fbd8fb2c7456a5de0ab33a2944450c94083438b0a4e6ddbf1dbbc"
+			"size": 2444,
+			"sha256": "e3b77349f1219b1070728b81cf0b90b4c3e80ec12a2ab72259fa7caa914a6843"
 		},
 		"previews/media.video.webp": {
-			"size": 2410,
-			"sha256": "ba0977f3b1fa2d30c3ecf0c50f4102070506ddd632f7c461a828dd4a9288130a"
+			"size": 2412,
+			"sha256": "3e0ebbe1f78819d8b593f52f1aef57c0254fd3bd69e57f14228b92d2c669aad3"
 		},
 		"previews/pricing.compare--highlight-none.webp": {
-			"size": 4720,
-			"sha256": "fa0875cd92b167cff4a1c496ede43b7748ca81c75bf35b71882c5722ddda8b36"
+			"size": 4690,
+			"sha256": "4d5f264e40c22c7b289f545cc7f4cdec0baa22b6ac9d2f91b5e8979e3ee81ae9"
 		},
 		"previews/pricing.compare--highlight-one.webp": {
-			"size": 4746,
-			"sha256": "fb1c03f9f3961e56b7a88fa7631067399bb8ab103df3ac9b28da2f12709c3f2a"
+			"size": 4756,
+			"sha256": "b6f8769f44e9185bbed1fa15aa1bbf0775724ec196998706e6ee0983e6723934"
 		},
 		"previews/pricing.compare--highlight-three.webp": {
-			"size": 4270,
-			"sha256": "8c77eb005b730819b5dad7f44da8d0300ea2bb126d0153c42049c3411f98c5b5"
+			"size": 4274,
+			"sha256": "ce3576ad28a797d2b26bc40184e238530cdd0a9e311a5916bde4432707a591fc"
 		},
 		"previews/pricing.compare--tone-inverse.webp": {
-			"size": 4850,
-			"sha256": "24834ec0e49ad6bce610f8e40dd30adc758d958e3a176abccb625eae51158374"
+			"size": 4846,
+			"sha256": "d70cc587c08003b8883faecc4c43b006cf277e67dcefd85e75718f553746736f"
 		},
 		"previews/pricing.compare--tone-muted.webp": {
-			"size": 4748,
-			"sha256": "3f49532aaf65980a13d18b75349dad8ec383a38b10a8534aaf836e3e24aa9723"
+			"size": 4746,
+			"sha256": "b78acf9fbc2ea8669c84293bce61b2726d699203b044d973fcf9c0dd83d6b35a"
 		},
 		"previews/pricing.compare.webp": {
-			"size": 4744,
-			"sha256": "92285de1c63d9ccc536a33d4f919afe018cb729ab1e4ce6c8d34ce772fbe8fdd"
+			"size": 4752,
+			"sha256": "7a04d002075a3c2ef7abde23f80bedde7f0cb7facc37eec783c448c061a4ba9b"
 		},
 		"previews/pricing.menu--layout-columns.webp": {
-			"size": 4506,
-			"sha256": "a6918d564f5253bdc42cb9ce69a76ea2c6ea6479914f617d1024e439e371aa10"
+			"size": 4482,
+			"sha256": "f3957ad198d273bd1820981507d70969f3ccc0ce178539062840c9568a524620"
 		},
 		"previews/pricing.menu--tone-inverse.webp": {
 			"size": 3848,
-			"sha256": "8781912975d85387e90d90bc7eca101f939d4a2e78c7e631094b49e09d5cedc1"
+			"sha256": "3cd57e9b6eed646067fdbb165175cd005df2ecfed2bb136ed0c6ed407ed9f8b0"
 		},
 		"previews/pricing.menu--tone-muted.webp": {
 			"size": 3614,
-			"sha256": "d5316b425696ae014b213110865300368d26e62cfd9a159c92e47b2732d7ede6"
+			"sha256": "ec5b0e62321e63b0879a0dcb88a687ecddbe5ce4a1abdba55b66e249669c2d50"
 		},
 		"previews/pricing.menu.webp": {
 			"size": 3638,
-			"sha256": "8d6103b98a407441c511e085242bfa186e78e31b4861b966370ddab5fd847bd1"
+			"sha256": "141a6dd0d4be3a7aad7edb330d771fddf2950fc444ef4c8fa9fe9e1bdb8ef44e"
 		},
 		"previews/pricing.plans--tone-inverse.webp": {
-			"size": 5430,
-			"sha256": "5a1c967efccfa037e1f867984616bb44d320b2ac76cfd3a3272092ee5b3637e4"
+			"size": 5426,
+			"sha256": "42a8a15d21fce9b6c5a2e5d72352dd7abfce6d672d16d89ef6e8ca776842454e"
 		},
 		"previews/pricing.plans--tone-muted.webp": {
-			"size": 5216,
-			"sha256": "1c3f4a33cd9adca7e6cfc18b43064eb1015cb482ddbd1bfd28c74f5bee64cf73"
+			"size": 5214,
+			"sha256": "c2eafbb6ed8c80bf7d520085f092a6bdbe553d8bb2ccd937450db87c335e55ba"
 		},
 		"previews/pricing.plans.webp": {
-			"size": 5138,
-			"sha256": "83c40d2fc7a8043a75e3d938f8309b09dca21190d82845ad7fe84d85907461f5"
+			"size": 5134,
+			"sha256": "49c912c5593b94fc5934d9ebe50f38fd8048d4ad6670b14fb9c59d45d4fa7182"
 		},
 		"previews/pricing.toggle--tone-inverse.webp": {
-			"size": 5114,
-			"sha256": "2ad4bfcca956c0125a59d131a6a065f85d0aceae8e909ebcb992ae3e35247263"
+			"size": 5118,
+			"sha256": "03ee505ac6c5782f9604e374878b00a8c48e40d1fc2168bfb640d7eb924c19d0"
 		},
 		"previews/pricing.toggle--tone-muted.webp": {
-			"size": 4820,
-			"sha256": "747eff33e8a9849916635d5ee105272b2bf89a6fd73a5c6a7109b9fc499702c4"
+			"size": 4826,
+			"sha256": "f03ad1284c49af7374f10d2fc11fb87f61107bd116def99a1884f4960b8a9909"
 		},
 		"previews/pricing.toggle.webp": {
-			"size": 4854,
-			"sha256": "947d88dabfa3e95c0ed124ca49d53071d1152264424830c4885725898e00ed9e"
+			"size": 4852,
+			"sha256": "f2c069b15842c3c97d294fe305c816cde9e50975fd43908e1d1c9d6567ed8770"
 		},
 		"previews/shop.collection-filters.webp": {
 			"size": 2098,
-			"sha256": "e8b8a5ff6f715463d652bc3291875cca1862ba0ef20c0909bc80f0338a46a33a"
+			"sha256": "dd5a795f2c2009af96a2e10e67fb72771f815d5a8d3be562086d42968628afd3"
 		},
 		"previews/shop.collection-grid--layout-four-columns.webp": {
 			"size": 2624,
-			"sha256": "27ef7f1c4171f0fdd6441e3cf2206e1dfa386aad1babe768ff940ce6dfc30a00"
+			"sha256": "fb7bb7f6976a89a89155d5460dd46172966f4dd142fe298f3a09ef8f9e16c1d4"
 		},
 		"previews/shop.collection-grid--layout-two-columns.webp": {
 			"size": 1748,
@@ -22820,8 +22836,8 @@
 			"sha256": "ee4a65e468dc2af088eb3ad68d929d9f5c0fce0b179a6629b659c7212c6117a2"
 		},
 		"previews/shop.collection-grid.webp": {
-			"size": 1938,
-			"sha256": "c177bc6bd2dd3bd4733ee652395acffe271e2507dd3736e1a374119a9b6a8d82"
+			"size": 1940,
+			"sha256": "a16b649914f8020fd1fc051514b6aede5636ca9a20da217b20301e4bc26f2d91"
 		},
 		"previews/shop.price.webp": {
 			"size": 688,
@@ -22845,27 +22861,27 @@
 		},
 		"previews/shop.product-details--content-blocks.webp": {
 			"size": 2380,
-			"sha256": "06ef490a4ea2cf0e97bc9c9a5c909a064855348f457c6f5fc37473612b1d7d2d"
+			"sha256": "b1b00f02f3a35d067b4cb8d9248ab18ee8a4eed2e265080c8c8bdc285681fa43"
 		},
 		"previews/shop.product-details--content-own-gallery.webp": {
-			"size": 2458,
-			"sha256": "1ac0cfe35995e6949e5eddb3c18835ac2c738c76bb6c686f077f75f95d84e706"
+			"size": 2448,
+			"sha256": "43111617d67094678f41c2841371b5512be09b25ad538d02a841b1667f26c2b0"
 		},
 		"previews/shop.product-details--layout-stacked.webp": {
 			"size": 382,
 			"sha256": "b2ec28c80699c07245640afc787e9bf8a24c702e61ed8f0925675757338a97f7"
 		},
 		"previews/shop.product-details--tone-inverse.webp": {
-			"size": 2506,
-			"sha256": "9e271043b20da21114949faa6d3e835f1e05000d0778aadc966c953e37eeb887"
+			"size": 2502,
+			"sha256": "e0ffd6b9d21353cdd916b1dfb08a8a86e848a159a7bd1418cb1f0bb50a7a7007"
 		},
 		"previews/shop.product-details--tone-muted.webp": {
-			"size": 2400,
-			"sha256": "44ad62b30fc5bb581d1979f47b8219b6fa4f9212242d5ee828331909a09ce73a"
+			"size": 2394,
+			"sha256": "c06f8a6967a19c2d10a6227cfb842dd936e16b35d6deaf55dd22d3f5b3543228"
 		},
 		"previews/shop.product-details.webp": {
-			"size": 2458,
-			"sha256": "1ac0cfe35995e6949e5eddb3c18835ac2c738c76bb6c686f077f75f95d84e706"
+			"size": 2448,
+			"sha256": "43111617d67094678f41c2841371b5512be09b25ad538d02a841b1667f26c2b0"
 		},
 		"previews/shop.product-gallery--thumbnails-beside.webp": {
 			"size": 724,
@@ -22896,16 +22912,16 @@
 			"sha256": "1a8ccc0b129d7d7f9c79bdd87c8d1e0e004aa2ccf7eeec7e13d36effc7da3ca4"
 		},
 		"previews/shop.purchase.webp": {
-			"size": 1258,
-			"sha256": "0ddd3af1898cabb7d70cb28e9a96fc51548a839c2df8551ab8e41eabc499f8a6"
+			"size": 1262,
+			"sha256": "64404c7e8c576015e37c7851ac5571c67c8abd2e6c5c7385f859bb700f10be5c"
 		},
 		"previews/shop.search--layout-suggestions.webp": {
 			"size": 1886,
 			"sha256": "89b3a572c05902efd744573671f175b641f691c5a74773fc076a4b55a375b52b"
 		},
 		"previews/shop.search--tone-inverse.webp": {
-			"size": 1872,
-			"sha256": "e0e17d920433a3344c252cafd1e749964b64ca02473834594dc2532d33ef3ee0"
+			"size": 1876,
+			"sha256": "fcca5945b206946ae27c6a30049436b4377c81aac67d368a1c30b26dca4e6800"
 		},
 		"previews/shop.search--tone-muted.webp": {
 			"size": 1876,
@@ -22916,12 +22932,12 @@
 			"sha256": "89b3a572c05902efd744573671f175b641f691c5a74773fc076a4b55a375b52b"
 		},
 		"previews/shop.variant-selector--presentation-dropdowns.webp": {
-			"size": 1264,
-			"sha256": "50462f075d81a2bdd14d0ef28a069fdc67cf49eece4ebc16fc00ea120a1c4301"
+			"size": 1266,
+			"sha256": "fd88a5644d5c24a9836d81afc1488dbd8ac9a3b05639ce7e23cf4b149127149d"
 		},
 		"previews/shop.variant-selector--presentation-swatches.webp": {
-			"size": 3810,
-			"sha256": "316eadbfbf5b183607cfba3bb7e6ea50fd39811eb42ce66009eb326d20b18139"
+			"size": 3812,
+			"sha256": "d607d762a42661770664b7208a91e8bbaf69b23e7ab127b473e14fa91dbfb23e"
 		},
 		"previews/shop.variant-selector.webp": {
 			"size": 3468,
@@ -22929,71 +22945,71 @@
 		},
 		"previews/site.search--tone-inverse.webp": {
 			"size": 2710,
-			"sha256": "15644fd270f08246a806642d72061ebd94f244327c5c75591b70435efa40fd7a"
+			"sha256": "1d2d4946b6b3db21d2aa5fc0423481d0aba00b90e036e213161753a82c82b1a5"
 		},
 		"previews/site.search--tone-muted.webp": {
 			"size": 2698,
 			"sha256": "d1c5fa657d9f3132d5946928b56c2196b6c0ee406d0597804f0acf7f433eced6"
 		},
 		"previews/site.search.webp": {
-			"size": 2664,
-			"sha256": "cc2505866b049cae8b899cd5f502a02dd4556aa09f6a4ffff4e2c927be12886d"
+			"size": 2660,
+			"sha256": "92ecbbd84efcdc257d1142d2bd663fa6606f893312ec84ce17585c7e83d1ce3b"
 		},
 		"previews/stats.row--layout-split.webp": {
 			"size": 3280,
 			"sha256": "1f0230f03f225c51a32dec0b69512425b8a3a965d0e87b8b0da874d061e9c167"
 		},
 		"previews/stats.row--layout-three-columns.webp": {
-			"size": 3282,
-			"sha256": "b9592a7cdc56e3e9d07b2a2fb41c68dc5dd69a106f9f6d88e4b01c93f59213de"
+			"size": 3278,
+			"sha256": "32718bec4692cd65f64fc1177534a983e9ce800b9e9bf7d723e7f22fb7ac6310"
 		},
 		"previews/stats.row--tone-inverse.webp": {
-			"size": 3368,
-			"sha256": "f167f65402d0093cd2112c38117b4d7e735f33b1e99691430fdbc252d6a0289e"
+			"size": 3370,
+			"sha256": "fc5790eac93dbebda8768002174c9ff860b375419c52a7589ac03249e9a34f19"
 		},
 		"previews/stats.row--tone-muted.webp": {
-			"size": 3282,
-			"sha256": "4e6086a3f3d97170b597ec597bfd317e72aeff0bbc393894d603f1fda38483c8"
+			"size": 3284,
+			"sha256": "dc649105307b1990d6e8ec9818aa38e2b57e1969cee8692cab461dd02ab40e97"
 		},
 		"previews/stats.row.webp": {
 			"size": 3302,
-			"sha256": "f178a8123e7af50c7ff66bdedbe0bbf83db9617eca8aa30d51442c3ea97e78b8"
+			"sha256": "b7ac046dfd5b1f08fc9d358822151b560313f87735887ca4aa48753fc42745b0"
 		},
 		"previews/tabs.showcase--tone-inverse.webp": {
-			"size": 6526,
-			"sha256": "2f654b66d36cb2814d34581c10b46a7e524ce1ef4b12970f1359e8679aea6cf6"
+			"size": 6512,
+			"sha256": "68c1ff3c16b71816bc5d93da4dd2119f02c326fd34382d6e1d9f2ef07d064205"
 		},
 		"previews/tabs.showcase--tone-muted.webp": {
-			"size": 6362,
-			"sha256": "0c62c91d2be2809c3a53c2e6f60cade771f3006641e65253e5041f4fcb61821c"
+			"size": 6350,
+			"sha256": "ab62272b6672d0a3d305bb309ce5785a29b61d940e5ef3ac0263f0865fcf66a2"
 		},
 		"previews/tabs.showcase.webp": {
 			"size": 6322,
-			"sha256": "6cd02120601f8fd567d159319ea440c079e5aa6ea82a6353dea8ca63af4d3fb2"
+			"sha256": "c465a0aa9ac640bce8dd9c8702cdb56404e8a65cd5280b852b56a7fb4e3af009"
 		},
 		"previews/team.grid--tone-inverse.webp": {
-			"size": 3082,
-			"sha256": "df1e27033509a6ef4975b005304ef9ecacde130506038d220dd11211dbfe9dc0"
+			"size": 3084,
+			"sha256": "e1627e020e3c1afdf8682b70eb605746d46b1f2abe7b83446b5c262cd53df03b"
 		},
 		"previews/team.grid--tone-muted.webp": {
 			"size": 3018,
 			"sha256": "0f474def57247fb3eb607ce087fabfdf83ca7ee6650c67b6a594be65aeea8cf3"
 		},
 		"previews/team.grid.webp": {
-			"size": 3100,
-			"sha256": "aedf9535768bba86bdb20a28eaa1d9a34613bb98ce6d2f9556fcbd9015aebe41"
+			"size": 3092,
+			"sha256": "4ebc13f66e77fc5eb0d21b9bef5a0372bd14b40dacd8353c4e2a1e2118668dab"
 		},
 		"previews/testimonials.grid--tone-default.webp": {
-			"size": 7544,
-			"sha256": "5540471f831b3bcd350f3eea3c99a76797371e3a049f0262abcb17f5d4b77480"
+			"size": 7540,
+			"sha256": "0d26e38451468bc19cd3b1c8330d9e40b1844fd64b098eedd7d27baab20bfff2"
 		},
 		"previews/testimonials.grid--tone-inverse.webp": {
-			"size": 7566,
-			"sha256": "b6ba35a8e19436f9f705632ada961ec46a1bf4c2c1cac1a7f83e4fe35d6c391f"
+			"size": 7568,
+			"sha256": "f4ecc7477ef68d850d7d1174c929bae4b6cab68b7811e82f496fd165be2af40b"
 		},
 		"previews/testimonials.grid.webp": {
-			"size": 7582,
-			"sha256": "a94b7c8cf7b20352031e6fd907898a103b5a4f90c3c645af0c1d1896ec0fad5b"
+			"size": 7560,
+			"sha256": "372112a6de62420b70bbac854a3843a7d0c3a2e214b238f6bdef228d4ba2c037"
 		}
 	}
 }
