@@ -1391,6 +1391,8 @@ describe('data.table', () => {
     const source = bundle.files.get(defFile(bundle.defs['data.table']))!;
     // The table is the site's runtime Table (#3454), whose region scrolls and never grows wider than its container.
     expect(source).toContain("import SoTable from '../runtime/Table.svelte';");
+    expect(source).toMatch(/<SoTable\s[^>]*\{table\}/);
+    expect(source).not.toMatch(/<(table|caption|thead|tbody|th|td)[\s>]/);
     expect(TABLE_SVELTE).toMatch(/\.so-table__scroll\s*\{[^}]*max-width:\s*100%[^}]*overflow-x:\s*auto/);
     expect(TABLE_SVELTE).not.toMatch(/overflow-x:\s*(visible|hidden)/);
     expect(source).toMatch(/\.so-table__inner\s*\{[^}]*min-width:\s*0/);

@@ -306,12 +306,14 @@ describe.each(ENGINES)('a wide Data table with row headings, scrolled to its las
             const head = ${REGION}.querySelector('tbody th');
             const s = getComputedStyle(section);
             const h = getComputedStyle(head);
-            return { tone: section.className.includes('so-table--tone-inverse'), ground: s.backgroundColor, fill: h.backgroundImage, text: h.color };
-          })()`) as Promise<{ tone: boolean; ground: string; fill: string; text: string }>;
+            return { tone: section.className.includes('so-table--tone-inverse'), ground: s.backgroundColor, ink: s.color, fill: h.backgroundImage, text: h.color };
+          })()`) as Promise<{ tone: boolean; ground: string; ink: string; fill: string; text: string }>;
         const before = await read();
         expect(before.tone).toBe(true);
         // The fill is the section's own dark ground, drawn over the canvas.
         expect(before.fill).toContain(before.ground);
+        // Its text is the dark tone's own, not the page's.
+        expect(before.text).toBe(before.ink);
         // A placement that gives the section other text keeps the headings readable on their dark fill.
         await page.evaluate(`document.querySelector('section.so-table').style.color = 'rgb(17, 17, 17)'`);
         const after = await read();
