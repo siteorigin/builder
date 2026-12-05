@@ -2978,7 +2978,7 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
                 <label className="field-label" id={`${node.id}-dest`} htmlFor={`${node.id}-link-kind`}>
                   Link
                 </label>
-                <LinkEditor value={node.link} onChange={(v, edit) => content('link', v, edit)} state={state} label={kind.name} kindId={`${node.id}-link-kind`} />
+                <LinkEditor value={node.link} onChange={(v, edit) => content('link', v, edit)} state={state} label={kind.name} kindId={`${node.id}-link-kind`} words={isBinding(node.label) ? undefined : String(node.label ?? '')} />
               </div>
             )}
             <Field label="Appearance">

@@ -343,7 +343,12 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
   let indexes: Record<string, string> | undefined;
   const scope: LinkScope = { ...textScope, indexRoutes: () => (indexes ??= collectionIndexRoutes(state)) };
   let routes: RichRoutes | undefined;
-  const link = (target: string, newTab: boolean, rel: LinkRel[] = []): LinkValue | null => {
+  // A link written in the text form, with the count it names checked as a link object's is (a name too long refused).
+  const link = (target: string, newTab: boolean, rel: LinkRel[] = [], count?: LinkCount): LinkValue | null => {
+    const found = writtenLink(target, newTab, rel);
+    return found && withCount(found, linkCountOf(count, label));
+  };
+  const writtenLink = (target: string, newTab: boolean, rel: LinkRel[]): LinkValue | null => {
     const t = target.trim();
     // A download as a link field writes it (#1924): text cannot keep one, and it never stays behind as plain text.
     if (t.startsWith(DOCUMENT_LINK_PREFIX)) return scope.documents ? normalizeLink(t, state, label) : fail(`${label}: a link in text cannot go to a document yet. Use a button for the download.`);
