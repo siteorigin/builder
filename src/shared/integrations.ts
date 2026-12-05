@@ -48,9 +48,23 @@ export interface IntegrationField {
   problem(v: string): string | null;
 }
 
+/** What a service is for, as Site settings groups and filters the ones not yet added, in the order it shows the groups. */
+export const INTEGRATION_CATEGORIES = [
+  { id: 'cookieless', label: 'No cookies', heading: 'Visit counts without cookies', note: 'These set no cookies. With Ask visitors for consent on, they still wait for it.' },
+  { id: 'behavior', label: 'Heatmaps and recordings', heading: 'Heatmaps and recordings', note: 'These watch how visitors use a page and may set cookies. Where visitors must agree first, turn on Ask visitors for consent.' },
+  { id: 'advertising', label: 'Advertising', heading: 'Advertising and Google', note: 'These set cookies. Where visitors must agree first, turn on Ask visitors for consent.' }
+] as const;
+export type IntegrationCategory = (typeof INTEGRATION_CATEGORIES)[number]['id'];
+
 export interface Integration {
   id: IntegrationId;
   name: string;
+  /** The group it is listed and filtered in. */
+  category: IntegrationCategory;
+  /** Its place in its group, the most used first (1). */
+  rank: number;
+  /** Other names and words it is searched by, in Site settings and the Command Menu. */
+  terms: readonly string[];
   /** What it does, as the list says before it is added. */
   summary: string;
   /** What it does once added and working. */
@@ -153,7 +167,10 @@ export const INTEGRATIONS: readonly Integration[] = [
   {
     id: 'fathom',
     name: 'Fathom Analytics',
-    summary: 'Privacy-first visit counts, without cookies.',
+    category: 'cookieless',
+    rank: 3,
+    terms: ['analytics', 'stats', 'tracking', 'cookieless', 'privacy', 'EU', 'GDPR'],
+    summary: 'Privacy-first visit counts.',
     working: 'Added. Counts visits to the published website, never the editor’s preview.',
     fields: [
       {
@@ -174,7 +191,10 @@ export const INTEGRATIONS: readonly Integration[] = [
   {
     id: 'plausible',
     name: 'Plausible Analytics',
-    summary: 'Simple, open-source visit counts, without cookies.',
+    category: 'cookieless',
+    rank: 2,
+    terms: ['analytics', 'stats', 'tracking', 'cookieless', 'privacy', 'EU', 'GDPR', 'open source', 'self-hosted'],
+    summary: 'Simple, open-source visit counts.',
     working: 'Added. Counts visits to the published website, never the editor’s preview.',
     fields: [
       {
@@ -213,7 +233,10 @@ export const INTEGRATIONS: readonly Integration[] = [
   {
     id: 'umami',
     name: 'Umami',
-    summary: 'Open-source visit counts and events, without cookies.',
+    category: 'cookieless',
+    rank: 4,
+    terms: ['analytics', 'stats', 'tracking', 'events', 'cookieless', 'privacy', 'GDPR', 'open source', 'self-hosted'],
+    summary: 'Open-source visit counts and events.',
     working: 'Added. Counts visits to the published website, never the editor’s preview.',
     fields: [
       {
@@ -244,7 +267,10 @@ export const INTEGRATIONS: readonly Integration[] = [
   {
     id: 'cloudflare',
     name: 'Cloudflare Web Analytics',
-    summary: 'Free, privacy-first visit counts and page speed, without cookies.',
+    category: 'cookieless',
+    rank: 1,
+    terms: ['analytics', 'stats', 'tracking', 'cookieless', 'privacy', 'free', 'page speed', 'web vitals'],
+    summary: 'Free, privacy-first visit counts and page speed.',
     working: 'Added. Counts visits to the published website, never the editor’s preview.',
     fields: [
       {
@@ -265,7 +291,10 @@ export const INTEGRATIONS: readonly Integration[] = [
   {
     id: 'googleAnalytics',
     name: 'Google Analytics',
-    summary: 'Visits and how they use the site, in Google Analytics 4. Sets cookies.',
+    category: 'advertising',
+    rank: 1,
+    terms: ['analytics', 'stats', 'tracking', 'GA', 'GA4', 'gtag', 'Google', 'cookies'],
+    summary: 'Visits and how they use the site, in Google Analytics 4.',
     working: 'Added. Counts visits to the published website, never the editor’s preview.',
     cookies: true,
     fields: [
@@ -286,6 +315,23 @@ export const INTEGRATIONS: readonly Integration[] = [
     origins: [new URL(GTAG_SCRIPT).origin, ...GOOGLE_ANALYTICS_REPORTS]
   }
 ];
+
+/** Words as a search compares them: lower case, without accents or punctuation. */
+const searchWords = (text: string): string[] => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/**
+ * Whether a service answers a search: each word typed starts a word of its name or of one of its terms, so "GA" finds
+ * Google Analytics without also finding every name with those letters inside it. Nothing typed finds every service.
+ */
+export function integrationMatches(i: Integration, query: string): boolean {
+  const words = searchWords(query);
+  if (!words.length) return !query.trim();
+  const own = searchWords([i.name, ...i.terms].join(' '));
+  return words.every((w) => own.some((o) => o.startsWith(w)));
+}
+
+/** What the Command Menu's Integrations entry is found by besides its label: every service's name and terms. */
+export const integrationKeywords = (): string => [...new Set(INTEGRATIONS.flatMap((i) => [i.name, ...i.terms]))].join(' ');
 
 /** An integration by its key. */
 export const integration = (id: IntegrationId): Integration => INTEGRATIONS.find((i) => i.id === id)!;
