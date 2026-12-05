@@ -9,6 +9,7 @@ import { APPEAR_PRESETS, COMPONENT_CATEGORIES, DIVIDER_SHAPES, LINK_RELS, MOTION
 import { CONTAINER_SCOPE_HELP } from './styles';
 import { HOVER_PRESETS, HOVER_PRESET_WORDS } from './hover-presets';
 import { TEXT_LIMITS, tooLongMessage } from './text-limits';
+import { LINK_EVENT_MAX } from './link-count';
 import { QUERY_OPERATORS } from './collection-query';
 import { CANONICAL_URL_MAX } from './seo';
 import { HOLDING_MESSAGE_MAX, HOLDING_TITLE_MAX, SITE_VISIBILITY_MODES, type SiteVisibilityMode } from './site-visibility';
@@ -186,7 +187,12 @@ const link = z.object({
   anchor: z.string().optional(),
   query: z.string().optional(),
   newTab: z.boolean().optional(),
-  rel: z.array(z.enum(LINK_RELS)).optional().describe('url only: what the link says about the site it goes to (a paid link is sponsored).')
+  rel: z.array(z.enum(LINK_RELS)).optional().describe('url only: what the link says about the site it goes to (a paid link is sponsored).'),
+  count: z
+    .object({ event: z.string().max(LINK_EVENT_MAX).optional() })
+    .strict()
+    .optional()
+    .describe('url and document only: each click records one event in the site\'s analytics, named event, or the link\'s own words when event is left out. Leave count out to stop counting.')
 });
 
 /**
