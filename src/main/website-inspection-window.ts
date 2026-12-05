@@ -12,7 +12,8 @@ import { inspectWebsitePage, VIEW_WIDTH, type WebsitePageResult } from './websit
 import { startPublicProxy, type PublicProxy, type PublicProxyOptions } from './public-proxy';
 import { checkRemoteUrl } from '@shared/remote-url';
 import { addressProblem } from './web-page/address';
-import { quietRequest } from '@shared/integrations';
+import { quietRequest, rememberOwnIntegrations } from '@shared/integrations';
+import type { SiteDoc } from '@shared/types';
 
 /** The windows' own sessions, one for each inspection under way at once: in memory, shared with nothing else. */
 const PARTITION = 'siteorigin-website-inspection';
@@ -56,7 +57,12 @@ export function requestRefusal(details: { url: string; resourceType: string; met
   return { cancel: false };
 }
 
-export function createWebsiteInspector(opts: { proxy?: PublicProxyOptions } = {}): WebsiteInspector {
+/**
+ * `site` is the open project's site, if any: the page inspected may be its published website, so its self-hosted
+ * analytics (a Plausible, Umami or Rybbit at the author's own address) are left out too, even before any build of it
+ * has remembered them.
+ */
+export function createWebsiteInspector(opts: { proxy?: PublicProxyOptions; site?: () => Pick<SiteDoc, 'integrations'> | undefined } = {}): WebsiteInspector {
   const open = new Set<BrowserWindow>();
   /**
    * The sessions free for an inspection, by number: each inspection takes one of its own and empties it first. One
@@ -80,6 +86,8 @@ export function createWebsiteInspector(opts: { proxy?: PublicProxyOptions } = {}
     const problem = addressProblem(new URL(checked.url));
     if (problem) return { ok: false, reason: 'blocked', message: problem };
     if (signal?.aborted) return stopped();
+    const site = opts.site?.();
+    if (site) rememberOwnIntegrations(site);
     const generation = disposals;
     const job = new AbortController();
     const stop = () => job.abort();

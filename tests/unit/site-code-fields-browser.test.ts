@@ -169,6 +169,18 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect((await patches()).at(-1)).toEqual({ integrations: { plausible: { host: 'https://stats.riverside.example' } } });
   });
 
+  it('adds Simple Analytics with nothing typed, and keeps it added when its hostname is cleared (#3609)', async () => {
+    await mount('integrations', site());
+    await page.getByRole('button', { name: 'Add Simple Analytics' }).click();
+    await page.keyboard.press('Enter');
+    expect(await patches()).toEqual([{ integrations: { simpleAnalytics: {} } }]);
+    await mount('integrations', site({ integrations: { simpleAnalytics: { hostname: 'example.com' } } }));
+    expect(await page.getByText('Added. Counts visits to the published website').count()).toBe(1);
+    await page.getByRole('textbox', { name: 'Hostname (optional)' }).fill('');
+    await page.locator('#elsewhere').click();
+    expect((await patches()).at(-1)).toEqual({ integrations: { simpleAnalytics: { hostname: '' } } });
+  });
+
   it('turns the consent banner on and off, says what waits, and warns where an added service sets cookies without it', async () => {
     await mount('integrations', site({ integrations: { googleAnalytics: { measurementId: 'G-AB12CD34EF' } } }));
     expect(await page.getByText('It sets cookies: where visitors must agree first, turn on Ask visitors for consent.').count()).toBe(1);
