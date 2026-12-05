@@ -1482,6 +1482,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/components-view.mjs', kind: 'e2e', step: 'the Components tab sits beside Insert and Assets, and lists the theme’s components the site uses' },
       { test: 'tests/e2e/components-view.mjs', kind: 'e2e', step: 'a component of the author’s own is listed under Your components, and selecting it changes nothing else' },
       { test: 'tests/e2e/components-view.mjs', kind: 'e2e', step: 'the command menu shows the Components panel' },
+      { test: 'tests/e2e/components-view.mjs', kind: 'e2e', step: 'locking the design with Components open goes back to Pages, and the rail leaves Components out' },
       { test: 'tests/unit/components-view.test.ts', kind: 'unit' },
       { test: 'tests/unit/components-panel-browser.test.ts', kind: 'unit' }
     ]

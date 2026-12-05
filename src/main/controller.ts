@@ -6107,7 +6107,7 @@ export class Controller {
         ...(def.description ? { description: def.description } : {}),
         role: definitionRole(state, definitionId),
         category: def.category,
-        ...(def.tags.length ? { tags: def.tags } : {}),
+        tags: def.tags,
         definitions: packagedDefinitions(pkg.definitions),
         from: projectDisplayName(state),
         origin: { projectId: state.manifest.projectId, definitionId },

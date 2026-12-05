@@ -390,6 +390,8 @@ export function NewComponentModal() {
   const nameError = touched && !name.trim() ? 'Enter a name for this component.' : undefined;
   // Build with AI only while AI features are on (#3385).
   const builds = useStore(aiFeaturesOn);
+  // Opened to build one with the AI, Build with AI is the main action and Start blank the other.
+  const aiFirst = builds && own?.kind === 'new-component' && !!own.build;
   const canBuild = builds && !readOnly && !aiBusy && !busy && !running && !waiting && !!(name.trim() || description.trim());
   // What holds a choice now, said under the form beside the buttons it holds: the AI changing the site holds both, a
   // request in the chat (being answered or waiting to be sent) only Build with AI.
@@ -480,12 +482,12 @@ export function NewComponentModal() {
               Cancel
             </button>
             {builds && (
-              <button className="btn" disabled={!canBuild} aria-describedby={held ? 'new-component-held' : undefined} onClick={build}>
+              <button className={aiFirst ? 'btn btn-primary' : 'btn'} disabled={!canBuild} aria-describedby={held ? 'new-component-held' : undefined} onClick={build}>
                 <Sparkles aria-hidden="true" />
                 Build with AI
               </button>
             )}
-            <button className="btn btn-primary" disabled={busy || aiBusy || !name.trim()} aria-describedby={aiBusy ? 'new-component-held' : undefined} onClick={() => void start()}>
+            <button className={aiFirst ? 'btn' : 'btn btn-primary'} disabled={busy || aiBusy || !name.trim()} aria-describedby={aiBusy ? 'new-component-held' : undefined} onClick={() => void start()}>
               {busy ? 'Creating…' : 'Start blank'}
             </button>
           </>

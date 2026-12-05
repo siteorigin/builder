@@ -175,22 +175,28 @@ describe('the personal library on disk', () => {
 
   it('keeps a component’s category and tags on its card, for the Components tab’s search (#3469)', async () => {
     const root = join(tmp('so-lib-'), 'saved-components');
-    const { s, rootId } = await pricingCard();
+    const { s, rootId, childId } = await pricingCard();
     const { card } = await store.saveToLibrary(root, { ...(await saveInput(s, rootId)), category: 'commerce', tags: ['pricing', 'plans'] });
     expect(card).toMatchObject({ category: 'commerce', tags: ['pricing', 'plans'] });
     expect((await store.listSaved(root)).map((c) => [c.category, c.tags])).toEqual([['commerce', ['pricing', 'plans']]]);
     // Saved without them, the card has neither.
     const plain = (await store.saveToLibrary(join(tmp('so-lib-'), 'saved-components'), await saveInput(s, rootId))).card;
     expect('category' in plain || 'tags' in plain).toBe(false);
-    // A hand-edited card with a category this app doesn't have, or tags that aren't words, is left out.
+    // A hand-edited card with a category this app doesn't have, or tags that aren't words or are past the card's
+    // bounds, is left out, and the healthy card beside it stays listed.
+    const healthy = (await store.saveToLibrary(root, { ...(await saveInput(s, childId)), role: 'element' })).card;
     const path = join(root, `${card.id}.card.json`);
     const text = readFileSync(path, 'utf8');
-    for (const bad of [{ category: 'nonsense' }, { tags: [1, 2] }, { tags: 'pricing' }]) {
+    for (const bad of [{ category: 'nonsense' }, { tags: [1, 2] }, { tags: 'pricing' }, { tags: Array.from({ length: 41 }, (_, i) => `t${i}`) }, { tags: ['x'.repeat(101)] }]) {
       writeFileSync(path, JSON.stringify({ ...JSON.parse(text), ...bad }));
-      expect(await store.listSaved(root)).toEqual([]);
+      expect((await store.listSaved(root)).map((c) => c.id), JSON.stringify(bad).slice(0, 60)).toEqual([healthy.id]);
     }
     writeFileSync(path, text);
-    expect((await store.listSaved(root)).length).toBe(1);
+    expect((await store.listSaved(root)).length).toBe(2);
+    // A definition brought in from a package may carry anything: what a card can't hold is left off, and the save stands.
+    const odd = await store.saveToLibrary(join(tmp('so-lib-'), 'saved-components'), { ...(await saveInput(s, rootId)), category: 'nonsense' as never, tags: ['ok', 3, '', 'x'.repeat(150)] as never });
+    expect(odd.card.category).toBeUndefined();
+    expect(odd.card.tags).toEqual(['ok', 'x'.repeat(100)]);
     await s.close();
   });
 
@@ -448,6 +454,21 @@ describe('the library through the app (#372)', () => {
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     return c;
   }
+
+  it('saves a component’s category and tags from its project, and lists them for the Components tab (#3469)', async () => {
+    env.userData = tmp('so-lib-userdata-');
+    const start = blank('Shop A');
+    const owner = { kind: 'page' as const, id: start.site.homePageId };
+    const placed = applyOperations(start, [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }]);
+    const made = applyOperations(placed.state, [{ type: 'component.createFromNode', owner, nodeId: placed.results[0].nodeId as string, name: 'Price tag' }]);
+    const id = made.results[0].definitionId as string;
+    const state = structuredClone(made.state);
+    state.components[id] = { ...state.components[id], category: 'commerce', tags: ['pricing', 'plans'] };
+    const a = await opened(await projectFolder(state));
+    expect((await a.saveComponentToLibrary(id, a.openingKey!)).ok).toBe(true);
+    const listed = (await a.savedComponents(a.openingKey!)).find((c) => c.name === 'Price tag')!;
+    expect(listed).toMatchObject({ category: 'commerce', tags: ['pricing', 'plans'] });
+  });
 
   it('neither exports nor saves code another project could not take, keeping the copy saved before (#1417, #2233)', async () => {
     env.userData = tmp('so-lib-userdata-');

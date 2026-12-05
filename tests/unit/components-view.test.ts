@@ -8,6 +8,7 @@ import type { OwnerRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import type { SavedComponent } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
+import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@engine/apply';
 import { componentLibrary, type LibraryEntry } from '../../src/renderer/src/lib/component-library';
 import { badgeOf, componentsFilters, componentsView, inUse, reachLine, searchText, type ComponentsQuery } from '../../src/renderer/src/lib/components-view';
@@ -43,11 +44,14 @@ function site() {
   s.components.pc_ai = { ...structuredClone(s.components[spare]), id: 'pc_ai', name: 'Hero band', description: 'A tall opening band', tags: ['banner'], provenance: { createdBy: 'ai' } };
   const callout = Object.values(s.components).find((d) => d.owner === 'theme' && d.componentId === 'block.callout')!;
   s.components.pc_mine = { ...structuredClone(s.components[spare]), id: 'pc_mine', name: 'My band', provenance: { forkedFrom: callout.id, createdBy: 'user' } };
-  return { s, home, about, promo, spare, badge, callout };
+  // One of the theme's components installed and placed nowhere (an Undo leaves one so).
+  const idle = getTheme(s.site.themeId).components.find((c) => c.category !== 'shell' && !Object.hasOwn(s.components, c.id))!;
+  s.components[idle.id] = structuredClone(idle);
+  return { s, home, about, promo, spare, badge, callout, idle };
 }
 
 const saved = (over: Partial<SavedComponent> & Pick<SavedComponent, 'id' | 'name'>): SavedComponent => ({ digest: 'a'.repeat(24), role: 'section', kind: 'managed', code: false, savedAt: '2026-11-01T00:00:00.000Z', ...over });
-const SAVED = [saved({ id: 'sc_zebra0001', name: 'Zebra band', from: 'Old site', category: 'conversion', tags: ['pricing'] }), saved({ id: 'sc_alpha0001', name: 'Alpha card' })];
+const SAVED = [saved({ id: 'sc_zebra0001', name: 'Zebra band', from: 'Old site', category: 'commerce', tags: ['pricing'] }), saved({ id: 'sc_alpha0001', name: 'Alpha card' })];
 
 const Q = (over: Partial<ComponentsQuery> = {}): ComponentsQuery => ({ query: '', filter: 'all', themeInUse: false, developerMode: false, ...over });
 const rowsOf = (groups: ReturnType<typeof componentsView>, id: string) => groups.find((g) => g.id === id)!.rows;
@@ -79,10 +83,13 @@ describe('the Components tab’s groups (#3469)', () => {
   });
 
   it('narrows the theme group to the components this site uses with its own In use toggle', () => {
-    const { s } = site();
+    const { s, callout, idle } = site();
     const groups = componentsView(componentLibrary(s), s, Q({ themeInUse: true }));
     const theme = rowsOf(groups, 'theme').map((r) => r.entry);
-    expect(theme.length).toBeGreaterThan(0);
+    expect(theme.map((e) => e.name)).toContain(callout.name);
+    // Installed but placed nowhere, it is not in use.
+    expect(namesOf(componentsView(componentLibrary(s), s, Q()), 'theme')).toContain(idle.name);
+    expect(theme.map((e) => e.name)).not.toContain(idle.name);
     expect(theme.every(inUse)).toBe(true);
     expect(theme.some((e) => e.source === 'catalog')).toBe(false);
     // The other groups are left as they were.
@@ -98,8 +105,12 @@ describe('the Components tab’s search and filters', () => {
     expect(namesOf(componentsView(lib, s, Q({ query: 'tall opening' })), 'own')).toEqual(['Hero band']);
     expect(namesOf(componentsView(lib, s, Q({ query: 'banner' })), 'own')).toEqual(['Hero band']);
     expect(namesOf(componentsView(lib, s, Q({ query: 'pricing' })), 'saved')).toEqual(['Zebra band']);
-    // By its category's key and its label.
-    expect(searchText(entry(lib, 'Zebra band'))).toMatch(/conversion/i);
+    // By its category's key and the word the editor shows for it (commerce is Shop).
+    expect(namesOf(componentsView(lib, s, Q({ query: 'commerce' })), 'saved')).toEqual(['Zebra band']);
+    expect(namesOf(componentsView(lib, s, Q({ query: 'shop' })), 'saved')).toEqual(['Zebra band']);
+    // Tags that aren't words (a definition imported as it came) are left out rather than breaking the search.
+    const odd = componentLibrary({ ...s, components: { ...s.components, pc_ai: { ...s.components.pc_ai, tags: 'banner' as never } } });
+    expect(searchText(entry(odd, 'Hero band'))).not.toContain('b a n n e r');
     const shell = componentsView(lib, s, Q({ query: 'shell' }));
     expect(rowsOf(shell, 'shell').length).toBeGreaterThan(0);
     // A search that finds nothing leaves every group empty.
@@ -156,16 +167,25 @@ describe('a Components card', () => {
     // The theme's components say nothing but an update, and the personal library isn't called unused: it isn't the site's yet.
     expect(lib.filter((e) => e.source === 'theme' || e.source === 'catalog' || e.source === 'saved').every((e) => badgeOf(e) === null)).toBe(true);
     expect(lib.some((e) => (e.source === 'theme' || e.source === 'catalog') && e.kind === 'code')).toBe(true);
-    // Made with AI comes before Code.
+    // Made with AI comes before Code, and both before a copy of the theme's.
     const both = structuredClone(s);
-    both.components.pc_ai = { ...both.components.pc_ai, kind: 'code', source: '<div />\n', tree: undefined };
-    expect(badgeOf(entry(componentLibrary(both), 'Hero band'))?.label).toBe('Made with AI');
+    both.components.pc_ai = { ...both.components.pc_ai, kind: 'code', source: '<div />\n', tree: undefined, provenance: { createdBy: 'ai', forkedFrom: callout.id } };
+    both.components.pc_mine = { ...both.components.pc_mine, kind: 'code', source: '<div />\n', tree: undefined };
+    const overlap = componentLibrary(both);
+    expect(badgeOf(entry(overlap, 'Hero band'))?.label).toBe('Made with AI');
+    expect(badgeOf(entry(overlap, 'My band'))?.label).toBe('Code');
   });
 
   it('puts Update available first', () => {
     const { s, callout } = site();
-    const [installed] = componentLibrary(s, { updates: { available: [{ id: callout.id }], kept: [] } as never }).filter((e) => e.key === `def:${callout.id}`);
-    expect(badgeOf(installed)?.label).toBe('Update available');
+    const header = Object.values(s.components).find((d) => d.owner === 'theme' && d.category === 'shell')!;
+    const lib = componentLibrary(s, { updates: { available: [{ id: callout.id }, { id: header.id }], kept: [] } as never });
+    expect(badgeOf(entry(lib, callout.name))?.label).toBe('Update available');
+    // The theme's header and footer too.
+    expect(badgeOf(lib.find((e) => e.key === `def:${header.id}`)!)?.label).toBe('Update available');
+    // Kept back, or current, says nothing.
+    const kept = componentLibrary(s, { updates: { available: [], kept: [{ id: callout.id, reason: 'Edited here' }] } as never });
+    expect(badgeOf(entry(kept, callout.name))).toBeNull();
   });
 
   it('says how far a component reaches, or where it stands when it is placed nowhere', () => {

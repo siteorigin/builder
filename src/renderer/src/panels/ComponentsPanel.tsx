@@ -11,20 +11,16 @@ import { Library, Search, X } from 'lucide-react';
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { findTheme } from '@catalogue/index';
 import { definitionPack } from '@engine/install';
-import { getState, selectChatDraft, setChatDraft, setState, useStore } from '../store';
+import { setState, useStore } from '../store';
 import { componentLibrary, type LibraryEntry } from '../lib/component-library';
 import { badgeOf, componentsFilters, componentsView, reachLine, type ComponentsFilter, type ComponentsGroup } from '../lib/components-view';
 import { useSavedLibrary } from '../lib/use-saved-library';
 import { aiFeaturesOn } from '../lib/ai-features';
-import { askAiAbout } from '../lib/actions';
 import { ComponentThumb, SavedComponentThumb } from '../components/ComponentThumb';
 import { usePackPreview } from '../components/PackPreview';
 import { Tooltip } from '../components/Tooltip';
 import { DesignSketch } from './InsertPanel';
 import './ComponentsPanel.css';
-
-/** What Ask the AI to build one starts the message with, for the author to finish. */
-export const AI_COMPONENT_DRAFT = 'Create a component: ';
 
 /** A theme component's picture: its pack's preview, as Insert shows its sections, or its design sketched while there is none. */
 function PackThumb({ def, st }: { def: ComponentDefinition; st: ProjectState }) {
@@ -79,7 +75,9 @@ export function ComponentsPanel() {
   const groups = useMemo(() => (st ? componentsView(library, st, { query: q, filter: shownFilter, themeInUse, developerMode: dev }) : []), [library, st, q, shownFilter, themeInUse, dev]);
   if (!snap || !st) return null;
   const selected = picked && picked.opening === snap.workspaceKey && library.some((e) => e.key === picked.key) ? picked.key : null;
-  const narrowed = !!q.trim() || shownFilter !== 'all' || themeInUse;
+  // Searched or filtered: the theme group's own In use toggle narrows that group alone.
+  const searched = !!q.trim() || shownFilter !== 'all';
+  const narrowed = searched || themeInUse;
   const clear = () => {
     setQ('');
     setFilter('all');
@@ -90,12 +88,9 @@ export function ComponentsPanel() {
   const nothingFound = narrowed && groups.every((g) => !g.rows.length);
   const readOnly = !!snap.readOnly;
 
-  const askAi = () => {
-    askAiAbout(null);
-    // The request is the author's to finish and send: started for them only when they have nothing typed already.
-    const s = getState();
-    if (s.conversation?.id && !selectChatDraft(s).trim()) setChatDraft(s.conversation.id, AI_COMPONENT_DRAFT);
-  };
+  // Create component, with Build with AI as its main action: the author names and describes it, and the chat sends the
+  // request as one for a new component (componentRequestContext), as Build with AI always does.
+  const askAi = () => setState({ modal: { kind: 'new-component', build: true } });
 
   const ownEmpty = (
     <div className="cmp-empty" data-empty="own">
@@ -147,7 +142,7 @@ export function ComponentsPanel() {
 
   const group = (g: ComponentsGroup): ReactNode => {
     // A group the site has nothing in is left out, except Your components, which offers to make one.
-    if (g.id === 'own' && noOwn) return narrowed ? null : section(g, ownEmpty);
+    if (g.id === 'own' && noOwn) return searched ? null : section(g, ownEmpty);
     if (!g.total) return null;
     if (g.id === 'theme') {
       const toggle = (
@@ -155,8 +150,9 @@ export function ComponentsPanel() {
           In use
         </button>
       );
-      if (!g.rows.length && (q.trim() || shownFilter !== 'all')) return null;
-      return section(g, g.rows.length ? list(g) : <p className="cmp-note">None of the theme’s components are in use on this site.</p>, toggle);
+      // Narrowed by a search or filter to nothing, the group goes, unless its own toggle is on: it stays to be turned off.
+      if (!g.rows.length && searched && !themeInUse) return null;
+      return section(g, g.rows.length ? list(g) : <p className="cmp-note">{searched ? 'None of the theme’s components in use match.' : 'None of the theme’s components are in use on this site.'}</p>, toggle);
     }
     return g.rows.length ? section(g, list(g)) : null;
   };
@@ -191,9 +187,9 @@ export function ComponentsPanel() {
           </Tooltip>
         )}
       </div>
-      <div className="segmented cmp-filters" role="radiogroup" aria-label="Show">
+      <div className="segmented cmp-filters" role="group" aria-label="Show">
         {filters.map((f) => (
-          <button key={f.id} type="button" role="radio" aria-checked={shownFilter === f.id} onClick={() => setFilter(f.id)}>
+          <button key={f.id} type="button" aria-pressed={shownFilter === f.id} onClick={() => setFilter(f.id)}>
             <span className="seg-label" data-label={f.label}>
               {f.label}
             </span>

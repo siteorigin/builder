@@ -58,8 +58,10 @@ export function passesFilter(e: LibraryEntry, f: ComponentsFilter, developerMode
 export function searchText(e: LibraryEntry): string {
   const def = e.source === 'saved' ? undefined : e.def;
   const category = def?.category ?? (e.source === 'saved' ? e.saved.category : undefined);
-  const tags = def?.tags ?? (e.source === 'saved' ? e.saved.tags : undefined) ?? [];
-  return [e.name, e.description, ...tags, category ?? '', category ? (CATEGORY_LABELS[category] ?? '') : ''].join(' ');
+  const tags = def?.tags ?? (e.source === 'saved' ? e.saved.tags : undefined);
+  // A definition brought in from a package keeps whatever tags it came with: only words are searched.
+  const words = Array.isArray(tags) ? tags.filter((t): t is string => typeof t === 'string') : [];
+  return [e.name, e.description, ...words, category ?? '', category ? (CATEGORY_LABELS[category] ?? '') : ''].join(' ');
 }
 
 /** A card's one badge, and the tone it is drawn in. */
@@ -70,12 +72,15 @@ export interface ComponentBadge {
 }
 
 /**
- * The one badge a card shows, the first that holds. A theme component says only that the theme has an update for it.
+ * The one badge a card shows, the first that holds. A theme component (its header and footer among them) says only
+ * that the theme has an update for it.
  * One of the author's own (or saved from another project) says that the AI made it, that it is code, that it is a
  * copy of one of the theme's designs, or (the author's own) that it is placed nowhere. Most cards have none.
  */
 export function badgeOf(e: LibraryEntry): ComponentBadge | null {
-  if (e.source === 'theme' || e.source === 'catalog') return 'update' in e && e.update?.status === 'available' ? { kind: 'update', label: 'Update available', tone: 'accent' } : null;
+  // The theme's own header and footer are offered its updates too.
+  if ('update' in e && e.update?.status === 'available') return { kind: 'update', label: 'Update available', tone: 'accent' };
+  if (e.source === 'theme' || e.source === 'catalog') return null;
   if (e.lineage.ai) return { kind: 'ai', label: 'Made with AI', tone: 'plum' };
   if (e.kind === 'code' && e.source !== 'shell') return { kind: 'code', label: 'Code', tone: 'neutral' };
   const from = e.lineage.copyOf;

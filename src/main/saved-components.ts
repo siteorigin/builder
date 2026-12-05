@@ -283,6 +283,7 @@ export function saveToLibrary(root: string, input: SaveInput, stillWanted?: () =
     if (input.replaces !== undefined && before?.digest !== input.replaces) throw new SaveStale();
     // A name given in the library stays: the package is saved under it.
     const name = before?.renamed ? before.name : input.name;
+    const tags = (Array.isArray(input.tags) ? input.tags : []).filter((t): t is string => typeof t === 'string' && !!t.trim()).slice(0, MAX_SAVED_TAGS).map((t) => t.slice(0, 100));
     const pkgText = name === input.name ? input.text : renamePackageText(input.text, name);
     const card: Card = {
       id,
@@ -290,8 +291,9 @@ export function saveToLibrary(root: string, input: SaveInput, stillWanted?: () =
       name,
       ...(input.description ? { description: input.description.slice(0, 1000) } : {}),
       role: input.role,
-      ...(input.category ? { category: input.category } : {}),
-      ...(input.tags?.length ? { tags: input.tags.slice(0, MAX_SAVED_TAGS).map((t) => t.slice(0, 100)) } : {}),
+      // Kept only as a card can hold them: a definition imported from a package may carry anything here.
+      ...(COMPONENT_CATEGORIES.includes(input.category as ComponentCategory) ? { category: input.category } : {}),
+      ...(tags.length ? { tags } : {}),
       definitions: input.definitions,
       savedAt: new Date().toISOString(),
       ...(input.from ? { from: input.from.slice(0, 200) } : {}),

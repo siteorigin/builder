@@ -1,6 +1,7 @@
 // The Components tab in the left rail, against the real app (#3469): in a Business starter it lists the theme's
 // components the site uses and the author's own, each found by search, with how far it reaches; selecting a card
-// selects it there and leaves the page and the editor's mode alone. The command menu opens the tab too.
+// selects it there and leaves the page and the editor's mode alone. The command menu opens the tab too, and locking
+// the design (Content mode) while it is open takes it away with Insert, back to Pages.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { MOD, createProject, eventually, launch, scratch, step } from './harness.mjs';
@@ -65,6 +66,14 @@ await win.keyboard.type('show the components panel');
 await win.locator('[role="option"]', { hasText: 'Show the Components panel' }).first().click();
 await panel.waitFor();
 assert.equal(await rail('Components').getAttribute('aria-pressed'), 'true', 'the Components tab is open');
+
+step('locking the design with Components open goes back to Pages, and the rail leaves Components out');
+const opening = await win.evaluate(async () => (await window.builder.project.snapshot()).workspaceKey);
+const locked = await win.evaluate((key) => window.builder.project.setEditingMode(key, 'content'), opening);
+assert.equal(locked.ok, true, 'the design is locked');
+await eventually(async () => assert.equal(await rail('Components').count(), 0, 'no Components tab in Content mode'));
+await eventually(async () => assert.equal(await rail('Pages').getAttribute('aria-pressed'), 'true', 'Pages takes its place'));
+assert.equal(await rail('Insert').count(), 0, 'nor Insert');
 
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');
 await app.close();
