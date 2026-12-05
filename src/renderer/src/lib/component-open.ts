@@ -1,0 +1,170 @@
+/**
+ * Opening a component from the Components tab (#3470): the author's own opens in Component Studio, the shared header
+ * and footer are selected where a page shows them (as Layers and the Edit header menu select them), and a theme
+ * component, installed or still only in the theme's catalogue, is shown on its own over the canvas, read-only, with its
+ * variants, where it is used, Insert here and an editable copy (#3463). A saved one is only chosen.
+ *
+ * The theme component shown is held by its definition ID, which is the same before and after the project installs it,
+ * so inserting a catalogue entry (which installs it) keeps showing the same component.
+ */
+import type { ComponentDefinition, ProjectState } from '@shared/types';
+import type { ComponentPreviewSpec } from '@shared/component-preview';
+import { pageShowing } from '@shared/page-shell';
+import { axesOf } from '@shared/variants';
+import { placesOf } from '@engine/tree';
+import { themeDefinition } from '@engine/install';
+import type { InsertSpec } from './insert-search';
+import type { LibraryEntry } from './component-library';
+import { getState, setState, toast, type State } from '../store';
+import { goToShellPart, insert, openComponentStudio } from './actions';
+
+/** What opening a card does. */
+export type OpenTarget =
+  /** One of the project's own (its own header or footer included, when no page shows it): Component Studio. */
+  | { kind: 'studio'; definitionId: string }
+  /** The shared header or footer a page shows: that placement, selected on the page. */
+  | { kind: 'shell'; part: string; nodeId: string }
+  /** A theme component, installed or not: shown on its own, by its definition ID. */
+  | { kind: 'theme'; id: string }
+  /** A saved one: chosen in the tab, and nothing else. */
+  | { kind: 'none' };
+
+/**
+ * The shared header or footer placement of `definitionId` a page shows, the page on screen (`preferred`) first: its
+ * part and node. Undefined when none of its placements is in the shared header or footer, or no page shows one.
+ */
+export function shellPlacement(st: ProjectState, definitionId: string, preferred?: string | null): { part: string; nodeId: string } | undefined {
+  let first: { part: string; nodeId: string } | undefined;
+  for (const p of placesOf(st, definitionId)) {
+    if (p.owner.kind !== 'shell') continue;
+    for (const nodeId of p.nodeIds) {
+      const page = pageShowing(st, p.owner.id, preferred, nodeId);
+      if (!page) continue;
+      if (preferred && page === preferred) return { part: p.owner.id, nodeId };
+      first ??= { part: p.owner.id, nodeId };
+    }
+  }
+  return first;
+}
+
+/** What opening `entry` does in the project as `st` has it, with `pageId` the page on screen. */
+export function openTarget(st: ProjectState, entry: LibraryEntry, pageId?: string | null): OpenTarget {
+  if (entry.source === 'saved') return { kind: 'none' };
+  const def = entry.def;
+  if (entry.source === 'shell') {
+    const shell = shellPlacement(st, def.id, pageId);
+    if (shell) return { kind: 'shell', ...shell };
+  }
+  if (entry.source !== 'catalog' && def.owner === 'project') return { kind: 'studio', definitionId: def.id };
+  return { kind: 'theme', id: def.id };
+}
+
+/** The theme component shown under definition ID `id`: the project's installed copy, else the theme's catalogue entry. Never one of the project's own. */
+export function previewSubject(st: ProjectState, id: string): { def: ComponentDefinition; installed: boolean } | null {
+  if (Object.hasOwn(st.components, id)) {
+    const def = st.components[id];
+    return def.owner === 'project' ? null : { def, installed: true };
+  }
+  const def = themeDefinition(st, id);
+  return def && def.owner !== 'project' ? { def, installed: false } : null;
+}
+
+/** The variant options chosen that `def` still offers: an axis or option gone since (an update) shows the default. */
+export function previewVariants(def: Pick<ComponentDefinition, 'variantAxes'>, variants: Record<string, string> | undefined): Record<string, string> | undefined {
+  if (!variants) return undefined;
+  const axes = new Map(axesOf(def));
+  const kept = Object.entries(variants).filter(([axis, option]) => {
+    const a = axes.get(axis);
+    return !!a && typeof option === 'string' && Object.hasOwn(a.options, option) && option !== a.default;
+  });
+  return kept.length ? Object.fromEntries(kept) : undefined;
+}
+
+/** The isolated preview of the subject with those options: an installed one by its definition, the catalogue's by its component ID. */
+export function subjectSpec(subject: { def: ComponentDefinition; installed: boolean }, variants?: Record<string, string>): ComponentPreviewSpec & InsertSpec {
+  const v = previewVariants(subject.def, variants);
+  return { ...(subject.installed ? { definitionId: subject.def.id } : { componentId: subject.def.componentId }), ...(v ? { variants: v } : {}) };
+}
+
+/**
+ * The entry a card chosen under `key` is listed as now: the same key, or for one of the theme's catalogue the project
+ * has installed since (Insert here installs it), its installed definition's.
+ */
+export function pickedEntry<E extends { key: string }>(library: readonly E[], key: string): E | undefined {
+  const installed = key.startsWith('theme:') ? `def:${key.slice('theme:'.length)}` : null;
+  return library.find((e) => e.key === key) ?? (installed ? library.find((e) => e.key === installed) : undefined);
+}
+
+/** The card a key chose, as the tab draws it now (see pickedEntry). */
+const cardFor = (key: string): HTMLElement | null => {
+  const shown = (k: string) => document.querySelector<HTMLElement>(`.side-panel-view:not([hidden]) .components-panel .cmp-card[data-key="${CSS.escape(k)}"]`);
+  return shown(key) ?? (key.startsWith('theme:') ? shown(`def:${key.slice('theme:'.length)}`) : null);
+};
+
+/** Focus the card chosen in the Components tab, while it is listed in the project open (a theme component's preview closing). */
+export function focusPickedCard(): void {
+  const s = getState();
+  const picked = s.componentsPicked;
+  if (picked && picked.opening === s.snapshot?.workspaceKey) cardFor(picked.key)?.focus();
+}
+
+/** Where focus goes back to as Component Studio, entered from a card, is left: that card, while it is still listed in the same project. */
+export function cardToReturnTo(definitionId: string): HTMLElement | null {
+  const s = getState();
+  const picked = s.componentsPicked;
+  if (!picked || picked.opening !== s.snapshot?.workspaceKey || picked.key !== `def:${definitionId}` || s.leftTab !== 'components') return null;
+  return cardFor(picked.key);
+}
+
+/**
+ * Open `entry`, chosen in the tab: the card is drawn chosen, and what it opens (see openTarget) opens. A theme
+ * component's preview replaces the one shown; anything else lets that one go.
+ */
+export function openComponentEntry(entry: LibraryEntry): void {
+  const s = getState();
+  const snap = s.snapshot;
+  if (!snap) return;
+  const picked = { opening: snap.workspaceKey, key: entry.key };
+  const target = openTarget(snap.state, entry, s.definitionMode?.returnPageId ?? s.pageId);
+  if (target.kind === 'theme') {
+    const same = s.componentPreview?.opening === snap.workspaceKey && s.componentPreview.id === target.id;
+    setState({ componentsPicked: picked, componentPreview: same ? s.componentPreview : { opening: snap.workspaceKey, id: target.id } });
+    return;
+  }
+  setState({ componentsPicked: picked, componentPreview: null });
+  if (target.kind === 'studio') {
+    if (!openComponentStudio(target.definitionId, { keepList: true })) toast(`${entry.name} can’t be opened in Component Studio now.`, 'info');
+    return;
+  }
+  if (target.kind === 'shell') {
+    if (!goToShellPart(target.part, target.nodeId)) return void toast(`No page shows the shared ${target.part}.`, 'info');
+    setState({ selection: { owner: { kind: 'shell', id: target.part }, instancePath: [], nodeId: target.nodeId }, rightTab: 'inspect', dockOpen: true, definitionMode: null });
+  }
+}
+
+/** Put away the theme component shown, keeping its card chosen. */
+export function closeComponentPreview(): void {
+  if (getState().componentPreview) setState({ componentPreview: null });
+}
+
+/**
+ * Insert the theme component shown, with the options chosen, where Insert would put it now (the selection, or a slot
+ * picked for Insert), as one change. Once it lands, the preview goes, so the canvas shows it arriving. Resolves to
+ * whether it was inserted.
+ */
+export async function insertPreviewed(): Promise<boolean> {
+  const s = getState();
+  const shown = s.componentPreview;
+  const snap = s.snapshot;
+  if (!shown || !snap || shown.opening !== snap.workspaceKey) return false;
+  const subject = previewSubject(snap.state, shown.id);
+  if (!subject) return false;
+  const entry = await insert(subjectSpec(subject, shown.variants), subject.def.name);
+  if (!entry) return false;
+  // Still the same preview, in the same project: it goes, so the canvas under it shows what landed.
+  if (getState().componentPreview === shown) setState({ componentPreview: null });
+  return true;
+}
+
+/** Whether a theme component from the Components tab is shown over the canvas now. */
+export const componentPreviewShown = (s: Pick<State, 'componentPreview' | 'leftTab' | 'snapshot'>): boolean => !!s.componentPreview && s.leftTab === 'components' && s.componentPreview.opening === s.snapshot?.workspaceKey;

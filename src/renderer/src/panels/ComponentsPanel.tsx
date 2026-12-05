@@ -1,10 +1,11 @@
 /**
  * The Components tab (#3469): every component the site has or can use, in one place. The author's own (with their
  * copies nested under the original), the shared header and footer, the active theme's whole catalogue, and the
- * personal library, each card with its picture, at most one badge and how far it reaches. A card is selected here;
- * one of the author's own designs (the header and footer's own copies among them) also offers Edit with AI (#3471),
- * which opens it in Component Studio with the chat ready for the request. What else can be done with the one selected
- * comes with the issues that follow (opening it, Copy).
+ * personal library, each card with its picture, at most one badge and how far it reaches. Choosing a card opens it
+ * (#3470, lib/component-open): the author's own in Component Studio, the shared header and footer where a page shows
+ * them, a theme component on its own over the canvas, read-only; a saved one is only chosen. The card chosen stays
+ * drawn pressed beside what it opened. One of the author's own designs (the header and footer's own copies among
+ * them) also offers Edit with AI (#3471), which opens it in Component Studio with the chat ready for the request.
  *
  * A site-builder library, not Storybook: no prop tables, docs or stories. Hidden in Content mode. A live session's
  * viewer and collaborator browse it read-only (#3472): each project component sketched (the host's thumbnails are
@@ -23,6 +24,7 @@ import { codeParents, overviewPlaces, showOverviewPlace, type OverviewPlace } fr
 import { askAiAboutComponent, openComponentStudio } from '../lib/actions';
 import { editWithAiOffered } from '../lib/remote-session';
 import { useSavedLibrary } from '../lib/use-saved-library';
+import { openComponentEntry, pickedEntry } from '../lib/component-open';
 import { aiFeaturesOn } from '../lib/ai-features';
 import { ComponentThumb, SavedComponentThumb } from '../components/ComponentThumb';
 import { usePackPreview } from '../components/PackPreview';
@@ -138,8 +140,8 @@ export function ComponentsPanel() {
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<ComponentsFilter>('all');
   const [themeInUse, setThemeInUse] = useState(false);
-  // The card selected, in the project it was selected in: another project, or the component gone, selects nothing.
-  const [picked, setPicked] = useState<{ opening: string; key: string } | null>(null);
+  // The card chosen, in the project it was chosen in: another project, or the component gone, chooses nothing.
+  const picked = useStore((s) => s.componentsPicked);
   const st = snap?.state;
   const updates = snap?.themeUpdates;
   const library = useMemo(() => (st ? componentLibrary(st, { saved, updates }) : []), [st, saved, updates]);
@@ -148,7 +150,7 @@ export function ComponentsPanel() {
   const shownFilter = filters.some((f) => f.id === filter) ? filter : 'all';
   const groups = useMemo(() => (st ? componentsView(library, st, { query: q, filter: shownFilter, themeInUse, developerMode: dev }) : []), [library, st, q, shownFilter, themeInUse, dev]);
   if (!snap || !st) return null;
-  const selected = picked && picked.opening === snap.workspaceKey && library.some((e) => e.key === picked.key) ? picked.key : null;
+  const selected = picked && picked.opening === snap.workspaceKey ? (pickedEntry(library, picked.key)?.key ?? null) : null;
   // Searched or filtered: the theme group's own In use toggle narrows that group alone.
   const searched = !!q.trim() || shownFilter !== 'all';
   const narrowed = searched || themeInUse;
@@ -205,7 +207,7 @@ export function ComponentsPanel() {
           data-key={entry.key}
           data-source={entry.source}
           aria-label={[entry.name, badge?.label, reach].filter(Boolean).join(', ')}
-          onClick={() => setPicked({ opening: snap.workspaceKey, key: entry.key })}
+          onClick={() => openComponentEntry(entry)}
         >
           <span className="insert-lib-pic">
             <CardThumb entry={entry} st={st} active={open} guest={guest} />

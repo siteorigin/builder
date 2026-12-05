@@ -386,6 +386,17 @@ export interface State {
    * it go (see Canvas), and so does opening a page.
    */
   previewReturn: { pageId: string; ref: ElementRef; revision: number; definitionId: string | null; layers?: LayerSet } | null;
+  /**
+   * The card last chosen in the Components tab (#3469), in the opening it was chosen in, by its library key: drawn
+   * pressed there, and what leaving Component Studio entered from it gives focus back to (#3470).
+   */
+  componentsPicked: { opening: string; key: string } | null;
+  /**
+   * A theme component opened from the Components tab (#3470), shown on its own over the canvas, read-only: by its
+   * definition ID (the same before and after the project installs it), in the opening it was opened in, with the
+   * variant options chosen. Let go of as another card opens, the tab closes or the project changes (lib/component-open).
+   */
+  componentPreview: { opening: string; id: string; variants?: Record<string, string> } | null;
   viewport: number;
   /**
    * The palette the canvas previews on a site with a dark one: the one this computer's setting would show a visitor
@@ -753,6 +764,8 @@ const live = create<State>((set) => ({
   slotTarget: null,
   pagePlaces: {},
   previewReturn: null,
+  componentsPicked: null,
+  componentPreview: null,
   viewport: 1280,
   previewScheme: 'system',
   previewReducedMotion: false,
@@ -1183,6 +1196,8 @@ export const setState = (p: Partial<State>) => {
   // The panel showing as the SEO view or Site settings opens is where leaving it goes back to: the list of a workspace
   // whose list was hidden, Pages for a hidden sidebar, or a project just opened with the view showing.
   if ((p.workspace === 'seo' || p.workspace === 'site') && (before.workspace !== p.workspace || 'screen' in p)) rememberPanelBefore(p.workspace, 'screen' in p ? 'pages' : (before.leftTab ?? before.workspace ?? 'pages'));
+  // A theme component shown from the Components tab goes as the tab closes or the project changes (#3470).
+  if (before.componentPreview && !('componentPreview' in p) && previewLetGo(before.componentPreview, 'leftTab' in p ? p.leftTab : before.leftTab, 'snapshot' in p ? p.snapshot?.workspaceKey : before.snapshot?.workspaceKey)) p = { ...p, componentPreview: null };
   leaveInspectorField(p);
   // Asked of the caller's own update: the scope `scopeFollows` puts back by itself is no choice.
   const narrowed = p.chatContextEnabled?.scope === 'selection';
@@ -1192,6 +1207,9 @@ export const setState = (p: Partial<State>) => {
     aiAsked = outerAsked;
   }
 };
+
+/** Whether a theme component shown from the Components tab is let go of: its tab is not the one open, or its project is not. */
+export const previewLetGo = (preview: { opening: string }, leftTab: LeftTab | null | undefined, opening: string | undefined): boolean => leftTab !== 'components' || opening !== preview.opening;
 
 /** Leave the SEO view for the canvas as it was, with the sidebar back on the panel it replaced. */
 export function leaveSeoView() {

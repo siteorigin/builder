@@ -45,6 +45,8 @@ import { presenceOf } from '../lib/live-host';
 import { boundaryOf, codeTextTarget, computedAt, createComponentTarget, definitionPick, descOf, designCtx, inDefinition, itemStep, needsStudio, placementsOn, refExists, refLabel, resolveRef, selectionFromChain, stepItem, studioDescOf, studioDesignCtx, studioPick, throughPlacement, toDefinitionRef, withoutSlot, type BridgeDesc, type CodeTextTarget } from '../lib/model';
 import { NEW_STUDIO, StudioLoads, studioBoard, studioSpec, swapHold } from '../lib/studio';
 import { StudioBoard } from './StudioBoard';
+import { ComponentPreviewPane } from './ComponentPreviewPane';
+import { componentPreviewShown } from '../lib/component-open';
 import { titleOnlyPage } from '../lib/page-start';
 import { CHIP_H, chipLeft } from '../lib/chip-place';
 import { partDeletable } from '../lib/part-delete';
@@ -574,7 +576,9 @@ export function Canvas() {
   useEffect(() => {
     if (boardGone) setStudioView({ board: undefined });
   }, [boardGone]);
-  const boardShown = !!boardAxis && !boardGone && !!studioDef && mode === 'edit' && !covered;
+  // A theme component opened from the Components tab (#3470) is shown over the canvas, and over the board.
+  const themeShown = useStore(componentPreviewShown) && !covered;
+  const boardShown = !!boardAxis && !boardGone && !!studioDef && mode === 'edit' && !covered && !themeShown;
   /** The prepared preview waiting to replace the frame (if one is) goes in now. */
   const swapStudio = () => {
     const swap = studioSwap.current;
@@ -4224,9 +4228,10 @@ export function Canvas() {
       )}
       {/* Above the canvas's foot, whose notices (the AI at work, a page problem) stay in view and in reach. */}
       {boardShown && <StudioBoard def={studioDef!} url={url} viewport={viewport} scheme={frameScheme} bottom={foot.top} />}
+      {themeShown && <ComponentPreviewPane url={url} viewport={viewport} scheme={frameScheme} bottom={foot.top} />}
       <div
         className="canvas-scroll"
-        inert={boardShown || undefined}
+        inert={boardShown || themeShown || undefined}
         style={layoutBand || footRoom ? { top: layoutBand ? TEMPLATE_BAND_ROOM : undefined, bottom: footRoom || undefined, paddingBottom: footRoom ? 0 : undefined } : undefined}
         ref={scrollRef}
         onScroll={measureScrollView}

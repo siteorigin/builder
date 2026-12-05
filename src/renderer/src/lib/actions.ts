@@ -1756,9 +1756,11 @@ export function setMode(mode: 'edit' | 'preview') {
  * rather than through a placement, so one placed nowhere, or used only inside other designs, can be designed too.
  * Finishing goes back to the page open now (or the one Edit everywhere was entered from). The component as a whole
  * is selected; a node of its own already selected while editing it on a page stays selected, without the item of that
- * placement's list it was picked in. False when there is no such component of the project's own.
+ * placement's list it was picked in. False when there is no such component of the project's own. `keepList`: opened
+ * from a list that stays beside it (the Components tab, #3470), which a window too narrow for both keeps over the
+ * Inspector.
  */
-export function openComponentStudio(definitionId: string): boolean {
+export function openComponentStudio(definitionId: string, opts: { keepList?: boolean } = {}): boolean {
   if (designHeld('A component’s design is part of the site’s design.')) return false;
   const s = getState();
   const st = s.snapshot?.state;
@@ -1778,7 +1780,7 @@ export function openComponentStudio(definitionId: string): boolean {
     definitionMode: { definitionId, returnPageId, studio },
     selection: kept ?? (root ? { owner: { kind: 'component', id: definitionId }, instancePath: [], nodeId: root } : null),
     rightTab: 'inspect',
-    dockOpen: true,
+    ...(opts.keepList && typeof window !== 'undefined' && compactSidePanels(window.innerWidth) ? {} : { dockOpen: true }),
     // The post writer or the SEO view covers the canvas the studio shows on: the component's layers show instead.
     ...(now.workspace ? { leftTab: 'layers' as const } : {})
   });

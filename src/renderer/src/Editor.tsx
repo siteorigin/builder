@@ -30,6 +30,7 @@ import { LayersPanel } from './panels/LayersPanel';
 import { InsertPanel } from './panels/InsertPanel';
 import { AssetsPanel } from './panels/AssetsPanel';
 import { ComponentsPanel } from './panels/ComponentsPanel';
+import { cardToReturnTo, closeComponentPreview, componentPreviewShown } from './lib/component-open';
 import { Inspector } from './panels/Inspector';
 import { SiteStyles } from './panels/SiteStyles';
 import { HandoverCard, useHandoverWelcome } from './components/HandoverCard';
@@ -88,14 +89,17 @@ import { cancelPendingAiFocus, editorViewMenuSnapshot, runViewMenuAction } from 
 import { openProjectSettings } from './lib/site-settings';
 
 /** Leave "editing everywhere" for the page it was entered from. However it is left (Done editing, Esc), focus
- *  lands on the page switcher, where the page now being edited is named. */
+ *  lands on the page switcher, where the page now being edited is named, or on the Components tab's card it was
+ *  opened from. */
 function leaveDefinitionMode() {
   const d = getState().definitionMode;
   if (!d) return;
   // Done in Component Studio's Preview goes back to editing, on the page.
+  // Entered from a card in the Components tab (#3470), focus goes back to that card while the tab still lists it.
+  const card = d.studio ? cardToReturnTo(d.definitionId) : null;
   if (d.studio) leaveStudioToEdit();
   else setState({ definitionMode: null, pageId: d.returnPageId, selection: null });
-  requestAnimationFrame(() => document.querySelector<HTMLElement>('.toolbar button.toolbar-page')?.focus());
+  requestAnimationFrame(() => ((card?.isConnected ? card : null) ?? document.querySelector<HTMLElement>('.toolbar button.toolbar-page'))?.focus());
 }
 
 function isTyping(e: KeyboardEvent) {
@@ -119,7 +123,9 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
   if (s.leaving) return true;
   // What is selected on the page under the post writer or the SEO view is out of sight: no key changes it, copies it or
   // asks the AI about it until that page shows again (#578, #700).
-  const covered = canvasCovered(activeWorkspace(s));
+  // A theme component shown over the canvas from the Components tab (#3470) puts the page out of reach the same way.
+  const previewing = componentPreviewShown(s);
+  const covered = canvasCovered(activeWorkspace(s)) || previewing;
   if (askAi) {
     // It shows and hides the AI column (#2895): from inside the column it hides it, from anywhere else it brings the
     // column forward about what is selected, as Edit with AI always has.
@@ -209,6 +215,8 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
     const dm = s.definitionMode;
     const inDef = !!dm && !!s.selection;
     if (s.modal) setState({ modal: null });
+    // The theme component shown over the canvas goes first, before anything under it is let go.
+    else if (previewing) closeComponentPreview();
     // The page's selection under the writer or the SEO view is kept for when the page shows again.
     // The SEO view: Escape steps from a document to the overview, then leaves the view. Not over an open menu.
     else if (s.workspace === 'seo' && !openMenus.count && !openDialogs.length) {
