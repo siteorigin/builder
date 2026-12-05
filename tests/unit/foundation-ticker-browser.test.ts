@@ -4,7 +4,8 @@
  * hidden from assistive technology, out of the tab order and without IDs or the editor's markers, and a row that fits
  * holds still until the strip narrows. The pause button, pointing at the strip and focus in the section each hold it
  * still; reduced motion (from the start or switched on later), print, the editor's Edit mode and a page whose scripts
- * never run each show the ordinary wrapping row.
+ * never run each show the ordinary wrapping row. Edit mode reaches the strip only through the editor's own copy of
+ * the site, as the `so_editing` its placement is given there: the exported site knows nothing of the editor.
  */
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, resolve } from 'node:path';
@@ -167,26 +168,47 @@ const stripOf = (page: Page, index: number) =>
     };
   })()`) as Promise<Strip>;
 
+describe('Foundation’s Logo strip ticker and the editor', () => {
+  it('is told about Edit only in the editor’s copy of the site', () => {
+    const clean = generateProject(project());
+    const editor = generateProject(project(), { instrument: true });
+    const page = 'src/routes/+page.svelte';
+    const strip = 'src/lib/siteorigin/generated/foundation-logos-strip.svelte';
+    expect(clean.get(strip)).toContain('so_editing');
+    expect(clean.get(strip)).not.toContain('data-so-editing');
+    expect(clean.get(page)).not.toContain('so_editing');
+    expect(editor.get(page)!.match(/so_editing=\{so_editing\}/g)).toHaveLength(3);
+    expect(editor.get(page)).toContain("html.hasAttribute('data-so-editing')");
+  });
+});
+
+/** A generated site as the page loads it: the server's markup of Home, its styles and the script that hydrates it. */
+type Site = { ssr: string; css: string; script: string };
+async function siteOf(files: Map<string, string>): Promise<Site> {
+  const ssr = await serverHtml(files);
+  // The site's stylesheets, then each component's own styles, which a code component keeps in its file.
+  const scoped = [...files].filter(([path]) => path.startsWith('src/') && path.endsWith('.svelte')).map(([path, source]) => compile(source, { filename: path, generate: 'client', runes: true }).css?.code ?? '');
+  const css = [...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''), ...scoped].join('\n');
+  return { ssr, css, script: await bundle(files) };
+}
+
 describe.skipIf(!browserInstalled)('Foundation’s Logo strip ticker in a browser', () => {
   let browser: Browser;
-  let script: string;
-  let ssr: string;
-  let css: string;
+  /** The exported site, and the editor's copy of it, which its preview runs. */
+  let site: Site;
+  let editorSite: Site;
   beforeAll(async () => {
-    const files = generateProject(project());
-    ssr = await serverHtml(files);
-    // The site's stylesheets, then each component's own styles, which a code component keeps in its file.
-    const scoped = [...files].filter(([path]) => path.startsWith('src/') && path.endsWith('.svelte')).map(([path, source]) => compile(source, { filename: path, generate: 'client', runes: true }).css?.code ?? '');
-    css = [...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''), ...scoped].join('\n');
-    script = await bundle(files);
+    site = await siteOf(generateProject(project()));
+    editorSite = await siteOf(generateProject(project(), { instrument: true }));
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
-  }, 120_000);
+  }, 180_000);
   afterAll(async () => {
     await browser?.close();
   });
 
   /** The page at a width, hydrated unless told otherwise, with console warnings and errors, and uncaught errors, collected. */
-  async function open(o: { width?: number; reducedMotion?: 'reduce' | 'no-preference'; dir?: 'rtl'; editing?: boolean; hydrate?: boolean } = {}): Promise<{ page: Page; problems: string[] }> {
+  async function open(o: { width?: number; reducedMotion?: 'reduce' | 'no-preference'; dir?: 'rtl'; editing?: boolean; editor?: boolean; hydrate?: boolean } = {}): Promise<{ page: Page; problems: string[] }> {
+    const { ssr, css, script } = o.editor ? editorSite : site;
     const page = await browser.newPage();
     const problems: string[] = [];
     page.on('console', (m) => {
@@ -230,8 +252,8 @@ describe.skipIf(!browserInstalled)('Foundation’s Logo strip ticker in a browse
   };
 
   it('serves the wrapping row, then moves a row wider than the strip with an inert, unmarked copy', async () => {
-    expect(ssr).not.toContain('logos__copy');
-    expect(ssr).not.toContain('logos__toggle');
+    expect(site.ssr).not.toContain('logos__copy');
+    expect(site.ssr).not.toContain('logos__toggle');
     const { page, problems } = await open();
     await page.waitForFunction(`document.querySelector('#app .logos')?.classList.contains('logos--moving')`);
     const many = await stripOf(page, 0);
@@ -380,7 +402,12 @@ describe.skipIf(!browserInstalled)('Foundation’s Logo strip ticker in a browse
     for (const i of [0, 1]) expect(await stripOf(still.page, i)).toMatchObject({ moving: false, rows: 1, wraps: 'wrap', clipped: 'visible', button: null, animation: 'none' });
     await still.page.close();
 
-    const { page } = await open({ editing: true });
+    // The exported site knows nothing of the editor: a page that says it is in Edit still moves.
+    const exported = await open({ editing: true });
+    await exported.page.waitForFunction(`document.querySelector('#app .logos')?.classList.contains('logos--moving')`);
+    await exported.page.close();
+
+    const { page } = await open({ editing: true, editor: true });
     await page.waitForTimeout(300);
     expect(await stripOf(page, 0)).toMatchObject({ moving: false, rows: 1, wraps: 'wrap', button: null, animation: 'none' });
     // Preview runs it as visitors see it.

@@ -128,7 +128,7 @@ export const HEADER_MENU_SCRIPT = `<script>(()=>{const d=document;const close=(h
  * kept off plain HTML for it still reads the same where they never run.
  */
 export const TICKER_CODE: Readonly<Record<string, readonly [shipped: string, unmarked: string]>> = {
-  'foundation.logos.strip': ['2175fa821e7fa43d262595a25512a2bf0e8c9ffe0bcdcfa07dfe12d1b1442846', '4c88e0965f6161fa829c2bf37a4fb56c6559e8d1921d2901720c7a03290c8a2e']
+  'foundation.logos.strip': ['ac49c42ed3467cddc9419e8c507834127a67576eaa3c356b0b5035d91cc53abe', 'd0c4e0078f4fde7dffb01033501244d323dc2b18f5b4dc518da80221a5db9352']
 };
 
 const STATIC_DIGESTS: ReadonlySet<string> = new Set(Object.values(STATIC_CODE).flat());

@@ -4242,6 +4242,12 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
   // The editor's preview gives a code placement the hook its code marks typed-over text with (see shared/code-text),
   // where the placement's own properties are what the page edits. The website is given none, so it carries no marker.
   if (ctx.instrument && !ctx.def && def.kind === 'code' && !Object.hasOwn(def.properties, CODE_TEXT_HOOK) && new RegExp(`\\b${CODE_TEXT_HOOK}\\b`).test(def.source ?? '')) attrs.push(`${CODE_TEXT_HOOK}={${CODE_TEXT_HOOK_JS}}`);
+  // It also tells code that takes it whether the editor shows the page in Edit (`so_editing`), so motion of the code's
+  // own holds still there; the website is given none, so the code never reads the editor's marks on the page.
+  if (ctx.instrument && takesEditing(def)) {
+    ctx.usesEditing = true;
+    attrs.push(`${CODE_EDITING_PROP}={so_editing}`);
+  }
   // Styles of single list items: each item's parts get a class of their own, looked up by the item's ID.
   /** In the editor's preview, the item each class names for a code placement's repeated parts (see codeItemMarks). */
   let partItems: Record<string, [string, string]> | undefined;
@@ -4459,6 +4465,8 @@ function withEmptyListCue(def: ComponentDefinition, source: string): string {
     out = `${out.slice(0, close)}{:else if so_editing}\n${indent}\t${imageListPlaceholder(prop, schema)}\n${indent}${out.slice(close)}`;
   }
   if (out === source) return out;
+  // Code that takes the editor's own `so_editing` is given it by its placement (see takesEditing).
+  if (takesEditing(def)) return out;
   // The component's own script, never a module script before it.
   const end = out.indexOf('</script>');
   if (end < 0 || /<script\b[^>]*\b(module|context=)/.test(out.slice(0, end))) return source;
@@ -4475,6 +4483,17 @@ function withEmptyListCue(def: ComponentDefinition, source: string): string {
     '\t});'
   ].join('\n');
   return `${out.slice(0, end)}${state}\n${out.slice(end)}`;
+}
+
+/** The prop a code component takes to know whether the editor's preview shows the page in Edit. */
+export const CODE_EDITING_PROP = 'so_editing';
+
+/**
+ * Whether a code component takes `so_editing`, which only the editor's preview gives it: true in Edit, false in
+ * Preview (see editingState). A property of its own by that name is its own.
+ */
+function takesEditing(def: ComponentDefinition): boolean {
+  return def.kind === 'code' && !Object.hasOwn(def.properties, CODE_EDITING_PROP) && new RegExp(`\\b${CODE_EDITING_PROP}\\b`).test(def.source ?? '');
 }
 
 /** Where the `{/if}` that closes an `{#if}` block opened just before `from` starts, when the block has no `{:else}` of its own; -1 otherwise. */
