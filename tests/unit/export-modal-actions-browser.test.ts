@@ -3243,7 +3243,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => values.getAttribute('open')).toBe('');
     const rows = await values.getByTestId('web-server-app-field').evaluateAll((els) =>
       els.map((el) => {
-        const box = (sel: string) => el.querySelector(sel)?.getBoundingClientRect() ?? null;
+        const box = (sel: string) => (el as HTMLElement).querySelector(sel)?.getBoundingClientRect() ?? null;
         const value = box('.web-server-app-value')!;
         const text = box('.web-server-app-value > code, .web-server-app-value > .faint')!;
         const hint = box('.web-server-app-hint');
@@ -4584,6 +4584,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await how.locator('summary').click();
       expect(await how.locator('summary').innerText()).toBe('How variables work');
       expect(await how.innerText()).toContain('restarts the app after each change so the live site uses it');
+      expect(await how.innerText()).toContain('A value in .env on this computer goes to your web server only when you send it.');
+      expect(await how.innerText()).toContain('A public one’s value is sent to every visitor’s browser.');
       expect(await row('API_KEY').textContent()).toContain('Set on your web server');
       await row('API_KEY').getByRole('button', { name: 'Remove API_KEY from your web server' }).click();
       const question = page.getByRole('dialog', { name: 'Remove API_KEY from your web server?' });
