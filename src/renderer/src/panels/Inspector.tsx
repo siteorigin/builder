@@ -41,6 +41,7 @@ import {
   Download,
   Repeat,
   CheckCheck,
+  LayoutTemplate,
   Lock,
   LockOpen
 } from 'lucide-react';
@@ -85,7 +86,8 @@ import type { TableEdit } from '@engine/table';
 import { templateKindOf } from '@engine/storefront-templates';
 import { stateActionRuns } from '@engine/schema';
 import { inferredRole, placementRole, type InsertRole } from '@engine/insert-role';
-import { previewedState, studioChoices } from '../lib/studio';
+import { previewedState, studioChoices, studioVariants } from '../lib/studio';
+import { componentLineage, overviewPlaces, showOverviewPlace } from '../lib/component-overview';
 import { listEditLabel } from '../lib/list-editor';
 import { contentLabel, editLabel, fieldLabel, forLabel, refTo, styleLabel, styleWords, subjectWords } from '../lib/edit-label';
 import { applyOps, applyWith, claimRefusals, commitOps, getState, renamePage, setState, toast, undoAction, useStore, type InspectorFocus, type PendingEdit } from '../store';
@@ -125,7 +127,7 @@ import { enclosingGroup, partInInteractionGroup, withoutGroupStates } from '@sha
 import { canDuplicate } from '../lib/duplicate-component';
 import { carriesAcross, exportComponentFile, saveToLibrary } from '../lib/saved-components';
 import { partDeletable } from '../lib/part-delete';
-import { askAiAbout, asPlanned, deleteLayers, deletePart, deleteSelection, detachable, detachPlacement, duplicateLayers, followChange, groupCount, heldByLock, leaveStudioToEdit, liveGroup, openPost, openSiteStyles, planFor, planLayers, selectPage, setMode, structuralTarget, ungroupLayers, wrapLayers } from '../lib/actions';
+import { askAiAbout, askAiAboutComponent, asPlanned, deleteLayers, deletePart, deleteSelection, detachable, detachPlacement, duplicateLayers, followChange, groupCount, heldByLock, leaveStudioToEdit, liveGroup, openPost, openSiteStyles, planFor, planLayers, selectPage, setMode, showStudioVariant, structuralTarget, ungroupLayers, wrapLayers } from '../lib/actions';
 import { wrapItems } from './WrapItems';
 import { collectionLanguage, isLanguageCode, languageKey, linkClash, linkedGroup, lookAlikePages, pageLanguage, siteLanguage, translationPeers } from '@shared/languages';
 import { translationReview } from '@shared/translation-review';
@@ -3035,6 +3037,7 @@ function DefinitionOverview({ state, def, nested }: { state: ProjectState; def: 
       <Header title={def.name} kind="Component design" tone="definition" icon={<Component />} actions={<DoneButton />}>
         <EverywhereScope state={state} def={def} />
       </Header>
+      <StudioOverview state={state} def={def} />
       <div className="insp-empty">
         <MousePointerClick aria-hidden="true" />
         {def.kind === 'code' ? (
@@ -3070,6 +3073,84 @@ function DefinitionOverview({ state, def, nested }: { state: ProjectState; def: 
         </>
       )}
     </>
+  );
+}
+
+/**
+ * Component Studio with nothing inside the component selected (#3462): the component as a whole. Where it is used,
+ * each placement a way to go there; its variants, each choice shown in the preview (never saved); where it came from,
+ * when the project records it; and Edit with AI, about all of it.
+ */
+function StudioOverview({ state, def }: { state: ProjectState; def: ComponentDefinition }) {
+  const uid = useId();
+  const view = useStore((s) => (s.definitionMode?.definitionId === def.id ? s.definitionMode.studio : undefined));
+  const none = useStore((s) => s.selection === null);
+  const styled = useStore((s) => s.variantStyle);
+  const offered = useStore(editWithAiOffered);
+  const places = useMemo(() => overviewPlaces(state, def), [state, def]);
+  if (!view || !none) return null;
+  const lineage = componentLineage(state, def);
+  const axes = axesOf(def);
+  const shown = studioVariants(def, view, styled);
+  return (
+    <div className="studio-overview" data-studio-overview>
+      {offered && (
+        <button type="button" className="btn btn-sm studio-overview-ai" data-studio-overview-ai onClick={() => askAiAboutComponent(def.id)}>
+          <Sparkles aria-hidden="true" /> Edit {def.name} with AI…
+        </button>
+      )}
+      <section className="studio-overview-group" aria-labelledby={`${uid}-used`}>
+        <h3 id={`${uid}-used`} className="studio-overview-head">
+          Where used
+        </h3>
+        {places.length ? (
+          <ul className="studio-overview-places" data-studio-overview-places>
+            {places.map((p) => (
+              <li key={`${p.owner.kind}:${p.owner.id}:${p.nodeId}`}>
+                <Tooltip label={p.unavailable ?? `Go to this placement`}>
+                  <button type="button" className="insp-mini" data-place={`${p.owner.kind}:${p.owner.id}:${p.nodeId}`} aria-disabled={p.unavailable ? true : undefined} onClick={() => (p.unavailable ? toast(p.unavailable, 'info') : void showOverviewPlace(def.id, p))}>
+                    {p.owner.kind === 'shell' ? p.owner.id === 'footer' ? <PanelBottom aria-hidden="true" /> : <PanelTop aria-hidden="true" /> : p.owner.kind === 'component' ? <Component aria-hidden="true" /> : p.owner.kind === 'page' ? <FileText aria-hidden="true" /> : <LayoutTemplate aria-hidden="true" />}
+                    <span>{p.label}</span>
+                  </button>
+                </Tooltip>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="insp-note muted">Not placed anywhere yet.</p>
+        )}
+      </section>
+      {axes.length > 0 && (
+        <section className="studio-overview-group" aria-labelledby={`${uid}-variants`}>
+          <h3 id={`${uid}-variants`} className="studio-overview-head">
+            Variants <span className="faint">· preview only</span>
+          </h3>
+          {axes.map(([axis, a]) => (
+            <Field key={axis} label={a.label || axis} controlId={`${uid}-axis-${axis}`}>
+              <select id={`${uid}-axis-${axis}`} className="select" data-overview-axis={axis} value={shown[axis]} onChange={(e) => showStudioVariant(def.id, axis, e.target.value)}>
+                {Object.entries(a.options).map(([id, o]) => (
+                  <option key={id} value={id}>
+                    {(o.label || id) + (id === a.default ? ' (default)' : '')}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          ))}
+        </section>
+      )}
+      {lineage.length > 0 && (
+        <section className="studio-overview-group" aria-labelledby={`${uid}-lineage`}>
+          <h3 id={`${uid}-lineage`} className="studio-overview-head">
+            Lineage
+          </h3>
+          <ul className="studio-overview-lineage" data-studio-overview-lineage>
+            {lineage.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
   );
 }
 

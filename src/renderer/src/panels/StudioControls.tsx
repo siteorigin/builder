@@ -14,8 +14,8 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from '
 import { RotateCcw } from 'lucide-react';
 import type { ComponentDefinition } from '@shared/types';
 import { axesOf } from '@shared/variants';
-import { getState, setState, useStore } from '../store';
-import { setStudioView } from '../lib/actions';
+import { useStore } from '../store';
+import { setStudioView, showStudioVariant } from '../lib/actions';
 import { placementOption, studioContent, studioContentChoice, studioContentValue, studioPlacements, studioPropBase, studioPropFits, studioProps, studioPropSchemas, studioStates, studioVariants, type StudioPropSchema, type StudioPropValue } from '../lib/studio';
 import { itemStatePositions } from '../lib/ui-state';
 import { declaredState } from '@engine/schema';
@@ -67,13 +67,7 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
   const tried = studioProps(def, view);
   if (!axes.length && !stateRows.length && !propRows.length && contentChoices < 2) return null;
 
-  // Showing another option of the axis whose look is being styled: the Style section goes back to the base design, so
-  // a style is never set on a look that is not on screen.
-  const showOption = (axis: string, option: string) => {
-    const look = getState().variantStyle;
-    if (look?.definitionId === def.id && look.axis === axis && look.variant !== option) setState({ variantStyle: null });
-    setStudioView({ variants: { ...view.variants, [axis]: option } });
-  };
+  const showOption = (axis: string, option: string) => showStudioVariant(def.id, axis, option);
   const showState = (name: string, value: boolean | string | number) => setStudioView({ states: { ...view.states, [name]: value } });
   // A value the preview already shows without it is let go, so the property reads as unchanged.
   const tryProp = (name: string, value: StudioPropValue | undefined) => {
