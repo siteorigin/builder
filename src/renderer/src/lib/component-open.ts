@@ -20,10 +20,12 @@ import { goToShellPart, insert, openComponentStudio } from './actions';
 
 /** What opening a card does. */
 export type OpenTarget =
-  /** One of the project's own (its own header or footer included, when no page shows it): Component Studio. */
+  /** One of the project's own: Component Studio. */
   | { kind: 'studio'; definitionId: string }
   /** The shared header or footer a page shows: that placement, selected on the page. */
   | { kind: 'shell'; part: string; nodeId: string }
+  /** A header or footer no page shows: said, as the other ways to it say it. */
+  | { kind: 'unshown' }
   /** A theme component, installed or not: shown on its own, by its definition ID. */
   | { kind: 'theme'; id: string }
   /** A saved one: chosen in the tab, and nothing else. */
@@ -53,7 +55,7 @@ export function openTarget(st: ProjectState, entry: LibraryEntry, pageId?: strin
   const def = entry.def;
   if (entry.source === 'shell') {
     const shell = shellPlacement(st, def.id, pageId);
-    if (shell) return { kind: 'shell', ...shell };
+    return shell ? { kind: 'shell', ...shell } : { kind: 'unshown' };
   }
   if (entry.source !== 'catalog' && def.owner === 'project') return { kind: 'studio', definitionId: def.id };
   return { kind: 'theme', id: def.id };
@@ -136,6 +138,7 @@ export function openComponentEntry(entry: LibraryEntry): void {
     if (!openComponentStudio(target.definitionId, { keepList: true })) toast(`${entry.name} can’t be opened in Component Studio now.`, 'info');
     return;
   }
+  if (target.kind === 'unshown') return void toast(`No page shows ${entry.name}. Turn the header or footer on in a page’s settings to see it.`, 'info');
   if (target.kind === 'shell') {
     if (!goToShellPart(target.part, target.nodeId)) return void toast(`No page shows the shared ${target.part}.`, 'info');
     setState({ selection: { owner: { kind: 'shell', id: target.part }, instancePath: [], nodeId: target.nodeId }, rightTab: 'inspect', dockOpen: true, definitionMode: null });

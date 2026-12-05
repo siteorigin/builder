@@ -80,7 +80,7 @@ describe('what opening a card does (#3470)', () => {
     expect(open.openTarget(s.state, saved)).toEqual({ kind: 'none' });
   });
 
-  it('selects the shared header where a page shows it, the page on screen first', () => {
+  it('selects the shared header where a page shows it, the page on screen first, and opens it nowhere else', () => {
     const header = s.state.site.shell.header;
     const headerDef = (header.nodes[header.rootIds[0]] as { definitionId: string }).definitionId;
     const e = entry(s.state, `def:${headerDef}`);
@@ -88,11 +88,11 @@ describe('what opening a card does (#3470)', () => {
     expect(open.openTarget(s.state, e, s.home)).toEqual({ kind: 'shell', part: 'header', nodeId: header.rootIds[0] });
     // About hides the header: another page shows it, and the placement is the same.
     expect(open.shellPlacement(s.state, headerDef, s.about)).toEqual({ part: 'header', nodeId: header.rootIds[0] });
-    // No page shows it: a theme header opens on its own instead.
+    // No page shows it: that is said, as the other ways to it say it.
     const hidden = structuredClone(s.state);
     for (const p of Object.values(hidden.pages)) p.showHeader = false;
     expect(open.shellPlacement(hidden, headerDef, s.home)).toBeUndefined();
-    expect(open.openTarget(hidden, entry(hidden, `def:${headerDef}`), s.home)).toEqual({ kind: 'theme', id: headerDef });
+    expect(open.openTarget(hidden, entry(hidden, `def:${headerDef}`), s.home)).toEqual({ kind: 'unshown' });
   });
 });
 
