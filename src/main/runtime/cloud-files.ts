@@ -62,7 +62,12 @@ function bounded<T>(start: (settle: (answer: T) => void) => ChildProcess, opts: 
       settled = true;
       clearTimeout(timer);
       opts.signal?.removeEventListener('abort', stop);
-      if (child && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      if (child && child.exitCode === null && child.signalCode === null) {
+        // Its output is of no use now, and is not kept for a process that may take a while to go.
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        child.kill('SIGKILL');
+      }
       resolve(answer);
     };
     const stop = () => settle(opts.stopped);
@@ -175,15 +180,29 @@ export type CloudDownload = { state: 'none' } | { state: 'done'; total: number }
 export async function downloadCloudOnly(dir: string, opts: { signal: AbortSignal; onProgress?: (done: number, total: number) => void }): Promise<CloudDownload> {
   // The checks this download began with, whatever a test stands in with meanwhile.
   const drive = current;
-  // Gone means not there: any other failure to look (no permission, the drive) is a file not downloaded.
-  const gone = (file: string) => fs.lstat(file).then(() => false, (e: NodeJS.ErrnoException) => e.code === 'ENOENT' || e.code === 'ENOTDIR');
+  // Gone means not there: any other failure to look (no permission, the drive), or none by the deadline or a stop, is
+  // a file not downloaded.
+  const gone = (file: string, stop: AbortSignal) =>
+    new Promise<boolean>((resolve) => {
+      const end = (answer: boolean) => {
+        clearTimeout(timer);
+        stop.removeEventListener('abort', ended);
+        resolve(answer);
+      };
+      const ended = () => end(false);
+      const timer = setTimeout(ended, LIMIT_MS);
+      stop.addEventListener('abort', ended, { once: true });
+      fs.lstat(file).then(
+        () => end(false),
+        (e: NodeJS.ErrnoException) => end(e.code === 'ENOENT' || e.code === 'ENOTDIR')
+      );
+    });
   let done = 0;
   let total = 0;
   for (let look = 0; look < 2; look++) {
     const files = await drive.cloudOnlyFiles(dir, { signal: opts.signal });
-    // Called off while the first look was still going, nothing was shown: the open goes on as before. Called off
-    // after that, the author was told the project would not open.
-    if (opts.signal.aborted) return total ? { state: 'cancelled' } : { state: 'none' };
+    // Called off during a look (its Cancel, or its window going), whatever the look answered.
+    if (opts.signal.aborted) return { state: 'cancelled' };
     if (!files) return { state: 'unanswered' };
     if (!files.length) break;
     total += files.length;
@@ -196,7 +215,7 @@ export async function downloadCloudOnly(dir: string, opts: { signal: AbortSignal
       while (!stop.signal.aborted && next < files.length) {
         const file = files[next++];
         const ok = await drive.download(file, stop.signal).then(
-          async (read) => read || (!stop.signal.aborted && (await gone(file))),
+          async (read) => read || (!stop.signal.aborted && (await gone(file, stop.signal))),
           () => false
         );
         if (stop.signal.aborted) return;

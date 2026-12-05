@@ -155,8 +155,8 @@ function cloudDrive() {
       drive.looks.push(opts?.first ? 'first' : 'all');
       if (drive.looks.length === heldLook) {
         drive.looking();
+        // Called off meanwhile, it still answers what it found (nothing left in the cloud, say).
         await Promise.race([lookGate, ...(opts?.signal ? [stopped(opts.signal)] : [])]);
-        if (opts?.signal?.aborted) return null;
       }
       if (drive.unanswered) return null;
       const found = [...drive.cloud.keys()].filter((f) => f.startsWith(dir + sep));
@@ -431,6 +431,16 @@ describe('opening a project a cloud drive left in the cloud only (#3413)', () =>
     expect(sent.at(-1)).toBeNull();
     expect(existsSync(join(dir, '.siteorigin/lock.json'))).toBe(false);
     expect(c.snapshot()).toBeNull();
+    // Opened again, its download has an id of its own: a Cancel pressed late for the one called off leaves it be.
+    const again = c.trustAndOpen(dir);
+    await until(() => sent.filter((d) => d?.done === 0).length === 2, 'the second download to start');
+    const next = sent.filter((d) => d?.done === 0)[1]!.id;
+    expect(next).not.toBe(id);
+    const before = drive.signals.length;
+    c.cancelDownload(id);
+    expect(drive.signals.slice(before).some((s) => s.aborted)).toBe(false);
+    drive.release();
+    expect(await again).toEqual({ ok: true });
   });
 });
 
