@@ -284,8 +284,9 @@ describe.skipIf(!browserInstalled)('Foundation’s Logo strip ticker in a browse
     const { page } = await open();
     await page.waitForFunction(`document.querySelector('#app .logos')?.classList.contains('logos--moving')`);
     expect((await stripOf(page, 1)).moving).toBe(false);
-    // A longer name, as an edit in the editor or a late font makes it: only the row changes size.
-    await page.evaluate(`document.querySelectorAll('#app .logos')[1].querySelector('.logos__wordmark').textContent = 'Fernhill Yoga Studio and Wellness Retreat by the Harbour, open every day of the week'`);
+    // A longer name, as an edit in the editor or a late font makes it: only the row changes size. Long enough to
+    // overflow the 1200px strip in any fallback serif (Linux has no Fraunces), not just the Mac's wider one.
+    await page.evaluate(`document.querySelectorAll('#app .logos')[1].querySelector('.logos__wordmark').textContent = 'Fernhill Yoga Studio and Wellness Retreat by the Harbour, open every day of the week, with classes for every age and ability and a café on the quay'`);
     await page.waitForFunction(`document.querySelectorAll('#app .logos')[1].classList.contains('logos--moving')`);
     expect(await stripOf(page, 1)).toMatchObject({ rows: 2, button: 'Pause logos' });
     await page.close();
