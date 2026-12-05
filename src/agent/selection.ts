@@ -9,6 +9,8 @@ import { DIVIDER_ICON, DIVIDER_SHAPES, IMAGE_APPEAR_PRESETS, STYLE_SCOPES, STYLE
 import { BACKGROUND_IMAGE, STYLE_TOKEN_REF, type EditOperation } from '@shared/ops';
 import { TILE_SIZE } from '@shared/background-image';
 import { CONTAINER_SCOPE_HELP, STATE_STYLE_WORDS, STYLE_PROPS, isStateStyleProp, placementStyleControls, stateStyleError, styleOptionWords } from '@shared/styles';
+import { HOVER_PRESETS, HOVER_PRESET_LABELS, hoverPresetHelp, hoverPresetMatch, hoverPresetParam, hoverPresetProblem } from '@shared/hover-presets';
+import { hoverPresetTarget } from '@engine/hover-presets';
 import { codeTakesOverrides, getTree } from '@engine/tree';
 import { TABLE_ACTIONS, TABLE_LIMITS, type TableAction } from '@engine/table';
 
@@ -53,7 +55,8 @@ export const SELECTION_ARGS = {
       resetItem: z.boolean().optional(),
       scope: z.enum(STYLE_SCOPES),
       state: z.enum(STYLE_STATES).optional(),
-      styles: z.array(z.object({ property: z.string(), value: z.union([z.string(), z.number(), z.boolean(), STYLE_TOKEN_REF, BACKGROUND_IMAGE, z.null()]) }).strict()).max(12)
+      styles: z.array(z.object({ property: z.string(), value: z.union([z.string(), z.number(), z.boolean(), STYLE_TOKEN_REF, BACKGROUND_IMAGE, z.null()]) }).strict()).max(12),
+      hoverPreset: z.object({ preset: z.enum(HOVER_PRESETS), on: z.boolean() }).strict().optional()
     })
     .strict(),
   request_wider_scope: z.object({ question: z.string().min(1).max(300) })
@@ -388,11 +391,28 @@ export function selectionTools(state: ProjectState, target: SelectionTarget | nu
   // code that sets aria-selected, aria-pressed or aria-expanded.
   const selectable = r.def?.kind === 'managed' ? Object.keys(r.def.state ?? {}).length > 0 : typeof r.def?.source === 'string' && SELECTABLE_CODE.test(r.def.source);
   const states = STYLE_STATES.filter((st) => (grouped || !isGroupStyleState(st)) && (selectable || st !== 'selected'));
+  // The hover presets are offered only where one fits a part it can style: a small model reads every word it is given.
+  const presetParts = r.node.kind === 'instance' ? (parts.length ? parts : ['root']) : [undefined];
+  // And where one is set, however it stands now, so it can still be removed.
+  const presetBuckets = presetParts.flatMap((part) => {
+    if (r.node.kind !== 'instance') return [r.node.kind === 'repeat' || r.node.kind === 'slot' ? undefined : r.node.styles];
+    const id = part ?? 'root';
+    const items = r.node.itemOverrides && Object.hasOwn(r.node.itemOverrides, id) ? (r.node.itemOverrides[id]?.items ?? {}) : {};
+    const own = target.itemId === undefined ? Object.values(items) : Object.hasOwn(items, target.itemId) ? [items[target.itemId]] : [];
+    return [r.node.overrides && Object.hasOwn(r.node.overrides, id) ? r.node.overrides[id] : undefined, ...own];
+  });
+  const presets = HOVER_PRESETS.filter(
+    (p) =>
+      presetParts.some((part) => {
+        const at = hoverPresetTarget(state.components, r.tree, r.node, part);
+        return !!at && !hoverPresetProblem(p, at);
+      }) || presetBuckets.some((b) => (['base', 'phone', 'tablet', 'desktop'] as const).some((sc) => hoverPresetMatch(b, p, sc) !== 'none'))
+  );
   tools.push({
     name: 'style_selected_element',
-    description: STYLE_DESCRIPTION_HEAD + (grouped ? STYLE_DESCRIPTION_GROUP_STATES : '') + STYLE_DESCRIPTION_TAIL,
+    description: STYLE_DESCRIPTION_HEAD + (grouped ? STYLE_DESCRIPTION_GROUP_STATES : '') + STYLE_DESCRIPTION_TAIL + (presets.length ? ` ${hoverPresetHelp(presets)}` : ''),
       // itemId is offered only where a part repeats per item, and only there does the brief say how it is used.
-      brief: SELECTION_BRIEFS.style_selected_element + (perItem.length ? STYLE_ITEM_BRIEF : ' A repeated part is styled for every item; null clears a value.'),
+      brief: SELECTION_BRIEFS.style_selected_element + (perItem.length ? STYLE_ITEM_BRIEF : ' A repeated part is styled for every item; null clears a value.') + (presets.length ? ` hoverPreset {preset, on} applies or removes ${presets.join(' or ')} in one step, with styles [] and no state.` : ''),
     parameters: {
       type: 'object',
       properties: {
@@ -415,10 +435,11 @@ export function selectionTools(state: ProjectState, target: SelectionTarget | nu
         },
         styles: {
           type: 'array',
-          minItems: perItem.length ? 0 : 1,
+          minItems: 0,
           maxItems: 12,
           items: { type: 'object', properties: { property: { type: 'string', enum: STYLE_PROPS.map((p) => p.id) }, value: STYLE_VALUE }, required: ['property', 'value'], additionalProperties: false }
-        }
+        },
+        ...(presets.length ? { hoverPreset: hoverPresetParam(presets) } : {})
       },
       required: ['scope', 'styles'],
       additionalProperties: false
@@ -573,7 +594,15 @@ export async function runSelectionTool(name: keyof typeof SELECTION_ARGS, args: 
   if (a.itemId !== undefined && (!partId || !perItem.includes(partId)))
     return fieldError([{ field: a.partId ? 'partId' : 'itemId', message: perItem.length ? `to style one item, name a repeated part: ${perItem.join(', ')}` : 'this element has no part repeated per item' }], note);
   if (a.resetItem && a.itemId === undefined) return fieldError([{ field: 'itemId', message: 'resetItem needs the itemId of the item to return to the shared style' }], note);
-  if (!a.styles.length && !a.resetItem) return fieldError([{ field: 'styles', message: 'send at least one style' }], note);
+  if (a.hoverPreset) {
+    const mixed = a.styles.length ? 'styles' : a.state !== undefined ? 'state' : a.resetItem ? 'resetItem' : null;
+    if (mixed) return fieldError([{ field: mixed, message: 'a hoverPreset is sent on its own: styles [], no state and no resetItem' }], note);
+    if (partId && partId !== 'root' && !Object.hasOwn(r.def?.parts ?? {}, partId)) return fieldError([{ field: 'partId', message: `must be one of: ${Object.keys(r.def?.parts ?? {}).join(', ')}` }], note);
+    const { preset, on } = a.hoverPreset;
+    const op: EditOperation = { type: 'node.setHoverPreset', owner, nodeId, ...(partId ? { partId } : {}), ...(a.itemId !== undefined ? { itemId: a.itemId } : {}), scope: a.scope, preset, on };
+    return applySelected([op], host, `${on ? 'Apply' : 'Remove'} ${HOVER_PRESET_LABELS[preset].toLowerCase()}`, callId);
+  }
+  if (!a.styles.length && !a.resetItem) return fieldError([{ field: 'styles', message: 'send at least one style, or a hoverPreset' }], note);
   if (partId && partId !== 'root' && !Object.hasOwn(r.def?.parts ?? {}, partId)) return fieldError([{ field: 'partId', message: `must be one of: ${Object.keys(r.def?.parts ?? {}).join(', ')}` }], note);
   const known = new Set(STYLE_PROPS.map((p) => p.id));
   const issues: FieldIssue[] = [];

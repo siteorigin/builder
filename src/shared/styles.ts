@@ -181,6 +181,9 @@ export const STYLE_PROPS: StylePropDef[] = [
   { id: 'backdropBlur', label: 'Backdrop blur', group: 'appearance', kind: 'length', advanced: true, placeholder: '12px', description: `Blurs what shows through a see-through background, for frosted glass: pair it with a background at less than full strength. 0 or one length in px, rem or em, at most ${BLUR_LIMITS.px}px.`, options: [
     { value: '0', label: 'None' }, { value: '4px', label: 'Light' }, { value: '12px', label: 'Frosted' }, { value: '24px', label: 'Heavy' }
   ] },
+  { id: 'underlineReveal', label: 'Drawn underline', group: 'appearance', kind: 'enum', advanced: true, description: 'A text link\'s underline drawn as a line that grows across it, in place of the usual underline: hidden at rest and shown on hover and focus draws it in. With Animate changes set to Colors, or to colors, shadow, movement and opacity, it draws over the duration; for visitors who ask for reduced motion it appears at once.', options: [
+    { value: 'hidden', label: 'Ready, not drawn' }, { value: 'shown', label: 'Drawn' }
+  ] },
   { id: 'position', label: 'Position', group: 'position', kind: 'enum', description: 'Sticky keeps it in view while scrolling; absolute places it inside the nearest positioned parent.', options: [
     { value: 'static', label: 'Normal' }, { value: 'relative', label: 'Relative' }, { value: 'sticky', label: 'Sticky' }, { value: 'absolute', label: 'Absolute' }
   ] },
@@ -287,7 +290,7 @@ export function styleSetFor(node: { kind: string }): string[] | undefined {
     case 'image':
       return ['width', 'maxWidth', 'minWidth', 'height', 'maxHeight', 'aspectRatio', 'objectFit', 'objectPosition', 'radius', 'shadow', ...borders, ...margins, 'opacity', ...child, ...placed, ...end];
     case 'link':
-      return ['width', 'minWidth', ...margins, 'color', 'background', 'radius', 'backdropBlur', ...child, ...placed, ...end];
+      return ['width', 'minWidth', ...margins, 'color', 'background', 'radius', 'backdropBlur', 'underlineReveal', ...child, ...placed, ...end];
     case 'icon':
       return ['color', 'fontSize', 'background', 'radius', ...margins, ...child, ...placed, ...end];
     case 'element':
@@ -1031,11 +1034,11 @@ export function isBackdropBlur(value: string): boolean {
 /** What each transition preset animates. Each lists properties these style controls can change. */
 const TRANSITION_PROPERTIES: Record<string, string> = {
   none: 'none',
-  colors: 'color, background-color, border-color, text-decoration-color, fill, stroke',
+  colors: 'color, background-color, border-color, text-decoration-color, fill, stroke, background-size',
   shadow: 'box-shadow',
   transform: 'translate, scale, rotate, transform',
   opacity: 'opacity',
-  common: 'color, background-color, border-color, text-decoration-color, fill, stroke, box-shadow, opacity, translate, scale, rotate, transform'
+  common: 'color, background-color, border-color, text-decoration-color, fill, stroke, background-size, box-shadow, opacity, translate, scale, rotate, transform'
 };
 /** How long a transition preset takes when no rule for the element sets a duration (CSS's own default is 0s). */
 const TRANSITION_DEFAULT_DURATION = '200ms';
@@ -1045,6 +1048,8 @@ const TRANSITION_DEFAULT_DURATION = '200ms';
  */
 const TRANSLATE_VARS = { translateX: '--_so-translate-x', translateY: '--_so-translate-y' } as const;
 export const TRANSLATE_DECL = `translate: var(${TRANSLATE_VARS.translateX}, 0px) var(${TRANSLATE_VARS.translateY}, 0px)`;
+/** How thick a drawn underline is: as thick as the theme's own link underline, and never under a pixel. */
+const UNDERLINE_THICKNESS = 'max(1px, 0.0625em)';
 /** Named easing curves beyond the CSS keywords. */
 const EASING_CURVES: Record<string, string> = { smooth: 'cubic-bezier(0.2, 0, 0, 1)', overshoot: 'cubic-bezier(0.34, 1.56, 0.64, 1)' };
 
@@ -1282,7 +1287,7 @@ function cssValue(v: StyleValue): string {
 /** Fixed-grammar properties: a hand-edited document that breaks the grammar writes nothing. */
 const CHECKED_AT_OUTPUT = new Set([
   'containerType', 'gridTemplate', 'gridAutoFlow', 'gridAutoRows', 'columnStart', 'columnSpan', 'rowSpan', 'alignSelf', 'flexGrow', 'flexShrink', 'objectPosition', 'overflow', 'position', 'inset', 'zIndex', 'fontStyle', 'textTransform',
-  'translateX', 'translateY', 'scale', 'rotate', 'transformOrigin', 'transition', 'transitionDuration', 'transitionEasing', 'backdropBlur'
+  'translateX', 'translateY', 'scale', 'rotate', 'transformOrigin', 'transition', 'transitionDuration', 'transitionEasing', 'backdropBlur', 'underlineReveal'
 ]);
 
 /**
@@ -1487,6 +1492,16 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
       return [`rotate: ${Number(value)}deg`];
     case 'transformOrigin':
       return [`transform-origin: ${v}`];
+    case 'underlineReveal':
+      // A line in the text's own colour, painted at the foot of the text and grown across it, so it draws in where a
+      // transition animates background-size. It wraps with the text, and the usual underline gives way to it.
+      return [
+        'text-decoration-line: none',
+        'background-image: linear-gradient(currentColor, currentColor)',
+        'background-repeat: no-repeat',
+        'background-position: 0 100%',
+        `background-size: ${value === 'shown' ? '100%' : '0%'} ${UNDERLINE_THICKNESS}`
+      ];
     case 'transition':
       // Its default duration is in styleFallbackCss, so a duration any rule sets for the element wins.
       return [`transition-property: ${TRANSITION_PROPERTIES[String(value)]}`];
@@ -1520,6 +1535,13 @@ export function styleFallbackCss(propId: string, raw: StyleValue): string[] {
 
 /** Where the generated CSS turns its own transitions off, whatever the theme does. */
 export const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
+/**
+ * Where an interactive state may move the element (shift, scale or turn it): only for visitors who have not asked for
+ * reduced motion. For those who have, a card stays where it rests on hover and focus, and only how it looks changes.
+ */
+export const MOTION_OK_QUERY = '(prefers-reduced-motion: no-preference)';
+/** The style properties that move an element as drawn, which a state applies only under MOTION_OK_QUERY. */
+export const STATE_MOTION_PROPS: ReadonlySet<string> = new Set(['translateX', 'translateY', 'scale', 'rotate']);
 
 /**
  * Declarations one style property needs for visitors who ask for reduced motion, at zero specificity: a transition

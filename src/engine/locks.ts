@@ -105,6 +105,7 @@ export function refuseLocked(state: ProjectState, op: EditOperation): void {
     case 'node.rename':
     case 'node.setStyle':
     case 'node.resetStyles':
+    case 'node.setHoverPreset':
     case 'node.setContent':
     case 'node.setBinding':
     case 'node.setStateAction':

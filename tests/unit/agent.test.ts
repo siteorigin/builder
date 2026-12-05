@@ -293,7 +293,7 @@ describe('agent orchestrator', () => {
       () => [{ type: 'text', delta: 'Done.' }, { type: 'done', stopReason: 'end', text: 'Done.', toolCalls: [], usage: { inputTokens: 43_000, outputTokens: 5, cachedInputTokens: 42_600, cacheWriteTokens: 400 } }]
     ],
       // Room enough that the budget never collapses a read: this is about what stays the same, not about the budget.
-      { capabilities: { contextWindowTokens: 130_000 } }
+      { capabilities: { contextWindowTokens: 140_000 } }
     );
     session = env.session;
     const { result } = await env.run('Change the hero heading and the brand, and add a Visits page');

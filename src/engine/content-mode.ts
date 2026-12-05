@@ -218,7 +218,7 @@ function operationProblem(state: ProjectState, op: EditOperation, formDestinatio
     case 'asset.replace':
       return replaceProblem(state, op, formDestination);
     default:
-      return op.type.startsWith('token.') || op.type.startsWith('theme.') || op.type === 'node.setStyle' || op.type === 'node.resetStyles' ? DESIGN : STRUCTURE;
+      return op.type.startsWith('token.') || op.type.startsWith('theme.') || op.type === 'node.setStyle' || op.type === 'node.resetStyles' || op.type === 'node.setHoverPreset' ? DESIGN : STRUCTURE;
   }
 }
 

@@ -295,7 +295,7 @@ describe('style registry', () => {
       textAlign: 'center', color: '#000', background: '#fff', shadow: '0 1px 2px #000', opacity: 0.5, marginInline: 'auto', aspectRatio: '16/9',
       objectFit: 'cover', objectPosition: 'top', overflow: 'clip', position: 'sticky', inset: '0', zIndex: 2, hidden: true, customCss: 'filter: blur(2px)',
       width: 'fill', border: '1px solid #000', borderBlockStart: '1px solid #000', borderBlockEnd: '1px solid #000', borderInlineStart: '1px solid #000', borderInlineEnd: '1px solid #000',
-      translateX: '8px', translateY: '-4px', scale: 1.03, rotate: -2, transformOrigin: 'top left', transition: 'shadow', transitionDuration: 300, transitionEasing: 'ease-out'
+      translateX: '8px', translateY: '-4px', scale: 1.03, rotate: -2, transformOrigin: 'top left', transition: 'shadow', transitionDuration: 300, transitionEasing: 'ease-out', underlineReveal: 'shown'
     };
     for (const p of STYLE_PROPS) {
       // A background image names a library image, which only the generator writes (background-image.test.ts).
@@ -756,9 +756,10 @@ describe('transforms and transitions', () => {
     expect(styleToCss('transition', 'none')).toEqual(['transition-property: none']);
     expect(styleToCss('transition', 'shadow')).toEqual(['transition-property: box-shadow']);
     expect(styleToCss('transition', 'transform')).toEqual(['transition-property: translate, scale, rotate, transform']);
-    expect(styleToCss('transition', 'colors')).toEqual(['transition-property: color, background-color, border-color, text-decoration-color, fill, stroke']);
+    // A drawn underline (#3492) grows by its background-size, so the colours set animates it too.
+    expect(styleToCss('transition', 'colors')).toEqual(['transition-property: color, background-color, border-color, text-decoration-color, fill, stroke, background-size']);
     expect(styleToCss('transition', 'opacity')).toEqual(['transition-property: opacity']);
-    expect(styleToCss('transition', 'common')).toEqual(['transition-property: color, background-color, border-color, text-decoration-color, fill, stroke, box-shadow, opacity, translate, scale, rotate, transform']);
+    expect(styleToCss('transition', 'common')).toEqual(['transition-property: color, background-color, border-color, text-decoration-color, fill, stroke, background-size, box-shadow, opacity, translate, scale, rotate, transform']);
     expect(styleToCss('transitionDuration', 600)).toEqual(['transition-duration: 600ms']);
     expect(styleToCss('transitionEasing', 'linear')).toEqual(['transition-timing-function: linear']);
     expect(styleToCss('transitionEasing', 'smooth')).toEqual(['transition-timing-function: cubic-bezier(0.2, 0, 0, 1)']);

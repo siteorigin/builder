@@ -19,6 +19,7 @@ import { selectedRatio, setState, setViewport, useOverlay, useStore } from '../s
 import { carriedStyleToken } from '../lib/component-contract';
 import { allSizesReach, containerUnder, readStyleNumber, refinementShown, stateChangeCount, stateUnder, statesWithChanges, styleReached, styleUnder } from '../lib/style-source';
 import { STATE_LABEL, StatePicker } from './StatePicker';
+import { HoverPresetField, type HoverPresetsAt } from './HoverPresets';
 import { styleRowGroups, withGridChildProps } from '../lib/grid-child';
 
 type Size = Exclude<ResponsiveScope, 'base'>;
@@ -335,7 +336,8 @@ export function StyleControls({
   statePart,
   properties,
   onNewProperty,
-  onPreview
+  onPreview,
+  hoverPresets
 }: {
   styles: ResponsiveStyles | undefined;
   inherited: ResponsiveStyles | undefined;
@@ -401,6 +403,8 @@ export function StyleControls({
    * so each placement chooses it. Offered beside the component's properties.
    */
   onNewProperty?: (prop: string, start: StyleValue | undefined, state?: StyleState) => void;
+  /** Where the named hover effects (#3492) are applied, when they are offered here. */
+  hoverPresets?: HoverPresetsAt;
 }) {
   const scope = useStore((s) => s.styleScope);
   const chosenState = useStore((s) => s.styleState);
@@ -831,6 +835,7 @@ export function StyleControls({
   return (
     <div className="style-controls" ref={root}>
       <ScopePicker styles={styles} state={state}>{statesOffered && <StatePicker styles={styles} state={state} scope={scope} part={statePart} grouped={groupOffered} />}</ScopePicker>
+      {hoverPresets && !range && <HoverPresetField at={hoverPresets} scope={scope} />}
       {groupList.map(group)}
       {stateResets.length > 0 && (
         <div className="style-footer">

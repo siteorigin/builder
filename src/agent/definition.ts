@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { DIVIDER_SHAPES, STYLE_SCOPES, STYLE_STATES, isBinding, type ComponentDefinition, type GraphNode, type NodeTree, type ProjectState, type PropSchema, type StateAction } from '@shared/types';
 import { BACKGROUND_IMAGE, STYLE_PROP_REF, STYLE_TOKEN_REF, type EditOperation } from '@shared/ops';
 import { CONTAINER_SCOPE_HELP, STATE_STYLE_WORDS, STYLE_BINDING_KINDS, STYLE_PROPS, isStateStyleProp, stateStyleError } from '@shared/styles';
+import { HOVER_PRESETS, HOVER_PRESET_LABELS, hoverPresetHelp, hoverPresetParam } from '@shared/hover-presets';
 import { axesOf } from '@shared/variants';
 import { bindingSlots, declaredState, enclosingList, normalizePropSchema } from '@engine/schema';
 import { subtreeIds } from '@engine/tree';
@@ -128,8 +129,8 @@ export const DEFINITION_ARGS = {
       state: z.enum(STYLE_STATES).optional(),
       styles: z
         .array(z.object({ property: z.string(), value: z.union([z.string(), z.number(), z.boolean(), STYLE_TOKEN_REF, BACKGROUND_IMAGE, STYLE_PROP_REF, z.null()]) }).strict())
-        .min(1)
-        .max(12)
+        .max(12),
+      hoverPreset: z.object({ preset: z.enum(HOVER_PRESETS), on: z.boolean() }).strict().optional()
     })
     .strict(),
   add_definition_variant: z.object({ axis: z.string(), option: z.string(), label: z.string().min(1).max(60) }).strict(),
@@ -160,7 +161,7 @@ export const DEFINITION_DESCRIPTIONS: Record<DefinitionToolName, string> = {
   manage_component_state:
     'Change the component\'s UI state, which each placement holds and visitors change with its buttons (tabs, a toggle, a dialog, steps): add a variable (a camelCase name; type "boolean" for yes/no, "enum" with its option values, or "item" with the list property whose active item it holds), remove one nothing uses, or set what clicking a button does (on_click: op "set" with a value, "toggle" a yes/no state, "next" or "prev" through a choice\'s options or a list\'s items, "select" for a button in a repeat of an item state\'s list to make its own item active, "none" to clear). Then show each panel only for one value with bind_definition_field: field "when", binding {"$state": name} and eq the value; for an item state, content in any repeat of its list with binding {"$state": name} and no eq shows only for the active item.',
   style_definition_element:
-    'Style a node of the design, by nodeId or by one of its parts. Without variant this is the base style every placement starts from; with variant { axis, option } it is that option\'s rule, which applies only to placements that choose it. scope "phone", "tablet" or "desktop" styles one screen size, "base" all; state "hover", "selected" (a button while its tab is chosen, its toggle on or its disclosure open: style the buttons that carry a stateAction this way to show the active choice), "focus" or "active" styles that state only (' + STATE_STYLE_WORDS + '); "groupHover" or "groupFocus" while the nearest interaction group around it (edit_definition_node content interactionGroup) is hovered or holds focus, and may also shift, scale and rotate it. Prefer token values such as {"token":"space.lg"}; an element\'s style can instead follow one of the component\'s site style properties (type token), {"$prop": name}, so each placement\'s choice paints it; null clears a value.',
+    'Style a node of the design, by nodeId or by one of its parts. Without variant this is the base style every placement starts from; with variant { axis, option } it is that option\'s rule, which applies only to placements that choose it. scope "phone", "tablet" or "desktop" styles one screen size, "base" all; state "hover", "selected" (a button while its tab is chosen, its toggle on or its disclosure open: style the buttons that carry a stateAction this way to show the active choice), "focus" or "active" styles that state only (' + STATE_STYLE_WORDS + '); "groupHover" or "groupFocus" while the nearest interaction group around it (edit_definition_node content interactionGroup) is hovered or holds focus, and may also shift, scale and rotate it. Prefer token values such as {"token":"space.lg"}; an element\'s style can instead follow one of the component\'s site style properties (type token), {"$prop": name}, so each placement\'s choice paints it; null clears a value. ' + hoverPresetHelp() + ' Not with variant.',
   add_definition_variant: 'Add a variant option that placements can choose, on an axis such as tone or layout. Then style it with style_definition_element and its variant.',
   insert_definition_node:
     "Add an element to the design inside one of its containers (at index among its children, by default the end): a heading, paragraph, button, image, icon, divider (a plain line, or a decorative fine zigzag (angle), wavy (wave) or icon rule), badge (a pill label with an optional leading icon), figure (an image with a caption) or a layout container. The result names the new node's nodeId, to bind, style or expose in the next step.",
@@ -175,7 +176,7 @@ export const DEFINITION_BRIEFS: Record<DefinitionToolName, string> = {
   set_component_placement: 'Where Insert puts a new placement: section, element (inside a layout), or null for automatic.',
   manage_component_state: 'add UI state (boolean, enum with options, or item with a list), remove one, or on_click: what a button does (set a value, toggle, next, prev, select its item, none). Show panels with bind_definition_field when {"$state": name} eq a value (an item state: no eq, in a repeat of its list).',
   style_definition_element:
-    'Without variant: the base style; with variant: that option\'s rule. scope styles one screen size, base all; state, that state only. Prefer tokens such as {"token":"space.lg"}, or {"$prop":name} to follow a token property; null clears.',
+    'Without variant: the base style; with variant: that option\'s rule. scope styles one screen size, base all; state, that state only. Prefer tokens such as {"token":"space.lg"}, or {"$prop":name} to follow a token property; null clears. hoverPreset {preset, on} applies or removes lift-card, zoom-image or underline-link in one step, with styles [] and no state or variant.',
   add_definition_variant: 'A new option placements can choose; style it next with style_definition_element.',
   insert_definition_node: 'A new element inside a container (index: its position, default the end). The result names its nodeId.',
   remove_definition_node: 'Removes it and what is inside it from every placement.'
@@ -249,10 +250,11 @@ export function definitionTools(state: ProjectState, target: DefinitionTarget): 
     state: { type: 'string', enum: [...STYLE_STATES], description: 'Style only this state: hover, selected (a button while its tab is chosen, its toggle on or its disclosure open), focus (keyboard focus) or active (while pressed); groupHover or groupFocus while the nearest interaction group around it (a card) is hovered or holds focus, which can also shift, scale and rotate it. Omit for the resting style.' },
     styles: {
       type: 'array',
-      minItems: 1,
+      minItems: 0,
       maxItems: 12,
       items: closed({ property: { type: 'string', enum: STYLE_PROPS.map((p) => p.id) }, value: STYLE_VALUE }, ['property', 'value'])
-    }
+    },
+    hoverPreset: hoverPresetParam()
   };
   if (s.part) {
     const partId = styledPart(s);
@@ -689,6 +691,10 @@ export async function runDefinitionTool(name: DefinitionToolName, args: unknown,
   }
 
   const a = args as z.infer<(typeof DEFINITION_ARGS)['style_definition_element']>;
+  if (a.hoverPreset) {
+    const mixed = a.styles.length ? 'styles' : a.state !== undefined ? 'state' : a.variant !== undefined ? 'variant' : null;
+    if (mixed) issues.push({ field: mixed, message: 'a hoverPreset is sent on its own: styles [], no state and no variant' });
+  } else if (!a.styles.length) issues.push({ field: 'styles', message: 'send at least one style, or a hoverPreset' });
   a.styles.forEach((st, i) => {
     if (!STYLE_PROPS.some((p) => p.id === st.property)) issues.push({ field: `styles[${i}].property`, message: `unknown style property "${st.property}"` });
     else if (a.state !== undefined && st.value !== null && !isStateStyleProp(st.property, a.state)) issues.push({ field: `styles[${i}].property`, message: stateStyleError(st.property, a.state)! });
@@ -720,6 +726,10 @@ export async function runDefinitionTool(name: DefinitionToolName, args: unknown,
     }
   }
   if (issues.length) return fieldError(issues, NOTHING_APPLIED);
+  if (a.hoverPreset) {
+    const { preset, on } = a.hoverPreset;
+    return applySelected([{ type: 'node.setHoverPreset', owner, nodeId, ...(partId ? { partId } : {}), scope: a.scope, preset, on }], host, `${on ? 'Apply' : 'Remove'} ${HOVER_PRESET_LABELS[preset].toLowerCase()}`, callId);
+  }
   const rule = a.variant ? { variant: a.variant.option, axis: a.variant.axis } : {};
   const ops: EditOperation[] = a.styles.map((st) => ({ type: 'node.setStyle', owner, nodeId, ...(partId ? { partId } : {}), ...rule, scope: a.scope, ...(a.state ? { state: a.state } : {}), property: st.property, value: st.value }));
   return applySelected(ops, host, a.variant ? `Style ${a.variant.option}` : `Style ${def.name}`, callId);

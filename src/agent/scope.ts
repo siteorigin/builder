@@ -344,7 +344,8 @@ function outsidePart(state: ProjectState, op: EditOperation, sel: NonNullable<Re
   const whole = (prop: string) => reach.props.has(prop) && !(part.itemId !== undefined && reach.repeated);
   switch (op.type) {
     case 'node.setStyle':
-    case 'node.resetStyles': {
+    case 'node.resetStyles':
+    case 'node.setHoverPreset': {
       const partId = op.partId ?? 'root';
       const own = Object.hasOwn(def.parts, partId) ? def.parts[partId] : undefined;
       if (partId !== part.partId && !(own && reach.nodes.has(own.nodeId)) && !reach.parts?.has(partId)) return `${op.type} styles a part of ${label} other than the selected one.`;
@@ -490,6 +491,7 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   'node.setLocked': 'wider',
   'node.setStyle': 'node',
   'node.resetStyles': 'node',
+  'node.setHoverPreset': 'node',
   'node.setContent': 'node',
   'node.setBinding': 'node',
   'node.setStateAction': 'node',

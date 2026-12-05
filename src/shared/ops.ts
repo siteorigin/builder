@@ -7,6 +7,7 @@ import { AUDIO_EXTENSIONS, AUDIO_FORMATS } from './audio-files';
 import { sha256Hex } from './sha256';
 import { APPEAR_PRESETS, COMPONENT_CATEGORIES, DIVIDER_SHAPES, LINK_RELS, MOTION_SPEEDS, OVERLAY_MODES, SLOT_PRIMITIVES, STYLE_SCOPES, STYLE_STATES, isImportedFile, type AppearPreset, type MotionSpeed } from './types';
 import { CONTAINER_SCOPE_HELP } from './styles';
+import { HOVER_PRESETS, HOVER_PRESET_WORDS } from './hover-presets';
 import { TEXT_LIMITS, tooLongMessage } from './text-limits';
 import { QUERY_OPERATORS } from './collection-query';
 import { CANONICAL_URL_MAX } from './seo';
@@ -766,6 +767,16 @@ export const OPERATION_SCHEMAS = {
     axis: z.string().optional(),
     scope: scope.optional().describe('Reset only this size, its states included.'),
     state: styleState.optional().describe('Reset only this state, at scope or every size.')
+  }),
+  'node.setHoverPreset': z.object({
+    type: z.literal('node.setHoverPreset'),
+    owner,
+    nodeId: z.string(),
+    partId: z.string().optional(),
+    itemId: z.string().optional(),
+    scope: scope.optional().describe('Defaults to "base".'),
+    preset: z.enum(HOVER_PRESETS),
+    on: z.boolean()
   }),
   'node.setContent': z.object({
     type: z.literal('node.setContent'),

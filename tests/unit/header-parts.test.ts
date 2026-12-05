@@ -101,7 +101,7 @@ describe('the shared header and footer expose their type as parts (#1492)', () =
     expect(css).toMatch(rule(cls(headerMap, 'link'), 'color: #123456'));
     expect(css).toMatch(rule(cls(headerMap, 'link'), 'color: #654321', ':where\\(:hover\\)'));
     expect(css).toMatch(rule(cls(headerMap, 'linkCurrent'), 'font-weight: 700'));
-    expect(css).toMatch(rule(cls(headerMap, 'action'), 'background: #0a0a0a', ':where\\(:focus-visible, \\.so-action:focus-visible > \\*\\)'));
+    expect(css).toMatch(rule(cls(headerMap, 'action'), 'background: #0a0a0a', ':where\\(:focus-visible, \\.so-action:focus-visible > \\*, :has\\(:focus-visible\\)\\)'));
     expect(css).toMatch(rule(cls(footerMap, 'link'), 'text-transform: uppercase'));
     expect(css).toMatch(rule(cls(footerMap, 'linkCurrent'), 'color: #ff0000'));
     // Both set the weight at rest for every size: the current link's rule comes after every link's, so it wins.

@@ -108,11 +108,12 @@ describe('a Gallery that opens its pictures full size lifts on hover', () => {
     const one = (JSON.parse(page.match(/so_oi=\{(\{.*?\}\})\}/)![1]) as Record<string, Record<string, string>>)[ids[1]].item.split(' ')[0];
     const css = [...files.entries()].filter(([p]) => p.endsWith('.css')).map(([, c]) => c).join('\n');
     const at = (cls: string, state: string, decl: string) => new RegExp(`\\.${cls}:where\\(${state}[^{]*\\{[^}]*${decl}`);
-    expect(css).toMatch(new RegExp(`@media \\(hover: hover\\) \\{[^@]*?\\.${item}:where\\(:hover\\)[^{]*\\{[^}]*--_so-translate-y: -4px`));
+    // The lift moves the item only for visitors who have not asked for reduced motion (#3492).
+    expect(css).toMatch(new RegExp(`@media \\(hover: hover\\) \\{(?:[^@]|@media \\(prefers-reduced-motion: no-preference\\))*?@media \\(prefers-reduced-motion: no-preference\\) \\{\\s*\\.${item}(\\.${item})*:where\\(:hover\\)[^{]*\\{[^}]*--_so-translate-y: -4px`));
     expect(css).toMatch(at(item, ':hover', 'translate: var\\(--_so-translate-x, 0px\\) var\\(--_so-translate-y, 0px\\)'));
     expect(css).toMatch(at(image, ':hover', 'scale: 1.03'));
     // Keyboard focus reaches the item through the link around it, which opens the picture.
-    expect(css).toMatch(new RegExp(`\\.${one}:where\\(:focus-visible, \\.so-action:focus-visible > \\*\\)[^{]*\\{[^}]*--_so-translate-y: -6px`));
+    expect(css).toMatch(new RegExp(`@media \\(prefers-reduced-motion: no-preference\\) \\{\\s*\\.${one}(\\.${one})*:where\\(:focus-visible, \\.so-action:focus-visible > \\*, :has\\(:focus-visible\\)\\)[^{]*\\{[^}]*--_so-translate-y: -6px`));
     expect(css).toMatch(new RegExp(`\\.${item}[^{]*\\{[^}]*transition-property: translate, scale, rotate, transform`));
     expect(css).toMatch(new RegExp(`\\.${item}[^{]*\\{[^}]*transition-duration: 200ms`));
   });

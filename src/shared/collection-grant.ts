@@ -265,6 +265,7 @@ const LAYOUT_OPERATIONS = new Set<EditOperation['type']>([
   'node.rename',
   'node.setStyle',
   'node.resetStyles',
+  'node.setHoverPreset',
   'node.setContent',
   'node.setBinding',
   'instance.setProp',

@@ -56,6 +56,7 @@ export const COLLABORATOR_OPERATIONS = [
   'node.rename',
   'node.setStyle',
   'node.resetStyles',
+  'node.setHoverPreset',
   'node.setContent',
   'node.setBinding',
   'node.setStateAction',
