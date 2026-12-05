@@ -163,7 +163,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     await page.getByTestId('post-import-existing').locator('summary').click();
     expect(await page.getByText('Its text was longer than a post holds', { exact: false }).count()).toBe(0);
     await page.getByTestId('post-import-update').check();
-    expect(await page.getByTestId('post-import-existing-count').textContent()).toBe('2 posts are already in the project: 1 will be updated from the export, and 1 whose text could not be read will be left as it is.');
+    expect(await page.getByTestId('post-import-existing-count').textContent()).toBe('2 posts are already in the project: 1 will be updated from the export, and 1 whose text could not be read will be left as it is. Changes made here to the ones updated are lost.');
     expect(await page.getByText('Its text was longer than a post holds', { exact: false }).count()).toBe(1);
     expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Import 1 post and update 1');
   });
@@ -173,7 +173,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     expect(await page.getByLabel('Skip them').isChecked()).toBe(true);
     expect(await page.getByLabel('Update them from the folder').count()).toBe(1);
     await page.getByTestId('post-import-update').check();
-    expect(await page.getByTestId('post-import-existing-count').textContent()).toBe('2 posts are already in the project, so they will be updated from the folder.');
+    expect(await page.getByTestId('post-import-existing-count').textContent()).toBe('2 posts are already in the project, so they will be updated from the folder. Changes made to them here are lost.');
     await page.getByTestId('post-import-confirm').click();
     await page.waitForFunction('window.__modal === null');
     expect(await page.evaluate('window.__calls')).toEqual([['commit', 'r1', 'w1', false, 'update']]);
@@ -187,7 +187,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     await open(p);
     await page.getByText(/^2 keep working$/).waitFor();
     await page.getByTestId('post-import-update').check();
-    await page.getByText(/^3 keep working · 1 once a post filed under its category or tag is published · 1 can’t/).waitFor();
+    await page.getByText(/^3 keep working · 1 once a post filed under its category or tag is published\s· 1 can’t/).waitFor();
     expect(await page.getByTestId('post-import-archives-lost').textContent()).toBe('/tag/rye/ can’t keep working: it is the address of the page “Rye”.');
     await page.getByLabel('Skip them').check();
     await page.getByText(/^2 keep working$/).waitFor();
@@ -202,17 +202,18 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     p.update!.downloads = { offered: 2, hosts: ['riverside.example', 'cdn.example'], from: 'both', downloaded: 0, failed: 0 };
     await open(p);
     const offer = page.getByTestId('post-import-download');
-    expect(await offer.getByRole('heading').textContent()).toContain('1 missing picture may still be on the old site');
-    expect(await offer.textContent()).toContain('A picture the posts show is not in the chosen folder.');
-    expect(await offer.textContent()).toContain('connects to riverside.example over the internet (HTTPS)');
-    expect(await offer.textContent()).toContain('Nothing is downloaded unless you choose to.');
+    expect(await offer.getByRole('heading').textContent()).toContain('1 picture will be left out');
+    expect(await offer.textContent()).toContain('Autumn · a.jpg: it is not in the chosen folder.');
+    expect(await offer.textContent()).toContain('It may still be on riverside.example. Downloading asks that site for this picture only, over a secure connection');
+    expect(await page.getByTestId('post-import-download-apply').textContent()).toBe(' Download 1 picture');
     // Opening the review asked for nothing.
     expect(await page.evaluate('window.__calls')).toEqual([]);
     // Updating the posts already here offers their pictures too, from each host they name.
     await page.getByTestId('post-import-update').check();
-    expect(await offer.textContent()).toContain('connects to riverside.example, cdn.example over the internet');
-    // A picture a page shows is said to be a page's (#2783).
-    expect(await offer.textContent()).toContain('2 pictures the posts and pages show are not in the chosen folder.');
+    expect(await offer.textContent()).toContain('They may still be on riverside.example, cdn.example. Downloading asks those sites for these pictures only');
+    // Each picture is listed under the post or page that shows it (#2783).
+    expect(await offer.getByRole('heading').textContent()).toContain('2 pictures will be left out');
+    expect(await offer.textContent()).toContain('Winter · b.jpg: it is not in the chosen folder.');
     const after = preview([post('Autumn'), post('Winter', { existing: true })], {
       id: 'r2',
       postTypes,
@@ -226,13 +227,13 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     // While it downloads, importing waits, and the status says where it is asking.
     await page.evaluate('void (window.__reading = new Promise((r) => (window.__go = r)))');
     await page.getByTestId('post-import-download-apply').click();
-    await page.getByText('Downloading from riverside.example, cdn.example.', { exact: false }).waitFor();
+    await expect.poll(() => page.getByTestId('post-import-status').textContent()).toBe('Downloading the pictures from riverside.example, cdn.example…');
     expect(await page.getByTestId('post-import-confirm').isDisabled()).toBe(true);
     expect(await page.getByTestId('post-import-download-apply').isDisabled()).toBe(true);
     await page.evaluate('window.__go()');
     await page.getByTestId('post-import-download-result').waitFor();
     expect(await page.evaluate('window.__calls')).toEqual([['refresh', 'r1', 'w1', ['post'], 'update']]);
-    expect(await page.getByTestId('post-import-download-result').textContent()).toBe('1 picture was downloaded, and is added to Assets when you import. 1 picture could not be downloaded: it is listed with the pictures left out, with why.');
+    expect(await page.getByTestId('post-import-download-result').textContent()).toBe('1 picture was downloaded, and is added to Assets when you import. 1 picture could not be downloaded: it is listed below, with why.');
     // The result has focus, the choice to update stands, and nothing more is offered.
     expect(await page.evaluate('document.activeElement?.dataset.testid')).toBe('post-import-download-result');
     expect(await page.getByTestId('post-import-update').isChecked()).toBe(true);
@@ -242,7 +243,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     // Imported, the picture that could not be downloaded is listed with why, and the result stays to say so.
     await page.getByTestId('post-import-confirm').click();
     await page.getByTestId('post-import-result-lead').waitFor();
-    expect(await page.getByTestId('post-import-result-lead').textContent()).toBe('The import is done, but 1 picture was left out during review, as it could not be downloaded from the old site, so its post or page shows without it.');
+    expect(await page.getByTestId('post-import-result-lead').textContent()).toBe('The import is done, but 1 picture was left out during review, as it could not be downloaded from the old site, so its post shows without it.');
     expect(await page.getByText('it could not be downloaded: cdn.example answered 404', { exact: false }).count()).toBe(1);
     expect(await page.evaluate('window.__toasts ?? []')).toEqual([]);
   });
@@ -250,8 +251,8 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
   it('issue 2131: says what came of a download in which every picture arrived, and asks nothing on Skip', async () => {
     const p = preview([post('Autumn')], { missing: [{ post: 'Autumn', ref: 'https://riverside.example/a.jpg', problem: 'it is not in the chosen folder' }], downloads: { offered: 1, hosts: ['riverside.example'], from: 'pages', downloaded: 0, failed: 0 }, update: undefined });
     await open(p, 'post-import-download');
-    // A page's picture is said to be a page's (#2783).
-    expect(await page.getByTestId('post-import-download').textContent()).toContain('A picture the pages show is not in the chosen folder.');
+    // The picture is listed under the page that shows it (#2783).
+    expect(await page.getByTestId('post-import-download').textContent()).toContain('Autumn · a.jpg: it is not in the chosen folder.');
     await page.evaluate((r) => void ((globalThis as unknown as { __refresh: unknown }).__refresh = { ok: true, preview: r }), preview([post('Autumn')], { id: 'r2', pictures: 1, downloads: { offered: 0, hosts: [], from: 'posts', downloaded: 1, failed: 0 }, update: undefined }));
     await page.getByTestId('post-import-download-apply').click();
     await page.getByTestId('post-import-download-result').waitFor();
@@ -290,8 +291,8 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     });
     p.update!.posts = 1;
     await open(p);
-    expect(await page.getByTestId('post-import-pages-count').textContent()).toBe('2 published · 1 draft · 1 already here');
-    await page.getByText(/^1 keeps working · 1 once its page is published · 1 can’t$/).waitFor();
+    expect(await page.getByTestId('post-import-pages-count').textContent()).toBe('2 published · 1 draft');
+    await page.getByText(/^1 keeps working · 1 once its page is published\s· 1 can’t$/).waitFor();
     // The page whose old address another holds is shown with why, and so is the draft; the rest come in as they are.
     await page.getByRole('heading', { name: 'Check these 2 pages' }).waitFor();
     const rows = page.getByTestId('post-import-page-row');
@@ -302,12 +303,12 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
       'Hours/hours/'
     ]);
     await page.getByRole('heading', { name: '1 other page comes in as it is' }).waitFor();
-    await page.getByText('1 page is already in the project, so it will be left as it is').waitFor();
+    await page.getByText('1 page already here, left as it is').waitFor();
     expect(await page.getByTestId('post-import-existing-count').textContent()).toBe('1 post and 1 page are already in the project, so they will be left as they are.');
     expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Import 1 post and 3 pages');
     await page.getByTestId('post-import-update').check();
     // The page already here is updated with the post (#2276).
-    await page.getByText('1 page is already in the project, so it will be updated from the export').waitFor();
+    await page.getByText('1 page already here, updated from the export').waitFor();
     expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Import 1 post and 3 pages, and update 1 post and 1 page');
     await page.getByLabel('Skip them').check();
     await page.getByTestId('post-import-confirm').click();
@@ -327,7 +328,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     await page.waitForFunction('window.__modal === null');
     expect(await page.evaluate('window.__toasts')).toEqual(['Imported 2 pages.']);
     await page.context().close();
-    await open(preview([], { pages: [wpPage('Contact', { existing: true })], update: undefined }), 'post-import-pages-count');
+    await open(preview([], { pages: [wpPage('Contact', { existing: true })], update: undefined }), 'post-import-existing-count');
     await page.getByRole('heading', { name: 'This page is already in the project' }).waitFor();
     expect(await page.getByTestId('post-import-confirm').count()).toBe(0);
   });
@@ -337,14 +338,14 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     await open(p);
     // Skipped by default: nothing to do, and the page shows as it is now.
     expect(await page.getByTestId('post-import-existing-count').textContent()).toBe('1 page is already in the project, so it will be left as it is.');
-    expect(await page.getByRole('radiogroup').getAttribute('aria-label')).toBe('What to do with the pages already in the project');
+    expect(await page.getByRole('radiogroup', { name: 'The pages already in the project' }).count()).toBe(1);
     expect(await page.getByTestId('post-import-confirm').count()).toBe(0);
-    await page.getByText('1 page is already in the project, so it will be left as it is', { exact: true }).click();
+    await page.getByText('1 page already here, left as it is', { exact: true }).click();
     expect(await page.getByTestId('post-import-page-row').allTextContents()).toEqual(['Contact/contact/']);
     await page.getByTestId('post-import-update').check();
     expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Update 1 page');
     // Updating makes it a draft, and says why.
-    expect(await page.getByTestId('post-import-page-row').allTextContents()).toEqual(['ContactDraft/contact/Kept as a draft: it was private.']);
+    expect(await page.getByTestId('post-import-page-row').allTextContents()).toEqual(['ContactDraft/contact/Kept as a draft: it was private.Updating makes it a draft, so it comes off the site at the next publish.']);
     await page.evaluate('window.__result = { ok: true, imported: 0, updated: 0, importedPages: 0, updatedPages: 1 }');
     await page.getByTestId('post-import-confirm').click();
     await page.waitForFunction('window.__modal === null');
@@ -358,17 +359,20 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
       { type: 'portfolio', count: 2, chosen: false }
     ];
     await open(preview([post('Autumn'), post('Winter'), post('Spring')], { postTypes: types }), 'post-import-types');
-    expect(await page.getByTestId('post-import-types').textContent()).toBe(' Posts 3 portfolio 2');
+    expect(await page.getByTestId('post-import-types').textContent()).toBe(' Posts 3 Portfolio 2');
     expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Import 3 posts');
     expect(await page.getByTestId('post-import-types-apply').count()).toBe(0);
     // Ticked differently, the review must be read again before anything imports.
     await page.getByRole('checkbox', { name: 'portfolio' }).check();
     await page.getByRole('checkbox', { name: 'Posts' }).uncheck();
-    expect(await page.getByTestId('post-import-confirm').isDisabled()).toBe(true);
+    // Update review takes Import's place until it is read again.
+    expect(await page.getByTestId('post-import-confirm').count()).toBe(0);
+    expect(await page.getByTestId('post-import-types-apply').textContent()).toBe('Update review');
     await page.evaluate(`window.__reading = new Promise((r) => (window.__go = r)); window.__refresh = ${JSON.stringify({ ok: true, preview: preview([post('Wedding cake', { route: '/blog/wedding-cake/' }), post('Birthday cake', { route: '/blog/birthday-cake/' })], { id: 'r2', postTypes: types.map((t) => ({ ...t, chosen: t.type === 'portfolio' })) }) })}`);
     await page.getByTestId('post-import-types-apply').click();
-    await page.getByText('Reading…').waitFor();
-    expect(await page.getByTestId('post-import-confirm').isDisabled()).toBe(true);
+    await expect.poll(() => page.getByTestId('post-import-status').textContent()).toBe('Reading the export again…');
+    expect(await page.getByTestId('post-import-confirm').count()).toBe(0);
+    expect(await page.getByTestId('post-import-types-apply').isDisabled()).toBe(true);
     await page.evaluate('window.__go()');
     await page.getByTestId('post-import-types-apply').waitFor({ state: 'detached' });
     expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Import 2 posts');
@@ -391,16 +395,18 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     await open(welcome(false, 'r1'), 'post-import-front-page');
     const choice = page.getByTestId('post-import-front-page');
     expect(await page.getByRole('radio', { name: 'A page of its own' }).isChecked()).toBe(true);
-    expect(await page.getByText('“Welcome” becomes a new page, and Home stays as it is.').count()).toBe(1);
+    // Each option says what it does before it is chosen.
+    expect(await page.getByText('It becomes a new page, and Home stays as it is.').count()).toBe(1);
+    expect(await page.getByText('Its text goes below Home’s 3 sections, which all stay, and its title and any search settings replace Home’s.').count()).toBe(1);
     await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: welcome(true, 'r2') })}`);
     await choice.getByRole('radio', { name: 'Add to Home (/)' }).click();
-    await page.getByText('Its text goes below Home’s 3 sections, which all stay. Home takes its title and any search settings.').waitFor();
+    await expect.poll(() => choice.getByRole('radio', { name: 'Add to Home (/)' }).isChecked()).toBe(true);
     // Focus goes back to the choice made, which was disabled while the export was read.
     await page.waitForFunction('document.activeElement?.closest("label")?.textContent?.includes("Add to Home")', undefined, { timeout: 5000 });
     // And back again, to a page of its own.
     await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: welcome(false, 'r3') })}`);
     await choice.getByRole('radio', { name: 'A page of its own' }).click();
-    await page.getByText('“Welcome” becomes a new page, and Home stays as it is.').waitFor();
+    await expect.poll(() => choice.getByRole('radio', { name: 'A page of its own' }).isChecked()).toBe(true);
     // A read that fails leaves the choice as it was, with focus on it.
     await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: false, message: 'The export is gone.' })}`);
     await choice.getByRole('radio', { name: 'Add to Home (/)' }).click();
@@ -432,25 +438,26 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
         ]
       });
     await open(review('r1', false, false), 'post-import-starter-pages');
-    const about = page.getByRole('radiogroup', { name: 'Where “About us” goes' });
+    const about = page.getByRole('radiogroup', { name: '“About us”, at the address of the starter’s “About”' });
     expect(await about.getByRole('radio', { name: 'A page of its own' }).isChecked()).toBe(true);
-    expect(await page.getByText('“About us” gets an address of its own, and the starter’s “About” page stays at /about/.').count()).toBe(1);
+    expect(await about.getByText('It gets an address of its own, and the starter’s “About” stays at /about/.').count()).toBe(1);
+    expect(await about.getByText('It takes the starter page’s place at /about/: that page’s sections go, and every link to it leads here.').count()).toBe(1);
     await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: review('r2', true, false) })}`);
     await about.getByRole('radio', { name: 'Replace the starter’s “About” (/about/)' }).click();
-    await page.getByText('“About us” takes the place of the starter’s “About” page at /about/: its sections go, and every link to it leads here.').waitFor();
+    await expect.poll(() => about.getByRole('radio', { name: 'Replace the starter’s “About” (/about/)' }).isChecked()).toBe(true);
     await page.waitForFunction('document.activeElement?.closest("label")?.textContent?.includes("Replace the starter’s “About”")', undefined, { timeout: 5000 });
     // Another one chosen keeps the first, and so does the front page's choice.
-    const contact = page.getByRole('radiogroup', { name: 'Where “Contact” goes' });
+    const contact = page.getByRole('radiogroup', { name: '“Contact”, at the address of the starter’s “Contact”' });
     await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: review('r3', true, true) })}`);
     await contact.getByRole('radio', { name: 'Replace the starter’s “Contact” (/contact/)' }).click();
-    await page.getByText('“Contact” takes the place of the starter’s “Contact” page at /contact/: its sections go, and every link to it leads here.').waitFor();
+    await expect.poll(() => contact.getByRole('radio', { name: 'Replace the starter’s “Contact” (/contact/)' }).isChecked()).toBe(true);
     await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: review('r4', true, true, true) })}`);
     await page.getByTestId('post-import-front-page').getByRole('radio', { name: 'Add to Home (/)' }).click();
-    await page.getByText('Its text goes below Home’s 3 sections, which all stay. Home takes its title and any search settings.').waitFor();
+    await expect.poll(() => page.getByTestId('post-import-front-page').getByRole('radio', { name: 'Add to Home (/)' }).isChecked()).toBe(true);
     // Back to a page of its own for About, which keeps Contact's; a read that fails leaves it as it was, with focus on it.
     await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: review('r5', false, true, true) })}`);
     await about.getByRole('radio', { name: 'A page of its own' }).click();
-    await page.getByText('“About us” gets an address of its own, and the starter’s “About” page stays at /about/.').waitFor();
+    await expect.poll(() => about.getByRole('radio', { name: 'A page of its own' }).isChecked()).toBe(true);
     await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: false, message: 'The export is gone.' })}`);
     await contact.getByRole('radio', { name: 'A page of its own' }).click();
     await page.waitForFunction(`document.activeElement?.closest("[data-starter-key]")?.dataset.starterKey === "${C}" && document.activeElement?.closest("label")?.textContent?.includes("Replace")`, undefined, { timeout: 5000 });
