@@ -52,7 +52,9 @@ export function focusedSurface(el: { tagName: string; type?: string; value?: str
 
 export function historyOwner(c: HistoryContext): HistoryOwner {
   if (c.focus === 'text') return 'text';
-  if (!c.editor || c.overlay || c.focus === 'frame' || c.focus === 'component') return 'none';
+  if (!c.editor || c.overlay || c.focus === 'frame') return 'none';
+  // A theme component shown on its own is a visitor's page, as the canvas is in Preview: its fields keep their text.
+  if (c.focus === 'component') return 'text';
   // The preview frame is the visitor's in Preview, the edit's while site copy is being edited, and a field's
   // while one on the page has focus.
   if (c.focus === 'canvas') return c.mode === 'preview' || c.inlineEdit || c.frameText ? 'text' : 'project';

@@ -9,7 +9,7 @@ const visitor = ctx({ mode: 'preview', focus: 'canvas' });
 const menu = (c: HistoryContext) => ({ click: menuHistoryOwner(c, false), key: menuHistoryOwner(c, true) });
 
 describe('undo and redo routing', () => {
-  it('lets only Escape and F6 through from a theme component shown from the Components tab, and none of its keys undo (#3470)', () => {
+  it('lets only Escape and F6 through from a theme component shown from the Components tab, whose own fields keep their text history (#3470)', () => {
     const frame = (inside: string) => ({ tagName: 'IFRAME', closest: (sel: string) => (sel === inside ? {} : null) });
     expect(focusedSurface(frame('.cmp-preview-frame'))).toBe('component');
     expect(focusedSurface(frame('.frame-box'))).toBe('canvas');
@@ -22,7 +22,10 @@ describe('undo and redo routing', () => {
       expect(forwardedKeyRuns(shown, 'L', true, true)).toBe(false);
       // A dialog or menu over it keeps the keyboard.
       expect(forwardedKeyRuns({ ...shown, overlay: true }, 'Escape', false)).toBe(false);
-      expect(menu(shown)).toEqual({ click: 'none', key: 'none' });
+      expect(menu(shown)).toEqual({ click: 'text', key: 'text' });
+      expect(historyOwner(shown)).toBe('text');
+      // F6 is held by a dialog or menu over it too.
+      expect(forwardedKeyRuns({ ...shown, overlay: true }, 'F6', false)).toBe(false);
     }
     expect(forwardedKeyRuns(ctx({ editor: false, focus: 'component' }), 'Escape', false)).toBe(false);
   });

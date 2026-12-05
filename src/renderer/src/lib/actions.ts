@@ -765,9 +765,9 @@ export function insertPlan(spec: InsertSpec, snapshot: ProjectSnapshot | null = 
 /**
  * Insert `spec` where its tile says (see insertPlan), as one change, and select it. Resolves to the history entry the
  * change made, for an Undo beside it, once it has landed. `tile`: the Insert tile it was added from, which then takes
- * Delete and Copy for it (see claimForInsert). `checked`: refused if the project has moved on since the place was
- * worked out (a place said beside the button, as the Components tab's preview says it, #3470). It is selected only
- * while the author is still on the page, layout or component it went into.
+ * Delete and Copy for it (see claimForInsert). `checked`: the place was said beside the button (the Components tab's
+ * preview, #3470), so the insert is refused if the project has moved on since, and what it made is selected only
+ * while the author is still where it went and has chosen nothing else meanwhile.
  */
 export async function insert(spec: InsertSpec, label: string, tile?: unknown, checked = false): Promise<string | undefined> {
   const planned = getState().snapshot;
@@ -785,13 +785,13 @@ export async function insert(spec: InsertSpec, label: string, tile?: unknown, ch
   const r = done?.ok ? (done.results ?? []) : null;
   if (!r?.some((x) => x?.nodeId === id)) return;
   // Selected, and outlined with the arrival cue once the page shows it (scrolled to as it mounts). Inserted while
-  // previewing (the command menu), it is just selected: Edit shows it as the author left it. Not once the author has
-  // gone to another project or view while it landed (opened a component in Component Studio, say): what it made is
-  // out of sight there, and what they chose there stays chosen.
+  // previewing (the command menu), it is just selected: Edit shows it as the author left it. Checked, not once the
+  // author has gone to another project or view while it landed (opened a component in Component Studio, say) or chosen
+  // something else: what they chose stays chosen.
   const ref: ElementRef = { owner: at.owner, instancePath: [], nodeId: insertSelection(ops, id) };
   const now = getState();
-  const view = (v: typeof now) => [v.snapshot?.workspaceKey, v.pageId, v.templateMode?.collectionId, v.templateMode?.entryId, v.definitionMode?.definitionId].join('\u0000');
-  if (view(now) !== view(from)) return done?.entryId;
+  const view = (v: typeof now) => [v.snapshot?.workspaceKey, v.pageId, v.templateMode?.collectionId, v.templateMode?.entryId, v.templateMode?.archive, v.definitionMode?.definitionId, activeWorkspace(v)].join('\u0000');
+  if (checked && (view(now) !== view(from) || !sameRef(now.selection, from.selection))) return done?.entryId;
   if (now.mode === 'edit') markArrival(ref);
   setState({ selection: ref, rightTab: 'inspect' });
   if (now.pageId === from.pageId && now.templateMode === from.templateMode && now.definitionMode === from.definitionMode) claimForInsert(tile, ref);

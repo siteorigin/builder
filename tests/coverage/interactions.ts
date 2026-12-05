@@ -1476,15 +1476,19 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'See every component my site has or can use in one place, and find one',
     start: 'Business site Home, the Components tab showing',
     routes: ['tab:components'],
-    outcome: 'Your components (copies nested under their originals), the header and footer, the theme’s whole catalogue and the personal library, each card with its picture, one badge at most and its reach; search and the filters narrow them; selecting a card changes nothing on the page; with none of its own the site is offered New component and Ask the AI',
+    outcome: 'Your components (copies nested under their originals), the header and footer, the theme’s whole catalogue and the personal library, each card with its picture, one badge at most and its reach; search and the filters narrow them; opening a card (#3470) opens one of the author’s own in Component Studio with the list beside it and Done back on its card, selects the header or footer where a page shows it, and shows a theme component on its own over the canvas, read-only and live, with its variants, where it is used, Insert here and Make an editable copy, let go of as another card opens, the tab closes or the project changes; a saved card is only chosen; with none of its own the site is offered New component and Ask the AI',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/components-view.mjs', kind: 'e2e', step: 'the Components tab sits beside Insert and Assets, and lists the theme’s components the site uses' },
-      { test: 'tests/e2e/components-view.mjs', kind: 'e2e', step: 'a component of the author’s own is listed under Your components, and selecting it changes nothing else' },
+      { test: 'tests/e2e/components-view.mjs', kind: 'e2e', step: 'a component of the author’s own is listed under Your components, and opens in Component Studio beside the list' },
+      { test: 'tests/e2e/components-view.mjs', kind: 'e2e', step: 'a theme component the site hasn’t placed opens on its own, read-only, and Insert here puts it on the page' },
+      { test: 'tests/e2e/components-view.mjs', kind: 'e2e', step: 'opening another card lets the preview go, and so does closing the tab' },
       { test: 'tests/e2e/components-view.mjs', kind: 'e2e', step: 'the command menu shows the Components panel' },
       { test: 'tests/e2e/components-view.mjs', kind: 'e2e', step: 'locking the design with Components open goes back to Pages, and the rail leaves Components out' },
       { test: 'tests/unit/components-view.test.ts', kind: 'unit' },
-      { test: 'tests/unit/components-panel-browser.test.ts', kind: 'unit' }
+      { test: 'tests/unit/components-panel-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/component-open.test.ts', kind: 'unit' },
+      { test: 'tests/unit/component-preview-pane-browser.test.ts', kind: 'unit' }
     ]
   },
   {
