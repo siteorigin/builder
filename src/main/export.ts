@@ -109,6 +109,7 @@ function canonicalJson(v: unknown): string {
 import { withoutCodeMarkers } from './codecheck';
 import { isCodeMarker, mentionsCodeMarker } from '@shared/code-markers';
 import { errorChain, UNBUNDLED_PACKAGE } from '../runtime/build-diagnostics';
+import { conflictCopyOf } from '../runtime/policy';
 import { layoutForRoute, pageTitle, readBuildFailure, type BuildFailureContext, type BuildReport, type ExplainedBuild } from './build-failure';
 import { addCredits, cleanPhoto, hasCredits, photoMetadata, sniffImageType, type PhotoCredits } from './project/photo-metadata';
 import { cleanMedia, mediaMetadata, MEDIA_NAME, sniffMediaType } from './project/media-metadata';
@@ -128,6 +129,12 @@ import type { PageCheck } from './page-check';
 
 /** Top-level folders never copied with the project's source: its tools, the editor's data, and builds (a host's too). */
 const EXCLUDE_TOP = new Set(['node_modules', '.siteorigin', '.svelte-kit', 'build', '.vercel', '.netlify', '.git', '.DS_Store']);
+
+/**
+ * Whether a top-level name is one never copied with the source. The editor's own data (history, which holds every
+ * version of the brief) by any spelling: on a case-insensitive disk, `.SiteOrigin` is the same folder.
+ */
+const excludedTop = (name: string | null) => name !== null && (EXCLUDE_TOP.has(name) || name.toLowerCase() === '.siteorigin');
 
 
 /**
@@ -399,14 +406,13 @@ export function sourcePathKept(root: string, p: string): boolean {
   const rel = relative(root, p);
   if (!rel) return true;
   const top = rel.split(sep)[0];
-  // The editor's own data (history, which holds every version of the brief) by any spelling: on a case-insensitive
-  // disk, `.SiteOrigin` is the same folder.
-  if (EXCLUDE_TOP.has(top) || top.toLowerCase() === '.siteorigin' || /\.tmp$/.test(p)) return false;
+  // Nor a cloud drive's conflict copy of one (`node_modules 2`, `.siteorigin 3`, #3438), which nothing uses.
+  if (excludedTop(top) || excludedTop(conflictCopyOf(top)) || /\.tmp$/.test(p)) return false;
   // The mark of a project handed over (#2405) is for the folder it is in: each editable export writes its own.
   if (rel.toLowerCase() === HANDOVER_MARKER) return false;
   // Wrangler's local state (#1126), beside any Worker or Pages Function in the project: its local databases and
   // bundles hold what `.dev.vars` gave them.
-  if (rel.split(sep).some((part) => part.toLowerCase() === '.wrangler')) return false;
+  if (rel.split(sep).some((part) => [part, conflictCopyOf(part)].some((name) => name?.toLowerCase() === '.wrangler'))) return false;
   // The modules SvelteKit writes the endpoints' environment into as it reads .env (#1481), in its output folder however
   // a project names it: `<outDir>/generated/<dev|build>/env/`, which it writes again whenever it runs.
   if (inGeneratedEnv(rel.split(sep))) return false;

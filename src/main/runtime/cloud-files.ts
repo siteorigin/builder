@@ -1,6 +1,7 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
+import { CONFLICT_NUMBER, conflictCopyOf } from '../../runtime/policy';
 
 /**
  * What a project's folder holds that the app can make again, kept out of a cloud drive's reach (macOS).
@@ -85,11 +86,33 @@ function bounded<T>(start: (settle: (answer: T) => void) => ChildProcess, opts: 
   });
 }
 
+/**
+ * find's arguments for a walk of `dir` that runs `found` on each of its files, passing over its website tools
+ * (`node_modules` anywhere) and a cloud drive's conflict copies of what the app generates (removeConflictCopies), which
+ * nothing reads: `node_modules 2` and `build 2` at the top, `.siteorigin/cache 2`, `.siteorigin/lock 2.json`. Each copy
+ * is named where its original is, so an author's `src/build 2` is walked. macOS's find (`-E`, `-depth n`).
+ */
+export function cloudLookArgs(dir: string, found: string[]): string[] {
+  const escape = (name: string) => name.replace(/[.]/g, '\\.');
+  // Matched as the whole path, at the depth the original is at: a file's number goes before its extension.
+  const copy = (path: string, as: 'folder' | 'file' = 'folder') => {
+    const at = path.split('/');
+    const name = at.pop()!;
+    const dot = as === 'file' ? name.lastIndexOf('.') : -1;
+    const copied = dot > 0 ? `${escape(name.slice(0, dot))}${CONFLICT_NUMBER}${escape(name.slice(dot))}` : `${escape(name)}${CONFLICT_NUMBER}`;
+    return ['(', '-depth', String(at.length + 1), '-regex', `.*/${[...at.map(escape), copied].join('/')}`, ')'];
+  };
+  const or = (parts: string[][]) => parts.flatMap((p, i) => (i ? ['-o', ...p] : p));
+  const folders = or([['-name', 'node_modules'], ...GENERATED_FOLDERS.map((f) => copy(f))]);
+  const files = or(GENERATED_FILES.map((f) => copy(f, 'file')));
+  return ['-E', '-P', dir, '-mindepth', '1', '(', '-type', 'd', '(', ...folders, ')', '-prune', ')', '-o', '(', '-type', 'f', '(', ...files, ')', ')', '-o', '(', '-type', 'f', ...found, ')'];
+}
+
 /** find's look for files in the cloud only under `dir`, as cloudOnlyFiles describes it. */
 const listCloudOnly = (dir: string, first: boolean, signal?: AbortSignal) =>
   bounded<string[] | null>(
     (settle) => {
-      const args = ['-P', dir, '-mindepth', '1', '(', '-type', 'd', '-name', 'node_modules', '-prune', ')', '-o', '(', '-type', 'f', '-flags', '+dataless', '-print0', ...(first ? ['-quit'] : []), ')'];
+      const args = cloudLookArgs(dir, ['-flags', '+dataless', '-print0', ...(first ? ['-quit'] : [])]);
       return execFile('/usr/bin/find', args, { killSignal: 'SIGKILL', maxBuffer: 32 * 1024 * 1024, encoding: 'utf8' }, (error, stdout) => {
         // Each path ends in a NUL: whatever follows the last one is a path cut off by a stop, or nothing.
         const found = String(stdout ?? '').split('\0');
@@ -139,6 +162,78 @@ export const cloudFiles = (): CloudFiles => current;
  * the local data of the project's Cloudflare bindings.
  */
 export const GENERATED_FOLDERS = ['node_modules', '.svelte-kit', '.siteorigin/cache', 'build', '.vercel/output', '.netlify/v1', '.wrangler/deploy'];
+
+/** The app's own files in a project that it writes again whenever they are needed: its lock, its revision. */
+export const GENERATED_FILES = ['.siteorigin/lock.json', '.siteorigin/state.json'];
+
+/**
+ * Remove `path` and everything in it: whether it went. On macOS by a process of its own, as download reads: a folder a
+ * drive left in the cloud only can stall a look into it, and one in this process would hold a thread every file read
+ * here shares for that long.
+ */
+const discard = (path: string) =>
+  process.platform === 'darwin'
+    ? new Promise<boolean>((resolve) => execFile('/bin/rm', ['-rf', '--', path], (error) => resolve(!error)))
+    : fs.rm(path, { recursive: true, force: true }).then(
+        () => true,
+        () => false
+      );
+
+/**
+ * Remove the conflict copies a cloud drive (iCloud) made of the generated folders and files `dir` holds
+ * (`node_modules 2`, `.siteorigin/cache 3`, `.siteorigin/lock 2.json`, #3438): copies of what the app makes again, which
+ * nothing reads. Only those beside their original, of its kind, and nothing that is or is reached through a link; a
+ * copy of anything of the author's (`src 2`, `siteorigin 2`, `.git 2`, `package 2.json`) is kept. Each is looked at again
+ * just before it goes, and goes only while `stillOpen` says the project is open for editing. Gives the paths removed.
+ * Never throws.
+ */
+export async function removeConflictCopies(dir: string, opts: { stillOpen?: () => boolean } = {}): Promise<string[]> {
+  const places = new Map<string, { folders: Set<string>; files: Set<string> }>();
+  const place = (path: string) => {
+    const at = path.lastIndexOf('/');
+    const parent = at < 0 ? '' : path.slice(0, at);
+    const there = places.get(parent) ?? { folders: new Set<string>(), files: new Set<string>() };
+    places.set(parent, there);
+    return { there, name: path.slice(at + 1) };
+  };
+  for (const path of GENERATED_FOLDERS) {
+    const { there, name } = place(path);
+    there.folders.add(name);
+  }
+  for (const path of GENERATED_FILES) {
+    const { there, name } = place(path);
+    there.files.add(name);
+  }
+  const removed: string[] = [];
+  for (const [parent, { folders, files }] of places) {
+    if (parent && !(await realFolder(dir, parent).catch(() => false))) continue;
+    const entries = await fs.readdir(join(dir, parent), { withFileTypes: true }).catch(() => []);
+    for (const e of entries) {
+      // A link is never one: a drive copies what it syncs, and whatever one leads to is not this project's to remove.
+      const as = e.isDirectory() ? 'folder' : e.isFile() ? 'file' : null;
+      const original = as && conflictCopyOf(e.name, as);
+      if (!as || !original || !(as === 'folder' ? folders : files).has(original)) continue;
+      // Only one beside its original, of the same kind: a drive makes a copy of what is there, so a lone `build 2` may be
+      // a folder of the author's own.
+      if (!(await isKind(join(dir, parent, original), as))) continue;
+      // A project closed meanwhile is no longer this app's to tidy: what is at its paths may be another folder now.
+      if (opts.stillOpen && !opts.stillOpen()) return removed;
+      const path = join(dir, parent, e.name);
+      // Looked at again just before it goes, the folders on the way to it too: none may have become a link meanwhile.
+      if ((parent && !(await realFolder(dir, parent).catch(() => false))) || !(await isKind(path, as))) continue;
+      // One at a time: the editor and the preview read the disk meanwhile. A file goes by itself, never as a folder.
+      const gone = as === 'folder' ? await discard(path) : await fs.unlink(path).then(() => true, () => false);
+      if (gone) removed.push(path);
+    }
+  }
+  return removed;
+}
+
+/** Whether `path` itself (not what a link there leads to) is a folder or a file, as `as` says. */
+const isKind = async (path: string, as: 'folder' | 'file') => {
+  const st = await fs.lstat(path).catch(() => null);
+  return !!st && (as === 'folder' ? st.isDirectory() : st.isFile());
+};
 
 /** Whether `path`, under `dir`, is there as a folder with no link on the way to it. */
 async function realFolder(dir: string, path: string): Promise<boolean> {

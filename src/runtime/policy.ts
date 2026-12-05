@@ -10,8 +10,23 @@ import { sep } from 'node:path';
 const UNWATCHED_DIRS = ['.siteorigin', 'siteorigin', 'build', 'node_modules', '.svelte-kit/output', '.svelte-kit/cloudflare', '.vercel', '.netlify', '.wrangler', '.git', 'test-results'];
 /** Watched themselves in part, so only a cloud drive's conflict copies of them, which nothing uses, are left out. */
 const UNWATCHED_COPIES = ['.svelte-kit'];
-/** What a cloud drive (iCloud) puts after a folder's name for a conflict copy of it: `node_modules 2`, `… 3`, …. */
-const CONFLICT_COPY = /^ ([2-9]|[1-9]\d+)(\/|$)/;
+/**
+ * What a cloud drive (iCloud) puts after a folder's name for a conflict copy of it, numbered from 2: `node_modules 2`,
+ * `… 3`, …, and before a file's extension (`lock 2.json`). Written for find's extended expressions too, so no `\d`.
+ */
+export const CONFLICT_NUMBER = ' ([2-9]|[1-9][0-9]+)';
+const CONFLICT_COPY = new RegExp(`^${CONFLICT_NUMBER}(/|$)`);
+const COPIED_FOLDER = new RegExp(`^(.+)${CONFLICT_NUMBER}$`);
+const COPIED_FILE = new RegExp(`^(.+)${CONFLICT_NUMBER}(\\.[^. ]+)$`);
+
+/**
+ * The name `name` is a cloud drive's conflict copy of (`node_modules` for `node_modules 2`, `lock.json` for
+ * `lock 3.json`, as a file), or null when it is no such copy.
+ */
+export function conflictCopyOf(name: string, as: 'folder' | 'file' = 'folder'): string | null {
+  const m = (as === 'file' ? COPIED_FILE : COPIED_FOLDER).exec(name);
+  return m ? m[1] + (as === 'file' ? m[3] : '') : null;
+}
 const UNWATCHED_FILES = ['vite.config.js', 'vite.config.ts', 'svelte.config.js', 'package.json', 'package-lock.json'];
 /** The local environment files at the project's top (any case, as a Windows path is compared). */
 export const LOCAL_ENV = /^\.env(\..*)?$/i;
