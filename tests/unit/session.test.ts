@@ -571,6 +571,14 @@ describe('project session', () => {
     // The search helper is written once a component searches, so a draft that is the first to search finds it.
     expect(has('src/lib/siteorigin/runtime/site-search.js')).toBe(false);
     expect(s.draftModules(`<script>\n\timport { search } from '../runtime/site-search.js';\n</script>\n<p>{search}</p>\n`)('src/lib/siteorigin/runtime/site-search.js')).toBe(true);
+    // So are the motion helpers (#3508), for a new component's draft and for one already saved, before either is saved.
+    const motion = (from: string) => `<script>\n\timport { reveal } from '${from}';\n</script>\n<p use:reveal>x</p>\n`;
+    expect(has('src/lib/siteorigin/runtime/motion.js')).toBe(false);
+    for (const from of ['../runtime/motion.js', '#lib/siteorigin/runtime/motion.js']) {
+      expect(s.draftModules(motion(from))('src/lib/siteorigin/runtime/motion.js'), from).toBe(true);
+      expect(s.draftModules(motion(from), made.results![0].definitionId as string)('src/lib/siteorigin/runtime/motion.js'), from).toBe(true);
+    }
+    expect(s.draftModules('<p>x</p>\n', made.results![0].definitionId as string)('src/lib/siteorigin/runtime/motion.js')).toBe(false);
   });
 
   it('rejects path traversal for authored sources (I06)', async () => {

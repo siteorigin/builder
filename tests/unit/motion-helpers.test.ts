@@ -1,0 +1,175 @@
+/**
+ * Motion helpers for code components (#3508): the runtime module a component's own code imports to reveal, split a
+ * heading's words, follow its scroll progress or move a marquee. Written only while some code imports it, with its rules
+ * in the site stylesheet at the site's speed, loadable while a page renders on the server, resolved for a draft before
+ * its first save, and open to a theme's code as to a project's. Its behaviour in a browser is
+ * motion-helpers-browser.test.ts's.
+ */
+import { afterAll, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import type { ComponentDefinition, ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
+import { GenerationCache } from '@generator/cache';
+import { RUNTIME_DIR, STYLES_DIR, defFile, generateProject } from '@generator/index';
+import { APPEAR_FILE, appearCss } from '@generator/appear';
+import { MOTION_FILE, importsMotion, motionCss, motionJs, usesMotion } from '@generator/motion';
+import { checkSvelteSource } from '../../src/main/codecheck';
+
+const MOTION = `${RUNTIME_DIR}/${MOTION_FILE}`;
+const SITE_CSS = `${STYLES_DIR}/site.css`;
+const apply = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
+
+/** Code that uses every helper, importing them by `from`. */
+const usingAll = (from = '../runtime/motion.js') => `<script>
+	import { reveal, revealWords, scrollProgress, marquee } from '${from}';
+	let { heading = 'Homes built around the way you live', items = ['One', 'Two', 'Three'], paused = false } = $props();
+</script>
+
+<section use:reveal={{ effect: 'fade' }}>
+	<h2 use:revealWords>{heading}</h2>
+	<ul use:reveal={{ stagger: true }}>
+		{#each items as item}<li>{item}</li>{/each}
+	</ul>
+	<div class="band" use:scrollProgress><span style="translate: 0 calc(var(--so-scroll-progress) * -2rem)">Band</span></div>
+	<div class="ticker" use:marquee={{ paused }}><ul>{#each items as item}<li>{item}</li>{/each}</ul></div>
+</section>
+`;
+
+/** The business starter with a code component of the project's own holding `source`, and that component. */
+function withCode(source: string, start = createStarterState('business', 'Motion Studio', false)): { s: ProjectState; def: ComponentDefinition } {
+  const r = applyOperations(start, [{ type: 'component.createCode', name: 'Showcase', source }]);
+  return { s: r.state, def: r.state.components[r.results[0].definitionId as string] };
+}
+
+const dirs: string[] = [];
+afterAll(() => {
+  for (const d of dirs) rmSync(d, { recursive: true, force: true });
+});
+
+describe('the motion helpers module', () => {
+  it('loads on the server without touching the page, and offers the four actions', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'so-motion-'));
+    dirs.push(dir);
+    for (const instrument of [false, true]) {
+      const file = join(dir, `motion-${instrument}.mjs`);
+      writeFileSync(file, motionJs(instrument));
+      // Node has no window, document or matchMedia: importing the module must not reach for any of them.
+      const mod = (await import(pathToFileURL(file).href)) as Record<string, unknown>;
+      expect(Object.keys(mod).sort()).toEqual(['marquee', 'reveal', 'revealWords', 'scrollProgress']);
+      for (const name of Object.keys(mod)) expect(typeof mod[name], name).toBe('function');
+    }
+  });
+
+  it('keeps the editor’s Edit-mode watch out of the website’s copy', () => {
+    const clean = motionJs(false);
+    const dev = motionJs(true);
+    expect(clean).not.toMatch(/__siteoriginBridge|data-so-editing/);
+    expect(dev).toContain("!!window.__siteoriginBridge && !document.documentElement.hasAttribute('data-so-editing')");
+    expect(dev).toContain("attributeFilter: ['data-so-editing']");
+    // Both wait for a screen whose visitor has not asked for reduced motion before arming anything.
+    for (const source of [clean, dev]) expect(source).toContain("const MOTION = 'screen and (prefers-reduced-motion: no-preference)';");
+  });
+
+  it('only animates what an action armed, only on screens without reduced motion, at the site’s speed', () => {
+    const css = motionCss('brisk');
+    expect(css).toContain(':root { --so-appear-duration: 400ms; --so-appear-step: 60ms; }');
+    const [outside, inside] = css.split('@media screen and (prefers-reduced-motion: no-preference) {');
+    // Outside the media query there are only keyframes and the speed: nothing that applies to an element.
+    expect(outside.replace(/\/\*[^]*?\*\//g, '').replace(/@keyframes [^{]+\{(?:[^{}]*\{[^}]*\})*[^}]*\}/g, '').replace(/:root \{[^}]*\}/, '').trim()).toBe('');
+    // Every rule inside it needs an attribute only the helpers set.
+    for (const rule of inside.split('\n').filter((l) => l.includes('{') && !l.startsWith('}'))) expect(rule, rule).toMatch(/^\s*\[data-so-(?:reveal|marquee)/);
+    expect(inside).toContain('animation: so-motion-fade var(--so-appear-duration, 600ms) cubic-bezier(0.22, 1, 0.36, 1) backwards;');
+    for (let i = 1; i <= 4; i++) expect(inside).toContain(`[data-so-reveal-step="${i}"] { animation-delay: calc(var(--so-appear-step, 90ms) * ${i}); }`);
+    // Opacity and transforms only.
+    for (const frames of css.match(/@keyframes [^{]+\{(?:[^{}]*\{[^}]*\})*[^}]*\}/g)!) expect(frames.replace(/@keyframes [\w-]+|var\(--so-marquee-shift, 0px\)|opacity|transform|from|to|translateY|translateX|scale|rem|[\s{}:;,.()\d-]/g, ''), frames).toBe('');
+    expect(motionCss('standard', false)).not.toContain(':root');
+  });
+});
+
+describe('shipping the helpers', () => {
+  it('writes the module and its rules only while some code imports it', () => {
+    const start = createStarterState('business', 'Motion Studio', false);
+    expect(usesMotion(start)).toBe(false);
+    const plain = generateProject(start);
+    expect(plain.has(MOTION)).toBe(false);
+    expect(plain.get(SITE_CSS)).not.toMatch(/so-motion|data-so-reveal|--so-appear-duration/);
+    // Code that only shows something, imports nothing of the helpers.
+    expect(usesMotion(withCode('<p>Plain</p>\n').s)).toBe(false);
+
+    const { s, def } = withCode(usingAll());
+    expect(importsMotion(def)).toBe(true);
+    const clean = generateProject(s);
+    const dev = generateProject(s, { instrument: true });
+    expect(clean.get(MOTION)).toBe(motionJs(false));
+    expect(dev.get(MOTION)).toBe(motionJs(true));
+    // Written before the code that imports it, so a preview never loads the component without its helpers.
+    const order = [...clean.keys()];
+    expect(order.indexOf(MOTION)).toBeLessThan(order.indexOf(defFile(def)));
+    // The rules, with the speed: the site has no entrances of its own to set it.
+    const css = clean.get(SITE_CSS)!;
+    expect(clean.has(`${RUNTIME_DIR}/${APPEAR_FILE}`)).toBe(false);
+    expect(css).toContain(motionCss('standard', true));
+    expect(css.match(/--so-appear-duration:/g)).toHaveLength(1);
+  });
+
+  it('counts every way of naming the module, whoever’s code names it, and stops once none does', () => {
+    for (const from of ['../runtime/motion.js', '#lib/siteorigin/runtime/motion.js', '../runtime/motion', '../../lib/siteorigin/runtime/motion.js']) expect(usesMotion(withCode(usingAll(from)).s), from).toBe(true);
+    // Another module of the same name elsewhere is not the helpers.
+    expect(usesMotion(withCode(`<script>\n\timport { reveal } from './my-motion.js';\n</script>\n<p use:reveal>x</p>\n`).s)).toBe(false);
+    // A theme's own code may use the helpers too, placed on a page or not.
+    const start = createStarterState('business', 'Motion Studio', false);
+    const theme = Object.values(start.components).find((d) => d.kind === 'code' && d.owner === 'theme' && typeof d.source === 'string')!;
+    const source = theme.source!.replace('<script>', "<script>\n\timport { reveal } from '../runtime/motion.js';");
+    expect(source).not.toBe(theme.source);
+    const themed: ProjectState = { ...start, components: { ...start.components, [theme.id]: { ...theme, source } } };
+    expect(usesMotion(themed)).toBe(true);
+    expect(generateProject(themed).has(MOTION)).toBe(true);
+    // Dropping the last import drops the module and its rules, through cached runs of the website and the preview.
+    const cache = new GenerationCache();
+    const { s, def } = withCode(usingAll());
+    const without = apply(s, { type: 'component.updateSource', definitionId: def.id, source: '<p>Plain</p>\n' });
+    for (const opts of [{}, { instrument: true }]) {
+      for (const [state, on] of [[s, true], [without, false], [s, true]] as const) {
+        const files = generateProject(state, opts, cache);
+        expect([...files]).toEqual([...generateProject(state, opts)]);
+        expect(files.has(MOTION)).toBe(on);
+        expect(files.get(SITE_CSS)!.includes('data-so-reveal')).toBe(on);
+      }
+    }
+  });
+
+  it('sets the site’s speed once, with the entrances’ rules when the site has both', () => {
+    const { s } = withCode(usingAll());
+    for (const speed of ['brisk', 'standard', 'leisurely'] as const) {
+      const both = apply(s, { type: 'token.setMotion', motion: { entrance: 'lift', speed } });
+      const files = generateProject(both);
+      const css = files.get(SITE_CSS)!;
+      expect(files.has(`${RUNTIME_DIR}/${APPEAR_FILE}`), speed).toBe(true);
+      expect(css, speed).toContain(appearCss(speed));
+      expect(css, speed).toContain(motionCss(speed, false));
+      expect(css.match(/--so-appear-duration:/g), speed).toHaveLength(1);
+      // Without entrances, the helpers' rules set the same speed.
+      const alone = apply(s, { type: 'token.setMotion', motion: { entrance: 'none', speed } });
+      expect(generateProject(alone).get(SITE_CSS), speed).toContain(motionCss(speed, true));
+    }
+  });
+});
+
+describe('checking code that uses the helpers', () => {
+  it('passes the assistant’s policy with every file it imports there, and takes the scroll progress as the site’s own', async () => {
+    const { s } = withCode(usingAll());
+    const files = generateProject(s);
+    const problems = await checkSvelteSource(usingAll(), { strict: true, filename: 'src/lib/siteorigin/custom/Showcase.svelte', modules: (p) => files.has(p), tokens: new Set(['--so-color-brand']) });
+    expect(problems.filter((p) => p.severity === 'error')).toEqual([]);
+    expect(problems.map((p) => p.message).join('\n')).not.toMatch(/--so-scroll-progress|--so-appear/);
+    // A site that does not write the helpers has no such file to import.
+    const none = generateProject(createStarterState('business', 'Motion Studio', false));
+    const missing = await checkSvelteSource(usingAll(), { strict: true, filename: 'src/lib/siteorigin/custom/Showcase.svelte', modules: (p) => none.has(p) });
+    expect(missing.filter((p) => p.severity === 'error').map((p) => p.message).join('\n')).toMatch(/runtime\/motion\.js/);
+  });
+});

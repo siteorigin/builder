@@ -943,10 +943,11 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
 
 /**
  * Variables the generated site sets itself, beside the theme's tokens: the colours drawn on a dark or brand section,
- * a button's colours, the header's measurements, a form's line colour and the pictures behind a section. A component
- * reads them with a fallback, so none of them are typos.
+ * a button's colours, the header's measurements, a form's line colour, the pictures behind a section, the site's
+ * motion speed and an element's scroll progress (the motion helpers', runtime/motion.js). A component reads them with
+ * a fallback, so none of them are typos.
  */
-const RUNTIME_VARS = /^--so-(?:surface-ink(?:-text|-hover)?|btn-(?:bg|fg)(?:-hover)?|header-(?:offset|notice)|form-line|bg-(?:image|size|position|repeat)|bgf-.+)$/;
+const RUNTIME_VARS = /^--so-(?:surface-ink(?:-text|-hover)?|btn-(?:bg|fg)(?:-hover)?|header-(?:offset|notice)|form-line|bg-(?:image|size|position|repeat)|bgf-.+|appear-(?:duration|step)|scroll-progress)$/;
 
 /** Text with its comments blanked out (same length, so offsets still point into the source). */
 const withoutComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, ' '));
