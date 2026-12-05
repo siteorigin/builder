@@ -505,12 +505,28 @@ function descendants(el: HElement, tag: string, out: HElement[] = []): HElement[
   return out;
 }
 
-/** The address an embedded post or video shows: a WordPress embed block's own, or its frame's. */
+/** The text of a node, leaving out its captions. */
+const textBesideCaptions = (n: HNode): string => (typeof n === 'string' ? n : n.tag === 'figcaption' ? '' : n.children.map(textBesideCaptions).join(''));
+
+/** The address an embedded post or video shows: a WordPress embed block's own (its wrapper's, never its caption's), or its frame's. */
 function embedAddress(el: HElement): string | null {
-  const cls = el.attrs.class ?? '';
   const frame = descendants(el, 'iframe')[0];
-  const url = /\bwp-block-embed\b/.test(cls) ? oneLine(textOf(el)) : (frame?.attrs.src ?? '');
+  let url = frame?.attrs.src ?? '';
+  if (/\bwp-block-embed\b/.test(el.attrs.class ?? '')) {
+    const wrapper = descendantWhere(el, (c) => hasClass(c, 'wp-block-embed__wrapper'));
+    url = oneLine(textBesideCaptions(wrapper ?? el));
+  }
   return /^https?:\/\/[^\s<>"]+$/i.test(url) ? url : null;
+}
+
+function descendantWhere(el: HElement, test: (c: HElement) => boolean): HElement | undefined {
+  for (const c of el.children) {
+    if (typeof c === 'string') continue;
+    if (test(c)) return c;
+    const found = descendantWhere(c, test);
+    if (found) return found;
+  }
+  return undefined;
 }
 
 /** What a WordPress post's own text names: its footnotes and the places its HTML gives an ID. */
@@ -666,6 +682,11 @@ function convert(nodes: HNode[], opts: ReadHtmlOptions, report: HtmlReport, pre 
         if (url) {
           report.embedLinks++;
           out.push({ tag: 'p', children: [{ tag: 'a', href: url, children: [url] }] });
+          // Its caption, as a paragraph under the link (#3643).
+          for (const cap of descendants(node, 'figcaption')) {
+            const words = inlineOnly(convertKids(cap.children));
+            if (richTextToPlain(blocksFromDom(words, {}).blocks).trim()) out.push({ tag: 'p', children: words });
+          }
         } else if (descendants(node, 'iframe').length) for (const f of descendants(node, 'iframe')) noteEmbed(report, f.attrs.src ?? '');
         else out.push({ tag: 'div', children: kids() });
       }
