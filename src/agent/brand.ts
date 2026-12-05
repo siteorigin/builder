@@ -71,13 +71,13 @@ export type BrandArgs = z.infer<typeof BRAND_ARGS>;
  * general tool set stays inside the room its window keeps for reads.
  */
 export const BRAND_DESCRIPTION =
-  'Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, the type scale (the size of every heading and text style at once), the site\'s motion style (how page sections enter and how quickly), and the site\'s public address, language and link preview image. Send only what changes. Fonts are the installed ones or the font library\'s, which choosing adds; an error lists the choices.';
+  'Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, the type scale (the size of every heading and text style at once), site motion, and the site\'s public address, language and link preview image. Send only what changes. Fonts are the installed ones or the font library\'s, which choosing adds; an error lists the choices.';
 
 /** A focused run's description, with the site settings its tool also sets (#1950). */
 export const BRAND_FOCUSED_DESCRIPTION =
-  'Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, the type scale (the size of every heading and text style at once), the site\'s motion style (how page sections enter and how quickly), the site\'s public address, language, text direction and link preview image, whether visitors get a dark palette (colorScheme), the favicon, the header menu\'s order and the not-found page\'s wording. Send only what changes. Fonts are the installed ones or the font library\'s, which choosing adds; an error lists the choices.';
+  'Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, the type scale (the size of every heading and text style at once), site motion, the site\'s public address, language, text direction and link preview image, whether visitors get a dark palette (colorScheme), the favicon, the header menu\'s order and the not-found page\'s wording. Send only what changes. Fonts are the installed ones or the font library\'s, which choosing adds; an error lists the choices.';
 
-export const BRAND_BRIEF = 'Switch the theme (the whole design; content stays), set the site name, tagline and contact details everywhere they appear, the brand color with its derived colors (paletteMood re-colors the whole site from it, or from the current brand; an accentColor sent stays), installed fonts, the type scale (every heading and text size at once), the motion style (motionEntrance, motionSpeed), the site address, language, text direction and link preview image, the dark palette (colorScheme; regenerateDarkPalette remakes its colors), favicon, header menu order and not-found page wording. Send only what changes.';
+export const BRAND_BRIEF = 'Switch the theme (the whole design; content stays), set the site name, tagline and contact details everywhere they appear, the brand color with its derived colors (paletteMood re-colors the whole site from it, or from the current brand; an accentColor sent stays), installed fonts, the type scale (every heading and text size at once), site motion, the site address, language, text direction and link preview image, the dark palette (colorScheme; regenerateDarkPalette remakes its colors), favicon, header menu order and not-found page wording. Send only what changes.';
 
 /** The themes a site can switch to: every installed pack but its own theme and development fixtures. */
 export function brandThemes(state: Pick<ProjectState, 'site'>) {
@@ -131,9 +131,9 @@ export function brandToolSchema(state: ProjectState, focused = false): JsonSchem
       motionEntrance: {
         type: 'string',
         enum: [...MOTION_ENTRANCE_CHOICES],
-        description: 'Site motion: how every page\'s top-level sections enter unless a section or its design chooses its own. none: no entrance. "" removes the motion style.'
+        description: 'How page sections enter unless they or their design choose. "" removes site motion.'
       },
-      motionSpeed: { type: 'string', enum: [...MOTION_SPEEDS], description: 'How quickly every entrance plays.' },
+      motionSpeed: { type: 'string', enum: [...MOTION_SPEEDS], description: 'Of every entrance.' },
       contactEmail: { type: 'string', maxLength: 120 },
       contactPhone: { type: 'string', maxLength: 30 },
       copyright: { type: 'string', maxLength: 200, description: 'Footer copyright line; {year} is this year. Follows the site name if omitted.' },

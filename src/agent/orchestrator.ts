@@ -1427,10 +1427,8 @@ function instructions(state: ProjectState, run: RunTools, constrained: boolean, 
  * run that can set the style, or that edits a site which has one.
  */
 function motionGuidance(siteWide: boolean): string {
-  const site = siteWide
-    ? 'Motion for the whole site ("add subtle animation", "tone the animation down") is one update_site_brand call with motionEntrance and motionSpeed, never an edit to each section. '
-    : 'The site\'s motion style is a site-wide change. ';
-  return `\n\nMotion: an entrance is fade, lift, scale-subtle or none, at a brisk, standard or leisurely speed. ${site}Subtle or calmer means fade, or a leisurely speed; livelier means lift at a brisk speed. To stop one section animating ("no animation on the gallery"), set that section's appear to "none" and keep the site's style. Never animate the header, footer, navigation or long-form text. Stagger only short lists, and keep each section's own entrance choice unless the author asks to change it. read_page and the selection give a section's entrance and its source (own, design or site).`;
+  const site = siteWide ? ' Motion for the whole site is one update_site_brand call (motionEntrance, motionSpeed).' : '';
+  return `\n\nMotion: entrances are fade, lift, scale-subtle or none.${site} Subtle or calmer: fade, or leisurely speed. Livelier: lift, brisk speed. To stop one section animating, set its appear to "none" and keep the site style. Never animate the header, footer, navigation or long-form text. Stagger only short lists. Keep each section's own entrance.`;
 }
 
 /** Sections and elements the author locked (#2404): only told to a run that can change the site while the project has one. */

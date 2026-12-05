@@ -10706,7 +10706,7 @@ describe('the site motion style and each section\'s entrance (#3499)', () => {
     expect(offered.motionEntrance).toMatchObject({ enum: ['', 'none', 'fade', 'lift', 'scale-subtle'] });
     expect(offered.motionSpeed).toMatchObject({ enum: ['brisk', 'standard', 'leisurely'] });
     // The rulebook maps the request onto the vocabulary.
-    expect(system).toMatch(/Subtle or calmer means fade, or a leisurely speed; livelier means lift at a brisk speed/);
+    expect(system).toMatch(/Subtle or calmer: fade, or leisurely speed\. Livelier: lift, brisk speed\./);
     expect(system).toMatch(/Never animate the header, footer, navigation or long-form text/);
     expect(reply).toMatchObject({ ok: true, changed: 1 });
     // One edit of the site's style: no section was touched.
