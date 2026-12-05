@@ -16,7 +16,7 @@ import type { CodePropsTaken } from '@shared/api';
 import { isCodeMarker, mentionsCodeMarker } from '@shared/code-markers';
 import { CODE_TEXT_ATTR, CODE_TEXT_HOOK, codeTextField, parseCodeTextPath } from '@shared/code-text';
 import { codeTakesBlocks, effectiveTokens, propKey, resolveTable, resolveVideo, slotIdent } from '@generator/index';
-import { SO_STAGGER_ATTR, codeTakesEntrance } from '@engine/tree';
+import { SO_APPEAR_DELAY_ATTR, SO_APPEAR_FROM_ATTR, SO_STAGGER_ATTR, codeTakesEntrance } from '@engine/tree';
 import { getTheme } from '@catalogue/index';
 import { axesOf } from '@shared/variants';
 import { richTextToParagraphs, toRichText } from '@shared/richtext';
@@ -1141,12 +1141,15 @@ const EDITOR_PROPS = new Set(['class', 'children', 'so_o', 'so_oi', 'so_id', 'so
 
 /**
  * Whether a placement passes the code `name` besides its declared properties: one of the editor's own props, a slot,
- * an axis, or its entrance and place in a staggered list, which only code placing them as attributes is given
- * (`data-appear={so_appear}`, `data-appear-stagger={so_stagger}`; see entranceCapable).
+ * an axis, or its entrance, its lift direction and wait, and its place in a staggered list, which only code placing
+ * them as attributes is given (`data-appear={so_appear}`, `data-appear-from={so_appear_from}`,
+ * `data-appear-delay={so_appear_delay}`, `data-appear-stagger={so_stagger}`; see entranceCapable, entranceModifiers).
  */
 function editorProp(name: string, source: string, axisProps: ReadonlySet<string>): boolean {
   if (EDITOR_PROPS.has(name) || name.startsWith('slot_') || axisProps.has(name)) return true;
   if (name === 'so_appear') return codeTakesEntrance(source);
+  if (name === 'so_appear_from') return codeTakesEntrance(source) && SO_APPEAR_FROM_ATTR.test(source);
+  if (name === 'so_appear_delay') return codeTakesEntrance(source) && SO_APPEAR_DELAY_ATTR.test(source);
   return name === 'so_stagger' && codeTakesEntrance(source) && SO_STAGGER_ATTR.test(source);
 }
 

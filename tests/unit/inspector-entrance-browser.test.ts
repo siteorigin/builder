@@ -202,7 +202,7 @@ describe.skipIf(!browserInstalled)('where an entrance comes from, in the Inspect
       await page.evaluate('window.calls.length = 0');
       await pick(label).selectOption(choice);
       await expect.poll(() => page.evaluate('window.calls.length')).toBe(1);
-      return page.evaluate<string>('JSON.stringify(window.calls[0][0])');
+      return page.evaluate<string>('JSON.stringify(window.calls[0][0].operations)');
     };
     /** Opens the fold if it is closed, as clicking its summary does. */
     const unfold = async () => {
