@@ -465,7 +465,9 @@ export function observeAppear() {
 		const parent = text.parentNode;
 		const run = { text, parent, nodes: masks, spans: inners, watch: new MutationObserver(() => clear(el)), timer: 0, lines: true, size: null, fonts: null };
 		runs.set(el, run);
-		text.before(...masks);
+		const lines = document.createDocumentFragment();
+		for (const mask of masks) lines.appendChild(mask);
+		text.before(lines);
 		text.remove();
 		el.setAttribute('data-appear-lines', '');
 		const near = (x, y) => Math.abs(x - y) <= ${LINE_SLACK};
@@ -533,8 +535,15 @@ export function observeAppear() {
 	};
 	const holdForFonts = (el) => {
 		fontWait.add(el);
-		// Fonts that never come (a slow or failed source): it simply shows, as written in the fonts it has.
-		if (!limits.has(el)) limits.set(el, setTimeout(() => fontWait.has(el) && clear(el), ${FONT_WAIT_MS}));
+		// Fonts that never come (a slow or failed source): it simply shows, as written in the fonts it has. The limit runs
+		// from when it first waited, through any later round of fonts, so a page that keeps loading fonts never keeps it
+		// hidden for longer.
+		if (!limits.has(el)) {
+			limits.set(el, setTimeout(() => {
+				limits.delete(el);
+				if (fontWait.has(el)) clear(el);
+			}, ${FONT_WAIT_MS}));
+		}
 		afterFonts();
 	};
 	// The fonts are in: each heading that waited on them is watched afresh, so the observer reports where it is now, as
@@ -545,8 +554,6 @@ export function observeAppear() {
 		if (fontsLoading()) return afterFonts();
 		for (const el of [...fontWait]) {
 			fontWait.delete(el);
-			clearTimeout(limits.get(el));
-			limits.delete(el);
 			io.unobserve(el);
 			io.observe(el);
 		}

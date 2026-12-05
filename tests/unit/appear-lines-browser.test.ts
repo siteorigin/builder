@@ -96,7 +96,7 @@ describe.each(ENGINES)('line reveals in %s', { timeout: 20_000 }, (name, engine)
    * The page, served with its font: at once, or (`hold`) only when the test releases it. The page has the observer
    * running unless `script` is false.
    */
-  async function open(options: BrowserContextOptions & { extraCss?: string; script?: boolean; hold?: boolean } = {}): Promise<{ page: Page; release: () => Promise<void>; close: () => Promise<void> }> {
+  async function open(options: BrowserContextOptions & { extraCss?: string; script?: boolean; hold?: boolean } = {}): Promise<{ page: Page; release: (settle?: boolean) => Promise<void>; close: () => Promise<void> }> {
     const { extraCss = '', script: run = true, hold = false, ...contextOptions } = options;
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...contextOptions });
     const page = await context.newPage();
@@ -108,17 +108,19 @@ describe.each(ENGINES)('line reveals in %s', { timeout: 20_000 }, (name, engine)
     await page.route(`${SITE}**`, async (route) => {
       const url = new URL(route.request().url());
       if (url.pathname === '/jakarta.woff2') return released ? serve(route) : void (held = route);
+      // A font that never comes.
+      if (url.pathname === '/never.woff2') return;
       return route.fulfill({ status: 200, contentType: 'text/html', body: html });
     });
     await page.goto(SITE, { waitUntil: 'domcontentloaded' });
     if (run) await page.waitForFunction('window.__ready === true');
     if (!hold) await page.waitForFunction(`document.fonts.check("600 32px Jakarta") && document.fonts.status === 'loaded'`);
     else await page.waitForFunction(`document.fonts.status === 'loading'`);
-    const release = async () => {
+    const release = async (settle = true) => {
       released = true;
       if (held) await serve(held);
       held = null;
-      await page.waitForFunction(`document.fonts.status === 'loaded'`);
+      if (settle) await page.waitForFunction(`document.fonts.status === 'loaded'`);
     };
     return { page, release, close: () => context.close() };
   }
@@ -228,6 +230,31 @@ describe.each(ENGINES)('line reveals in %s', { timeout: 20_000 }, (name, engine)
       expect(await read(page, '#long')).toMatchObject({ state: 'waiting', opacity: '0' });
       // Past the wait (2.5s), it simply shows.
       await page.waitForFunction(`${stateOf('#long')} === null`, undefined, { timeout: 4_000 });
+      expect(await read(page, '#long')).toMatchObject({ split: false, lines: [], text: LONG, opacity: '1', animation: 'none' });
+    } finally {
+      await close();
+    }
+  });
+
+  it('shows a heading whole when its first wait runs out, even if another round of fonts begins as the first ends', async () => {
+    const { page, release, close } = await open({ hold: true });
+    try {
+      await scrollTo(page, '#long');
+      const t0 = Date.now();
+      await page.waitForTimeout(300);
+      expect(await read(page, '#long')).toMatchObject({ state: 'waiting', opacity: '0' });
+      // Once its font is in, the next frame (before the heading is looked at again) sends for a font that never comes.
+      await page.evaluate(
+        `void document.fonts.ready.then(() => requestAnimationFrame(() => { const face = new FontFace('Never', 'url(/never.woff2)'); document.fonts.add(face); face.load().catch(() => {}); }))`
+      );
+      await page.waitForTimeout(1_600 - (Date.now() - t0));
+      await release(false);
+      await page.waitForTimeout(2_150 - (Date.now() - t0));
+      // Held again for the new round...
+      expect(await page.evaluate<string>('document.fonts.status')).toBe('loading');
+      expect(await read(page, '#long')).toMatchObject({ state: 'waiting', split: false });
+      // ...but only until its first wait (2.5s) is up, not 2.5s from the new round.
+      await page.waitForFunction(`${stateOf('#long')} === null`, undefined, { timeout: 3_200 - (Date.now() - t0) });
       expect(await read(page, '#long')).toMatchObject({ split: false, lines: [], text: LONG, opacity: '1', animation: 'none' });
     } finally {
       await close();
