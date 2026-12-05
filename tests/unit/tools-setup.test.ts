@@ -303,10 +303,15 @@ describe('a development build, with no tools shipped', () => {
     fill(userCache());
     npm.skip.push(binding);
     npm.results.push({ code: 0 });
-    // The second run (the download) puts it in place.
-    npm.atSpawn = (args) => args.includes('--prefer-offline') && npm.skip.splice(0);
+    // The second run (the download) puts it in place, with npm's record of the first gone before it starts.
+    const records: boolean[] = [];
+    npm.atSpawn = (args) => {
+      records.push(existsSync(join(project, 'node_modules', '.package-lock.json')));
+      if (args.includes('--prefer-offline')) npm.skip.splice(0);
+    };
     await install();
     expect(modes()).toEqual([['--offline'], ['--prefer-offline']]);
+    expect(records).toEqual([false, false]);
     expect(existsSync(join(project, binding, 'package.json'))).toBe(true);
   });
 
@@ -429,6 +434,15 @@ describe('tools whose record in .siteorigin/cache was lost (#3434)', () => {
       lock.packages['node_modules/svelte'] = { ...lock.packages['node_modules/svelte'], integrity: 'sha512-changed' };
     });
     expect(await dependenciesReady(project)).toBe(false);
+  });
+
+  it('finds tools set up whose lock now fetches the same packages from another address (a registry mirror)', async () => {
+    await install();
+    rmSync(cache(), { recursive: true, force: true });
+    editLock((lock) => {
+      for (const entry of Object.values(lock.packages)) if (typeof entry.resolved === 'string') entry.resolved = entry.resolved.replace('https://registry.npmjs.org/', 'https://mirror.example/npm/');
+    });
+    expect(await dependenciesReady(project)).toBe(true);
   });
 
   it('sets up again tools with a package in place at another version than npm installed', async () => {

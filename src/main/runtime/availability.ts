@@ -103,24 +103,24 @@ const readJson = async (path: string): Promise<Record<string, unknown> | null> =
   }
 };
 
-/** The same dependency list, whatever order its names are in; none and an empty one are the same. */
+/** The same dependency list (or other map), whatever order its names are in; none and an empty one are the same. */
 const sameDependencies = (a: unknown, b: unknown): boolean => {
   const entries = (v: unknown) =>
-    JSON.stringify(
-      Object.entries(v && typeof v === 'object' ? (v as Record<string, unknown>) : {}).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
-    );
+    v === undefined || v === null || typeof v === 'object'
+      ? JSON.stringify(Object.entries((v ?? {}) as Record<string, unknown>).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)))
+      : JSON.stringify(v);
   return entries(a) === entries(b);
 };
 
 /**
- * The same package as the lock's: its version, digest and patches, and where it came from when both say (npm may
- * leave a registry address out of its record).
+ * The same package as the lock's: its version, digest and patches, and, for one with no digest (a git commit), where it
+ * came from. A digest settles the contents whatever address the lock fetches them from (another registry mirror).
  */
 const samePackage = (installed: LockEntry, locked: LockEntry): boolean =>
   installed.version === locked.version &&
   (installed.integrity ?? null) === (locked.integrity ?? null) &&
-  JSON.stringify(installed.patched ?? null) === JSON.stringify(locked.patched ?? null) &&
-  (installed.resolved === undefined || locked.resolved === undefined || installed.resolved === locked.resolved);
+  sameDependencies(installed.patched, locked.patched) &&
+  (installed.integrity !== undefined || installed.resolved === locked.resolved);
 
 /**
  * Whether the website tools in `dir` are a whole install of its lock as it is now, told from npm's own record of what

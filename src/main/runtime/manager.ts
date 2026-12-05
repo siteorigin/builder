@@ -321,8 +321,6 @@ async function installTools(dir: string, onLine: (line: string) => void, signal:
   const left = () => (tools ? nativeNotInstalled(dir, tools.packages) : []);
   const download = async () => {
     try {
-      // npm's record of an earlier run that left a native tool out goes first, as before every run (unmarkTools).
-      await unmarkTools(dir);
       await runNpm([...base, '--prefer-offline'], dir, onLine, signal);
     } catch (e) {
       const code = (e as NpmError).code;
@@ -346,6 +344,9 @@ async function installTools(dir: string, onLine: (line: string) => void, signal:
     }
     if (unusable) {
       onLine('A saved copy of the website tools could not be used, so it is being downloaded again…');
+      // npm's record of the run that left a native tool out goes first, as before every run (unmarkTools), and the
+      // project is looked at last, just before npm runs.
+      await unmarkTools(dir);
       await stillMine();
       await download();
     } else onLine('Installed the website tools from this computer. Nothing was downloaded.');
