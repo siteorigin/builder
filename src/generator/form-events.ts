@@ -13,7 +13,8 @@ import { CONSENT_CHOICE_ATTR } from './turnstile';
  * It is one of the integrations' tags, so on a site that asks for consent it waits in the consent template with them,
  * and runs only once the visitor accepts; even then it calls nothing unless the choice on <html> still says yes (it is
  * cleared on a withdrawal, before the page reloads). A service whose script has not run yet (one loading after the page,
- * or after consent) is waited for a few seconds, then left out. Installed once a document, it lasts the page's life:
+ * or after consent) is waited for half a minute, then left out; a form going on to the page after sending waits a
+ * second at most for the reports, so a service still loading then may miss that one. Installed once a document, it lasts the page's life:
  * moving between the site's pages keeps the document, and a full load starts a new one.
  */
 export function formEventsScript(site: Pick<SiteDoc, 'integrations' | 'privacyConsent'>): string {
@@ -29,11 +30,11 @@ export function formEventsScript(site: Pick<SiteDoc, 'integrations' | 'privacyCo
 	const services = [
 ${services.map((s) => `\t\t[() => ${s.ready}, ${s.send}]`).join(',\n')}
 	];
-	// Whether a service's script has run, waiting up to five seconds for one still loading.
+	// Whether a service's script has run, waiting up to half a minute for one still loading.
 	const ready = (find) =>
 		new Promise((done) => {
 			let tries = 0;
-			const look = () => (typeof find() === 'function' ? done(true) : ++tries > 20 ? done(false) : setTimeout(look, 250));
+			const look = () => (typeof find() === 'function' ? done(true) : ++tries > 120 ? done(false) : setTimeout(look, 250));
 			look();
 		});
 	d.addEventListener(${JSON.stringify(FORM_SUBMITTED_EVENT)}, (event) => {

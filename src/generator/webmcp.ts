@@ -40,8 +40,8 @@ const RESET = 'HTMLFormElement.prototype.reset.call(form);';
 const LEAVE = '\n\t\tleave(form, from);';
 /** Where the form's own checks stop a send: the first field with something wrong is focused, and nothing is sent. */
 const INVALID = '\n\t\t\tcontrolOf(form, first)?.focus();\n\t\t\treturn;';
-/** Where a form that cannot send yet (or is sending already) turns a send away. */
-const UNREADY = "\n\t\tif (!ready || status === 'sending') return;";
+/** Where a form that cannot send yet (or is sending already, or on its way to the page after sending) turns a send away. */
+const UNREADY = "\n\t\tif (!ready || status === 'sending' || leaving) return;";
 /** Where Turnstile's check turns a send away: the visitor has not passed it. */
 const UNCHECKED = '\n\t\t\tcheck?.focus();\n\t\t\treturn;';
 /** Where a message a bot filled the trap of is dropped as though it were sent. */
@@ -207,7 +207,7 @@ export function adaptFormSource(source: string): string | null {
   marked += markup.slice(from);
   const code = script
     // Each way a send ends without sending says so, for the agent's answer (see submit).
-    .replace(UNREADY, "\n\t\tif (!ready || status === 'sending') return 'unready';")
+    .replace(UNREADY, "\n\t\tif (!ready || status === 'sending' || leaving) return 'unready';")
     .replace(INVALID, "\n\t\t\tcontrolOf(form, first)?.focus();\n\t\t\treturn 'invalid';")
     .replace(UNCHECKED, "\n\t\t\tcheck?.focus();\n\t\t\treturn 'unchecked';")
     .replace(TRAPPED, `\n\t\tif (data.get(honeypot)) {\n\t\t\t${RESET}\n\t\t\tstatus = 'sent';\n\t\t\tcheck?.renew();\n\t\t\treturn 'trapped';`)

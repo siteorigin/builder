@@ -121,9 +121,28 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     expect(await calls()).toHaveLength(8);
   });
 
-  it('waits for a service whose script arrives late, and installs its listener once however often it runs', async () => {
+  it('waits for a service whose script is still loading, and calls nothing once consent is withdrawn meanwhile', async () => {
+    // Accepted, the services' scripts load after the page: a form sent at once waits for them.
+    await open(publishedHead(site(ALL, true)), 600);
+    await tab.getByRole('button', { name: 'Accept' }).click();
+    expect(await tab.evaluate('typeof window.umami')).toBe('undefined');
+    expect(await sent('contact')).toBe(4);
+    expect(await calls()).toHaveLength(4);
+    await context.close();
+    // Withdrawn while they load (the choice cleared before the reload): the services still loading call nothing. Google's
+    // gtag() is written inline, so it took the event at once, while the visitor still agreed.
+    await open(publishedHead(site(ALL, true)), 600);
+    await tab.getByRole('button', { name: 'Accept' }).click();
+    const pending = sent('contact');
+    await tab.evaluate(`document.documentElement.removeAttribute('data-so-consent-choice')`);
+    expect(await pending).toBe(4);
+    await tab.waitForTimeout(100);
+    expect(await calls()).toEqual([['ga', 'form_submitted', { form_id: 'contact', send_to: 'G-TEST1234', event_timeout: 1000 }]]);
+  });
+
+  it('installs its listener once however often it runs', async () => {
     const head = publishedHead(site({ umami: ALL.umami }));
-    await open(head, 600);
+    await open(head);
     // Run again, as a second copy of the head would: still one listener.
     await tab.evaluate(`(() => { const s = document.createElement('script'); s.textContent = ${JSON.stringify(formEventsScript(site({ umami: ALL.umami }).site).replace(/^<script>|<\/script>$/g, ''))}; document.head.append(s); })()`);
     expect(await sent('contact')).toBe(1);

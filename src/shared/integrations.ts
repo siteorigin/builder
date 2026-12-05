@@ -193,7 +193,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     id: 'plausible',
     name: 'Plausible Analytics',
     summary: 'Simple, open-source visit counts, without cookies.',
-    working: `Added. Counts visits to the published website, never the editor’s preview, and each form sent as a “${FORM_EVENT_NAME}” event with the form’s name.`,
+    working: `Added. Counts visits to the published website, never the editor’s preview, and each form sent as a “${FORM_EVENT_NAME}” event with the form’s name: add it as a custom event goal in Plausible to see them.`,
     fields: [
       {
         key: 'site',

@@ -403,7 +403,9 @@ export function formServiceSetup(def: ComponentDefinition | undefined, props: Re
   const turnstile = asksTurnstile(def) && takesTurnstile(def, props);
   return {
     prop: service.prop,
-    hidden: [...SERVICE_SETTINGS.filter((p) => p !== service.prop), ...(asksTurnstile(def) && !turnstile ? [TURNSTILE_PROP] : [])],
+    // The form's name stays for every service: besides naming a Netlify form, it names the form's submissions in the
+    // site's analytics (generator/form-events.ts).
+    hidden: [...SERVICE_SETTINGS.filter((p) => p !== service.prop && p !== 'formName'), ...(asksTurnstile(def) && !turnstile ? [TURNSTILE_PROP] : [])],
     setup: service.setup,
     problem: formConnectionProblem(def, props, site),
     ...(projectEndpoints ? { projectEndpoints } : {}),

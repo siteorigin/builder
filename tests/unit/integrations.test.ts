@@ -97,9 +97,15 @@ describe('the analytics services', () => {
     expect(counting).toEqual(['fathom', 'plausible', 'umami', 'googleAnalytics']);
     for (const i of INTEGRATIONS) {
       expect(i.working).toMatch(/^Added\. Counts visits to the published website, never the editor’s preview/);
-      if (i.formEvent) expect(i.working).toMatch(/each form sent as (?:a “Form submitted(?:: <form name>)?” event|a form_submitted event)/);
-      else expect(i.working).toContain('cannot count the forms sent');
     }
+    const said = Object.fromEntries(INTEGRATIONS.map((i) => [i.id, i.working.replace(/^Added\. Counts visits to the published website, never the editor’s preview/, '')]));
+    expect(said).toEqual({
+      fathom: ', and each form sent as a “Form submitted: <form name>” event.',
+      plausible: ', and each form sent as a “Form submitted” event with the form’s name: add it as a custom event goal in Plausible to see them.',
+      umami: ', and each form sent as a “Form submitted” event with the form’s name.',
+      cloudflare: '. Cloudflare Web Analytics has no events, so it cannot count the forms sent.',
+      googleAnalytics: ', and each form sent as a form_submitted event with the form’s name as form_id.'
+    });
   });
 
   it('refuses settings a service cannot use, saying which and why, and changes nothing in the batch', () => {

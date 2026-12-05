@@ -129,7 +129,7 @@ export const UPSERT_BLOCKS_DESCRIPTION = `${UPSERT_HEAD} ${UPSERT_BLOCKS} ${UPSE
 const UPSERT_BRIEF_HEAD =
   'Create or update a whole page with all its sections; no page IDs or revisions. Supplied copy: each block in order in a fitting section, kept word for word unless asked to edit, nothing added, sample text cleared. On an existing page a section with the same componentId is updated in place: omitted props keep their value, a list you send sets its items and their order, and an item keeps omitted fields when it has its id from read_page, or no id and the same name or title as exactly one existing item. Other sections stay unless removeOtherSections is true: for a whole-page draft over a title-only introduction or starter samples, never to add to a page or over the author\'s own unless asked.';
 const UPSERT_BRIEF_TAIL =
-  'Links may use routes of pages not built yet. A contact form reads formName only when provider is "netlify": leave it out otherwise. placements: a section\'s anchor, appear, webmcp fields by index. If a section is invalid nothing is applied: call again with repair: true and only that section, with its index. structuredData only from facts the author gave. News and blog posts are entries of the "posts" collection, never pages.';
+  'Links may use routes of pages not built yet. A contact form\'s formName names it in Netlify Forms and in the site\'s analytics: give each form on a site its own. placements: a section\'s anchor, appear, webmcp fields by index. If a section is invalid nothing is applied: call again with repair: true and only that section, with its index. structuredData only from facts the author gave. News and blog posts are entries of the "posts" collection, never pages.';
 export const UPSERT_BRIEF = `${UPSERT_BRIEF_HEAD} ${UPSERT_BRIEF_TAIL}`;
 export const UPSERT_BLOCKS_BRIEF = `${UPSERT_BRIEF_HEAD} Blocks (callout, key facts, signup) go in a section's slots, such as layout.section "content"; a slot sent sets them. ${UPSERT_BRIEF_TAIL}`;
 
@@ -1470,8 +1470,9 @@ function structuredDataSchema(): JsonSchema {
 }
 
 /**
- * The theme's contact form's props with each service's setting named for the one `provider` that reads it (#2018): a model
- * otherwise takes the Netlify form name for the form's own name, and sets it on a form that sends with something else.
+ * The theme's contact form's props with each service's setting named for the one `provider` that reads it (#2018), so a
+ * model never sets an endpoint or key on a form that sends with something else. The form's name is read whatever sends
+ * it: it names the form in the site's analytics too (#3613).
  */
 function formServiceNotes(def: ComponentDefinition, props: JsonSchema): JsonSchema {
   // A project's own copy may read them some other way: only the theme's form is described.
@@ -1481,6 +1482,8 @@ function formServiceNotes(def: ComponentDefinition, props: JsonSchema): JsonSche
     if (!Object.hasOwn(properties, service.prop)) continue;
     properties[service.prop] = { ...properties[service.prop], description: `Set only when provider is "${provider}"; leave it out otherwise.` };
   }
+  // The form's name also names its submissions in the site's analytics (#3613), whatever sends it.
+  if (Object.hasOwn(properties, 'formName')) properties.formName = { ...properties.formName, description: 'The form’s name: Netlify Forms lists its messages under it (required when provider is "netlify"), and the site’s analytics count its submissions by it.' };
   // A made-up key would leave the form unable to send.
   if (Object.hasOwn(properties, TURNSTILE_PROP)) properties[TURNSTILE_PROP] = { ...properties[TURNSTILE_PROP], description: 'Set only to a Cloudflare Turnstile site key the user gave, never its secret key; leave it out otherwise.' };
   return { ...props, properties };
