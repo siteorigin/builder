@@ -202,12 +202,15 @@ describe('the website inspection windows', () => {
     const script = { url: 'https://rybbit.inspect-test.example/api/script.js', resourceType: 'script', method: 'GET' };
     const config = { url: 'https://rybbit.inspect-test.example/api/site/tracking-config/a1b2c3d4e5f6', resourceType: 'xhr', method: 'GET' };
     expect(requestRefusal(script, 0).cancel).toBe(false);
-    await createWebsiteInspector({ site: () => site }).inspect('https://kloof.example.org/');
-    expect(requestRefusal(script, 0).cancel).toBe(true);
-    expect(requestRefusal(config, 0).cancel).toBe(true);
-    // The rest of that host still loads.
-    expect(requestRefusal({ ...script, url: 'https://rybbit.inspect-test.example/logo.png', resourceType: 'image' }, 0).cancel).toBe(false);
-    forgetOwnIntegrations();
+    try {
+      await createWebsiteInspector({ site: () => site }).inspect('https://kloof.example.org/');
+      expect(requestRefusal(script, 0).cancel).toBe(true);
+      expect(requestRefusal(config, 0).cancel).toBe(true);
+      // The rest of that host still loads.
+      expect(requestRefusal({ ...script, url: 'https://rybbit.inspect-test.example/logo.png', resourceType: 'image' }, 0).cancel).toBe(false);
+    } finally {
+      forgetOwnIntegrations();
+    }
   });
 
   it('takes no picture when the model cannot see one', async () => {

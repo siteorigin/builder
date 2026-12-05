@@ -84,7 +84,8 @@ function hostText(v: unknown): string {
   const t = trimmed(v);
   if (!t) return '';
   try {
-    return new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : `https://${t}`).hostname.replace(/\.$/, '');
+    // An address with no host (file:///…) is kept as typed too, so it is never taken for an empty setting.
+    return new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : `https://${t}`).hostname.replace(/\.$/, '') || t.toLowerCase();
   } catch {
     return t.toLowerCase();
   }
@@ -132,8 +133,8 @@ const SIMPLE_ANALYTICS_REPORTS = 'https://queue.simpleanalyticscdn.com';
 export const PIRSCH_SCRIPT = 'https://api.pirsch.io/pa.js';
 /** Rybbit Cloud, which serves its script and takes its reports under /api. */
 export const RYBBIT_HOST = 'https://app.rybbit.io';
-/** A Rybbit site ID: twelve hex digits, or the number an older site has. */
-const RYBBIT_SITE_ID = /^(?:[0-9a-f]{12}|[1-9][0-9]{0,9})$/;
+/** A Rybbit site ID: twelve hex digits, or the number an older site has (a PostgreSQL serial, at most 2147483647). */
+const rybbitSiteId = (v: string): boolean => /^[0-9a-f]{12}$/.test(v) || (/^[1-9][0-9]{0,9}$/.test(v) && Number(v) <= 2147483647);
 /** Umami Cloud's script, and where it reports visits. */
 export const UMAMI_HOST = 'https://cloud.umami.is';
 const UMAMI_REPORTS = ['https://gateway.umami.is', 'https://api-gateway.umami.dev'];
@@ -313,7 +314,7 @@ export const INTEGRATIONS: readonly Integration[] = [
         max: 12,
         missing: 'Enter the site ID from your Rybbit site’s settings.',
         text: (v) => trimmed(v).toLowerCase(),
-        problem: (v) => (RYBBIT_SITE_ID.test(v) ? null : 'A Rybbit site ID is 12 letters and digits, such as a1b2c3d4e5f6, or an older site’s number.')
+        problem: (v) => (rybbitSiteId(v) ? null : 'A Rybbit site ID is 12 letters and digits, such as a1b2c3d4e5f6, or an older site’s number.')
       },
       {
         key: 'host',
@@ -418,7 +419,7 @@ export function integrationFieldProblem(field: IntegrationField, value: unknown)
  */
 export function integrationSettings(site: Pick<SiteDoc, 'integrations'>, id: IntegrationId): Record<string, string> | null {
   const own = ownIntegrations(site)[id];
-  if (!own || typeof own !== 'object' || Array.isArray(own) || unknownSetting(id, own)) return null;
+  if (!own || typeof own !== 'object' || Array.isArray(own) || unknownSetting(id, own) !== null) return null;
   const out: Record<string, string> = {};
   for (const field of integration(id).fields) {
     const value = (own as Record<string, unknown>)[field.key];
@@ -441,7 +442,7 @@ export function integrationProblem(site: Pick<SiteDoc, 'integrations'>, id: Inte
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return 'Its settings are not a set of settings.';
   // A setting it does not have (a misspelt "hots") may have been meant for one it does: none is guessed at.
   const unknown = unknownSetting(id, settings);
-  if (unknown) return `“${unknown}” is not one of its settings (${integration(id).fields.map((f) => f.key).join(', ')}).`;
+  if (unknown !== null) return `“${unknown}” is not one of its settings (${integration(id).fields.map((f) => f.key).join(', ')}).`;
   for (const field of integration(id).fields) {
     const value = (settings as Record<string, unknown>)[field.key];
     if (value !== undefined && typeof value !== 'string') return `${field.label}: it is not text.`;
