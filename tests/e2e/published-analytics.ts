@@ -38,10 +38,11 @@ import { tmpdir } from 'node:os';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import assert from 'node:assert/strict';
 import { chromium, type Browser, type BrowserContext, type Page, type Request } from 'playwright';
+import { readPackFile } from '../../src/main/packs/files';
 import { loadBundledPacks } from '../../src/main/packs/installed';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
-import { generateProject } from '@generator/index';
+import { generateProject, packFileCopies } from '@generator/index';
 import { STATIC_PAGE_JS, staticHtmlVerdict, staticPageModule } from '@generator/static-pages';
 import { CLOUDFLARE_BEACON, FATHOM_SCRIPT, GTAG_SCRIPT, PLAUSIBLE_HOST, UMAMI_HOST, type IntegrationId } from '@shared/integrations';
 import { DRAWN_ICON_FILES } from '@shared/site-icons';
@@ -148,8 +149,11 @@ function site(service: IntegrationId, consent: boolean): ProjectState {
   return s;
 }
 
-/** Writes the site's generated files over the site folder, with stand-ins for the icons the editor would draw. */
-function writeSite(state: ProjectState): void {
+/**
+ * Writes the site's generated files over the site folder, with the theme's font files the editor copies beside them
+ * and stand-ins for the icons it would draw.
+ */
+async function writeSite(state: ProjectState): Promise<void> {
   for (const name of ['src', 'static']) rmSync(join(SITE, name), { recursive: true, force: true });
   const files = generateProject(state, { instrument: false });
   const contact = state.pages[state.site.pageOrder[2]];
@@ -157,6 +161,10 @@ function writeSite(state: ProjectState): void {
   for (const [path, text] of files) {
     mkdirSync(dirname(join(SITE, path)), { recursive: true });
     writeFileSync(join(SITE, path), text);
+  }
+  for (const copy of packFileCopies(state)) {
+    mkdirSync(dirname(join(SITE, copy.path)), { recursive: true });
+    writeFileSync(join(SITE, copy.path), await readPackFile(copy.pack, copy.file));
   }
   // The PNG icons and favicon.ico are pictures the editor draws (src/main/project/site-icons.ts): the build only needs
   // them to be there.
@@ -177,7 +185,7 @@ function build(name: string): string {
 }
 
 /** Every service's site built alone, open and asking for consent, by `${service}-${open|consent}`. */
-function buildSites(): Record<string, string> {
+async function buildSites(): Promise<Record<string, string>> {
   // The site's tools are kept between runs while the template's lock is the same; everything else is generated afresh.
   const lock = join(ROOT, 'templates/sveltekit-brochure/files/package-lock.json');
   const tools = existsSync(join(SITE, 'node_modules', '@sveltejs', 'kit', 'package.json')) && existsSync(join(SITE, 'package-lock.json')) && readFileSync(join(SITE, 'package-lock.json'), 'utf8') === readFileSync(lock, 'utf8');
@@ -195,7 +203,7 @@ function buildSites(): Record<string, string> {
   for (const service of SERVICES)
     for (const consent of [false, true]) {
       const name = `${service}-${consent ? 'consent' : 'open'}`;
-      writeSite(site(service, consent));
+      await writeSite(site(service, consent));
       out[name] = build(name);
       step(`built ${name}`);
     }
@@ -663,7 +671,7 @@ async function withoutHistory(browser: Browser, root: string, scripts: Record<So
 
 await loadBundledPacks(ROOT);
 const scripts = await serviceScripts();
-const sites = buildSites();
+const sites = await buildSites();
 const browser = await chromium.launch({ headless: true });
 // Every walk runs, and what each found is reported, before the script fails on any.
 const failures: string[] = [];
