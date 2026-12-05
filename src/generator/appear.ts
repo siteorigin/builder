@@ -263,8 +263,8 @@ export function observeAppear() {
 		// Each list counts its own steps: a key names its list, then (after a space) its item.
 		const lists = new Map();
 		for (const el of entering) {
-			// Something inside has keyboard focus: it shows at once.
-			if (el.matches(':focus-within')) {
+			// Something inside has keyboard focus, or an image's own frame or the link or button around it has: it shows at once.
+			if (el.matches(':focus-within') || (el.tagName === 'IMG' && [el.closest('.so-img-frame'), el.closest('a[href], button')].some((around) => around?.matches(':focus-within')))) {
 				clear(el);
 				continue;
 			}

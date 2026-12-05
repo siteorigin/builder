@@ -109,7 +109,7 @@ const APPEAR = z
   .enum([...APPEAR_PRESETS, 'none'] as unknown as [string, ...string[]])
   .optional()
   .describe('How it enters when first scrolled into view. "none": turned off, whatever a design or the site\'s motion style would give it.');
-const IMAGE_APPEAR = z.enum(IMAGE_APPEAR_PRESETS as unknown as [string, ...string[]]).optional().describe('How the image enters the first time it scrolls into view: "settle" fades the photo in while it eases to its size inside its frame; "reveal" uncovers it from its bottom edge within its frame ("reveal-top", "reveal-left", "reveal-right": from that edge), and a reveal ending in "-settle" also eases it to its size as it uncovers. For photos and galleries; leave it out for logos and icons.');
+const IMAGE_APPEAR = z.enum(IMAGE_APPEAR_PRESETS as unknown as [string, ...string[]]).optional().describe('Photos only: "settle" fades in, easing to size in its frame; "reveal" uncovers from the bottom edge ("-top|-left|-right": that edge; "-settle" suffix also eases).');
 const TEXT_APPEAR = z.enum(TEXT_APPEAR_PRESETS as unknown as [string, ...string[]]).optional().describe('A plain-text heading (h1 to h6) only: its words rise in one after another as it first scrolls into view. Never body text.');
 
 const DESIGN_NODES = [

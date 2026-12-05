@@ -272,6 +272,7 @@ describe('the reveal entrance for images (#3501)', () => {
     expect(revealPreset('left', true)).toBe('reveal-left-settle');
     expect(revealParts('settle')).toBeUndefined();
     expect(revealParts('reveal-bottom')).toBeUndefined();
+    expect(revealParts('reveal-leftover')).toBeUndefined();
   });
 
   it('sets, changes and clears a page image’s and a design image’s reveal', () => {
@@ -314,7 +315,18 @@ describe('the reveal entrance for images (#3501)', () => {
     expect(APPEAR_CSS).toContain('@keyframes so-appear-mask-bottom { from { transform: translateY(100%); } }');
     expect(APPEAR_CSS).toContain('@keyframes so-appear-reveal-bottom { from { transform: translateY(-100%); } }');
     expect(APPEAR_CSS).toContain('@keyframes so-appear-reveal-left-settle { from { transform: translateX(100%) scale(1.03); } }');
-    expect(APPEAR_CSS).toContain('@keyframes so-appear-mask-right { from { transform: translateX(100%); } }');
+    // Each edge exactly: the <picture> starts past that edge, the <img> as far the other way.
+    const from = { bottom: ['translateY(100%)', 'translateY(-100%)'], top: ['translateY(-100%)', 'translateY(100%)'], left: ['translateX(-100%)', 'translateX(100%)'], right: ['translateX(100%)', 'translateX(-100%)'] };
+    for (const [edge, [mask, image]] of Object.entries(from)) {
+      expect(APPEAR_CSS).toContain(`@keyframes so-appear-mask-${edge} { from { transform: ${mask}; } }`);
+      expect(APPEAR_CSS).toContain(`@keyframes so-appear-reveal-${edge} { from { transform: ${image}; } }`);
+      expect(APPEAR_CSS).toContain(`@keyframes so-appear-reveal-${edge}-settle { from { transform: ${image} scale(1.03); } }`);
+    }
+    // Every stagger step delays the <picture> as the <img>'s own rule delays it.
+    for (const step of [1, 2, 3, 4]) {
+      expect(motion).toContain(`.so-img-frame > picture:has(> [data-appear-state="running"][data-appear-step="${step}"]) { animation-delay: ${step * 90}ms; }`);
+      expect(motion).toContain(`[data-appear][data-appear-state="running"][data-appear-step="${step}"] { animation-delay: ${step * 90}ms; }`);
+    }
     for (const edge of REVEAL_EDGES) {
       const [mask, img] = [new RegExp(`so-appear-mask-${edge} \\{ from \\{ transform: (\\w+)\\((-?)100%\\)`), new RegExp(`so-appear-reveal-${edge} \\{ from \\{ transform: (\\w+)\\((-?)100%\\)`)].map((r) => r.exec(APPEAR_CSS)!);
       expect(mask[1]).toBe(img[1]);

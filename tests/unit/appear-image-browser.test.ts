@@ -15,7 +15,7 @@ import { compile } from 'svelte/compiler';
 import type { AssetRecord, ComponentDefinition, ImageAppearPreset, ImageNode, InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { makeInstance } from '@engine/install';
-import { P, prop } from '@catalogue/dsl';
+import { P, item, prop } from '@catalogue/dsl';
 import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
 import { appearJs } from '@generator/appear';
 import { projectDesign } from './fixtures/packs';
@@ -55,7 +55,7 @@ const picture = (id: string): AssetRecord => ({ id, name: id, file: `static/asse
  */
 function site(preset: ImageAppearPreset | null, wide: ImageAppearPreset | null = preset): ProjectState {
   const s = createStarterState('blank', 'Settle Studio', false);
-  for (const id of ['lead', 'held', 'broken', 'plain', 'capped', 'wide', 'stalled']) s.assets.assets[id] = picture(id);
+  for (const id of ['lead', 'held', 'broken', 'plain', 'capped', 'wide', 'stalled', 'natural', 'g1', 'g2']) s.assets.assets[id] = picture(id);
   const lead = projectDesign(s, {
     componentId: 'project.lead',
     name: 'Lead',
@@ -79,7 +79,19 @@ function site(preset: ImageAppearPreset | null, wide: ImageAppearPreset | null =
   const card = cardOf('framed', { width: 'fill', aspectRatio: '4 / 3', objectPosition: '20% 50%' });
   const capped = cardOf('capped', { width: '400px', maxHeight: '240px', objectPosition: '50% 100%' });
   const wideCard = cardOf('wide', { width: 'fill', aspectRatio: '16 / 9' });
-  for (const [def, appear] of [[lead, preset], [card, preset], [capped, preset], [wideCard, wide]] as const) if (appear) (def.tree!.nodes.photo as ImageNode).appear = appear;
+  // No size of its own: the image's default width, in a card wider than its picture.
+  const naturalCard = cardOf('natural', {});
+  for (const [def, appear] of [[lead, preset], [card, preset], [capped, preset], [wideCard, wide], [naturalCard, preset]] as const) if (appear) (def.tree!.nodes.photo as ImageNode).appear = appear;
+  // Two photos in a list whose items enter one after another, small enough to come into view together.
+  const gallery = projectDesign(s, {
+    componentId: 'project.gallery',
+    name: 'Gallery',
+    properties: { photos: P.list('Photos', 'Photo', { photo: P.image('Photo') }, [{ photo: { assetId: 'g1', alt: 'g1 photo' } }, { photo: { assetId: 'g2', alt: 'g2 photo' } }]) },
+    parts: { root: { nodeId: 'root', label: 'Gallery' } },
+    build: (b) => b.el('root', 'section', { name: 'Gallery', styles: { base: { paddingBlock: '48px', marginBlockEnd: '900px' } } }, [b.repeat('photos', 'photos', [b.image('photo', item('photo'), { name: 'Photo', styles: { base: { width: '300px' } } })])])
+  });
+  if (preset) (gallery.tree!.nodes.photo as ImageNode).appear = preset;
+  (gallery.tree!.nodes.photos as { appearStagger?: boolean }).appearStagger = true;
   const home = s.pages[s.site.homePageId];
   const place = (def: ComponentDefinition, asset: string) => {
     const placed: InstanceNode = makeInstance(def, { photo: { assetId: asset, alt: `${asset} photo` } });
@@ -93,6 +105,10 @@ function site(preset: ImageAppearPreset | null, wide: ImageAppearPreset | null =
   place(capped, 'capped');
   place(wideCard, 'wide');
   place(card, 'stalled');
+  place(naturalCard, 'natural');
+  const placedGallery: InstanceNode = makeInstance(gallery, {});
+  home.nodes[placedGallery.id] = placedGallery;
+  home.rootIds.push(placedGallery.id);
   return s;
 }
 
@@ -117,7 +133,7 @@ beforeAll(async () => {
 describe('a settling image, prerendered', () => {
   it('sits in a frame that is the image to the page, with the preset on the picture inside it', () => {
     const frames = settled.body.match(/<span class="so-img so-img-frame [^"]*"[^>]*>(?:\s|<!--[^>]*-->)*<picture class="so-img-mask[^"]*">(?:\s|<!--[^>]*-->)*<img [^>]*>/g) ?? [];
-    expect(frames).toHaveLength(7);
+    expect(frames).toHaveLength(10);
     for (const frame of frames) {
       expect(frame).toMatch(/<img [^>]*data-appear="settle"/);
       // The image's own classes are its frame's; the picture inside carries none of them.
@@ -128,7 +144,7 @@ describe('a settling image, prerendered', () => {
     expect(frames.slice(1).every((f) => /loading="lazy"/.test(f))).toBe(true);
     expect(still.body).not.toContain('so-img-frame');
     expect(still.body).not.toContain('data-appear');
-    expect(revealed.body.match(/<img [^>]*data-appear="reveal"/g)).toHaveLength(6);
+    expect(revealed.body.match(/<img [^>]*data-appear="reveal"/g)).toHaveLength(9);
     expect(revealed.body).toMatch(/<img [^>]*alt="wide photo"[^>]*data-appear="reveal-left-settle"|<img [^>]*data-appear="reveal-left-settle"[^>]*alt="wide photo"/);
   });
 });
@@ -184,7 +200,12 @@ describe.each(ENGINES)('entering images in %s', { timeout: 20_000 }, (_name, eng
     const plain = await open({ which: still, script: false });
     const framed = await open({ which: which(), script: false });
     try {
-      for (const asset of ['lead', 'held', 'plain', 'capped', 'wide']) {
+      // The image without a size of its own is read once its picture has arrived, in case that sizes it.
+      for (const page of [plain.page, framed.page]) {
+        await page.evaluate(`${img('natural')}.scrollIntoView({ block: 'center', behavior: 'instant' })`);
+        await page.waitForFunction(`${img('natural')}.complete && ${img('natural')}.naturalWidth > 0`);
+      }
+      for (const asset of ['lead', 'held', 'plain', 'capped', 'wide', 'natural']) {
         const box = await plain.page.evaluate<number[]>(`(() => { const r = ${img(asset)}.getBoundingClientRect(); return [r.left, r.top + scrollY, r.width, r.height].map((n) => Math.round(n * 10) / 10); })()`);
         const now = await read(framed.page, asset);
         expect(now.frame, asset).toEqual(box);
@@ -226,25 +247,29 @@ describe.each(ENGINES)('entering images in %s', { timeout: 20_000 }, (_name, eng
   });
 
   /** The image's and its <picture>'s entrances held at `ms` into their run, so both are read at one moment. */
-  const holdAt = (page: Page, asset: string, ms: number) =>
-    page.evaluate(`(() => { const el = ${img(asset)}; for (const a of document.getAnimations()) if (a.effect && (a.effect.target === el || a.effect.target === el.parentElement)) { a.pause(); a.currentTime = ${ms}; } })()`);
+  const holdAt = async (page: Page, asset: string, ms: number) =>
+    expect(await page.evaluate<number>(`(() => { const el = ${img(asset)}; let held = 0; for (const a of document.getAnimations()) if (a.effect && (a.effect.target === el || a.effect.target === el.parentElement)) { a.pause(); a.currentTime = ${ms}; held++; } return held; })()`), `the ${asset} photo's and its picture's entrances`).toBe(2);
+  /** Revealing images slowed down, the <picture> and the <img> alike, so a run is caught and held before it ends. */
+  const SLOW = '.so-img-frame > picture, .so-img-frame > picture > img { animation-duration: 20s !important; }';
   /** What is drawn at a point inside the image's frame, `x` and `y` of its width and height from its top left. */
   const drawnAt = (page: Page, asset: string, x: number, y: number) =>
     page.evaluate<string>(`(() => { const el = ${img(asset)}; el.closest('.so-img-frame').scrollIntoView({ block: 'center', behavior: 'instant' }); const r = el.closest('.so-img-frame').getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width * ${x}, r.top + r.height * ${y}); return hit === el ? 'image' : hit ? hit.tagName.toLowerCase() : 'nothing'; })()`);
 
   it('reveals an image from its bottom edge once it is in view and loaded, while the photo and its frame hold still', async () => {
-    const { page, release, close } = await open({ which: revealed });
+    const { page, release, close } = await open({ which: revealed, extraCss: SLOW });
     try {
       expect(await read(page, 'lead')).toMatchObject({ state: null, opacity: '1', animation: 'none', maskTransform: 'none' });
       const before = await read(page, 'held');
       expect(before).toMatchObject({ state: 'waiting', opacity: '0' });
-      await page.evaluate(`${img('held')}.scrollIntoView({ block: 'center' })`);
+      await page.evaluate(`${img('held')}.scrollIntoView({ block: 'center', behavior: 'instant' })`);
       await page.waitForTimeout(300);
+      // In view, and still waiting for its picture.
+      expect(await page.evaluate<boolean>(`(() => { const r = ${img('held')}.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()`)).toBe(true);
       expect((await read(page, 'held')).state).toBe('waiting');
       release();
       await page.waitForFunction(`${stateOf('held')} === 'running'`);
       const start = await read(page, 'held');
-      await holdAt(page, 'held', 300);
+      await holdAt(page, 'held', 10_000);
       const now = await read(page, 'held');
       // No fade: what shows is drawn at full strength, and the <picture> still covering starts its stagger with it.
       expect(now).toMatchObject({ state: 'running', opacity: '1', animation: 'so-appear-reveal-bottom' });
@@ -259,7 +284,8 @@ describe.each(ENGINES)('entering images in %s', { timeout: 20_000 }, (_name, eng
       // The bottom shows; the top is still covered.
       expect(await drawnAt(page, 'held', 0.5, 0.95)).toBe('image');
       expect(await drawnAt(page, 'held', 0.5, 0.05)).not.toBe('image');
-      await page.evaluate(`(() => { for (const a of document.getAnimations()) a.play(); })()`);
+      // Let it finish from where it is held.
+      await page.evaluate(`(() => { for (const a of document.getAnimations()) { if (a.playState === 'paused') { a.currentTime = 19_900; a.play(); } } })()`);
       await page.waitForFunction(`${stateOf('held')} === null`, undefined, { timeout: 5_000 });
       const after = await read(page, 'held');
       expect(after).toMatchObject({ state: null, opacity: '1', animation: 'none', transform: 'none', maskTransform: 'none' });
@@ -273,13 +299,13 @@ describe.each(ENGINES)('entering images in %s', { timeout: 20_000 }, (_name, eng
   });
 
   it('reveals from the left, settling in as it uncovers', async () => {
-    const { page, release, close } = await open({ which: revealed });
+    const { page, release, close } = await open({ which: revealed, extraCss: SLOW });
     try {
       release();
       const before = await read(page, 'wide');
-      await page.evaluate(`${img('wide')}.scrollIntoView({ block: 'center' })`);
+      await page.evaluate(`${img('wide')}.scrollIntoView({ block: 'center', behavior: 'instant' })`);
       await page.waitForFunction(`${stateOf('wide')} === 'running'`);
-      await holdAt(page, 'wide', 300);
+      await holdAt(page, 'wide', 10_000);
       const now = await read(page, 'wide');
       expect(now).toMatchObject({ opacity: '1', animation: 'so-appear-reveal-left-settle' });
       expect(now.frame).toEqual(before.frame);
@@ -290,6 +316,30 @@ describe.each(ENGINES)('entering images in %s', { timeout: 20_000 }, (_name, eng
       expect(Math.abs(now.image[0] + now.image[2] / 2 - (now.frame[0] + now.frame[2] / 2))).toBeLessThanOrEqual(0.5);
       expect(await drawnAt(page, 'wide', 0.05, 0.5)).toBe('image');
       expect(await drawnAt(page, 'wide', 0.95, 0.5)).not.toBe('image');
+    } finally {
+      release();
+      await close();
+    }
+  });
+
+  it('keeps the second photo of a staggered gallery covered until its turn, then uncovers it in step with its picture', async () => {
+    const { page, release, close } = await open({ which: revealed });
+    try {
+      release();
+      // Loaded while still below the screen, so both come in the moment they are in view, one after the other.
+      await page.evaluate(`for (const id of ['g1', 'g2']) document.querySelector('img[alt="' + id + ' photo"]').loading = 'eager';`);
+      await page.waitForFunction(`['g1', 'g2'].every((id) => { const el = document.querySelector('img[alt="' + id + ' photo"]'); return el.complete && el.naturalWidth > 0; })`);
+      expect([(await read(page, 'g1')).state, (await read(page, 'g2')).state]).toEqual(['waiting', 'waiting']);
+      await page.evaluate(`${img('g1')}.closest('section').scrollIntoView({ block: 'center', behavior: 'instant' })`);
+      await page.waitForFunction(`${stateOf('g2')} === 'running'`);
+      expect(await page.evaluate(`[${img('g1')}.getAttribute('data-appear-step'), ${img('g2')}.getAttribute('data-appear-step')]`)).toEqual([null, '1']);
+      // 80ms in: the first has started to uncover; the second, 90ms behind, is still wholly covered.
+      await holdAt(page, 'g1', 80);
+      await holdAt(page, 'g2', 80);
+      const [first, second] = [await read(page, 'g1'), await read(page, 'g2')];
+      expect(first.mask[1]).toBeLessThan(first.frame[1] + first.frame[3] - 0.5);
+      expect(second.mask[1]).toBeGreaterThanOrEqual(second.frame[1] + second.frame[3] - 0.5);
+      for (const now of [first, second]) for (const i of [0, 1, 2, 3]) expect(Math.abs(now.image[i] - now.frame[i])).toBeLessThanOrEqual(0.5);
     } finally {
       release();
       await close();

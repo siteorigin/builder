@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import type { ElementNode, EntranceEffect, ImageNode, InstanceNode, OwnerRef, RepeatNode, RevealEdge, TextNode } from '@shared/types';
 import { APPEAR_PRESETS, REVEAL_EDGES, TEXT_APPEAR_PRESETS, isAppearPreset, isImageAppearPreset, isTextAppearPreset, revealParts, revealPreset } from '@shared/types';
 import { applyOps, getState } from '../store';
@@ -92,9 +93,18 @@ const IMAGE_HINTS = {
  * uncovers or not), or simply shows. Each choice is one value, written in one edit.
  */
 export function ImageEntranceField({ owner, node }: { owner: OwnerRef; node: ImageNode }) {
-  const set = (value: string, what: string) => void applyOps([{ type: 'node.setContent', owner, nodeId: node.id, field: 'appear', value: value || null }], named(what, owner, node.id));
+  // The value last sent and not yet landed: a second change made before the first lands (an edge, then Settle in)
+  // builds on it rather than on what the Inspector last drew, so neither undoes the other.
+  const sent = useRef<string | undefined>(undefined);
+  const set = (value: string, what: string) => {
+    sent.current = value;
+    void applyOps([{ type: 'node.setContent', owner, nodeId: node.id, field: 'appear', value: value || null }], named(what, owner, node.id)).finally(() => {
+      if (sent.current === value) sent.current = undefined;
+    });
+  };
   const preset = isImageAppearPreset(node.appear) ? node.appear : undefined;
   const reveal = revealParts(preset);
+  const latest = () => revealParts(sent.current ?? preset) ?? reveal ?? { edge: 'bottom' as RevealEdge, settle: false };
   const kind = reveal ? 'reveal' : preset ? 'settle' : 'none';
   const choose = (next: string) => set(next === 'reveal' ? revealPreset('bottom', false) : next === 'settle' ? 'settle' : '', next === 'none' ? 'Clear entrance' : 'Set entrance');
   return (
@@ -109,7 +119,7 @@ export function ImageEntranceField({ owner, node }: { owner: OwnerRef; node: Ima
       {reveal && (
         <>
           <Field label="Reveal from">
-            <select className="select" value={reveal.edge} onChange={(e) => set(revealPreset(e.target.value as RevealEdge, reveal.settle), 'Set entrance')}>
+            <select className="select" value={reveal.edge} onChange={(e) => set(revealPreset(e.target.value as RevealEdge, latest().settle), 'Set entrance')}>
               {REVEAL_EDGES.map((edge) => (
                 <option key={edge} value={edge}>
                   {REVEAL_EDGE_LABELS[edge]}
@@ -117,7 +127,7 @@ export function ImageEntranceField({ owner, node }: { owner: OwnerRef; node: Ima
               ))}
             </select>
           </Field>
-          <SwitchRow checked={reveal.settle} label="Settle in as it uncovers" hint="Eases the picture from slightly larger to its size while the edge moves." onChange={(v) => set(revealPreset(reveal.edge, v), 'Set entrance')} />
+          <SwitchRow checked={reveal.settle} label="Settle in as it uncovers" hint="Eases the picture from slightly larger to its size while the edge moves." onChange={(v) => set(revealPreset(latest().edge, v), 'Set entrance')} />
         </>
       )}
     </>

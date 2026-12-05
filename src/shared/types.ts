@@ -287,9 +287,8 @@ export type ImageAppearPreset = (typeof IMAGE_APPEAR_PRESETS)[number];
 export const isImageAppearPreset = (v: unknown): v is ImageAppearPreset => typeof v === 'string' && (IMAGE_APPEAR_PRESETS as readonly string[]).includes(v);
 /** A reveal's edge and whether it settles in as it uncovers, or nothing for an entrance that is not a reveal. */
 export function revealParts(preset: unknown): { edge: RevealEdge; settle: boolean } | undefined {
-  if (!isImageAppearPreset(preset) || !preset.startsWith('reveal')) return undefined;
-  const edge = REVEAL_EDGES.find((e) => preset.includes(`-${e}`)) ?? 'bottom';
-  return { edge, settle: preset.endsWith('-settle') };
+  const m = isImageAppearPreset(preset) ? /^reveal(?:-(top|left|right))?(-settle)?$/.exec(preset) : null;
+  return m ? { edge: (m[1] as RevealEdge | undefined) ?? 'bottom', settle: !!m[2] } : undefined;
 }
 /** The reveal preset for an edge, settling in or not. */
 export const revealPreset = (edge: RevealEdge, settle: boolean): ImageAppearPreset => `reveal${edge === 'bottom' ? '' : `-${edge}`}${settle ? '-settle' : ''}` as ImageAppearPreset;

@@ -188,7 +188,7 @@ describe('choosing the definition tools', () => {
     void owner;
   });
 
-  it('sets and clears the settle-in entrance of an image in the design (#3493)', async () => {
+  it('sets and clears the settle-in and reveal entrances of an image in the design (#3493, #3501)', async () => {
     const { session, id } = await hero();
     const image = Object.values(session.state.components[id].tree!.nodes).find((n) => n.kind === 'image')!;
     expect(prop(tool(definitionTools(session.state, { definitionId: id, nodeId: image.id })!, 'edit_definition_node'), 'content', 'appear').enum).toEqual(['', ...IMAGE_APPEAR_PRESETS]);
@@ -196,6 +196,8 @@ describe('choosing the definition tools', () => {
     const nodeNow = () => session.state.components[id].tree!.nodes[image.id] as ImageNode;
     expect((await run(host, 'edit_definition_node', { nodeId: image.id, content: { appear: 'settle' } })).ok).toBe(true);
     expect(nodeNow().appear).toBe('settle');
+    expect((await run(host, 'edit_definition_node', { nodeId: image.id, content: { appear: 'reveal-left-settle' } })).ok).toBe(true);
+    expect(nodeNow().appear).toBe('reveal-left-settle');
     expect(errorOf(await run(host, 'edit_definition_node', { nodeId: image.id, content: { appear: 'lift' } })).code).toBeTruthy();
     expect((await run(host, 'edit_definition_node', { nodeId: image.id, content: { appear: '' } })).ok).toBe(true);
     expect(Object.hasOwn(nodeNow(), 'appear')).toBe(false);
