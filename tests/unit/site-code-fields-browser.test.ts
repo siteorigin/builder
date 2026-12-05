@@ -299,6 +299,18 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await patches()).toEqual([{ integrations: { plausible: { script: '/stats/js/script.js' } } }, { integrations: { plausible: { collector: 'https://stats.riverside.example/p/api/event' } } }]);
   });
 
+  it('adds Simple Analytics with nothing typed, and keeps it added when its hostname is cleared (#3609)', async () => {
+    await mount('integrations', site());
+    await page.getByRole('button', { name: 'Add Simple Analytics' }).click();
+    await page.keyboard.press('Enter');
+    expect(await patches()).toEqual([{ integrations: { simpleAnalytics: {} } }]);
+    await mount('integrations', site({ integrations: { simpleAnalytics: { hostname: 'example.com' } } }));
+    expect(await page.locator('#integration-simpleAnalytics-summary').textContent()).toBe('Set up. Its code is on every page of the published website, never in the editor’s preview.');
+    await page.getByRole('textbox', { name: 'Hostname (optional)' }).fill('');
+    await page.locator('#elsewhere').click();
+    expect((await patches()).at(-1)).toEqual({ integrations: { simpleAnalytics: { hostname: '' } } });
+  });
+
   it('turns the consent banner on and off, says what waits, and warns where an added service sets cookies without it', async () => {
     await mount('integrations', site({ integrations: { googleAnalytics: { measurementId: 'G-AB12CD34EF' } } }));
     expect(await page.getByText('It sets cookies: where visitors must agree first, turn on Ask visitors for consent.').count()).toBe(1);
