@@ -127,7 +127,7 @@ describe.skipIf(!browserInstalled)('Crop and rotate (#1932)', { timeout: 30_000 
     return { stage, crop, scale: stage.width };
   };
   /** What the fields under the picture say: the crop's size, then where it sits. */
-  const fields = () => page.$$eval('.crop-dialog-input', (els) => (els as HTMLInputElement[]).map((e) => Number(e.value)));
+  const fields = () => page.evaluate<number[]>(`[...document.querySelectorAll('.crop-dialog-input')].map((e) => Number(e.value))`);
   const size = async () => (await fields()).slice(0, 2).join(' × ');
   const status = () => page.locator('.crop-dialog-status').textContent();
 
