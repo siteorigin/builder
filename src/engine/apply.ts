@@ -98,6 +98,7 @@ import { isCarouselTrack, slotsInsideCards } from '@generator/card-links';
 import { chosenUses, definitionIconTokens, iconTokenPlaces, imageUses, variantBackgrounds } from './image-uses';
 import { isPictureAsset } from '@shared/background-image';
 import { NO_SHELL_IDS, labelKeyFor, pageIds, type CheckParts } from '@generator/checks';
+import { designPublishesTable } from '@generator/table-content';
 import { pageLinkUses, type PageLinkUse } from './page-links';
 import { batchTagProblem, insertsInline, tagKindProblem } from './semantic-tags';
 import { dropHeaderLinks, dropOwnMenuLinks, dropPageHeaderLinks, pageHeaderMenu, followingSlot, followsPageOrder, keepHeaderOrder, menuBefore } from './header-order';
@@ -5058,6 +5059,7 @@ function convertToCode(state: ProjectState, op: Op<'component.convertToCode'>): 
   const sourcePath = `${CUSTOM_DIR}/${pascal(name)}-${newId.slice(-5).replace(/[^A-Za-z0-9]/g, '')}.svelte`;
   // One working copy is both generated and stored, so the source shows exactly the properties the copy declares.
   const work: ComponentDefinition = { ...clone(def), id: newId, kind: 'code', sourcePath };
+  markPublishedTables(state, def, work);
   // An empty state map (all it can be here) means nothing to a code component, which keeps its own state.
   delete work.state;
   // A code component takes `class` for its root's classes, so a property of that name (older documents may have
@@ -5109,6 +5111,14 @@ function convertToCode(state: ProjectState, op: Op<'component.convertToCode'>): 
 }
 
 /**
+ * The table properties a design shows in full (designPublishesTable), marked on its code copy, whose markup now draws
+ * those tables itself (TableProp.published).
+ */
+function markPublishedTables(state: ProjectState, def: ComponentDefinition, copy: ComponentDefinition): void {
+  for (const [k, schema] of Object.entries(copy.properties)) if (schema.type === 'table' && designPublishesTable(state, def, k)) schema.published = true;
+}
+
+/**
  * A design's generated file, edited outside the app, made a project code component (#737), on `state` in place:
  * `source` (the edited file, relocated to the custom folder) is its code, and every placement of the design places it
  * instead, keeping its values and overrides. It declares what the design declares (properties, slots, parts, variant
@@ -5140,6 +5150,7 @@ export function convertEditedDesign(state: ProjectState, definitionId: string, s
     dependencies: [...new Set([def.id, ...(def.dependencies ?? []), ...directDependencies(def)])].sort(),
     provenance: { ...copiedProvenance(def), forkedFrom: def.id, createdBy: 'user' }
   };
+  markPublishedTables(state, def, copy);
   // The design's markup and UI state live on in the file itself.
   delete copy.tree;
   delete copy.state;

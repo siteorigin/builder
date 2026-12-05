@@ -7,16 +7,23 @@
  * the value the website shows. A placement's own table is edited on that placement, also when a design hands it to
  * the component that draws it ({ "$prop": … }, as deep as the designs go) or a slot shows it inside another design;
  * a table a design fixes (its own node's value, or one its node takes from the drawing component's default) is
- * edited on that design's node. One table shown in several places is one occurrence with several render sites.
+ * edited on that design's node. One table shown in several places is one occurrence with several render sites, each
+ * an element: a layout's table is one site for every entry or archive page it shows on. Whatever works page by page
+ * (the Markdown export) reads that page's own tree with tableOccurrencesIn.
  *
  * Read from the website as it is published (publishedState), as the generator writes it: its pages, the versions of
  * the shared header and footer it shows, each published entry's page and each archive page (their collection's
  * layout, as that entry or page fills it), and in each the rows of its own lists of a collection's entries. Left out:
  * tables a component does not mark, branches a condition hides (a property's, or a row's in a list of entries), and
- * whatever is hidden at every size, by the page, a design, or a placement's styles for a code component's root. A
+ * whatever is hidden at every size, by the page, a design, or a placement's styles for a code component's root (each
+ * node by its own styles, as Project health judges them). A
  * table behind UI state a visitor can change (a tab not chosen at first, a closed disclosure) is seen, and counts.
- * What a marked component's own code does with its table (a filter, a toggle) is its own: it is shown in full. The
- * generated Shopify pages and the holding page (Coming soon, Maintenance) are other documents, with no table here.
+ * What a marked component's own code does with its table (a filter, a toggle) is its own: it is shown in full, and so
+ * is whatever a code component's slots are given, as walkRendered counts it.
+ *
+ * Not read, as no check reads them yet: a design's own lists of a collection's entries (walkRendered gives them no
+ * rows), and the generated Shopify pages, whose templates are filled from the store as they open. A site in Coming
+ * soon or Maintenance is read as its pages, as Project health reads it; its holding website is holdingState's.
  */
 import type { ComponentDefinition, ElementRef, GraphNode, NodeTree, OwnerRef, ProjectState, RichSpan, TableColumn, TableRow, TableValue } from '@shared/types';
 import { isBinding } from '@shared/types';
@@ -63,6 +70,26 @@ export const publishesTable = (def: ComponentDefinition, prop: string): boolean 
 };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * Whether a managed design shows its own table property `prop` in full: it hands the whole table ({ "$prop": prop })
+ * to a component that publishes it, directly or through another design. A code copy of the design (Convert to code)
+ * draws the same table, so its property is marked as the design's placements had it shown.
+ */
+export function designPublishesTable(state: ProjectState, def: ComponentDefinition, prop: string, seen = new Set<string>()): boolean {
+  const key = JSON.stringify([def.id, prop]);
+  if (def.kind !== 'managed' || !def.tree || seen.has(key)) return false;
+  seen.add(key);
+  for (const n of Object.values(def.tree.nodes)) {
+    const placed = n?.kind === 'instance' && Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
+    if (n?.kind !== 'instance' || !placed) continue;
+    for (const [k, v] of Object.entries(n.props ?? {})) {
+      if (!isBinding(v) || !('$prop' in v) || v.$prop !== prop || v.field !== undefined) continue;
+      if (placed.kind === 'code' ? publishesTable(placed, k) : designPublishesTable(state, placed, k, seen)) return true;
+    }
+  }
+  return false;
+}
 
 /**
  * A table value as visitors read it: each column with an ID once (its name, '' for none, and its alignment), each row
@@ -194,7 +221,8 @@ export function tableOccurrences(state: ProjectState): TableOccurrence[] {
   }
   for (const { collection, entry } of entries) {
     const collectionId = collection.settings.id;
-    collect(live, { kind: 'template', id: collectionId }, entryArticle(live, collection, entry), { entry: { collectionId, entryId: entry.id } }, out);
+    // With the entry's text, which a design placed there may be handed and shows its table by.
+    collect(live, { kind: 'template', id: collectionId }, entryArticle(live, collection, entry, { body: true }), { entry: { collectionId, entryId: entry.id } }, out);
   }
   // A layout with no list of the page's entries shows the same on every archive page: it is read once.
   const same = new Set<string>();

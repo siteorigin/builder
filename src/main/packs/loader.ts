@@ -387,7 +387,7 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
           if (r.type === 'enum' && !Array.isArray((field as { options?: unknown }).options)) refuse(`${where}: the choice field "${f}" of "${name}" has no options.`);
           const fieldSample = sampleDefaultProblem(field as { type?: unknown; sampleDefault?: unknown }, true);
           if (fieldSample) refuse(`${where}: the field "${f}" of "${name}" is marked wrongly: ${fieldSample}.`);
-          const fieldPublished = publishedProblem(field as { type?: unknown; published?: unknown }, true);
+          const fieldPublished = publishedProblem(field as { type?: unknown; published?: unknown }, true, true);
           if (fieldPublished) refuse(`${where}: the field "${f}" of "${name}" is marked wrongly: ${fieldPublished}.`);
         }
       // Nor does a list's or an object's own default choose one for a field.

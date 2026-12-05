@@ -885,6 +885,10 @@ describe('component packages: export and import (#371)', () => {
     const marked = { ...good.definitions[0], properties: { ...good.definitions[0].properties, hours: { type: 'table', label: 'Hours', default: { columns: [{ id: 'col_a', label: 'Day' }], rows: [] }, published: 'yes' } } };
     const wrongMark = await importInto(dest, writePackage(JSON.stringify({ ...good, definitions: [marked] })));
     expect(wrongMark.error?.message).toMatch(/is damaged: its property "hours" is marked wrongly: published must be true, or left out/);
+    // Nor is a list's field ever marked, a table as one too: the projection never reads one there.
+    const rows = { type: 'list', label: 'Rows', itemLabel: 'Row', fields: { hours: { type: 'table', label: 'Hours', default: { columns: [{ id: 'col_a', label: 'Day' }], rows: [] }, published: true } }, default: [] };
+    const fieldMark = await importInto(dest, writePackage(JSON.stringify({ ...good, definitions: [{ ...marked, properties: { ...good.definitions[0].properties, rows } }] })));
+    expect(fieldMark.error?.message).toMatch(/is damaged: its property "rows" is marked wrongly: only a table property can be published/);
     // Two code components saved as one file would land as one.
     const twin = { ...good.definitions[0], id: 'code.twin-fghij', name: 'Twin' };
     const shared = await importInto(dest, writePackage(JSON.stringify({ ...good, definitions: [good.definitions[0], twin] })));

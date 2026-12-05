@@ -451,6 +451,9 @@ describe('loading a theme pack release', () => {
     ['a mark that it shows in full on a property that holds no table (issue #3443)', (d) => editSampled(d, (props) => {
       props.sampleHeadline.published = true;
     }), /the property "sampleHeadline" is marked wrongly: only a table property can be published/],
+    ['a mark that it shows in full on an object’s field, a table as one too (issue #3443)', (d) => editSampled(d, (props) => {
+      (props.sampleAction.fields as Record<string, unknown>).hours = { type: 'table', label: 'Hours', default: { columns: [{ id: 'col_a', label: 'Day' }], rows: [] }, published: true };
+    }), /the field "hours" of "sampleAction" is marked wrongly: only a table property can be published/],
     ['a sample-content mark on a property that holds no copy (issue #1639)', (d) => editSampled(d, (props) => {
       props.sampleNumber = { type: 'number', label: 'Count', default: 3, sampleDefault: true };
     }), /the property "sampleNumber" is marked wrongly: only a text, rich text, list or table property/],

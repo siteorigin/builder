@@ -7,7 +7,7 @@ import type { ComponentDefinition, GraphNode, InstanceNode, OwnerRef, ProjectSta
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { catalogueComponent } from '@catalogue/index';
-import { applyOperations } from '@engine/apply';
+import { applyOperations, convertEditedDesign } from '@engine/apply';
 import { EngineError } from '@engine/tree';
 import { normalizePropSchema } from '@engine/schema';
 import { publishedProblem } from '@shared/table-cells';
@@ -76,6 +76,10 @@ describe('the published mark on a table property', () => {
     expect(publishedProblem({ type: 'table', published: false }, true)).toMatch(/true, or left out/);
     expect(publishedProblem({ type: 'table', published: true }, true)).toBeNull();
     expect(publishedProblem({ type: 'list', published: true }, true)).toMatch(/only a table/);
+    expect(publishedProblem({ type: 'table', published: 'yes' }, true)).toMatch(/true, or left out/);
+    // A list's or an object's field holds no table: never marked, asked for or stored.
+    expect(publishedProblem({ type: 'table', published: true }, true, true)).toMatch(/only a table/);
+    expect(() => normalizePropSchema({ type: 'list', label: 'Rows', itemLabel: 'Row', fields: { day: { type: 'string', label: 'Day', published: true } } }, s, 'rows')).toThrow(/only a table property can be published/);
   });
 
   it('is kept when a component’s property schema is set again, and Foundation’s Data table carries it', () => {
@@ -146,11 +150,13 @@ describe('the table content projection', () => {
       s,
       'm_list',
       'managed',
-      { prices: table(false, 'Prices'), items: { type: 'list', label: 'Items', fields: { show: { type: 'boolean', label: 'Show', default: true } }, default: [] } },
+      { prices: table(false, 'Prices'), items: { type: 'list', label: 'Items', itemLabel: 'Item', fields: { show: { type: 'boolean', label: 'Show', default: true } }, default: [] } },
       [{ id: 'l_root', kind: 'element', tag: 'div', children: ['l_repeat'] }, { id: 'l_repeat', kind: 'repeat', list: { $prop: 'items' }, children: ['l_table'] }, inst('l_table', 'c_table', { table: { $prop: 'prices' } }, { when: { $item: 'show' } })]
     );
     const node = s.pages[owner.id].nodes.n_list as InstanceNode;
     expect(on(s, owner).map((o) => [o.nodeId, o.prop, o.rendersAt.length])).toEqual([['n_list', 'prices', 1]]);
+    node.props.items = items([true, false]);
+    expect(on(s, owner).map((o) => o.nodeId)).toEqual(['n_list']);
     node.props.items = items([false, false]);
     expect(on(s, owner)).toEqual([]);
     node.props.items = [];
@@ -161,8 +167,9 @@ describe('the table content projection', () => {
     const { s, owner } = home([inst('n_toggle', 'm_toggle', { showTable: false }), inst('n_hidden', 'c_table', {}, { styles: { base: { hidden: true } } }), inst('n_root_hidden', 'c_table', {}, { overrides: { root: { base: { hidden: true } } } }), inst('n_phone', 'c_table', {}, { styles: { phone: { hidden: true } } }), inst('n_tabs', 'm_tabs'), inst('n_wrapped', 'm_wrapped')]);
     def(s, 'c_table', 'code', { table: table(true) });
     def(s, 'm_toggle', 'managed', { showTable: { type: 'boolean', label: 'Show table', default: true } }, [{ id: 't_root', kind: 'element', tag: 'div', children: ['t_table'] }, inst('t_table', 'c_table', {}, { when: { $prop: 'showTable' } })]);
-    // A panel that starts closed, which a visitor opens.
-    def(s, 'm_tabs', 'managed', {}, [{ id: 'p_root', kind: 'element', tag: 'div', children: ['p_table'] }, inst('p_table', 'c_table', {}, { when: { $state: 'open' } })], { state: { open: { type: 'boolean', label: 'Open', initial: false } } });
+    // A panel that starts closed, which a visitor opens with its button.
+    const opener: GraphNode = { id: 'p_open', kind: 'link', link: { type: 'none', target: '' }, label: 'Show prices', appearance: 'primary', stateAction: { state: 'open', op: 'toggle' } };
+    def(s, 'm_tabs', 'managed', {}, [{ id: 'p_root', kind: 'element', tag: 'div', children: ['p_open', 'p_table'] }, opener, inst('p_table', 'c_table', {}, { when: { $state: 'open' } })], { state: { open: { type: 'boolean', label: 'Open', initial: false } } });
     // Hidden at every size by the design around it.
     def(s, 'm_wrapped', 'managed', {}, [{ id: 'w_root', kind: 'element', tag: 'div', children: ['w_box'] }, { id: 'w_box', kind: 'element', tag: 'div', children: ['w_table'], styles: { base: { hidden: true } } }, inst('w_table', 'c_table')]);
     expect(addresses(on(s, owner))).toEqual([
@@ -214,6 +221,28 @@ describe('the table content projection', () => {
     expect(found[1].value).toEqual(shownTable(stored));
     expect(found[1].value.rows.map((r) => r.id)).toEqual(stored.rows.map((r) => r.id));
   });
+
+  it('keeps a design’s table shown in full when the design is made code, and only the table it shows', () => {
+    const { s, owner } = home([inst('n_s', 'm_sched', { schedule: OTHER })]);
+    def(s, 'c_table', 'code', { table: table(true) });
+    def(s, 'c_plain', 'code', { table: table(false) });
+    def(s, 'm_inner', 'managed', { prices: table(false, 'Prices') }, [{ id: 'i_root', kind: 'element', tag: 'div', children: ['i_table'] }, inst('i_table', 'c_table', { table: { $prop: 'prices' } })]);
+    def(s, 'm_sched', 'managed', { schedule: table(false, 'Schedule'), deep: table(false, 'Deep'), notes: table(false, 'Notes') }, [
+      { id: 's_root', kind: 'element', tag: 'div', children: ['s_table', 's_inner', 's_plain'] },
+      inst('s_table', 'c_table', { table: { $prop: 'schedule' } }),
+      inst('s_inner', 'm_inner', { prices: { $prop: 'deep' } }),
+      inst('s_plain', 'c_plain', { table: { $prop: 'notes' } })
+    ]);
+    const converted = applyOperations(s, [{ type: 'component.convertToCode', owner, nodeId: 'n_s' }]);
+    const code = converted.state.components[converted.results[0].definitionId as string];
+    expect([code.kind, code.properties.schedule, code.properties.deep, code.properties.notes]).toMatchObject(['code', { published: true }, { published: true }, {}]);
+    expect(code.properties.notes).not.toHaveProperty('published');
+    expect(addresses(on(converted.state, owner))).toEqual([['page', owner.id, 'n_s', 'schedule'], ['page', owner.id, 'n_s', 'deep']]);
+    // So does the code a design's file becomes when it is edited outside the app.
+    const edited = convertEditedDesign(s, 'm_sched', '<div></div>');
+    expect(s.components[edited.definitionId].properties).toMatchObject({ schedule: { published: true }, deep: { published: true } });
+    expect(s.components[edited.definitionId].properties.notes).not.toHaveProperty('published');
+  });
 });
 
 describe('the tables the published website shows', () => {
@@ -248,10 +277,34 @@ describe('the tables the published website shows', () => {
     const live = loop.state;
     const tree = live.pages[page.id];
     tree.nodes.n_t = inst('n_t', 'c_table', {}, { when: { $item: 'field.note' } });
-    (tree.nodes[repeat] as GraphNode & { children: string[] }).children = ['n_t'];
-    expect(addresses(mine(tableOccurrences(live)))).toEqual([['page', page.id, 'n_t', 'table']]);
+    tree.nodes.n_u = inst('n_u', 'c_table', {}, { unless: { $item: 'field.note' } });
+    (tree.nodes[repeat] as GraphNode & { children: string[] }).children = ['n_t', 'n_u'];
+    // In the website's order: the first entry's row shows only the table its missing note leaves.
+    expect(addresses(mine(tableOccurrences(live)))).toEqual([
+      ['page', page.id, 'n_u', 'table'],
+      ['page', page.id, 'n_t', 'table']
+    ]);
     live.collections.services.entries.en_1.values = {};
-    expect(mine(tableOccurrences(live))).toEqual([]);
+    expect(addresses(mine(tableOccurrences(live)))).toEqual([['page', page.id, 'n_u', 'table']]);
+  });
+
+  it('reads each row of a list in a code component’s slot on its own, through a design’s slot in the row', () => {
+    const s = services([undefined, 'Booked weekly']);
+    const page = Object.values(s.pages).find((p) => p.route === '/about/')!;
+    const owner: OwnerRef = { kind: 'page', id: page.id };
+    const loop = applyOperations(s, [{ type: 'node.insert', owner, parentId: null, primitive: 'repeat', query: { collectionId: 'services' } } as EditOperation]);
+    const repeat = loop.results[0].nodeId as string;
+    const live = loop.state;
+    def(live, 'c_wrap', 'code', {}, [], { slots: { body: { label: 'Body' } } });
+    def(live, 'm_frame', 'managed', {}, [{ id: 'fr_root', kind: 'element', tag: 'div', children: ['fr_slot'] }, { id: 'fr_slot', kind: 'slot', slot: 'body', children: [] }], { slots: { body: { label: 'Body' } } });
+    const tree = live.pages[page.id];
+    tree.nodes.n_wrap = inst('n_wrap', 'c_wrap', {}, { slots: { body: [repeat] } });
+    tree.rootIds = [...tree.rootIds.filter((id) => id !== repeat), 'n_wrap'];
+    tree.nodes.n_frame = inst('n_frame', 'm_frame', {}, { slots: { body: ['n_t'] } });
+    tree.nodes.n_t = inst('n_t', 'c_table', {}, { when: { $item: 'field.note' } });
+    (tree.nodes[repeat] as GraphNode & { children: string[] }).children = ['n_frame'];
+    // The first entry's row hides the table; the second's shows it.
+    expect(addresses(mine(tableOccurrences(live)))).toEqual([['page', page.id, 'n_t', 'table']]);
   });
 
   it('reads an entry layout as each published entry’s page shows it', () => {
@@ -265,5 +318,16 @@ describe('the tables the published website shows', () => {
     expect(addresses(found)).toEqual([['template', 'services', 'n_t', 'table']]);
     s.collections.services.entries.en_1.draft = true;
     expect(mine(tableOccurrences(s))).toEqual([]);
+  });
+
+  it('reads an entry layout with the entry’s text, which a design placed there may show its table by', () => {
+    const s = services([undefined]);
+    def(s, 'm_body', 'managed', { text: { type: 'richtext', label: 'Text', default: [] } }, [{ id: 'b_root', kind: 'element', tag: 'div', children: ['b_table'] }, inst('b_table', 'c_table', {}, { when: { $prop: 'text' } })]);
+    const layout = s.collections.services.settings.template;
+    layout.nodes.n_b = inst('n_b', 'm_body', { text: { $entry: 'body' } });
+    layout.rootIds.push('n_b');
+    expect(mine(tableOccurrences(s))).toEqual([]);
+    s.collections.services.entries.en_0.body = [{ type: 'p', spans: [{ text: 'Booked weekly.' }] }];
+    expect(addresses(mine(tableOccurrences(s)))).toEqual([['component', 'm_body', 'b_table', 'table']]);
   });
 });

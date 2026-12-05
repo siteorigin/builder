@@ -461,10 +461,11 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
         break;
       case 'repeat': {
         if (!frame.def) {
-          // A page's own list of a collection's entries, once per row, when the walk was given its rows.
+          // A page's own list of a collection's entries, once per row, when the walk was given its rows. Each row is a
+          // frame of its own, also inside a code component's slot: what a row decides, its slots show for that row.
           const rows = visit.loops?.get(n.id);
           const repeats = (frame.scope.repeats ?? 0) + 1;
-          for (const item of rows?.rows ?? []) for (const c of n.children) walk({ ...frame, scope: { ...frame.scope, item, fields: rows!.schema.fields, repeats, computed: true } }, c, inner);
+          for (const item of rows?.rows ?? []) for (const c of n.children) walk({ ...frame, origin: undefined, scope: { ...frame.scope, item, fields: rows!.schema.fields, repeats, computed: true } }, c, inner);
           break;
         }
         const items = evaluate(n.list, frame.scope);

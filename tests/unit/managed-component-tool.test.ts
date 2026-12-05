@@ -738,6 +738,10 @@ describe('upsert_managed_component: building in one call (#359)', () => {
     expect((await call(notes({ definitionId: id, description: 'Opening hours.' }))).ok).toBe(true);
     expect(s.state.components[id].description).toBe('Opening hours.');
     expect(s.state.components[id].properties.hours).toMatchObject({ type: 'table', published: true });
+    // Rebuilt as something other than a table, the mark goes with the table.
+    expect((await call(notes({ definitionId: id, properties: [{ type: 'string', name: 'hours', label: 'Hours', default: 'Mon 9–5' }] }))).ok).toBe(true);
+    expect(s.state.components[id].properties.hours).toMatchObject({ type: 'string' });
+    expect(s.state.components[id].properties.hours).not.toHaveProperty('published');
   });
 
   it('rebuilds a placed component whole, keeping its placement values, and places it again', async () => {

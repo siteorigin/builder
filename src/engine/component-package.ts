@@ -548,7 +548,7 @@ function checkShape(def: ComponentDefinition, inPackage: ReadonlySet<string>) {
     for (const f of [prop, ...(isRecord(fields) ? Object.values(fields) : [])] as Array<{ type?: unknown; options?: unknown; published?: unknown }>) {
       if (f.type === 'enum' && !(Array.isArray(f.options) && f.options.every((o) => isRecord(o) && typeof o.value === 'string' && typeof o.label === 'string'))) damaged(`its property "${k}" has no options`);
       // A table's mark that it shows the whole table is kept as it is written, so it must be one the app reads.
-      const published = publishedProblem(f, true);
+      const published = publishedProblem(f, true, f !== prop);
       if (published) damaged(`its property "${k}" is marked wrongly: ${published}`);
     }
   }
