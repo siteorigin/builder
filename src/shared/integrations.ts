@@ -18,7 +18,9 @@
  * - Cloudflare Web Analytics: its beacon with the site's token, as
  *   https://developers.cloudflare.com/web-analytics/get-started/ describes.
  * - Google Analytics: gtag.js with the measurement ID, as https://developers.google.com/tag-platform/gtagjs/install
- *   describes. It sets cookies, so it is the one that waits for the visitor's consent while the site asks for it.
+ *   describes. It is the one that sets cookies.
+ *
+ * While the site asks visitors for consent, every integration waits for theirs, cookieless ones included.
  */
 import type { SiteDoc, SiteIntegrations } from './types';
 
@@ -56,7 +58,7 @@ export interface Integration {
   /** What it does once added and working. */
   working: string;
   fields: readonly IntegrationField[];
-  /** It sets cookies: while the site asks visitors for consent, it waits for theirs. */
+  /** It sets cookies. */
   cookies?: true;
   /** Its tags for the website's <head>, from settings `integrationSettings` found usable. */
   tags(settings: Readonly<Record<string, string>>): string;
