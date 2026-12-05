@@ -31,6 +31,7 @@ import { isFormContract } from '@shared/form-contract';
 import { selectedVariants } from '@shared/variants';
 import { rendersAsShipped } from '@engine/shipped-copy';
 import { itemHeadingTag, shippedOutline } from './shipped-outlines';
+import { publishesTable } from './table-content';
 import { mapDirectionsUrl, readMap } from '@shared/map';
 import { visitorTextFor } from '@shared/visitor-text';
 import { pageLanguage } from '@shared/languages';
@@ -533,6 +534,11 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
       if (!codePartsHidden(def, n, ['root', 'heading'])) addPlain(props.heading, (rendersAsShipped(def) && TAG_LEVEL[String(props.headingLevel)]) || 2);
       if (!codePartsHidden(def, n, ['root', 'lead'])) addPlain(props.lead);
       return;
+    }
+    // Every table a component shows in full (#3443), whatever draws it: the theme's Data table is written below with
+    // its heading and caption.
+    if (which !== 'data.table') {
+      for (const key of Object.keys(def.properties)) if (publishesTable(def, key)) add(tableMarkdown(ctx, props[key]));
     }
     const audio = which === 'media.audio' || which === 'block.audio';
     if (which !== 'data.table' && !isFormContract(which) && which !== 'media.video' && which !== 'media.map' && which !== 'media.embed' && !audio) return;

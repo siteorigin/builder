@@ -25,6 +25,7 @@ import { siteEntries } from '@shared/collections';
 import { archiveWords, collectionIndexRoutes } from '@shared/archives';
 import { isDraftPage, publishedState, resolveLink } from './index';
 import { shippedOutline } from './shipped-outlines';
+import { publishesTable } from './table-content';
 import { rendersAsShipped } from '@engine/shipped-copy';
 import { siteMount } from '@shared/crawler-policy';
 import { publicUrl } from '@shared/public-url';
@@ -216,8 +217,18 @@ function shownWords(state: ProjectState, tree: NodeTree, hidden: Set<string>, le
     },
     code: (def, values, reportId, _placement, n, scope, inDef) => {
       if (codePartsHidden(def, n, ['root'])) return;
+      const shipped = rendersAsShipped(def);
+      const dataTable = shipped && shippedCode(state, def) === 'data.table';
+      // Every table a component shows in full (#3443), whatever draws it; the theme's Data table is read below.
+      if (!dataTable) {
+        for (const key of Object.keys(def.properties)) {
+          if (!publishesTable(def, key)) continue;
+          const binding = Object.hasOwn(n.props, key) ? n.props[key] : undefined;
+          if (!left(binding, scope, reportId, inDef ? placementField(binding, scope)?.prop : key)) add(extras, reportId, tableWords(values[key]));
+        }
+      }
       // The theme's own table and comparison, as the app ships them: any other code's markup decides what it shows.
-      if (!rendersAsShipped(def)) return;
+      if (!shipped) return;
       const props = Object.fromEntries(
         Object.entries(values).filter(([key]) => {
           const binding = Object.hasOwn(n.props, key) ? n.props[key] : undefined;
@@ -231,7 +242,7 @@ function shownWords(state: ProjectState, tree: NodeTree, hidden: Set<string>, le
         const { heading, groups } = menuSection(def, props, n);
         // Before the words its canvas marks, which come in the items' own order: the page shows them by category.
         add(outlined, reportId, [props.eyebrow, heading, props.lead, ...groups.flatMap((g) => [g.label, ...g.items.flatMap((it) => [it.name, it.price, it.description, ...it.badges])]), props.note]);
-      } else if (shippedCode(state, def) === 'data.table') add(extras, reportId, tableWords(props.table));
+      } else if (dataTable) add(extras, reportId, tableWords(props.table));
     }
   });
   return { order, outline: (layer) => outlined.get(layer) ?? [], extra: (layer) => extras.get(layer) ?? [] };
