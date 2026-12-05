@@ -4575,22 +4575,22 @@ export class ProjectSession extends EventEmitter {
         // own code, which nobody here wrote or reviewed, and a package's brought in any other way than the editor's (above).
         const installed = def.owner === 'theme' && listThemes().some((t) => t.source === 'user' && t.components.some((c) => c.id === def.id));
         const problems = await checkSvelteSource(def.source, {
-            strict: strictCode || installed,
-            // The assistant's own code may call the site's endpoints under /api/ (#2830); a pack's or a package's never.
-            siteApi: opts.source === 'ai' && !installed && !(files && built),
-            filename: def.sourcePath,
-            tokens: projectTokenVars(next),
-            packages: await declared(),
-            // A project's own code is held to its contract: the slots it declares must render safely when left empty.
-            ...(def.owner === 'project' ? { contract: { slots: def.slots, parts: def.parts, filled: filledSlots(next, def), variantAxes: def.variantAxes, properties: def.properties } } : {}),
-            // Its code takes what its properties hold, and nothing they do not.
-            manifest,
-            resolve: files ? (p: string) => (files.has(p) ? resolve(p) : undefined) : resolve,
-            // Every file it imports is there once the change lands: compiling it alone never notices one missing.
-            ...(files && built
-              ? { author: 'Code in a component package', generated: (p: string) => files.has(p), modules: (p: string) => files.has(p) || helpers.has(p) || (p.startsWith('src/lib/siteorigin/runtime/') && built!.has(p)) }
-              : { modules: (modules ??= this.projectModules(next)) })
-          });
+          strict: strictCode || installed,
+          // The assistant's own code may call the site's endpoints under /api/ (#2830); a pack's or a package's never.
+          siteApi: opts.source === 'ai' && !installed && !(files && built),
+          filename: def.sourcePath,
+          tokens: projectTokenVars(next),
+          packages: await declared(),
+          // A project's own code is held to its contract: the slots it declares must render safely when left empty.
+          ...(def.owner === 'project' ? { contract: { slots: def.slots, parts: def.parts, filled: filledSlots(next, def), variantAxes: def.variantAxes, properties: def.properties } } : {}),
+          // Its code takes what its properties hold, and nothing they do not.
+          manifest,
+          resolve: files ? (p: string) => (files.has(p) ? resolve(p) : undefined) : resolve,
+          // Every file it imports is there once the change lands: compiling it alone never notices one missing.
+          ...(files && built
+            ? { author: 'Code in a component package', generated: (p: string) => files.has(p), modules: (p: string) => files.has(p) || helpers.has(p) || (p.startsWith('src/lib/siteorigin/runtime/') && built!.has(p)) }
+            : { modules: (modules ??= this.projectModules(next)) })
+        });
         const errors = problems.filter((p) => p.severity === 'error');
         if (opts.source === 'ai' && !installed) for (const p of problems) if (p.code) codeWarnings.push({ definitionId: def.id, code: p.code, message: p.message, ...(p.line ? { line: p.line } : {}) });
         // A theme's or a package's code is held to its axes' props alone (its slots and parts are the theme's to check).
