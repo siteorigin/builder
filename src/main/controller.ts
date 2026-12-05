@@ -19,7 +19,7 @@ import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, Hand
 import type { WebServerHostReport } from '@shared/web-server-app';
 import type { AppSettings, ComponentCopy, DamagedProject, NearbyProject, SavedCopy, ShopifyCatalogueResult, SourceReply, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Downloading, Unpacking } from '@shared/api';
 import { EXPORT_CANCELLED } from '@shared/api';
-import { componentCopy } from './app-clipboard';
+import { componentCopy, type ComponentCapture } from './app-clipboard';
 import { maskSecrets } from '../runtime/build-diagnostics';
 import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
 import { createStarterState, startersFor, starterProblem, starterTakesSamples } from '@catalogue/starters';
@@ -284,15 +284,15 @@ import { endpointAnswers, endpointFileFor, endpointProbe, newEndpointParams, typ
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envLinkProblem, envNameProblem, envValueProblem, isPublicEnvName, type EndpointEnvironment, type EndpointVariableChange, type PublicEnvResult } from '@shared/endpoint-env';
 import { defaultAssetName } from '@shared/asset-name';
 import { newId } from '@shared/ids';
-import { MAX_PACKAGE_BYTES, packageFileName, type ComponentPackage } from '@shared/component-package';
+import { MAX_PACKAGE_BYTES, decodeComponentPackage, packageFileName, type ComponentPackage } from '@shared/component-package';
 import { packFileInfo, readPackFile, readRegularFile } from './packs/files';
 import { sampleAssetId } from '@engine/theme-content';
 import { carryOver } from '@engine/redesign';
-import { codeBrought, importedCode, missingFontNote, packagedDefinitions, planComponentPackage, reusedComponent, updatableComponent, type ImportPlacement } from '@engine/component-package';
+import { codeBrought, collectionsRead, importedCode, missingFontNote, packagedDefinitions, planComponentPackage, reusedComponent, updatableComponent, type ImportPlacement } from '@engine/component-package';
 import { lineageOf } from '@shared/component-lineage';
 import { definitionRole } from '@engine/insert-role';
 import { findSaved, hasSavedThumb, keepSavedThumb, listSaved, readSavedThumb, removeSaved, renameSaved, SaveCanceled, SaveStale, saveToLibrary, savedPackagePath } from './saved-components';
-import { buildComponentPackage, importRefusedUnsaved, preparePackageImport, readComponentPackage, type PreparedImport } from './project/component-package';
+import { buildComponentPackage, importRefusedUnsaved, packComponent, preparePackageImport, readComponentPackage, type PreparedImport } from './project/component-package';
 import { BRIEF_FILE } from '@shared/brief';
 import { TASKS_FILE } from '@shared/tasks';
 import { failureCheck, isShopifyOp, SHOPIFY_DOMAIN_ENV, SHOPIFY_PRIVATE_TOKEN_ENV, shopifyDeliveryStop, type ShopifyChange, type ShopifyCheck, type ShopifyEndpointsChange, type ShopifySaved, type ShopifyStatus, type ShopifyTestOutcome } from '@shared/shopify-setup';
@@ -493,6 +493,7 @@ async function copiedAsCaptured(dir: string, dest: string, files: Map<string, st
 /** Remove an export's staging folder as far as can be done now; what cannot be removed yet is swept later. */
 const removeStaging = (dir: string) => fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => undefined);
 const STALE_INSERT = 'The page changed while the component was being inserted. Insert it again.';
+const STALE_PASTE = 'The page changed while the component was being pasted. Paste it again.';
 /**
  * Why a review capture or a website export was called off when the author stopped it (Controller.stopReviewCapture,
  * Controller.stopExport), not its project closing.
@@ -5128,10 +5129,67 @@ export class Controller {
     return s ? { dir: s.dir, projectId: s.state.manifest.projectId } : null;
   }
 
-  /** The component `definitionId` of the opening `key`, as the app's clipboard holds it (#3467; see componentCopy). */
-  copyComponent(definitionId: string, key: string): { ok: true; copy: ComponentCopy } | { ok: false; message: string } {
+  /**
+   * The component `definitionId` of the opening `key`, as the app's clipboard holds it (#3467; see componentCopy). One
+   * of the project's own is captured as it is now, for a Paste into another project once this one has closed (#3475):
+   * what can't travel is no refusal of the copy, which still pastes here, and is said by a Paste elsewhere.
+   */
+  async copyComponent(definitionId: string, key: string): Promise<{ ok: true; copy: ComponentCopy; capture?: ComponentCapture } | { ok: false; message: string }> {
     const s = this.openedAs(key);
-    return s ? componentCopy(s.state, s.dir, definitionId) : { ok: false, message: 'That project is no longer open.' };
+    if (!s) return { ok: false, message: 'That project is no longer open.' };
+    const state = s.state;
+    const r = componentCopy(state, s.dir, definitionId);
+    if (!r.ok || state.components[definitionId].owner !== 'project') return r;
+    const capture = await this.captureComponent(s.dir, state, definitionId);
+    // Closed, or another project opened, while it was captured: copied after the author left it, it is no copy of theirs.
+    return this.openedAs(key) === s ? { ...r, capture } : { ok: false, message: 'That project is no longer open.' };
+  }
+
+  /** The package of the component `definitionId` as `state` has it, read from the project in `dir` (#3475), or why not. */
+  private async captureComponent(dir: string, state: ProjectState, definitionId: string): Promise<ComponentCapture> {
+    try {
+      const { text, links } = await packComponent(dir, state, definitionId, `SiteOrigin Builder ${app.getVersion()}`);
+      // Held as an import reads a package file: what lands is what a file of it would land.
+      const pkg = decodeComponentPackage(text);
+      return { ok: true, pkg, links, collections: collectionsRead(state, pkg.definitions) };
+    } catch (e) {
+      return { ok: false, message: (e as Error).message };
+    }
+  }
+
+  /**
+   * Paste a copied component into the project open as `opening`, still at `revision` (#3475): another project than the
+   * one it was copied in, which may have closed since. What was captured when it was copied is landed as a saved
+   * component's package is (#3468): a component here that matches it is used, one that differs is kept beside it under
+   * a numbered name, and nothing here is replaced. Its placement goes at `place`, by the role it had where it was
+   * copied, in the same change, so one Undo takes it all back. Code it brings asks first, as an import does.
+   */
+  async pasteComponent(held: { copy: ComponentCopy; capture?: ComponentCapture }, place: SavedInsertPlace, opening: string, revision: number): Promise<SavedInsertResult & LandingFailure> {
+    const s = this.openedAs(opening);
+    const closed = { ok: false, message: 'The project was closed before the component could be pasted.' };
+    if (!s) return closed;
+    if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    if (this.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before pasting a component.' };
+    const { copy, capture } = held;
+    // Where it was copied, a paste places the component itself (the editor's own Paste), never a copy of it.
+    if (copy.dir === s.dir && copy.projectId === s.state.manifest.projectId) return { ok: false, message: `${copy.label} was copied in this project. Paste it again to add another.` };
+    if (!capture) return { ok: false, message: `Nothing was pasted. ${copy.label} comes with the theme of the project it was copied in, and a theme’s component can only be pasted in that project for now.` };
+    if (!capture.ok) return { ok: false, message: `Nothing was pasted. ${copy.label} can’t go into another project: ${capture.message}` };
+    // A design that lists a collection's entries needs that collection where it goes, which this project's own checks
+    // then hold its query to: one this project doesn't have is said by the name it had where it was copied.
+    const missing = capture.collections.filter((c) => !Object.hasOwn(s.state.collections, c.id));
+    if (missing.length) {
+      const names = missing.map((c) => `“${c.name}”`);
+      const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+      return { ok: false, message: `Nothing was pasted. ${missing[0].by} shows the entries of ${list}, ${names.length === 1 ? 'a collection' : 'collections'} of the site it was copied from that this project doesn’t have.` };
+    }
+    const pkg = capture.pkg;
+    const name = pkg.definitions.find((d) => d.id === pkg.rootId)?.name ?? copy.label;
+    const r = await this.landPackage(s, pkg, { ask: true, closed, opening, revision, place: { ...place, role: copy.role }, label: `Paste ${name}`, pasting: true });
+    if (!r.ok || !capture.links) return r;
+    // Said where it lands: the links it had to its own site's pages went nowhere here.
+    const n = capture.links;
+    return { ...r, notes: [`${n === 1 ? 'A link' : `${n} links`} to pages or documents of the site it was copied from ${n === 1 ? 'was' : 'were'} left out.`, ...(r.notes ?? [])] };
   }
 
   /** Save the site as it is now as a named version (issue 260), in the opening `key` only. */
@@ -5806,15 +5864,15 @@ export class Controller {
   private async landPackage(
     s: ProjectSession,
     pkg: ComponentPackage,
-    opts: { ask: boolean; closed: ComponentImportResult; opening?: string; place?: Omit<ImportPlacement, 'nodeId'>; revision?: number; label?: string; run?: LandingRun; update?: boolean }
+    opts: { ask: boolean; closed: ComponentImportResult; opening?: string; place?: Omit<ImportPlacement, 'nodeId'>; revision?: number; label?: string; run?: LandingRun; update?: boolean; pasting?: boolean }
   ): Promise<ComponentImportResult & LandingFailure & { nodeId?: string; ops?: EditOperation[]; results?: unknown[] }> {
     const { closed, run } = opts;
     const current = () => this.session === s && !this.closing && (opts.opening === undefined || this.workspaceKey === opts.opening);
     // The editor's own import waits for the assistant; an AI run's insert (#1970) is that run's, while it still holds the project.
     const held = () => (run ? (run.signal.aborted || this.aiRunId() !== run.id ? { ok: false, message: 'Canceled' } : null) : this.aiBusy() ? { ok: false, message: 'The AI is making changes. Stop it before importing a component.' } : null);
     const name = pkg.definitions.find((d) => d.id === pkg.rootId)?.name ?? 'the component';
-    const verb = opts.place ? 'inserted' : 'imported';
-    const stale = { ok: false, stale: true, message: opts.place ? STALE_INSERT : `The project changed while “${name}” was being imported. Import it again.` };
+    const verb = opts.pasting ? 'pasted' : opts.place ? 'inserted' : 'imported';
+    const stale = { ok: false, stale: true, message: opts.pasting ? STALE_PASTE : opts.place ? STALE_INSERT : `The project changed while “${name}” was being imported. Import it again.` };
     // The code it brings, worked out for the project as the place to put it was: the revision named must be this one.
     if (opts.revision !== undefined && s.revision !== opts.revision) return stale;
     // A file of a component this project has already, the same on either side (#3468), adds nothing: the one here is it,

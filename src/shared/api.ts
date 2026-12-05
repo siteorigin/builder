@@ -700,11 +700,13 @@ export interface DuplicateProjectOptions {
  * both, Duplicate gives the copy a new projectId, and a copy of the folder made outside the app has another folder.
  * `element`: sections or elements copied from a page; the project that took them holds their content, for that
  * opening only. `component`: a component's design, by its definition ID, pasted as a fresh placement of that same
- * definition; `theme` is set for one installed from a theme, unchanged (owner 'theme'), with where it came from.
+ * definition; `theme` is set for one installed from a theme, unchanged (owner 'theme'), with where it came from. One
+ * of the project's own is captured as it was copied, with what it places, its styles and its pictures, which the app
+ * keeps for a Paste into another project (#3475): `id` names that capture, and `role` how Insert places it there.
  */
 export type HeldCopy =
   | { kind: 'element'; dir: string; projectId: string }
-  | { kind: 'component'; dir: string; projectId: string; definitionId: string; label: string; theme?: { packId: string; componentId: string } };
+  | { kind: 'component'; id: string; dir: string; projectId: string; definitionId: string; label: string; role: 'section' | 'element'; theme?: { packId: string; componentId: string } };
 export type ComponentCopy = Extract<HeldCopy, { kind: 'component' }>;
 
 export type DuplicateProjectResult = { ok: true; dir: string; name: string } | { ok: false; field: 'name' | 'location' | 'form'; message: string };
@@ -2490,6 +2492,13 @@ export interface BuilderApi {
      * that project is no longer open or the component is not in it.
      */
     copyComponent(definitionId: string, opening: string): Promise<{ ok: true; copy: ComponentCopy } | { ok: false; message: string }>;
+    /**
+     * Paste the copied component `copyId` into the project open as `opening`, another than the one it was copied in
+     * (#3475), still at `revision`: what was captured when it was copied is imported as a package is, reusing a component
+     * this project has that matches it, and placed at `place` as its role says, as one change that one Undo takes back.
+     * Code it would bring asks first, as an import does. `gone` when the app holds another copy now.
+     */
+    pasteComponent(copyId: string, place: SavedInsertPlace, opening: string, revision: number): Promise<SavedInsertResult>;
     /**
      * Undo the latest History step. A live-session guest's step is taken back only with `confirmed`: the opening it
      * was confirmed in, and that step's id and revision as History showed it (#2192). Without it, or once History has

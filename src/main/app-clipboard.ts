@@ -1,5 +1,17 @@
 import type { ComponentCopy, HeldCopy } from '@shared/api';
+import type { ComponentPackage } from '@shared/component-package';
 import type { ProjectState } from '@shared/types';
+import type { PackageCollection } from '@engine/component-package';
+import { definitionRole } from '@engine/insert-role';
+import { newId } from '@shared/ids';
+
+/**
+ * What Copy component captured of one of a project's own components for a Paste into another project (#3475), kept
+ * beside the copy and never sent to the editor: the package Export would write, made as the component was when it was
+ * copied, with how many links to its site's own pages it left out and the collections its designs read (named as that
+ * site names them). Or why it can't go into another project, when it can't travel.
+ */
+export type ComponentCapture = { ok: true; pkg: ComponentPackage; links: number; collections: PackageCollection[] } | { ok: false; message: string };
 
 /**
  * The app's one clipboard for the editor's Copy (#3467), held here so it outlives the project it was copied in and the
@@ -10,18 +22,21 @@ import type { ProjectState } from '@shared/types';
  */
 export class AppClipboard {
   private asked = 0;
-  private held: { seq: number; copy: HeldCopy } | null = null;
+  private held: { seq: number; copy: HeldCopy; capture?: ComponentCapture } | null = null;
 
   /**
    * Take a Copy in its place in line: `run` takes it, and `toHold` says what of its answer to hold (null when it was
-   * refused). Resolves to `run`'s answer.
+   * refused), `capture` what a component's copy captured for another project (#3475). Resolves to `run`'s answer.
    */
-  async copy<R>(run: () => R | Promise<R>, toHold: (answer: R) => HeldCopy | null): Promise<R> {
+  async copy<R>(run: () => R | Promise<R>, toHold: (answer: R) => HeldCopy | null, capture?: (answer: R) => ComponentCapture | undefined): Promise<R> {
     const seq = ++this.asked;
     const answer = await run();
     const copy = toHold(answer);
     // One asked for after this one, and held already, stays.
-    if (copy && !(this.held && this.held.seq > seq)) this.held = { seq, copy };
+    if (copy && !(this.held && this.held.seq > seq)) {
+      const kept = capture?.(answer);
+      this.held = { seq, copy, ...(kept ? { capture: kept } : {}) };
+    }
     return answer;
   }
 
@@ -29,12 +44,18 @@ export class AppClipboard {
   get(): HeldCopy | null {
     return this.held?.copy ?? null;
   }
+
+  /** The component copy `id`, with what it captured, while it is the one held (#3475); null once anything else is. */
+  component(id: string): { copy: ComponentCopy; capture?: ComponentCapture } | null {
+    const held = this.held;
+    return held?.copy.kind === 'component' && held.copy.id === id ? { copy: held.copy, ...(held.capture ? { capture: held.capture } : {}) } : null;
+  }
 }
 
 /**
  * The component `definitionId` of the project in `dir`, as the app's clipboard holds it: the definition itself, for a
- * Paste to place again (shared/api HeldCopy). One the project does not have, or the shared header and footer (which no
- * page places), is refused.
+ * Paste to place again (shared/api HeldCopy), with the role Insert places it by, which a project without it can't work
+ * out. One the project does not have, or the shared header and footer (which no page places), is refused.
  */
 export function componentCopy(state: ProjectState, dir: string, definitionId: string): { ok: true; copy: ComponentCopy } | { ok: false; message: string } {
   const def = Object.hasOwn(state.components, definitionId) ? state.components[definitionId] : undefined;
@@ -42,5 +63,8 @@ export function componentCopy(state: ProjectState, dir: string, definitionId: st
   if (def.category === 'shell') return { ok: false, message: `The ${def.name.toLowerCase()} is shared by the pages that show it, so it isn’t copied.` };
   // Installed from a theme and unchanged: the theme's original, which a later paste into another project installs.
   const theme = def.owner === 'theme' && def.componentId ? { packId: def.provenance?.pack ?? state.site.themeId, componentId: def.componentId } : undefined;
-  return { ok: true, copy: { kind: 'component', dir, projectId: state.manifest.projectId, definitionId: def.id, label: def.name, ...(theme ? { theme } : {}) } };
+  return {
+    ok: true,
+    copy: { kind: 'component', id: newId('cp', 12), dir, projectId: state.manifest.projectId, definitionId: def.id, label: def.name, role: definitionRole(state, def.id), ...(theme ? { theme } : {}) }
+  };
 }

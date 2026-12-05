@@ -7,17 +7,19 @@
  *
  * Copy component (#3467) copies a component itself, its design rather than one placement's content: a Paste then adds
  * a fresh placement of that same definition where Insert would put it, in the project it was copied in, also once it
- * has been closed and opened again. The app holds the latest Copy of either kind (main/app-clipboard.ts), so a copy of
- * content replaces a copied component and the other way round.
+ * has been closed and opened again. One of the project's own also pastes into any other project (#3475), from what the
+ * app captured when it was copied, imported as a component package is: with what it places, its styles and pictures.
+ * The app holds the latest Copy of either kind (main/app-clipboard.ts), so a copy of content replaces a copied
+ * component and the other way round.
  */
 import type { ComponentCopy, ProjectSnapshot } from '@shared/api';
 import type { ElementRef } from '@shared/types';
-import { api, applyOps, commitOps, getState, setState, toast, type State } from '../store';
+import { api, applyOps, commitOps, getState, setState, shownAt, toast, undoAction, type State } from '../store';
 import { currentOwner, focusInLayers, focusSelectedRow, groupName, insertionPoint, planLayers, type InsertAt, type LayersPlan } from './actions';
 import { markArrival } from './arrival';
 import { insertAt, insertOps, insertRole, insertSelection, listPlace, slotRefusal } from './insert-at';
 import { layerRef } from './layer-set';
-import { refLabel } from './model';
+import { refLabel, treeFor } from './model';
 import { newId } from '@shared/ids';
 
 /** What Cmd+C last copied: a section or element on a page, or several side by side selected together in Layers.
@@ -29,8 +31,9 @@ import { newId } from '@shared/ids';
  *  for the paste to select the copies the same way. */
 type ElementCopied = { kind: 'element'; dir: string; opening: string; label: string; section: boolean; count: number; primary: number; anchor: number; clipboardId: Promise<string | null>; previous: Copied | null; refused?: boolean };
 /** A component copied with Copy component (#3467): its definition, in the project named by `dir` and `projectId` (as the
- *  app's clipboard names it). `copy` settles once the app holds it, or to null when it was refused. */
-type ComponentCopied = { kind: 'component'; dir: string; projectId: string; definitionId: string; label: string; count: 1; copy: Promise<ComponentCopy | null>; previous: Copied | null; refused?: boolean };
+ *  app's clipboard names it), `theme` when it is the theme's. `copy` settles once the app holds it, or to null when it
+ *  was refused. */
+type ComponentCopied = { kind: 'component'; dir: string; projectId: string; definitionId: string; label: string; theme: boolean; count: 1; copy: Promise<ComponentCopy | null>; previous: Copied | null; refused?: boolean };
 type Copied = ElementCopied | ComponentCopied;
 let copied: Copied | null = null;
 /** The latest copy, once its project has closed or another has opened: kept only to say why a Paste there does
@@ -47,7 +50,7 @@ function latest(): Copied | null {
 /** What the menus are told of `kept`. */
 function noteOf(kept: Copied | null): State['copyNote'] {
   if (!kept) return null;
-  return kept.kind === 'element' ? { kind: 'element', opening: kept.opening, label: kept.label, count: kept.count } : { kind: 'component', dir: kept.dir, projectId: kept.projectId, definitionId: kept.definitionId, label: kept.label, count: 1 };
+  return kept.kind === 'element' ? { kind: 'element', opening: kept.opening, label: kept.label, count: kept.count } : { kind: 'component', dir: kept.dir, projectId: kept.projectId, definitionId: kept.definitionId, label: kept.label, count: 1, theme: kept.theme };
 }
 
 /** Tell the menus that offer Paste (and say what it pastes) whether there is something to paste now. */
@@ -63,12 +66,12 @@ function publish() {
 const sameProject = (copy: { dir: string; projectId: string }, snap: ProjectSnapshot | null | undefined) => !!snap && copy.dir === snap.dir && copy.projectId === snap.state.manifest?.projectId;
 
 /** What a Paste would paste here, for a menu: the latest copy, made in the opening of the project open now (content),
- *  or in this project (a component). Null when there is none, or content was copied before the project was closed and
- *  opened again. */
+ *  or a component: in this project, or one of its own project's in any (#3475). Null when there is none, or content
+ *  was copied before the project was closed and opened again. */
 export function copiedHere(s = getState()): State['copyNote'] {
   const note = s.copyNote;
   if (!note || !s.snapshot) return null;
-  return (note.kind === 'element' ? note.opening === s.snapshot.workspaceKey : sameProject(note, s.snapshot)) ? note : null;
+  return (note.kind === 'element' ? note.opening === s.snapshot.workspaceKey : !note.theme || sameProject(note, s.snapshot)) ? note : null;
 }
 
 /**
@@ -77,7 +80,7 @@ export function copiedHere(s = getState()): State['copyNote'] {
  */
 export function componentCopyHere(s = getState()): { definitionId: string; label: string } | null {
   const note = copiedHere(s);
-  if (note?.kind !== 'component' || !s.snapshot || !Object.hasOwn(s.snapshot.state.components, note.definitionId)) return null;
+  if (note?.kind !== 'component' || !s.snapshot || !sameProject(note, s.snapshot) || !Object.hasOwn(s.snapshot.state.components, note.definitionId)) return null;
   return { definitionId: note.definitionId, label: note.label };
 }
 
@@ -124,7 +127,7 @@ export function restoreHeldCopy() {
     .then(
     (held) => {
       if (held?.kind !== 'component' || copiedSinceLoad || copied) return;
-      copied = { kind: 'component', dir: held.dir, projectId: held.projectId, definitionId: held.definitionId, label: held.label, count: 1, copy: Promise.resolve(held), previous: null };
+      copied = { kind: 'component', dir: held.dir, projectId: held.projectId, definitionId: held.definitionId, label: held.label, theme: !!held.theme, count: 1, copy: Promise.resolve(held), previous: null };
       publish();
     },
     () => undefined
@@ -216,6 +219,7 @@ export function copyComponent(definitionId: string): boolean {
     projectId: snap.state.manifest.projectId,
     definitionId,
     label,
+    theme: def.owner === 'theme',
     count: 1,
     previous: copied,
     copy: api.project.copyComponent(definitionId, opening).then(
@@ -223,7 +227,7 @@ export function copyComponent(definitionId: string): boolean {
         if (!r.ok) return failed(r.message);
         entry.previous = null;
         if (copied === entry) left = null;
-        if (copied === entry && openingNow() === opening) toast(`Copied ${label}. Paste it on any page with ⌘V to add another.`, 'info');
+        if (copied === entry && openingNow() === opening) toast(`Copied ${label}. Paste it on any page with ⌘V${entry.theme ? ' to add another' : ', in this project or another'}.`, 'info');
         return r.copy;
       },
       () => failed()
@@ -338,14 +342,14 @@ export function componentPastePlace(definitionId: string, s: State = getState())
  * Paste a copied component as one fresh placement of the same definition (#3467), with its starting content, where
  * Insert would put it from where the author was when they pressed it (`s`: the page, selection and picked slot), as one
  * change, and select it. Placed in the project as it is once the copy is in hand, and refused rather than put somewhere
- * else if the project changes before it lands. Only in the project it was copied in: the definition is never copied, so
- * one of the theme's goes in as the installed original. One deleted since it was copied, or copied in another project,
- * is said, rather than nothing happening.
+ * else if the project changes before it lands. In the project it was copied in the definition is never copied, so one
+ * of the theme's goes in as the installed original; another project takes it as it was copied (pasteElsewhere). One
+ * deleted since it was copied is said, rather than nothing happening.
  */
 async function pasteComponent(copy: ComponentCopy, pressed: State, opening: string, follow: boolean) {
   const snap = getState().snapshot;
   if (!snap || snap.workspaceKey !== opening) return;
-  if (!sameProject(copy, snap)) return void toast(`Nothing was pasted. ${copy.label} was copied in another project, and a component can only be pasted in the project it was copied in for now.`, 'info');
+  if (!sameProject(copy, snap)) return pasteElsewhere(copy, pressed, snap, follow);
   if (!Object.hasOwn(snap.state.components, copy.definitionId)) return void toast(`Nothing was pasted. ${copy.label} has been deleted from this project since it was copied.`, 'info');
   const { at, refusal } = componentPastePlace(copy.definitionId, { ...pressed, snapshot: snap });
   if (refusal) return void toast(`${copy.label} can’t go here. ${refusal}`, 'error');
@@ -355,6 +359,43 @@ async function pasteComponent(copy: ComponentCopy, pressed: State, opening: stri
   const r = await commitOps(ops, `Paste ${copy.label}`, undefined, snap.revision);
   if (!r?.ok || !r.results?.some((x) => x?.nodeId === named) || !stillWhere(pressed, opening, at.owner)) return;
   const ref: ElementRef = { owner: at.owner, instancePath: [], nodeId: insertSelection(ops, named) };
+  markArrival(ref);
+  setState({ selection: ref, layerSet: null, rightTab: 'inspect' });
+  if (follow) focusSelectedRow();
+}
+
+/**
+ * Paste a component copied in another project (#3475), which may have closed since: what the app captured when it was
+ * copied is imported into this one as a package is, and placed where Insert puts one of its role from where the author
+ * pressed it (`pressed`), as one change that one Undo takes back. A component here that matches it is used, and one
+ * that differs is kept, with the copy beside it under a numbered name. Selected once the page shows it, while the
+ * author is still where they pressed it (code it brings asks first, which can take a while); otherwise it is said where
+ * it went, with its Undo. A theme's component goes only into the project it was copied in, for now.
+ */
+async function pasteElsewhere(copy: ComponentCopy, pressed: State, snap: ProjectSnapshot, follow: boolean) {
+  if (copy.theme) return void toast(`Nothing was pasted. ${copy.label} comes with the theme of the project it was copied in, and a theme’s component can only be pasted in that project for now.`, 'info');
+  const opening = snap.workspaceKey;
+  const owner = currentOwner(pressed);
+  const at = owner ? insertAt(snap.state, owner, copy.role, pressed.selection, undefined, pressed.slotTarget) : null;
+  if (!at) return void toast(`Nothing was pasted. There is no place here for ${copy.label}.`, 'info');
+  const place = { owner: at.owner, parentId: at.parentId, ...(at.slot !== undefined ? { slot: at.slot } : {}), ...(at.index !== undefined ? { index: at.index } : {}) };
+  const r = await api.project.pasteComponent(copy.id, place, opening, snap.revision).catch((e: Error) => ({ ok: false, message: `${copy.label} couldn’t be pasted: ${e.message}`, nodeId: undefined, revision: undefined }));
+  if (!r.ok || !r.nodeId || r.revision === undefined) {
+    if (r.message) toast(r.message, 'error');
+    return;
+  }
+  // Kept beside a component of this project's own of the same name, under a name of its own: said, as it can't be seen.
+  const notes = [...(r.name && r.name !== copy.label ? [`This project already has a different ${copy.label}, so it was added as ${r.name}.`] : []), ...(r.notes ?? [])];
+  const shown = await shownAt(r.revision, opening);
+  const nodes = getState().snapshot?.workspaceKey === opening ? treeFor(getState().snapshot!.state, at.owner)?.nodes : undefined;
+  const there = !!nodes && Object.hasOwn(nodes, r.nodeId);
+  if (!shown || !there || !stillWhere(pressed, opening, at.owner)) {
+    if (there) toast([`Pasted ${r.name ?? copy.label}.`, ...notes].join(' '), 'info', undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: opening }));
+    else if (notes.length && getState().snapshot?.workspaceKey === opening) toast(notes.join(' '), 'info');
+    return;
+  }
+  if (notes.length) toast(notes.join(' '), 'info');
+  const ref: ElementRef = { owner: at.owner, instancePath: [], nodeId: r.nodeId };
   markArrival(ref);
   setState({ selection: ref, layerSet: null, rightTab: 'inspect' });
   if (follow) focusSelectedRow();

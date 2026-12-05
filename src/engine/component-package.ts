@@ -20,6 +20,7 @@ import { linkOf, tokenVar, validateStyleValue } from '@shared/styles';
 import { darkValue, hasDarkPalette, resolvedCss } from '@shared/color-scheme';
 import { normalizeColorText } from '@shared/color-names';
 import { slugify } from '@shared/routes';
+import { CURRENT_COLLECTION, normalizeCollectionQuery } from '@shared/collection-query';
 import { newId } from '@shared/ids';
 import { codeAxisProblems } from '@shared/variants';
 import { publishedProblem } from '@shared/table-cells';
@@ -295,6 +296,8 @@ export interface PackagePlan {
   images: AssetRecord[];
   /** What the package leaves out, for the author ("2 links to this site's pages"). */
   notes: string[];
+  /** How many links to this site's own pages, entries and documents were left out. */
+  links: number;
 }
 
 /**
@@ -420,7 +423,37 @@ export function planComponentPackage(state: ProjectState, rootId: string, app?: 
     images: [],
     ...(fonts.length ? { fonts } : {})
   };
-  return { pkg, images: [...images.values()], notes };
+  return { pkg, images: [...images.values()], notes, links };
+}
+
+/** A collection a component's design reads its entries from (#3475), named as the project it was copied from names it. */
+export interface PackageCollection {
+  id: string;
+  name: string;
+  /** The component whose design reads it. */
+  by: string;
+}
+
+/**
+ * The collections `defs` read, each once (#3475): a collection loop's, a list connected to one, or a form question whose
+ * answers are its entries. A design shows these wherever it is placed, so a project taking it needs a collection by that
+ * ID, which its own checks then hold the query to. Named as `state` has them.
+ */
+export function collectionsRead(state: ProjectState, defs: readonly ComponentDefinition[]): PackageCollection[] {
+  const out = new Map<string, PackageCollection>();
+  const add = (raw: unknown, by: string) => {
+    const id = normalizeCollectionQuery(raw)?.collectionId;
+    if (!id || id === CURRENT_COLLECTION || out.has(id)) return;
+    out.set(id, { id, name: own(state.collections, id)?.settings.name ?? id, by });
+  };
+  for (const def of defs)
+    for (const n of Object.values(def.tree?.nodes ?? {})) {
+      if (n?.kind === 'repeat' && isRecord(n.list) && Object.hasOwn(n.list, '$query')) add((n.list as { $query: unknown }).$query, def.name);
+      if (n?.kind !== 'instance') continue;
+      for (const c of Object.values(n.listSources ?? {})) add(c?.query, def.name);
+      for (const c of Object.values(n.choiceSources ?? {})) add(c?.query, def.name);
+    }
+  return [...out.values()];
 }
 
 // ---------------------------------------------------------------------------
