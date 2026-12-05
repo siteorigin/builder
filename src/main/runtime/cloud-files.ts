@@ -27,7 +27,10 @@ export interface CloudFiles {
    * the look (its answer is then of no use).
    */
   cloudOnlyFiles(dir: string, opts?: { first?: boolean; signal?: AbortSignal }): Promise<string[] | null>;
-  /** Download `file`, in the cloud only, by reading it through: whether it was read. Ending `signal` stops it. */
+  /**
+   * Download `file`, in the cloud only, by reading it through: whether it was read, or is not there any more (gone
+   * since it was found, so it needs nothing). Ending `signal` stops it.
+   */
   download(file: string, signal: AbortSignal): Promise<boolean>;
 }
 
@@ -108,16 +111,22 @@ const darwin: CloudFiles = {
   cloudOnlyFiles: (dir, opts = {}) => listCloudOnly(dir, opts.first === true, opts.signal),
   // Read to its end by a process of its own: a read waits for the whole file to come down, and one in this process
   // would hold a thread every file read here shares (libuv's few) for that long, with no way to call it off.
+  // A file gone since it was found is told by cat itself, so nothing here looks at it through those threads either.
   download: (file, signal) =>
     bounded<boolean>(
       (settle) => {
-        const child = spawn('/bin/cat', [file], { stdio: 'ignore' });
-        child.once('exit', (code) => settle(code === 0));
+        const child = spawn('/bin/cat', [file], { stdio: ['ignore', 'ignore', 'pipe'] });
+        let said = '';
+        child.stderr?.setEncoding('utf8').on('data', (text: string) => (said = (said + text).slice(-2048)));
+        child.once('close', (code) => settle(code === 0 || GONE.test(said)));
         return child;
       },
       { deadline: DOWNLOAD_LIMIT_MS, signal, stopped: false }
     )
 };
+
+/** What cat says of a file that is not there (macOS's messages are not translated). */
+const GONE = /: (No such file or directory|Not a directory)$/m;
 
 const elsewhere: CloudFiles = { cloudOnly: async () => false, keepLocal: async () => false, cloudOnlyFiles: async () => [], download: async () => true };
 
@@ -173,30 +182,13 @@ export type CloudDownload = { state: 'none' } | { state: 'done'; total: number }
 /**
  * Download every file under `dir` a cloud drive left in the cloud only (CloudFiles.cloudOnlyFiles), DOWNLOADS_AT_ONCE
  * at a time, telling `onProgress` how many of how many are down: first with none, then after each one. At the first
- * that cannot be downloaded the rest are stopped, as they are when `signal` ends. A file gone since it was found
- * needs nothing. Once they are down the folder is looked at once more, and what the drive left in the cloud only
- * meanwhile (a newer copy from another device, a file let go again) is downloaded too, the same way.
+ * that cannot be downloaded the rest are stopped, as they are when `signal` ends. Once they are down the folder is
+ * looked at once more, and what the drive left in the cloud only meanwhile (a newer copy from another device, a file
+ * let go again) is downloaded too, the same way.
  */
 export async function downloadCloudOnly(dir: string, opts: { signal: AbortSignal; onProgress?: (done: number, total: number) => void }): Promise<CloudDownload> {
   // The checks this download began with, whatever a test stands in with meanwhile.
   const drive = current;
-  // Gone means not there: any other failure to look (no permission, the drive), or none by the deadline or a stop, is
-  // a file not downloaded.
-  const gone = (file: string, stop: AbortSignal) =>
-    new Promise<boolean>((resolve) => {
-      const end = (answer: boolean) => {
-        clearTimeout(timer);
-        stop.removeEventListener('abort', ended);
-        resolve(answer);
-      };
-      const ended = () => end(false);
-      const timer = setTimeout(ended, LIMIT_MS);
-      stop.addEventListener('abort', ended, { once: true });
-      fs.lstat(file).then(
-        () => end(false),
-        (e: NodeJS.ErrnoException) => end(e.code === 'ENOENT' || e.code === 'ENOTDIR')
-      );
-    });
   let done = 0;
   let total = 0;
   for (let look = 0; look < 2; look++) {
@@ -214,10 +206,7 @@ export async function downloadCloudOnly(dir: string, opts: { signal: AbortSignal
     const lane = async () => {
       while (!stop.signal.aborted && next < files.length) {
         const file = files[next++];
-        const ok = await drive.download(file, stop.signal).then(
-          async (read) => read || (!stop.signal.aborted && (await gone(file, stop.signal))),
-          () => false
-        );
+        const ok = await drive.download(file, stop.signal).catch(() => false);
         if (stop.signal.aborted) return;
         if (!ok) {
           failed = file;

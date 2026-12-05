@@ -309,6 +309,24 @@ describe('opening a project a cloud drive left in the cloud only (#3413)', () =>
     expect(sent.at(-1)).toBeNull();
   });
 
+  it('is called off by its window going during the first look, and reads nothing of the project', async () => {
+    const dir = await makeProject('window-gone');
+    const drive = cloudDrive();
+    drive.holdLook(1);
+    let looking = false;
+    drive.looking = () => (looking = true);
+    const opening = vi.spyOn(ProjectSession, 'open');
+    const { c, sent } = controller();
+    const r = c.open(dir);
+    await until(() => looking, 'the first look');
+    c.cancelOpen();
+    // Nothing of it is in the cloud, but its editor has gone: the open goes no further, not even to ask for trust.
+    expect(await r).toEqual({ ok: false });
+    expect(opening).not.toHaveBeenCalled();
+    expect(vi.mocked(fsp.readFile).mock.calls.filter(([p]) => typeof p === 'string' && p.startsWith(dir + sep))).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+
   it('says plainly when the folder stops answering the look, and reads nothing of the project', async () => {
     const dir = await makeProject('unanswered');
     const drive = cloudDrive();
@@ -455,7 +473,10 @@ describe('the macOS look and download', () => {
     expect(await darwinCloudFiles.cloudOnlyFiles(dir)).toEqual([]);
     expect(await darwinCloudFiles.cloudOnlyFiles(dir, { first: true })).toEqual([]);
     expect(await darwinCloudFiles.download(page, new AbortController().signal)).toBe(true);
-    expect(await darwinCloudFiles.download(join(dir, 'missing.svelte'), new AbortController().signal)).toBe(false);
+    // One gone since it was found needs nothing; one that cannot be read through (a folder, here) was not downloaded.
+    expect(await darwinCloudFiles.download(join(dir, 'missing.svelte'), new AbortController().signal)).toBe(true);
+    expect(await darwinCloudFiles.download(join(dir, 'src', 'missing', 'x.svelte'), new AbortController().signal)).toBe(true);
+    expect(await darwinCloudFiles.download(join(dir, 'src'), new AbortController().signal)).toBe(false);
     const stopped = new AbortController();
     stopped.abort();
     expect(await darwinCloudFiles.download(page, stopped.signal)).toBe(false);
