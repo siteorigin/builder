@@ -634,6 +634,7 @@ function EndpointsPart({ opening, connection, status, refresh, held, onChecked }
                 <code>
                   {x.method} {x.route}
                 </code>
+                {' '}
                 {e.changed.some((f) => f.includes(`${x.route}/`)) ? <span className="shopify-file-note">changed by you</span> : e.missing.some((f) => f.includes(`${x.route}/`)) ? <span className="shopify-file-note">not there</span> : null}
               </li>
             ))}

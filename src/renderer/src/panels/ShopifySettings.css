@@ -116,12 +116,9 @@
     gap: 6px;
   }
   /* The pair reads as one set: the filled primary carries a 1px edge of its own, as the outlined button beside it does, so
-     neither looks the larger. The unavailable one keeps the shared face with the quiet edge. */
-  .shopify-actions > .btn-primary:not([aria-disabled='true']) {
+     neither looks the larger. An unavailable button keeps the shared face and its edge. */
+  .shopify-actions > .btn-primary:not(:disabled, [aria-disabled='true']) {
     border-color: color-mix(in srgb, var(--accent-fill) 78%, var(--text));
-  }
-  .shopify-actions > .btn:not(.btn-primary):is(:disabled, [aria-disabled='true']) {
-    border-color: var(--border);
   }
   .shopify-actions .input {
     flex: 1 1 160px;
