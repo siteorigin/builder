@@ -836,7 +836,8 @@ export const SO_STAGGER_ATTR = /(?<![\w-])data-appear-stagger\s*=\s*\{\s*so_stag
 
 /**
  * Whether a placement's entrance reaches the page: a managed definition places it on its root (through a root that
- * places another definition, which must take it in turn), and code places it where its markup puts
+ * places another definition, which must take it in turn; never on an image, which settles in or not by its own
+ * choice), and code places it where its markup puts
  * `data-appear={so_appear}`, while it gives `so_appear` no value of its own.
  */
 export function entranceCapable(state: ProjectState, def: ComponentDefinition | undefined, depth = 0): boolean {
@@ -844,6 +845,8 @@ export function entranceCapable(state: ProjectState, def: ComponentDefinition | 
   if (def.kind === 'code') return codeTakesEntrance(def.source);
   if (def.kind !== 'managed' || !def.tree) return false;
   const root = def.tree.nodes[def.tree.rootIds[0]];
+  // An image at the root has an entrance of its own (`settle`), which its placements follow.
+  if (root?.kind === 'image') return false;
   return root?.kind !== 'instance' || entranceCapable(state, state.components[root.definitionId], depth + 1);
 }
 

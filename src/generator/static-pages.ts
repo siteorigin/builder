@@ -13,7 +13,7 @@
  * the website (a tab that never opens, a form that never sends), never in the editor, so it is never guessed at.
  */
 import type { ComponentDefinition, InstanceNode, NodeTree, PageDoc, ProjectState } from '@shared/types';
-import { isAppearPreset, isBinding, slotFallback } from '@shared/types';
+import { isAppearPreset, isBinding, isImageAppearPreset, slotFallback } from '@shared/types';
 import { showsPart, type ShellPart } from '@shared/page-shell';
 import { pageLanguage, siteLanguage } from '@shared/languages';
 import { shellFor } from '@engine/tree';
@@ -323,8 +323,10 @@ class Checker {
           if (isAppearPreset(n.appear) && id !== rootId) return no('appear');
           return all(n.children, at);
         }
-        case 'text':
         case 'image':
+          // Its entrance runs in the site's script.
+          return isImageAppearPreset(n.appear) ? no('appear') : null;
+        case 'text':
         case 'icon':
         case 'divider':
           return null;

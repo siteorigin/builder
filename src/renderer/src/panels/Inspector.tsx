@@ -109,7 +109,7 @@ import { asCodeTakes } from '../lib/richtext';
 import { StyleControls } from './StyleControls';
 import { ConditionControls } from './ConditionControls';
 import { ClickActionSection, OverlaySection, UiStateSection, overlayOffered } from './InteractionControls';
-import { EntranceField, StaggerSwitch, appearSummary } from './EntranceControls';
+import { EntranceField, ImageEntranceField, StaggerSwitch, appearSummary } from './EntranceControls';
 import { FormToolFields } from './FormToolFields';
 import { isWebMcpForm, webMcpOn } from '@shared/webmcp';
 import { useGroupStyleItems, useStyleCopyItems } from './StylePaste';
@@ -2968,11 +2968,12 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
         />
       </Section>
       )}
-      <Section title="Advanced" id="prim-advanced" defaultOpen={false} level={LEVEL} scope={[node.anchor && `#${node.anchor}`, node.kind === 'element' && appearSummary(node)].filter(Boolean).join(' · ') || undefined}>
+      <Section title="Advanced" id="prim-advanced" defaultOpen={false} level={LEVEL} scope={[node.anchor && `#${node.anchor}`, (node.kind === 'element' || node.kind === 'image') && appearSummary(node)].filter(Boolean).join(' · ') || undefined}>
         <Field label="Anchor ID" hint="Lets links jump straight to this element, as #services.">
           <DraftInput value={node.anchor ?? ''} placeholder="e.g. services" onCommit={(v) => content('anchor', v)} />
         </Field>
         {node.kind === 'element' && <EntranceField owner={owner} node={node} />}
+        {node.kind === 'image' && <ImageEntranceField owner={owner} node={node} />}
       </Section>
     </>
   );
@@ -3776,7 +3777,7 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
           <FormToolFields state={state} owner={owner} node={node} def={placedDef} />
         </Section>
       )}
-      {(node.kind === 'element' || node.kind === 'repeat' || (node.kind === 'instance' && entranceCapable(state, placedDef))) && (
+      {(node.kind === 'element' || node.kind === 'repeat' || node.kind === 'image' || (node.kind === 'instance' && entranceCapable(state, placedDef))) && (
         <Section
           title="Entrance"
           id="def-entrance"
@@ -3784,7 +3785,13 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
           level={LEVEL}
           scope={node.kind === 'repeat' ? (node.appearStagger ? 'Staggered' : undefined) : appearSummary(node, node.kind === 'instance' ? designAppear(state, placedDef) : undefined)}
         >
-          {node.kind === 'repeat' ? <StaggerSwitch owner={owner} node={node} /> : <EntranceField owner={owner} node={node} design={node.kind === 'instance' ? designAppear(state, placedDef) : undefined} />}
+          {node.kind === 'repeat' ? (
+            <StaggerSwitch owner={owner} node={node} />
+          ) : node.kind === 'image' ? (
+            <ImageEntranceField owner={owner} node={node} />
+          ) : (
+            <EntranceField owner={owner} node={node} design={node.kind === 'instance' ? designAppear(state, placedDef) : undefined} />
+          )}
         </Section>
       )}
       {/* The placed Section's own columns, for every look: hidden while a look is styled, which they would not follow. */}
