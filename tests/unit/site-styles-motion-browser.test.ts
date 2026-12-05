@@ -254,7 +254,8 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
     expect(await speed().inputValue()).toBe('leisurely');
     expect(await source().innerText()).toContain('Calm’s default motion.');
     expect((await choose(entrance(), 'lift'))[0].operations).toEqual([{ type: 'token.setMotion', motion: { entrance: 'lift', speed: 'leisurely' } }]);
-    await show(onTheme('calm'), 1);
+    // Answered without the edit landing (refused elsewhere), so the next choice starts from the theme's again.
+    await answer(onTheme('calm'), 1);
     expect((await choose(speed(), 'brisk'))[0].operations).toEqual([{ type: 'token.setMotion', motion: { entrance: 'fade', speed: 'brisk' } }]);
   });
 
