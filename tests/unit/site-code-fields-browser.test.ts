@@ -174,14 +174,14 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await mount('integrations', site());
     await page.getByRole('button', { name: 'Add PostHog' }).click();
     // The choices start on their defaults: US, nothing kept in the browser, no recordings, no autocapture.
-    for (const [group, chosen] of [['Region', 'US'], ['Cookies', 'Memory only'], ['Session recordings', 'Off'], ['Autocapture', 'Off']])
+    for (const [group, chosen] of [['Region', 'US'], ['Storage', 'Memory only'], ['Session recordings', 'Off'], ['Autocapture', 'Off']])
       expect(await page.getByRole('radiogroup', { name: group }).getByRole('radio', { checked: true }).textContent(), group).toBe(chosen);
     await page.getByRole('textbox', { name: 'Project API key' }).fill('phx_personal0123456');
     await page.getByRole('button', { name: 'Add PostHog' }).click();
     expect(await page.getByRole('alert').textContent()).toMatch(/^That is a personal API key/);
     await page.getByRole('textbox', { name: 'Project API key' }).fill(` ${KEY} `);
     await page.getByRole('radiogroup', { name: 'Region' }).getByRole('radio', { name: 'EU' }).click();
-    await page.getByRole('radiogroup', { name: 'Cookies' }).getByRole('radio', { name: 'Cookies' }).click();
+    await page.getByRole('radiogroup', { name: 'Storage' }).getByRole('radio', { name: 'Cookies' }).click();
     expect(await patches()).toEqual([]);
     await page.getByRole('button', { name: 'Add PostHog' }).click();
     expect(await patches()).toEqual([{ integrations: { posthog: { apiKey: KEY, region: 'eu', storage: 'cookies', recordings: 'off', autocapture: 'off' } } }]);
@@ -196,10 +196,19 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await page.getByText('It sets cookies').count()).toBe(0);
     // A choice a hand edit left that it does not have shows none chosen, with what to choose; choosing one saves it.
     await mount('integrations', site({ integrations: { posthog: { apiKey: KEY, storage: 'disk' } } }));
-    expect(await page.getByText('Added, but not counting visits until its cookies is corrected.').count()).toBe(1);
-    expect(await page.getByRole('radiogroup', { name: 'Cookies' }).getByRole('radio', { checked: true }).count()).toBe(0);
-    await page.getByRole('radiogroup', { name: 'Cookies' }).getByRole('radio', { name: 'Memory only' }).click();
+    expect(await page.getByText('Added, but not counting visits until its storage is corrected.').count()).toBe(1);
+    expect(await page.getByRole('radiogroup', { name: 'Storage' }).getByRole('radio', { checked: true }).count()).toBe(0);
+    // Why, said for the group as well as beside it.
+    const described = await page.getByRole('radiogroup', { name: 'Storage' }).getAttribute('aria-describedby');
+    expect(await page.locator(`[id="${described!.split(' ')[0]}"]`).textContent()).toBe('Choose Memory only or Cookies.');
+    await page.getByRole('radiogroup', { name: 'Storage' }).getByRole('radio', { name: 'Memory only' }).click();
     expect((await patches()).at(-1)).toEqual({ integrations: { posthog: { storage: 'memory' } } });
+    // Choosing what is already in effect, the default while none is saved, sends nothing.
+    await mount('integrations', site({ integrations: { posthog: { apiKey: KEY } } }));
+    const before = (await patches()).length;
+    await page.getByRole('radiogroup', { name: 'Autocapture' }).getByRole('radio', { name: 'Off' }).focus();
+    await page.keyboard.press('Home');
+    expect(await patches()).toHaveLength(before);
   });
 
   it('turns the consent banner on and off, says what waits, and warns where an added service sets cookies without it', async () => {

@@ -215,7 +215,9 @@ function posthogProxyProblem(v: string): string | null {
   const problem = 'Enter the https:// address your PostHog proxy answers at, such as https://ph.example.com or https://www.example.com/ingest, or leave it empty.';
   try {
     const url = new URL(v);
-    if (Object.values(POSTHOG_REGIONS).some((r) => r.api === url.origin || r.assets === url.origin)) return 'That is PostHog Cloud’s own address: choose its region, and leave this empty.';
+    // PostHog Cloud's own, or a host PostHog's snippet and code would take for it (it rewrites .i.posthog.com in the
+    // address, wherever it is): choosing the region says the same.
+    if (/(?:^|\.)posthog\.com$|\.i\.posthog\.com(?:\.|$)/.test(url.hostname)) return 'That is PostHog Cloud’s own address: choose its region, and leave this empty.';
     const path = url.pathname.replace(/\/$/, '');
     return url.protocol === 'https:' && HOST.test(url.hostname) && /^(?:\/[A-Za-z0-9._~-]+)*$/.test(path) && `${url.origin}${path}` === v ? null : problem;
   } catch {
@@ -386,13 +388,13 @@ export const INTEGRATIONS: readonly Integration[] = [
         key: 'host',
         label: 'Proxy address',
         info: 'Only for a reverse proxy of your own that passes requests on to PostHog: the address it answers at, such as https://ph.example.com or https://www.example.com/ingest. Leave it empty to send to PostHog Cloud.',
-        placeholder: POSTHOG_REGIONS.us.api,
+        placeholder: 'https://ph.example.com',
         max: POSTHOG_PROXY_MAX,
         optional: true,
         text: posthogProxyText,
         problem: posthogProxyProblem
       },
-      choice('storage', 'Cookies', 'Memory only: PostHog keeps nothing in the visitor’s browser, so each visit counts as a new visitor. Cookies: it keeps an ID in a cookie and local storage, to know a visitor who comes back.', [
+      choice('storage', 'Storage', 'Memory only: PostHog keeps no visitor ID in the browser, so each visit counts as a new visitor. Cookies: it keeps an ID in a cookie and local storage, to know a visitor who comes back.', [
         { value: 'memory', label: 'Memory only' },
         { value: 'cookies', label: 'Cookies' }
       ]),
@@ -400,7 +402,7 @@ export const INTEGRATIONS: readonly Integration[] = [
         { value: 'off', label: 'Off' },
         { value: 'on', label: 'On' }
       ]),
-      choice('autocapture', 'Autocapture', 'Off: PostHog counts pageviews alone. On: it also records clicks, form changes and heatmaps, as your PostHog project allows.', [
+      choice('autocapture', 'Autocapture', 'Off: PostHog records no clicks, form changes or heatmaps, only the pages seen and when they are left. On: it records those too, as your PostHog project allows.', [
         { value: 'off', label: 'Off' },
         { value: 'on', label: 'On' }
       ])
@@ -548,7 +550,7 @@ export function integrationRequest(url: string): boolean {
 }
 
 /** Whether a script is PostHog's code, wherever a proxy serves it from: its snippet always loads it at POSTHOG_SCRIPT_PATH. */
-function posthogScript(url: string, resourceType: string): boolean {
+export function posthogScript(url: string, resourceType: string): boolean {
   try {
     return resourceType === 'script' && new URL(url).pathname.endsWith(POSTHOG_SCRIPT_PATH);
   } catch {

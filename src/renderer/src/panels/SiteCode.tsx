@@ -3,7 +3,7 @@ import type { SiteDoc } from '@shared/types';
 import { GLOBAL_CSS_MAX, globalCssProblem, hasCode, HEAD_CODE_MAX, headCodeByConsent, headCodeProblem, siteHeadCode, type CodeProblem } from '@shared/site-code';
 import { addedIntegrations, asksConsent, INTEGRATIONS, integrationFieldProblem, integrationProblem, integrationSettings, usableIntegrations, type Integration, type IntegrationField } from '@shared/integrations';
 import { readVerification, VERIFICATION_INPUT_MAX, VERIFICATION_SERVICES, verificationCode, verificationProblem, verificationSet, type VerificationService } from '@shared/site-verification';
-import { DraftInput, Field, Segmented, SwitchRow, type DraftProblem } from '../components/ui';
+import { ChoiceField, DraftInput, Field, SwitchRow, type DraftProblem } from '../components/ui';
 import type { SiteSettingsSection } from '@shared/api';
 import { revealSiteSection } from '../lib/site-settings';
 import { setState } from '../store';
@@ -254,11 +254,8 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
                   const value = stored === undefined || typeof stored === 'string' ? field.text(stored) : null;
                   const chosen = value !== null && field.options.some((o) => o.value === value) ? value : null;
                   const shown = chosen ? null : typeof stored === 'string' ? integrationFieldProblem(field, stored) : 'What is saved here is not text.';
-                  return (
-                    <Field key={field.key} label={fieldLabel(field)} info={field.info} error={shown}>
-                      <Segmented radio full label={field.label} value={chosen} options={[...field.options]} onChange={(v) => (v === chosen && stored !== undefined ? undefined : onChange({ integrations: { [id]: { [field.key]: v } } }))} />
-                    </Field>
-                  );
+                  // Choosing what is already in effect (the default, while none is saved) changes nothing.
+                  return <ChoiceField key={field.key} full label={fieldLabel(field)} info={field.info} error={shown} value={chosen} options={[...field.options]} onChange={(v) => (v === chosen ? undefined : onChange({ integrations: { [id]: { [field.key]: v } } }))} />;
                 }
                 // What a hand edit left that is not text shows as it is stored, so clearing it saves.
                 const value = stored === undefined || typeof stored === 'string' ? saved(field) : JSON.stringify(stored);
@@ -287,11 +284,12 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
               })}
             {!on && adding === id && (
               <form className="site-integration-add" onSubmit={add} onKeyDown={(e) => e.key === 'Escape' && !saving && (e.preventDefault(), stopAdding())}>
-                {fields.map((field, i) => (
+                {fields.map((field, i) =>
+                  field.options ? (
+                    // While Add saves, what it shows is what is being saved: the choices hold still.
+                    <ChoiceField key={field.key} full label={fieldLabel(field)} info={field.info} value={field.text(typed[field.key] ?? '')} options={field.options.map((o) => ({ ...o, disabled: saving }))} onChange={(v) => (setTyped((t) => ({ ...t, [field.key]: v })), setAddProblem(null))} />
+                  ) : (
                   <Field key={field.key} label={fieldLabel(field)} info={field.info} error={addProblem?.key === field.key && <span role="alert">{addProblem.message}</span>}>
-                    {field.options ? (
-                      <Segmented radio full label={field.label} value={field.text(typed[field.key] ?? '')} options={[...field.options]} onChange={(v) => !saving && (setTyped((t) => ({ ...t, [field.key]: v })), setAddProblem(null))} />
-                    ) : (
                     <input
                       id={`integration-${id}-new-${field.key}`}
                       className="input site-code-id"
@@ -308,9 +306,9 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
                         setAddProblem(null);
                       }}
                     />
-                    )}
                   </Field>
-                ))}
+                  )
+                )}
                 <div className="site-integration-actions">
                   <button type="button" className="btn btn-sm" disabled={saving} onClick={stopAdding}>
                     Cancel<span className="sr-only"> adding {name}</span>

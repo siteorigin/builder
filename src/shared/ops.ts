@@ -1112,9 +1112,9 @@ export const OPERATION_SCHEMAS = {
           apiKey: 'Project API key ("phc_…"), never a personal one.',
           region: 'PostHog Cloud region; default "us".',
           host: 'https:// address of the author\'s own reverse proxy, may have a path ("https://www.example.com/ingest"); "" sends to PostHog Cloud.',
-          storage: '"memory" (default): nothing kept in the browser; "cookies": an ID in a cookie and local storage.',
+          storage: '"memory" (default): no visitor ID kept in the browser; "cookies": an ID in a cookie and local storage.',
           recordings: '"off" (default), or "on": sessions recorded where the project allows.',
-          autocapture: '"off" (default): pageviews alone; "on": clicks, form changes and heatmaps too.'
+          autocapture: '"off" (default): pageviews and page leaves only; "on": clicks, form changes and heatmaps too.'
         }).describe('PostHog product analytics (cookies only with storage "cookies").')
       })
       .strict()

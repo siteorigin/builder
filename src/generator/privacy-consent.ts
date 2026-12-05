@@ -1,5 +1,5 @@
 import type { ProjectState, SiteDoc } from '@shared/types';
-import { asksConsent, integrationHead } from '@shared/integrations';
+import { asksConsent, integrationHead, integrationSettings } from '@shared/integrations';
 import { siteMount } from '@shared/crawler-policy';
 import { CONSENT_SLOT_ATTR, CONSENT_SLOT_NAME, headCodeByConsent, headCodeWithoutComments, siteHeadCode } from '@shared/site-code';
 import { sha256Hex } from '@shared/sha256';
@@ -48,6 +48,9 @@ export const CONSENT_KEYS = ['consentTitle', 'consentMessage', 'consentAccept', 
  */
 export const consentStorageKey = (state: ProjectState): string => `so-consent:${state.manifest.projectId}:${siteMount(state.site)}`;
 
+/** The project API key of the site's PostHog, as it runs: what a withdrawal of consent forgets the visitor's ID for. */
+export const consentPosthogKey = (site: SiteDoc): string | null => integrationSettings(site, 'posthog')?.apiKey ?? null;
+
 /**
  * What the published website adds to every page's <head>: what loads at once, and what waits for the visitor's consent
  * (nothing, for a site that does not ask). Head code that does not pass its check, or an integration whose settings
@@ -76,10 +79,11 @@ const scriptString = (s: string) => JSON.stringify(s).replace(/[<\u2028\u2029]/g
  * What waits is added as the page would have run it: the scripts that block the page in their order, then the deferred
  * ones and modules in theirs, with async ones left to run when they arrive. A withdrawal the browser will not store is
  * kept in a cookie that only ever says no, so no page of the site takes an earlier yes for an answer.
+ * `posthog`: the project API key of the site's PostHog, whose visitor ID a withdrawal forgets.
  */
-export function consentScript(key: string, policy: string): string {
+export function consentScript(key: string, policy: string, posthog: string | null = null): string {
   return `<script>(() => {
-	const d = document, root = d.documentElement, KEY = ${scriptString(key)}, POLICY = ${scriptString(policy)}, DAYS = ${CONSENT_DAYS};
+	const d = document, root = d.documentElement, KEY = ${scriptString(key)}, POLICY = ${scriptString(policy)}, DAYS = ${CONSENT_DAYS}, PH = ${scriptString(posthog ?? '')};
 	const mark = Symbol.for('so-consent');
 	if (d[mark]) return;
 	d[mark] = true;
@@ -122,22 +126,28 @@ export function consentScript(key: string, policy: string): string {
 			if (value === 'reject') cookie(NO + '; path=/; max-age=' + DAYS * 86400 + '; samesite=lax');
 		}
 	};
-	// Google Analytics' cookies, and PostHog's (ph_ and its project key, phc_…): a withdrawal expires those this page can
-	// see wherever they may have been set, on the host or a domain above it, at the root or along the page's path, so
-	// none is sent once the page reloads.
-	const TRACKED = /^(?:_ga(?:_.+)?|_gid|_gat(?:_(?:gtag_)?(?:UA|G)[-_].+)?|ph_phc_.+)$/;
-	// PostHog keeps its visitor's ID in local and session storage too, under the same names.
-	const STORED = /^ph_phc_/;
+	// Google Analytics' cookies, and those of the site's own PostHog (ph_ and its project key): a withdrawal expires
+	// those this page can see wherever they may have been set, on the host or a domain above it, at the root or along the
+	// page's path, so none is sent once the page reloads. Another PostHog project's on the same host is left alone.
+	const TRACKED = /^(?:_ga(?:_.+)?|_gid|_gat(?:_(?:gtag_)?(?:UA|G)[-_].+)?)$/;
+	const posthogs = (name) => PH !== '' && (name.startsWith('ph_' + PH + '_') || name === '__ph_opt_in_out_' + PH);
 	const forget = () => {
-		// PostHog, while it runs, stops writing first, so the page going never stores it again.
-		try { window.posthog?.set_config?.({ disable_persistence: true }); } catch {}
-		for (const name of ['localStorage', 'sessionStorage']) {
+		if (PH) {
+			// The site's PostHog, while it runs, stops first: it sends nothing more (the page leaving included) and
+			// stores nothing more, so what is cleared below stays cleared.
 			try {
-				const store = window[name];
-				for (const key of Object.keys(store)) if (STORED.test(key)) store.removeItem(key);
+				window.posthog?.opt_out_capturing?.();
+				window.posthog?.set_config?.({ disable_persistence: true });
 			} catch {}
+			// Its visitor's ID in local and session storage, under its project key, and the opt-out just written.
+			for (const name of ['localStorage', 'sessionStorage']) {
+				try {
+					const store = window[name];
+					for (const key of Object.keys(store)) if (posthogs(key)) store.removeItem(key);
+				} catch {}
+			}
 		}
-		const names = new Set(cookie().split('; ').map((c) => c.split('=')[0]).filter((n) => TRACKED.test(n)));
+		const names = new Set(cookie().split('; ').map((c) => c.split('=')[0]).filter((n) => TRACKED.test(n) || posthogs(n)));
 		if (!names.size) return;
 		const paths = ['/'], domains = [''], parts = location.hostname.split('.');
 		let at = '';

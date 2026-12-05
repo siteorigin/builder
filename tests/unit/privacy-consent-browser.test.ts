@@ -228,28 +228,41 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     expect((await context.cookies()).map((c) => c.name).sort()).toEqual(['_gat_checkout', 'session']);
   });
 
-  it('forgets the ID PostHog kept, in its cookie and in storage, when consent is withdrawn, and keeps the site’s own (#3611)', async () => {
-    await open();
+  it('forgets the ID the site’s PostHog kept, in its cookie and in storage, once it has stopped, and keeps the rest (#3611)', async () => {
+    const PH = 'phc_AbCdEf0123456789';
+    const withPosthog = applyOperations(state, [{ type: 'site.update', integrations: { posthog: { apiKey: PH } } } as EditOperation]).state;
+    await open({ head: publishedHead(withPosthog) });
+    // PostHog's own code never arrives here: a stand-in that says what it was told, and whether the ID was still kept then.
+    await context.route('https://us-assets.i.posthog.com/**', (route) => route.abort());
     await tab.getByRole('button', { name: 'Accept' }).click();
     await expect.poll(order).toContain('inline after slow');
-    // As PostHog keeps them with cookies chosen: its project key in every name.
-    const ID = 'ph_phc_AbCdEf0123456789_posthog';
+    const ID = `ph_${PH}_posthog`;
+    const OTHER = 'ph_phc_OtherProject0123_posthog';
     await context.addCookies([
       { name: ID, value: '%7B%22distinct_id%22%3A%221%22%7D', domain: '.consent.test', path: '/' },
+      { name: OTHER, value: 'other', domain: 'consent.test', path: '/' },
       { name: 'session', value: 'keep', domain: 'consent.test', path: '/' }
     ]);
-    await tab.evaluate((id) => {
+    await tab.evaluate(([id, other, ph]) => {
       localStorage.setItem(id, '{"distinct_id":"1"}');
+      localStorage.setItem(other, 'other');
       localStorage.setItem('cart', 'keep');
-      sessionStorage.setItem('ph_phc_AbCdEf0123456789_window_id', 'w1');
+      sessionStorage.setItem(`ph_${ph}_window_id`, 'w1');
       sessionStorage.setItem('step', 'keep');
-      // A running PostHog is told to stop writing before anything is cleared.
-      (window as unknown as { posthog: unknown }).posthog = { set_config: (c: unknown) => sessionStorage.setItem('told', JSON.stringify(c)) };
-    }, ID);
+      const told: string[] = [];
+      (window as unknown as { posthog: unknown }).posthog = {
+        opt_out_capturing: () => (told.push(`opt out, ID ${localStorage.getItem(id) ? 'kept' : 'gone'}`), localStorage.setItem(`__ph_opt_in_out_${ph}`, '0')),
+        set_config: (c: unknown) => told.push(`${JSON.stringify(c)}, ID ${localStorage.getItem(id) ? 'kept' : 'gone'}`)
+      };
+      addEventListener('pagehide', () => sessionStorage.setItem('told', JSON.stringify(told)));
+    }, [ID, OTHER, PH]);
     await tab.getByRole('button', { name: 'Privacy settings' }).click();
     await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Reject' }).click()]);
-    expect((await context.cookies()).map((c) => c.name)).toEqual(['session']);
-    expect(await tab.evaluate(() => [Object.keys(localStorage).filter((k) => !k.startsWith('so-consent')).sort(), Object.keys(sessionStorage).sort(), sessionStorage.getItem('told')])).toEqual([['cart'], ['step', 'told'], '{"disable_persistence":true}']);
+    expect((await context.cookies()).map((c) => c.name).sort()).toEqual([OTHER, 'session']);
+    const [local, session, told] = await tab.evaluate(() => [Object.keys(localStorage).filter((k) => !k.startsWith('so-consent')).sort(), Object.keys(sessionStorage).sort(), JSON.parse(sessionStorage.getItem('told') ?? '[]')]);
+    expect(local).toEqual(['cart', OTHER]);
+    expect(session).toEqual(['step', 'told']);
+    expect(told).toEqual(['opt out, ID kept', '{"disable_persistence":true}, ID kept']);
   });
 
   it('expires them too in another tab that a withdrawal reloads, on its own path', async () => {

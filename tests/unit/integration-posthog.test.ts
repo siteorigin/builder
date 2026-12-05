@@ -10,6 +10,7 @@ import { validateOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
+import { generateProject, publishedHead } from '@generator/index';
 import { publishedHeadParts } from '@generator/privacy-consent';
 import { forgetOwnIntegrations, integration, integrationHead, integrationProblem, integrationSettings, quietRequest, rememberOwnIntegrations } from '@shared/integrations';
 import { headCodeChange } from '@engine/head-code-review';
@@ -78,7 +79,14 @@ describe('PostHog', () => {
     expect(init(s).options).toMatchObject({ api_host: 'https://www.example.com/ingest', ui_host: 'https://eu.posthog.com' });
     expect(run(s, posthog({ host: 'https://ph.example.com/' })).site.integrations?.posthog?.host).toBe('https://ph.example.com');
     // Cleared, it sends to PostHog Cloud again.
-    expect(init(run(s, posthog({ host: '' }))).options).not.toHaveProperty('ui_host');
+    const cloud = init(run(s, posthog({ host: '' }))).options;
+    expect(cloud.api_host).toBe('https://eu.i.posthog.com');
+    expect(cloud).not.toHaveProperty('ui_host');
+    // Each choice on its own: recordings without autocapture, and autocapture without recordings.
+    expect(init(run(fresh(), posthog({ apiKey: KEY, recordings: 'on' }))).options).toMatchObject({ autocapture: false, capture_dead_clicks: false, capture_heatmaps: false });
+    expect(init(run(fresh(), posthog({ apiKey: KEY, recordings: 'on' }))).options).not.toHaveProperty('disable_session_recording');
+    expect(init(run(fresh(), posthog({ apiKey: KEY, autocapture: 'on' }))).options).toMatchObject({ disable_session_recording: true });
+    expect(init(run(fresh(), posthog({ apiKey: KEY, autocapture: 'on' }))).options).not.toHaveProperty('autocapture');
   });
 
   it('changes only the setting given, and is removed alone', () => {
@@ -101,7 +109,12 @@ describe('PostHog', () => {
       [{ apiKey: KEY, host: 'https://user:pw@ph.example.com' }, /answers at/],
       [{ apiKey: KEY, host: 'https://ph.example.com/a b' }, /answers at/],
       [{ apiKey: KEY, host: 'https://ph.example.com/%22' }, /answers at/],
-      [{ apiKey: KEY, host: 'eu.i.posthog.com' }, /^PostHog: That is PostHog Cloud’s own address: choose its region/]
+      [{ apiKey: KEY, host: 'eu.i.posthog.com' }, /^PostHog: That is PostHog Cloud’s own address: choose its region/],
+      // PostHog's snippet would rewrite the address to load its code from elsewhere, and its code would take it for the Cloud.
+      [{ apiKey: KEY, host: 'https://us.i.posthog.com.example.org/ingest' }, /PostHog Cloud’s own address/],
+      [{ apiKey: KEY, host: 'https://app.posthog.com' }, /PostHog Cloud’s own address/],
+      [{ apiKey: KEY, host: 'https://ph.example.com#x' }, /answers at/],
+      [{ apiKey: KEY, host: 'https://' }, /answers at/]
     ] as const)
       expect(refusal(s, posthog(patch)), JSON.stringify(patch)).toMatch(message);
     // The choices are the schema's: the AI is offered nothing else.
@@ -114,7 +127,7 @@ describe('PostHog', () => {
     let s = fresh();
     s.site.integrations = { posthog: { apiKey: KEY, storage: 'disk' } } as never;
     expect(integrationSettings(s.site, 'posthog')).toBeNull();
-    expect(integrationProblem(s.site, 'posthog')).toBe('Cookies: Choose Memory only or Cookies.');
+    expect(integrationProblem(s.site, 'posthog')).toBe('Storage: Choose Memory only or Cookies.');
     expect(validateState(s).filter((d) => d.code === 'INTEGRATION_INVALID').map((d) => d.site)).toEqual(['integrations.posthog']);
     expect(integrationHead(s.site)).toBe('');
     s = run(s, posthog({ storage: 'memory' }));
@@ -135,6 +148,17 @@ describe('PostHog', () => {
     expect(handover('memory')).toMatch(/- PostHog: the service’s own account holds the data\n/);
     // The key is the site's own business: the handover never repeats it.
     expect(handover('cookies')).not.toContain(KEY);
+  });
+
+  it('is in the published website alone, never the editor’s preview, and a withdrawal forgets only its own visitor ID', () => {
+    const s = run(fresh(), posthog({ apiKey: KEY }), { type: 'site.update', privacyConsent: true });
+    const layout = 'src/routes/+layout.svelte';
+    expect(generateProject(s).get(layout)).toContain('posthog.init(');
+    const dev = generateProject(s, { instrument: true }).get(layout)!;
+    expect(dev).not.toContain('posthog');
+    // The consent script knows the site's own project key, and no other's.
+    expect(publishedHead(s)).toContain(`PH = ${JSON.stringify(KEY)};`);
+    expect(publishedHead(run(fresh(), { type: 'site.update', integrations: { fathom: { siteId: 'ABCDEFGH' } }, privacyConsent: true } as EditOperation))).toContain('PH = "";');
   });
 
   it('asks the author before the AI sends it through a proxy of its own choosing, and not for a region', () => {
