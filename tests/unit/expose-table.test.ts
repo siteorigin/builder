@@ -99,6 +99,17 @@ describe('Expose a placed table as a property (#3455)', () => {
     expect('sampleDefault' in schema).toBe(own === undefined);
   });
 
+  it('keeps a table the placed component requires required, so the binding holds', () => {
+    const h = designWithTable(RATES);
+    const blockId = h.node(h.s).definitionId;
+    const required = structuredClone(h.s);
+    required.components[blockId].properties.table = { ...required.components[blockId].properties.table, required: true } as typeof required.components[string]['properties'][string];
+    const plan = exposeTableProperty(required, h.def(required), h.node(required), 'table', 'Rates')!;
+    const s = apply(required, plan.operations);
+    expect(h.def(s).properties.rates).toMatchObject({ type: 'table', required: true, default: RATES });
+    expect(h.node(s).props.table).toEqual({ $prop: 'rates' });
+  });
+
   it('names the new property after the placement, never taking a name the design has', () => {
     const h = designWithTable(RATES);
     const def = h.def(h.s);

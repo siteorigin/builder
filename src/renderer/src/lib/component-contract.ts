@@ -158,7 +158,8 @@ export function suggestedTableLabel(def: ComponentDefinition, node: GraphNode, s
 /**
  * Make the table a component placed in the design holds a property of the design each placement fills in (#3455):
  * a new table property starting from what the placement shows now, then the placement bound to it, in one change (one
- * Undo). It is shown to visitors in full when the placed component's table is, and is sample content only while the
+ * Undo). It is required and shown to visitors in full when the placed component's table is (a required table refuses
+ * a property that could be empty), and is sample content only while the
  * placement still shows the placed component's own default. Null when the table cannot be exposed (exposableTable),
  * or the design has no room for another property.
  */
@@ -172,7 +173,7 @@ export function exposeTableProperty(state: ProjectState, def: ComponentDefinitio
   return {
     prop: name,
     operations: [
-      { type: 'component.setPropSchema', definitionId: def.id, prop: name, schema: { type: 'table', label: text, default: value, ...(schema.published ? { published: true } : {}), ...(own === undefined && schema.sampleDefault ? { sampleDefault: true } : {}) } },
+      { type: 'component.setPropSchema', definitionId: def.id, prop: name, schema: { type: 'table', label: text, default: value, ...(schema.required ? { required: true } : {}), ...(schema.published ? { published: true } : {}), ...(own === undefined && schema.sampleDefault ? { sampleDefault: true } : {}) } },
       { type: 'node.setBinding', owner: owner(def), nodeId: node.id, field: 'prop', prop, binding: { $prop: name } }
     ]
   };
