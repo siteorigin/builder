@@ -11,6 +11,7 @@ import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { generateProject } from '@generator/index';
 import { componentStructure, STRUCTURE_CHARS } from '@agent/context';
+import { splitComponentSource } from '@agent/theme-design-reference';
 import { executeTool, searchProjectComponents, serializeResult } from '@agent/tools';
 import type { ToolSuccessResult } from '@agent/result';
 import { ProjectSession } from '../../src/main/project/session';
@@ -362,5 +363,147 @@ describe('the Create component dialog (#172)', () => {
     const other = st.site.pageOrder.find((id) => id !== st.site.homePageId)!;
     expect(componentRequestContext(st, { pageId: other }, 1024)).toEqual({ pageId: other, pageTitle: st.pages[other].title, selection: null, selectionLabel: null, viewport: 1024, mode: 'edit', task: 'component' });
     expect(componentRequestContext(st, null, 1280).pageId).toBe(st.site.homePageId);
+  });
+});
+
+describe('read_component with structure on a theme code section: a read-only design reference (#3447)', () => {
+  const host = (s: ProjectState) => ({ state: () => s, revision: () => 1 }) as unknown as Parameters<typeof executeTool>[2];
+  const run = (s: ProjectState, args: Record<string, unknown>) => executeTool('read_component', JSON.stringify(args), host(s), 'c1');
+  const read = async (s: ProjectState, args: Record<string, unknown>) => (await run(s, args)).content as ToolSuccessResult;
+  const whole = (out: unknown) => {
+    const text = serializeResult(out as Parameters<typeof serializeResult>[0]);
+    expect(text.length).toBeLessThan(24000);
+    expect(JSON.parse(text).truncated).toBeUndefined();
+    return text;
+  };
+  const source = (s: ProjectState, id: string) => s.components[id].source!;
+  /** Features grid placed on the home page, with a variant chosen and a part and an item styled of its own. */
+  const placedGrid = () => {
+    const s = createStarterState('business', 'Expo', false);
+    const owner = { kind: 'page' as const, id: s.site.homePageId };
+    const r = applyOperations(s, [{ type: 'node.insert', owner, parentId: null, componentId: 'features.grid' }]);
+    const st = r.state;
+    const node = st.pages[st.site.homePageId].nodes[r.results[0].nodeId as string] as InstanceNode;
+    node.variants = { ...node.variants, tone: 'inverse' };
+    node.overrides = { heading: { base: { color: { token: 'color.accent' } } } };
+    node.itemOverrides = { card: { list: 'items', items: { i_first: { base: { background: { token: 'color.surface-alt' } } } } } };
+    return { s: st, owner, node };
+  };
+
+  it("gives Features grid's markup, CSS and the site's values of the tokens it uses, with its contract, in one result", async () => {
+    const s = createStarterState('business', 'Expo', false);
+    const out = await read(s, { componentId: 'features.grid', structure: true });
+    const text = whole(out);
+    expect(Object.keys(out.properties)).toEqual(expect.arrayContaining(['heading', 'items']));
+    const st = out.structure;
+    expect(st).toMatchObject({ definitionId: 'foundation.features.grid', kind: 'code', note: expect.stringContaining('read-only') });
+    // The markup is the template alone, in full: the script is left out, and so is the style block.
+    expect(st.markup).toMatchObject({ offset: 0, next: null });
+    expect(st.markup.text).toContain('class="features__inner"');
+    expect(st.markup.text).not.toContain('$props()');
+    expect(st.markup.text).not.toContain('<style');
+    expect(st.css).toMatchObject({ offset: 0, next: null });
+    expect(st.css.text).toMatch(/^\.features \{/);
+    expect(source(s, 'foundation.features.grid')).toContain(st.css.text.split('\n').slice(0, 3).join('\n\t'));
+    // The values are this site's own, so a change to a token shows in the next read.
+    expect(st.tokens).toContain('--so-color-background: #fbfaf7');
+    expect(st.tokens.some((l: string) => l.startsWith('--so-font-display: '))).toBe(true);
+    s.tokens.overrides['color.background'] = '#000011';
+    expect((await read(s, { componentId: 'features.grid', structure: true })).structure.tokens).toContain('--so-color-background: #000011');
+    // Read-only: nothing that would let a run patch it.
+    expect(text).not.toMatch(/"hash"|"revision":\s*\d+,\s*"editable"/);
+  });
+
+  it("gives all of Header's markup with the first part of its long CSS, and reads on in each on its own", async () => {
+    const s = createStarterState('business', 'Expo', false);
+    const first = await read(s, { componentId: 'shell.header', structure: true });
+    whole(first);
+    const st = first.structure;
+    // Its CSS is longer than one part, but the markup comes whole beside it.
+    expect(st.markup.next).toBeNull();
+    expect(st.markup.text).toContain('<header');
+    expect(st.css.next).toBeGreaterThan(0);
+    expect(st.css.total).toBeGreaterThan(20000);
+    let css = st.css.text as string;
+    let next = st.css.next as number | null;
+    for (let reads = 0; next !== null && reads < 10; reads++) {
+      const part = await read(s, { componentId: 'shell.header', structure: true, section: 'css', offset: next });
+      whole(part);
+      expect(part.properties).toBeUndefined();
+      expect(part.structure.markup).toBeUndefined();
+      expect(part.structure.css.offset).toBe(next);
+      css += part.structure.css.text;
+      next = part.structure.css.next;
+    }
+    expect(next).toBeNull();
+    expect(css.length).toBe(st.css.total);
+    expect(css).toBe(splitComponentSource(source(s, 'foundation.shell.header')).css);
+    // The markup reads on by its own offset; past the end, an empty part that ends.
+    const markup = await read(s, { componentId: 'shell.header', structure: true, section: 'markup', offset: 100 });
+    expect(markup.structure.markup.text).toBe(st.markup.text.slice(100));
+    expect((await read(s, { componentId: 'shell.header', structure: true, section: 'css', offset: 10 ** 7 })).structure.css).toMatchObject({ text: '', next: null });
+  });
+
+  it('fits every Foundation code section in one result, at every part', async () => {
+    const s = createStarterState('business', 'Expo', false);
+    for (const c of getTheme('foundation').components.filter((x) => x.kind === 'code')) {
+      const first = await read(s, { componentId: c.componentId, structure: true });
+      whole(first);
+      for (const section of ['markup', 'css'] as const) {
+        let next = first.structure[section].next as number | null;
+        for (let reads = 0; next !== null && reads < 20; reads++) {
+          const part = await read(s, { componentId: c.componentId, structure: true, section, offset: next });
+          whole(part);
+          expect(part.structure[section].next === null || part.structure[section].next > next, c.componentId).toBe(true);
+          next = part.structure[section].next;
+        }
+        expect(next, c.componentId).toBeNull();
+      }
+    }
+  });
+
+  it("includes a named placement's variants and style overrides, and refuses one of another component or none", async () => {
+    const { s, owner, node } = placedGrid();
+    const out = await read(s, { componentId: 'features.grid', structure: true, placement: { owner, nodeId: node.id } });
+    whole(out);
+    expect(out.structure.placement).toMatchObject({
+      nodeId: node.id,
+      variants: expect.objectContaining({ tone: 'inverse' }),
+      styleOverrides: { heading: { base: { color: { token: 'color.accent' } } } },
+      itemStyleOverrides: { card: { items: { i_first: { base: { background: { token: 'color.surface-alt' } } } } } }
+    });
+    // Named by its definition ID too.
+    expect((await read(s, { definitionId: 'foundation.features.grid', structure: true, placement: { owner, nodeId: node.id } })).structure.placement.nodeId).toBe(node.id);
+    // The header's placement in the shell.
+    const header = Object.values(s.site.shell.header.nodes).find((n): n is InstanceNode => n.kind === 'instance' && n.definitionId === 'foundation.shell.header')!;
+    expect((await read(s, { componentId: 'shell.header', structure: true, placement: { owner: { kind: 'shell', id: 'header' }, nodeId: header.id } })).structure.placement.nodeId).toBe(header.id);
+    const refused = async (args: Record<string, unknown>, message: RegExp) => {
+      const r = await run(s, args);
+      expect(r.ok).toBe(false);
+      expect((r.content as { error: { message: string } }).error.message).toMatch(message);
+    };
+    await refused({ componentId: 'shell.header', structure: true, placement: { owner, nodeId: node.id } }, /places Services grid, not Header/);
+    await refused({ componentId: 'features.grid', structure: true, placement: { owner, nodeId: 'n_gone' } }, /No placement "n_gone"/);
+    await refused({ componentId: 'features.grid', structure: true, placement: { owner: { kind: 'page', id: 'p_gone' }, nodeId: node.id } }, /does not exist/);
+    await refused({ componentId: 'features.grid', placement: { owner, nodeId: node.id } }, /go with structure/);
+    await refused({ componentId: 'features.grid', structure: true, offset: 40 }, /offset goes with section/);
+  });
+
+  it("never shows a project's own code: its source stays behind Developer mode, a copy of a theme section's included", async () => {
+    const { s, owner, node } = placedGrid();
+    const marker = 'PROJECT_ONLY_MARKER_3447';
+    const fork = { ...structuredClone(s.components['foundation.features.grid']), id: 'proj.grid-abcde', owner: 'project', source: source(s, 'foundation.features.grid').replace('features__inner', `${marker} features__inner`) } as ComponentDefinition;
+    s.components[fork.id] = fork;
+    node.definitionId = fork.id;
+    for (const args of [{ definitionId: fork.id, structure: true }, { definitionId: fork.id, structure: true, placement: { owner, nodeId: node.id } }]) {
+      const out = await read(s, args);
+      expect(JSON.stringify(out)).not.toContain(marker);
+      expect(out.structure).toMatchObject({ kind: 'code', note: expect.stringContaining('Developer mode') });
+      expect(out.structure.markup).toBeUndefined();
+    }
+    expect((await read(s, { definitionId: fork.id, structure: true, placement: { owner, nodeId: node.id } })).structure.placement.styleOverrides).toEqual(node.overrides);
+    const r = await run(s, { definitionId: fork.id, structure: true, section: 'markup' });
+    expect(r.ok).toBe(false);
+    expect(JSON.stringify(r)).not.toContain(marker);
   });
 });
