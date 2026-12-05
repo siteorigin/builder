@@ -6301,6 +6301,126 @@ function setForced(next) {
 }
 
 // ---------------------------------------------------------------------------
+// Replaying an entrance (#3500)
+// ---------------------------------------------------------------------------
+//
+// The Inspector's Replay plays the selected section's or container's entrance once, where it is, in Edit or Preview,
+// above the fold or not: the site's own observer plays one only for an element still below the screen when the page
+// starts, and Edit shows everything as designed. The replay marks the element with attributes of the editor's own
+// (data-so-replay, data-so-replay-step), animated by the editor's stylesheet with the site's keyframes and timing
+// (generator/appear.ts), so nothing of it reaches the exported site. Items of a staggered list replay together, each
+// list counting its steps as the site does. Anything that changes what the canvas shows (another selection, the mode,
+// the page, a revision, the canvas asking for reduced motion) stops it, and the element shows as designed.
+
+const REPLAY_PRESETS = ['fade', 'lift', 'scale-subtle', 'settle'];
+/** The site's stagger (generator/appear.ts): later items that enter together start with the last of these steps. */
+const REPLAY_MAX_STEP = 4;
+const REPLAY_STEP_MS = 90;
+const REPLAY_MS = 600;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+/** The replay playing: the elements it marked (held, so a re-render that detaches them still lets go), and its timer. */
+let replay = null;
+
+/** Takes the replay's marks off, so every element it played shows as designed. */
+function stopReplay() {
+  if (!replay) return;
+  const { els, timer } = replay;
+  replay = null;
+  clearTimeout(timer);
+  for (const el of els) {
+    el.removeAttribute('data-so-replay');
+    el.removeAttribute('data-so-replay-step');
+  }
+}
+
+/**
+ * The element that carries the entrance of `host`, an element the editor names: itself, or for a code placement's
+ * wrapper (laid out as its content) the element of its own markup marked with one, the one that shows at this width
+ * first. Without one, only an entrance the editor names (`fallback`, the site's motion style's) plays, on the first
+ * box that shows, as a section's root takes it; a code placement with neither has nothing to play.
+ */
+function replayTargetOf(host, fallback) {
+  if (host.hasAttribute('data-appear')) return host;
+  // Its own markup only: never an element of another placement inside it.
+  const own = [...host.querySelectorAll('[data-appear]')].filter((el) => !el.hasAttribute('data-so-node') && el.parentElement.closest('[data-so-node]') === host);
+  if (own.length) return own.find((el) => rectOf(el)) || own[0];
+  if (host.hasAttribute('data-so-code') && !REPLAY_PRESETS.includes(fallback)) return null;
+  let target = host;
+  while (getComputedStyle(target).display === 'contents') {
+    const next = [...target.children].find((c) => rectOf(c));
+    if (!next) break;
+    target = next;
+  }
+  return target;
+}
+
+/** The list a staggered item's key names (the key names its list, then after a space its item), or null. */
+function staggerParts(el) {
+  const key = el.getAttribute('data-appear-stagger');
+  if (key === null) return null;
+  const at = key.indexOf(' ');
+  return at < 0 ? { list: key, item: '' } : { list: key.slice(0, at), item: key.slice(at + 1) };
+}
+
+/**
+ * Plays the entrance of the element `desc` names once: the preset the page gives it, or for one the page has none
+ * for, `fallback`, the one the editor resolves from the site's motion style. A staggered item replays with the rest
+ * of its list, in order, each element with its own preset. False when nothing played.
+ */
+function startReplay(desc, fallback) {
+  stopReplay();
+  if (reducedMotion.matches || !desc) return false;
+  const host = findAll(desc).find((el) => rectOf(el));
+  const target = host && replayTargetOf(host, fallback);
+  if (!target) return false;
+  const shown = (el) => (REPLAY_PRESETS.includes(el.getAttribute('data-appear')) ? el.getAttribute('data-appear') : null);
+  const presetOf = (el) => shown(el) || (el === target && REPLAY_PRESETS.includes(fallback) ? fallback : null);
+  if (!presetOf(target)) return false;
+  const own = staggerParts(target);
+  const els = own ? [...document.querySelectorAll('[data-appear-stagger]')].filter((el) => staggerParts(el).list === own.list && presetOf(el) && rectOf(el)) : [target];
+  if (!els.includes(target)) els.push(target);
+  // Each item takes the step of its place among the list's items, in the order the page shows them.
+  const items = [];
+  const steps = new Map();
+  for (const el of els) {
+    const item = own ? staggerParts(el)?.item ?? '' : '';
+    if (!items.includes(item)) items.push(item);
+    steps.set(el, Math.min(items.indexOf(item), REPLAY_MAX_STEP));
+  }
+  // The site's observer (its editor variant, generator/appear.ts) lets go of anything it holds back, is bringing in or
+  // waits to load, here or around it, and never arms it again: the replay shows the entrance in full, and the element
+  // is never handed back to be hidden or brought in a second time.
+  document.dispatchEvent(new CustomEvent('so-appear-release', { detail: els }));
+  // Played afresh even when pressed again before the last one ended: the old marks go, and the page sees them gone.
+  void document.documentElement.offsetWidth;
+  for (const el of els) {
+    el.setAttribute('data-so-replay', presetOf(el));
+    const step = steps.get(el);
+    if (step) el.setAttribute('data-so-replay-step', String(step));
+  }
+  const run = {
+    els,
+    // One that never starts (hidden at this width meanwhile) still lets go when the last would have ended.
+    timer: setTimeout(() => replay === run && stopReplay(), REPLAY_MS + REPLAY_MAX_STEP * REPLAY_STEP_MS + 400)
+  };
+  replay = run;
+  // Once every element's fade has ended, or stopped early, the marks go: this run's own animations, so one stopped by
+  // a replay started over it never ends the new one.
+  const fades = els.flatMap((el) => el.getAnimations().filter((a) => a.animationName === 'so-replay-fade'));
+  void Promise.all(fades.map((a) => a.finished.catch(() => undefined))).then(() => {
+    if (replay === run) stopReplay();
+  });
+  return true;
+}
+// The canvas asking for reduced motion stops a replay at once, and tells the editor so Replay can say why it is off.
+reducedMotion.addEventListener('change', () => {
+  if (reducedMotion.matches) stopReplay();
+  send('motion', { reduce: reducedMotion.matches });
+});
+// A page left (or kept for Back) shows as designed when it comes back.
+window.addEventListener('pagehide', stopReplay);
+
+// ---------------------------------------------------------------------------
 // Commands from the editor
 // ---------------------------------------------------------------------------
 
@@ -6329,8 +6449,11 @@ window.addEventListener('message', async (e) => {
       send('placeAtTop', { key: String(m.payload.key ?? ''), fits });
       break;
     }
-    case 'mode':
-      mode = m.payload.mode === 'preview' ? 'preview' : 'edit';
+    case 'mode': {
+      const next = m.payload.mode === 'preview' ? 'preview' : 'edit';
+      // Another mode shows the element as that mode does: a replay stops. The same mode said again lets it finish.
+      if (next !== mode) stopReplay();
+      mode = next;
       canvasFrame = m.payload.canvas === true;
       formEpoch++;
       // Preview shows the page as it is saved, where the visitor scrolls it.
@@ -6360,9 +6483,12 @@ window.addEventListener('message', async (e) => {
       applyOverlaysShown();
       scheduleRects();
       break;
+    }
     case 'track': {
       const was = { selected, hovered, slots: trackedSlots };
       selected = m.payload.selected || null;
+      // Another selection: the replay of the last one stops. A change of hover alone lets it finish.
+      if (!sameDesc(was.selected, selected)) stopReplay();
       // The page's outline is of what was selected: the editor draws the new selection's own.
       if (!sameDesc(was.selected, selected)) dropGhost();
       // The author selected something else meanwhile: the element asked for is no longer the one to show.
@@ -6426,6 +6552,7 @@ window.addEventListener('message', async (e) => {
       const id = Number.isSafeInteger(m.payload.navId) ? m.payload.navId : null;
       navRequest = id;
       stopShowing();
+      stopReplay();
       askedFor(path);
       if (m.payload.fullReload === true) {
         location.assign(path);
@@ -6677,7 +6804,19 @@ window.addEventListener('message', async (e) => {
     }
     case 'revision':
       revision = m.payload.revision;
+      stopReplay();
       break;
+    // Replay the selected element's entrance once (see startReplay). Asked of a page this frame has since left, or of
+    // an element that is no longer the selection, it plays nothing.
+    case 'replayEntrance': {
+      if (leftBehind(m)) break;
+      const desc = m.payload.desc;
+      // Nor does one sent before a change this page has since taken: the element is no longer the one it was about.
+      if (Number.isSafeInteger(m.revision) && m.revision < revision) break;
+      if (!desc || typeof desc.ctx !== 'string' || typeof desc.node !== 'string' || !sameDesc(desc, selected)) break;
+      startReplay(desc, typeof m.payload.preset === 'string' ? m.payload.preset : null);
+      break;
+    }
     // The state the Inspector edits, shown on the selected element; a state of null clears it.
     case 'forceState': {
       const p = m.payload || {};
@@ -6845,6 +6984,7 @@ function reportNav() {
   if (emptySpace && emptySpace.path !== shownPath()) setEmptySpace(null);
   stopKeeping();
   stopShowing();
+  stopReplay();
   send('navigated', { path: shownPath() });
   // The page arrived at may have a code placement that threw: said after the editor hears where the page went.
   queueRenderErrors();
@@ -6887,6 +7027,8 @@ if (import.meta.hot) {
     const applied = data.revision;
     const batch = data.batch;
     revision = applied;
+    // The change shows as designed: a replay of what was there before stops.
+    stopReplay();
     // A code placement that threw is tried again with the change (#1526).
     retryRenderErrors();
     // The selection's boxes and spacing are reported again before the revision is acknowledged: an update of styles
@@ -6947,6 +7089,17 @@ style.textContent =
   ' html[data-so-editing] [data-so-empty-layout]::before { content: attr(data-so-empty-layout) / ""; display: block; grid-column: 1 / -1; flex: 1 1 auto; align-self: stretch; box-sizing: border-box; min-block-size: 72px; min-inline-size: 0; padding: 6px 10px; color: color-mix(in srgb, currentColor 80%, transparent); font: 600 12px/1.35 system-ui, -apple-system, sans-serif; letter-spacing: normal; text-align: start; text-transform: none; }' +
   // Edit shows every section as designed: an entrance the site's observer armed (it arms nothing in Edit) never hides one.
   ' html[data-so-editing] [data-appear-state]:not(#so-editor), html[data-so-editing] [data-appear-state] [data-so-word]:not(#so-editor) { animation: none !important; }' +
+  // An entrance the Inspector replays (startReplay), in Edit and Preview alike: the site's keyframes and timing
+  // (generator/appear.ts) under names of the editor's own, only on screens without reduced motion. The fade's
+  // backwards fill holds each staggered item out of sight until its turn.
+  ' @keyframes so-replay-fade { from { opacity: 0; } } @keyframes so-replay-lift { from { transform: translateY(1.25rem); } } @keyframes so-replay-scale { from { transform: scale(0.96); } } @keyframes so-replay-settle { from { transform: scale(1.03); } }' +
+  ' @media screen and (prefers-reduced-motion: no-preference) {' +
+  ' [data-so-replay]:not(#so-editor) { animation: so-replay-fade 0.6s cubic-bezier(0.22, 1, 0.36, 1) backwards !important; }' +
+  ' [data-so-replay="lift"]:not(#so-editor) { animation-name: so-replay-fade, so-replay-lift !important; }' +
+  ' [data-so-replay="scale-subtle"]:not(#so-editor) { animation-name: so-replay-fade, so-replay-scale !important; }' +
+  ' .so-img-frame > [data-so-replay="settle"]:not(#so-editor) { animation-name: so-replay-fade, so-replay-settle !important; }' +
+  [1, 2, 3, 4].map((i) => ` [data-so-replay][data-so-replay-step="${i}"]:not(#so-editor) { animation-delay: ${i * 90}ms !important; }`).join('') +
+  ' }' +
   // A component's dialog or drawer in Edit: hidden in its place until the author shows it with the button beside it,
   // then framed, so it reads as content visitors see over the page.
   ' html[data-so-editing] [data-so-overlay]:not([data-so-peek]):not([data-so-overlay-open]):not(#so-editor) { display: none !important; }' +
@@ -7057,6 +7210,8 @@ function inkBounds() {
 }
 if (!reloadMissingPage()) {
   send('ready', { path: shownPath(), title: document.title, ...(previewAtStart ? { preview: previewAtStart } : {}) });
+  // Whether the canvas shows reduced motion, for the Inspector's Replay (said again whenever it changes).
+  send('motion', { reduce: reducedMotion.matches });
   // A code placement that threw while the page was rendered on the server is the page's problem from the start.
   reportRenderErrors();
 }

@@ -3,10 +3,11 @@ import { APPEAR_DELAYS, APPEAR_FROMS, APPEAR_PRESETS, IMAGE_APPEAR_PRESETS, TEXT
 import { designModifiers, entranceCapable, entranceModifiers } from '@engine/tree';
 import { inheritedEntrance, resolveEntrance, type EntranceResolution, type EntranceSource } from '@engine/entrance';
 import { wordsCapable } from '@engine/schema';
-import { applyOps, getState } from '../store';
+import { applyOps, getState, useStore } from '../store';
 import { Field, SwitchRow } from '../components/ui';
 import { Disclosure } from '../components/Disclosure';
 import { forLabel, refTo } from '../lib/edit-label';
+import { replayEntrance } from '../lib/entrance-replay';
 
 /** `what` was done to the entrance of `nodeId`, named for History from the project as it is now. */
 function named(what: string, owner: OwnerRef, nodeId: string): string {
@@ -122,6 +123,45 @@ function EntranceOptions({ state, owner, node, preset }: { state: ProjectState; 
 const HINT = 'Plays the first time it scrolls into view. Without JavaScript, in print and for visitors who ask for reduced motion, it simply shows.';
 const WORDS_HINT = 'Its words rise in one after another the first time it scrolls into view. A heading that can’t be split without changing how it wraps fades in whole. Without JavaScript, in print and for visitors who ask for reduced motion, it simply shows.';
 
+/** Why Replay is off while the canvas shows reduced motion. */
+export const REPLAY_REDUCED = 'Replay is off while the canvas shows reduced motion.';
+
+/** Whether the canvas shows reduced motion: the author's Reduced motion preview (#3491), or what its page last said. */
+const useCanvasReduced = () => useStore((s) => s.previewReducedMotion || s.canvasReducedMotion);
+
+/** The section's or container's entrance Replay can play, as the Inspector resolves it, or none. */
+function replayable(state: ProjectState | undefined, owner: OwnerRef, nodeId: string): EntranceResolution | undefined {
+  const resolved = state ? resolveEntrance(state, owner, nodeId) : undefined;
+  return resolved && isAppearPreset(resolved.preset) ? resolved : undefined;
+}
+
+/**
+ * Plays the entrance `node` gets once in the canvas, where it is (#3500): its own, its design's or the site's motion
+ * style's, as the Inspector resolves it. Nothing to show for a node with none; off, and saying why, while the canvas
+ * shows reduced motion.
+ */
+function ReplayButton({ owner, node }: { owner: OwnerRef; node: ElementNode | InstanceNode }) {
+  const state = useStore((s) => s.snapshot?.state);
+  const reduced = useCanvasReduced();
+  const resolved = replayable(state, owner, node.id);
+  if (!resolved || !isAppearPreset(resolved.preset)) return null;
+  const { preset, source } = resolved;
+  return (
+    <button
+      type="button"
+      className="link-btn"
+      disabled={reduced}
+      title={reduced ? REPLAY_REDUCED : `Play the ${APPEAR_LABELS[preset].toLowerCase()} entrance once in the canvas`}
+      // The page plays the entrance it gives the element. The editor names one the page may not have: the site's motion
+      // style's (#3497), and in Component Studio, which shows the design alone with no placement to turn it off, the
+      // design's own (a design nothing places yet has no entrance on its page).
+      onClick={() => replayEntrance(source === 'site' || getState().definitionMode?.studio ? preset : undefined)}
+    >
+      Replay
+    </button>
+  );
+}
+
 /**
  * How a section, container or heading enters when it first scrolls into view. A section or container can follow what
  * it inherits (its design's entrance, else the site's motion style; engine/entrance.ts), turn the entrance off, or
@@ -130,6 +170,7 @@ const WORDS_HINT = 'Its words rise in one after another the first time it scroll
 export function EntranceField({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: ElementNode | InstanceNode | TextNode }) {
   const set = (value: string) =>
     void applyOps([{ type: 'node.setContent', owner, nodeId: node.id, field: 'appear', value: value || null }], named(value === 'none' ? 'Turn entrance off' : value ? 'Set entrance' : node.kind === 'text' ? 'Clear entrance' : 'Follow inherited entrance', owner, node.id));
+  const reduced = useCanvasReduced();
   if (node.kind === 'text') {
     return (
       <>
@@ -153,6 +194,7 @@ export function EntranceField({ state, owner, node }: { state: ProjectState; own
   // A choice left from before the component changed: it can only be cleared (the engine refuses any other).
   const leftover = node.kind === 'instance' && !entranceCapable(state, state.components[node.definitionId]);
   const resolved = resolveEntrance(state, owner, node.id);
+  const playable = !!replayable(state, owner, node.id);
   return (
     <>
     <Field
@@ -160,9 +202,10 @@ export function EntranceField({ state, owner, node }: { state: ProjectState; own
       hint={
         <>
           {entranceWords(resolved)}
-          <span className="field-hint-note">{HINT}</span>
+          <span className="field-hint-note">{playable && reduced ? `${HINT} ${REPLAY_REDUCED}` : HINT}</span>
         </>
       }
+      action={<ReplayButton owner={owner} node={node} />}
     >
       <select className="select" value={value} onChange={(e) => set(e.target.value)}>
         <option value="">Follow ({inherited.source ? entranceWords(inherited) : 'no entrance'})</option>

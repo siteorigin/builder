@@ -398,6 +398,8 @@ export interface State {
    * off, as that setting says. Never saved: each opening starts off.
    */
   previewReducedMotion: boolean;
+  /** Whether the canvas shows the page with reduced motion, as its page last said: the Inspector's Replay is off then. */
+  canvasReducedMotion: boolean;
   zoom: number | 'fit';
   /** The scale Fit to window draws the page at, in whole percent (from the canvas's width), so Zoom can name it. */
   fitScale: number | null;
@@ -754,6 +756,7 @@ const live = create<State>((set) => ({
   viewport: 1280,
   previewScheme: 'system',
   previewReducedMotion: false,
+  canvasReducedMotion: false,
   zoom: 'fit',
   fitScale: null,
   mode: 'edit',

@@ -7,6 +7,7 @@ import { findParent } from '@engine/tree';
 import { newId } from '@shared/ids';
 import { VIEWPORT_PRESETS } from '@shared/styles';
 import { applyOps, commitOps } from '../store';
+import { REPLAY_ENTRANCE_EVENT, type ReplayEntranceDetail } from '../lib/entrance-replay';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { CANVAS_DRAFT, reportRefused, setCanvasCommit } from '../lib/pending';
 import { clickTargetIn, treeFor } from '../lib/model';
@@ -1357,6 +1358,10 @@ export function Canvas() {
           if (at) setJourney(observe(journeyRef.current, at, getState().mode === 'preview'));
           break;
         }
+        case 'motion':
+          // Whether the canvas shows reduced motion: the Inspector's Replay says why it is off.
+          if (typeof p.reduce === 'boolean' && p.reduce !== getState().canvasReducedMotion) setState({ canvasReducedMotion: p.reduce });
+          break;
         case 'colorScheme':
           // The site's Light/Dark switch, pressed in the preview: the canvas previews that palette, as its own control would.
           if ((p.scheme === 'light' || p.scheme === 'dark') && hasDarkPalette(st?.tokens)) setState({ previewScheme: p.scheme });
@@ -2108,6 +2113,18 @@ export function Canvas() {
     if (ready) syncForcedState();
     // The selection itself, not its key: in Edit everywhere a click on the same node in another placement shows it there.
   }, [ready, mode, styleState, styleStatePart, inspectorShown, selection, snapshot?.revision, view?.key, definitionMode]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The Inspector's Replay: the selection's entrance plays once in the page, wherever it is (#3500). The page plays it
+  // only while that is still its selection; a frame that has not reported a page yet has nothing to play.
+  useEffect(() => {
+    const replay = (e: Event) => {
+      const preset = (e as CustomEvent<ReplayEntranceDetail>).detail?.preset;
+      const desc = ready ? descFor(getState().selection) : null;
+      if (desc) post('replayEntrance', preset ? { desc, preset } : { desc });
+    };
+    window.addEventListener(REPLAY_ENTRANCE_EVENT, replay);
+    return () => window.removeEventListener(REPLAY_ENTRANCE_EVENT, replay);
+  }); // re-bound each render, as the frame's messages are, so it posts to the frame shown now
 
   // Each visit to Preview starts practising successful sends, with nothing said about earlier ones.
   useEffect(() => {
