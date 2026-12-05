@@ -142,14 +142,14 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
 
   it('tests a demo store before it can be connected, then connects it, showing what the test found', async () => {
     await mount(blank());
-    await expect.poll(() => page.getByText('Sell from a Shopify store').count()).toBe(1);
+    await expect.poll(() => page.getByText('No store connected').count()).toBe(1);
     expect(await page.getByRole('radio', { name: 'Demo store' }).getAttribute('aria-checked')).toBe('true');
     expect(await button('Connect').isDisabled()).toBe(true);
-    await page.getByRole('combobox', { name: 'Demo store' }).selectOption('candles.mock.shop');
+    await page.getByRole('combobox', { name: 'Sample catalog' }).selectOption('candles.mock.shop');
     await answer('project.shopifyTest', { ok: true, check: CONNECTED });
     await button('Test connection').click();
     await expect.poll(() => page.getByText('Deep Orange Soy Candle').count()).toBe(1);
-    expect(await page.getByText('Connected to a demo store').count()).toBe(1);
+    expect(await page.getByText('Test passed', { exact: true }).count()).toBe(1);
     expect(await page.getByText('$25.00').count()).toBe(1);
     expect(await calls('project.shopifyTest')).toEqual([[{ draft: { mode: 'mock', shopDomain: 'candles.mock.shop' } }, 'w1']]);
     await answer('project.shopifySave', { ok: true, revision: 2, check: CONNECTED, connection: DEMO });
@@ -168,8 +168,9 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await page.getByRole('textbox', { name: 'Public access token' }).fill('ffffffffffffffffffffffffffffffff');
     await answer('project.shopifyTest', { ok: true, check: REFUSED });
     await button('Test connection').click();
-    await expect.poll(() => page.getByText('Credentials refused').count()).toBe(1);
-    expect(await page.getByText(/Publish products and collections to the Headless sales channel/).count()).toBe(1);
+    await expect.poll(() => page.getByText('Shopify refused the token', { exact: true }).count()).toBe(1);
+    // Publishing to a channel never fixes a refused token: only the token's fix is offered.
+    expect(await page.getByText(/Publish products and collections to the Headless sales channel/).count()).toBe(0);
     expect(await page.getByText(/Check the public token/).count()).toBe(1);
     expect(await button('Connect').isDisabled()).toBe(true);
     expect(await calls('project.shopifyTest')).toEqual([[{ draft: { mode: 'live', shopDomain: 'harbour-lane.myshopify.com', publicToken: 'ffffffffffffffffffffffffffffffff' } }, 'w1']]);
@@ -186,21 +187,23 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await page.getByRole('radio', { name: 'New store' }).click();
     await button('Create a store at Shopify').click();
     await expect.poll(() => calls('app.openExternal')).toEqual([['https://www.shopify.com/free-trial']]);
-    await button('I have a store: connect it').click();
+    await button('Connect my store').click();
     expect(await page.getByRole('radio', { name: 'My store' }).getAttribute('aria-checked')).toBe('true');
   });
 
   it('allows a demo store’s demo website, and switches the demo store for a live one', async () => {
     await mount(connected(DEMO));
     await answer('project.shopifyAllowDemo', { ok: true, demoAllowed: true });
-    const allow = page.getByRole('switch', { name: 'Allow a demo website' });
+    const allow = page.getByRole('switch', { name: 'Allow publishing a demo website' });
     expect(await allow.getAttribute('aria-checked')).toBe('false');
     await answer('project.shopifyStatus', { ok: true, status: { endpoints: null, demoAllowed: true } });
     await allow.click();
     await expect.poll(() => allow.getAttribute('aria-checked')).toBe('true');
     expect(await calls('project.shopifyAllowDemo')).toEqual([[true, 'w1']]);
     await button('Switch to my store').click();
-    expect(await page.getByRole('radio', { name: 'My store' }).getAttribute('aria-checked')).toBe('true');
+    // Straight to the store's address: switching to your own store is the only way on from a demo one.
+    await expect.poll(() => page.getByRole('textbox', { name: 'Store address' }).count()).toBe(1);
+    expect(await page.getByRole('radio', { name: 'My store' }).count()).toBe(0);
     expect(await button('Switch to this store').count()).toBe(1);
     await button('Cancel').click();
     expect(await button('Switch to my store').count()).toBe(1);
@@ -210,13 +213,13 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await mount(connected(LIVE));
     await button('Open Shopify admin').click();
     await expect.poll(() => calls('app.openExternal')).toEqual([['https://admin.shopify.com/store/harbour-lane']]);
-    expect(await page.getByRole('switch', { name: 'Allow a demo website' }).count()).toBe(0);
+    expect(await page.getByRole('switch', { name: 'Allow publishing a demo website' }).count()).toBe(0);
     await answer('project.shopifyTest', { ok: true, check: { ...CONNECTED, state: 'connected-live', message: 'Connected to Harbour Lane.' } });
     await button('Test connection').click();
-    await expect.poll(() => page.getByText('Connected to Harbour Lane.').count()).toBe(1);
+    await expect.poll(() => page.locator('.shopify-state').textContent()).toBe('Connected');
     // The site's own connection is tested: no draft is sent.
     expect(await calls('project.shopifyTest')).toEqual([[{}, 'w1']]);
-    expect(await button('Refresh catalog').count()).toBe(1);
+    expect(await button('Test again').count()).toBe(1);
   });
 
   it('chooses again, from this store and by its exact ID, a product a component chose from the demo store', async () => {
@@ -277,8 +280,10 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     expect(await page.getByText('Deep Orange Soy Candle').count()).toBe(0);
     await show(connected(LIVE));
     await expect.poll(() => page.getByText('Linen Apron').count()).toBe(1);
-    expect(await page.locator('.shopify-summary strong').textContent()).toBe('harbour-lane.myshopify.com');
-    expect(await page.getByRole('switch', { name: 'Allow a demo website' }).count()).toBe(0);
+    // Named as the test found it, with its address in the details under it.
+    expect(await page.locator('.shopify-summary strong').textContent()).toBe('Harbour Lane');
+    expect(await page.locator('.shopify-meta').textContent()).toContain('harbour-lane.myshopify.com');
+    expect(await page.getByRole('switch', { name: 'Allow publishing a demo website' }).count()).toBe(0);
     // The same store with another public token is a connection the report was not of.
     await show(connected({ ...LIVE, publicToken: 'ffffffffffffffffffffffffffffffff' }));
     await expect.poll(() => page.getByText('Linen Apron').count()).toBe(0);
@@ -289,15 +294,18 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await deferred('project.shopifyTest');
     await button('Test connection').click();
     await expect.poll(() => button('Stop').count()).toBe(1);
-    expect(await page.getByRole('status').filter({ hasText: 'Testing…' }).count()).toBe(1);
-    expect(await page.getByRole('radio', { name: 'New store' }).isDisabled()).toBe(true);
+    expect(await page.getByRole('status').filter({ hasText: 'Testing the store…' }).count()).toBe(1);
+    // The way in stays live: changing it stops the test. Connect waits for a test that passes.
+    expect(await page.getByRole('radio', { name: 'New store' }).isDisabled()).toBe(false);
     expect(await button('Connect').isDisabled()).toBe(true);
     await button('Stop').click();
     await expect.poll(() => calls('project.shopifyCancel')).toEqual([[]]);
-    await release({ ok: false, message: 'The test was stopped.', canceled: true });
+    // Stopped at once, and said: the late answer changes nothing.
     await expect.poll(() => button('Stop').count()).toBe(0);
-    expect(await page.getByRole('radio', { name: 'New store' }).isDisabled()).toBe(false);
+    expect(await page.getByRole('status').filter({ hasText: 'Test stopped.' }).count()).toBe(1);
+    await release({ ok: false, message: 'The test was stopped.', canceled: true });
     expect(await page.getByText('The test was stopped.').count()).toBe(0);
+    expect(await button('Connect').isDisabled()).toBe(true);
   });
 
   it('says why a tested store was not saved, beside what the test found', async () => {
@@ -414,7 +422,7 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await page.getByLabel('Private access token').fill('shpss_refused');
     await answer('project.shopifySetPrivateToken', { ok: false, message: REFUSED.message, check: REFUSED });
     await button('Save token').click();
-    await expect.poll(() => page.getByText('Credentials refused').count()).toBe(1);
+    await expect.poll(() => page.getByText('Shopify refused the token', { exact: true }).count()).toBe(1);
     expect(await page.getByText(/Check the public token/).count()).toBe(1);
     expect(await calls('project.shopifySetPrivateToken')).toEqual([[{ connectionId: 'shop-live1', privateToken: 'shpss_refused' }, 'w1']]);
   });

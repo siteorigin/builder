@@ -1,15 +1,115 @@
-/* Site settings > Shopify (#3218). */
+/*
+ * Site settings > Shopify (#3218). The store leads, as Publish's host panels do (ExportModal.css .host-panel-head): a
+ * state glyph and the state in ink, the store's name, Disconnect as a ghost button at the end of the line, and a quiet
+ * line of details under it. A test's result is a soft fill in its tone with the glyph coloured, never the words. The
+ * catalogue is a small sample in rows, not a gallery.
+ */
 @layer components {
-  .shopify-settings {
+  .shopify-settings,
+  .shopify-connect,
+  .shopify-create,
+  .shopify-catalog {
     display: flex;
     flex-direction: column;
+    gap: 12px;
+  }
+  .shopify-settings :where(p, ul) {
+    margin: 0;
+    padding: 0;
+  }
+  .shopify-create {
     gap: 10px;
   }
-  .shopify-connect {
+  .shopify-catalog {
+    gap: 8px;
+  }
+
+  /* The store's line: state, name, and Disconnect. */
+  /* The store's line and its details, kept together whatever the line holds. */
+  .shopify-summary {
     display: flex;
     flex-direction: column;
+    gap: 3px;
+  }
+  .shopify-head {
+    display: flex;
+    align-items: center;
     gap: 10px;
   }
+  .shopify-head-title:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: var(--r-sm);
+  }
+  .shopify-head-title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  .shopify-name {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .shopify-sep {
+    color: var(--text-3);
+  }
+  .shopify-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 500;
+    color: var(--text);
+  }
+  .shopify-state > svg,
+  .shopify-result-head > svg,
+  .shopify-problem > svg,
+  .shopify-label-warn > svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+  }
+  .shopify-state.is-ok > svg {
+    color: var(--green);
+  }
+  .shopify-state.is-warn > svg {
+    color: var(--amber);
+  }
+  .shopify-state.is-bad > svg {
+    color: var(--red);
+  }
+  .shopify-state.is-quiet {
+    color: var(--text-2);
+  }
+  .shopify-state.is-quiet > svg {
+    color: var(--text-3);
+  }
+  /* Saved but not tested: still the site's store, so its words are in ink; only the ring is quiet. */
+  .shopify-state.is-untested > svg {
+    color: var(--text-2);
+  }
+  .shopify-meta {
+    font-size: 12px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+
+  /* Prose in the section: one size, the readable quiet ink. */
+  .shopify-text {
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .shopify-optional {
+    font-weight: 400;
+    color: var(--text-3);
+  }
+
   .shopify-actions {
     display: flex;
     flex-wrap: wrap;
@@ -20,74 +120,274 @@
     flex: 1 1 160px;
     min-width: 0;
   }
-  .shopify-summary {
-    margin: 0;
-    overflow-wrap: anywhere;
+  .shopify-actions .btn .spinner,
+  .shopify-swap .spinner {
+    width: 12px;
+    height: 12px;
+    border-width: 1.5px;
   }
-  .shopify-check {
+  /* On a solid accent button the spinner turns in the button's own ink, over a faint ring of it. */
+  .shopify-settings .btn-primary:not([aria-disabled='true']) .spinner {
+    border-color: color-mix(in srgb, var(--on-accent) 35%, transparent);
+    border-top-color: var(--on-accent);
+  }
+  /* A ghost button at the end of a line sits on the card's edge, as the fields above it do: its padding is inside. */
+  .shopify-head > .btn-ghost {
+    margin: -4px -8px -4px 0;
+  }
+  .shopify-actions > .btn-ghost:last-child {
+    margin-right: -8px;
+  }
+  .shopify-actions .shopify-cancel {
+    margin-left: auto;
+  }
+  .shopify-actions > .link-btn,
+  .shopify-actions > .shopify-link {
+    margin-left: 4px;
+    font-size: 12.5px;
+  }
+  .shopify-link,
+  .shopify-go {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .shopify-link > svg,
+  .shopify-go > svg {
+    width: 12px;
+    height: 12px;
+    flex: none;
+  }
+  .shopify-link {
+    font-size: 12px;
+  }
+  /* A token is set in mono so a paste can be checked character by character; the placeholder stays prose. */
+  .shopify-token:not(:placeholder-shown) {
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+
+  /* A button's idle and busy labels share one cell, so the button keeps its width while it works. */
+  .shopify-swap {
+    display: inline-grid;
+  }
+  .shopify-swap > span {
+    grid-area: 1 / 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  .shopify-swap[data-busy] > span:first-child,
+  .shopify-swap:not([data-busy]) > span:last-child {
+    visibility: hidden;
+  }
+
+  /* Switching store or replacing the token: its own titled part under a rule, apart from the store that is live now. */
+  .shopify-edit {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+  .shopify-edit .shopify-connect {
+    gap: 10px;
+  }
+  .shopify-edit-title {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  /* What a test found: a soft fill in its tone, the glyph coloured, the words in ink. */
+  .shopify-result {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 8px 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--r-md);
+    padding: 10px 12px;
+    border-radius: var(--r-sm);
+    font-size: 12.5px;
+    line-height: 1.5;
   }
-  .shopify-state {
-    margin: 0;
+  .shopify-result.is-ok {
+    background: var(--green-soft);
+  }
+  .shopify-result.is-warn {
+    background: var(--amber-soft);
+  }
+  .shopify-result.is-bad {
+    background: var(--red-soft);
+  }
+  .shopify-result-said {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .shopify-result-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    color: var(--text);
     overflow-wrap: anywhere;
   }
-  .shopify-state-ok strong {
+  .shopify-result-head > svg {
+    margin-top: 3px;
+  }
+  .shopify-result.is-ok .shopify-result-head > svg {
     color: var(--green);
   }
-  .shopify-state-warn strong {
+  .shopify-result.is-warn .shopify-result-head > svg {
     color: var(--amber);
   }
-  .shopify-state-bad strong {
-    color: var(--red);
+  .shopify-result.is-bad .shopify-result-head > svg {
+    color: var(--red-ink, var(--red));
   }
-  .shopify-state-quiet {
+  .shopify-result-head strong {
+    font-weight: 600;
+  }
+  .shopify-result-shop {
     color: var(--text-2);
   }
-  .shopify-error {
-    color: var(--red);
+  .shopify-result-text,
+  .shopify-remedies {
+    padding-left: 21px;
+    color: var(--text);
   }
-  .shopify-remedies,
-  .shopify-files,
-  .shopify-choices,
-  .shopify-unresolved-list {
-    margin: 0;
-    padding-left: 18px;
+  .shopify-remedies {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    list-style: none;
+  }
+  .shopify-remedies li {
+    position: relative;
+  }
+  .shopify-result-note {
+    margin-top: 2px;
+    color: var(--text-2);
+  }
+  .shopify-remedies li::before {
+    content: '';
+    position: absolute;
+    left: -11px;
+    top: 0.62em;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--text-3);
+  }
+
+  .shopify-problem,
+  .shopify-label-warn {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .shopify-problem {
+    font-size: 12.5px;
+    color: var(--red-ink, var(--red));
+    overflow-wrap: anywhere;
+  }
+  .shopify-problem > svg {
+    margin-top: 3px;
+  }
+  .shopify-label-warn {
+    align-items: center;
+  }
+  .shopify-label-warn > svg {
+    color: var(--amber);
+  }
+  .shopify-error {
+    color: var(--red-ink, var(--red));
+  }
+  .shopify-progress {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    color: var(--text-2);
+  }
+
+  /* The catalogue sample: a few rows, each a thumbnail, its title (two lines at most) and its price. */
+  /* The catalogue and the demo switch are parts of their own, each under a rule, as a form being edited is. */
+  .shopify-catalog,
+  .shopify-settings > .ss-group {
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+  /* A draft's sample belongs to the form it follows: no rule of its own, which would make it the saved store's. */
+  .shopify-connect > .shopify-catalog {
+    padding-top: 2px;
+    border-top: 0;
+  }
+  .shopify-catalog-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .shopify-catalog-label > span {
+    font-weight: 400;
+    color: var(--text-3);
   }
   .shopify-sample {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
-    gap: 8px;
-    margin: 0;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 8px 16px;
     padding: 0;
     list-style: none;
   }
   .shopify-sample li {
     display: flex;
-    flex-direction: column;
-    gap: 2px;
+    align-items: flex-start;
+    gap: 10px;
     min-width: 0;
   }
-  .shopify-sample img,
-  .shopify-sample-blank {
-    width: 100%;
-    aspect-ratio: 1;
+  .shopify-thumb {
+    flex: none;
+    width: 40px;
+    height: 40px;
     object-fit: cover;
     border-radius: var(--r-sm);
     background: var(--panel-2);
+    /* An outline, not an inset shadow: a shadow is painted under the picture and lost on a white product shot. */
+    outline: 1px solid var(--border);
+    outline-offset: -1px;
+  }
+  .shopify-sample-text {
+    display: flex;
+    flex-direction: column;
+    padding-top: 3px;
+    min-width: 0;
+    font-size: 12.5px;
+    line-height: 1.35;
   }
   .shopify-sample-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    color: var(--text);
   }
   .shopify-sample-price {
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
+  }
+  .shopify-collections {
+    margin-top: 4px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--text-2);
+  }
+  .shopify-collections .shopify-catalog-label {
+    margin-right: 4px;
+  }
+
+  .shopify-files,
+  .shopify-choices,
+  .shopify-unresolved-list {
+    padding-left: 18px;
   }
   .shopify-unresolved {
     display: flex;
@@ -103,5 +403,13 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+  }
+}
+
+@layer components {
+  .shopify-search-label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
   }
 }
