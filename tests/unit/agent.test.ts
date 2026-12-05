@@ -10925,6 +10925,7 @@ describe('a copied component attached to a message (#3476)', () => {
     let args: Record<string, unknown> = {};
     let placed: { ok?: boolean; nodeId?: string } = {};
     let again: { ok?: boolean; error?: { code?: string } } = {};
+    let removed: { ok?: boolean } = {};
     const env = await setup(
       [
         () => ((args = { expectedRevision: env.session.revision, pageId: env.session.state.site.homePageId, index: 1 }), [call('p1', 'place_attached_component', args)]),
@@ -10932,9 +10933,9 @@ describe('a copied component attached to a message (#3476)', () => {
           placed = lastResult(req);
           const owner = { kind: 'page', id: env.session.state.site.homePageId };
           const section = homeOf(env.session.state).rootIds[1];
-          return [call('r1', 'apply_operations', { expectedRevision: env.session.revision, scope: { kind: 'page', targetIds: [] }, operations: [{ type: 'node.remove', owner, nodeId: section }] })];
+          return [call('r1', 'apply_operations', { expectedRevision: env.session.revision, operations: [{ type: 'node.remove', owner, nodeId: section }] })];
         },
-        () => [call('p1', 'place_attached_component', args)],
+        (req) => ((removed = lastResult(req)), [call('p1', 'place_attached_component', args)]),
         (req) => ((again = lastResult(req)), finish('Done.'))
       ],
       { prepare }
@@ -10942,7 +10943,8 @@ describe('a copied component attached to a message (#3476)', () => {
     const before = homeOf(structuredClone(env.session.state)).rootIds;
     await env.run('Add this as the second section', { scope: 'page', copiedComponent: { definitionId: 'def_card', label: 'Promo Card' } });
     expect(placed.ok).toBe(true);
-    expect(again.ok).toBe(false);
+    expect(removed.ok, JSON.stringify(removed)).toBe(true);
+    expect(again.ok, JSON.stringify(again)).toBe(false);
     expect(again.error?.code).toBe('CONFLICT');
     expect(homeOf(env.session.state).rootIds).toEqual(before);
   });

@@ -3780,6 +3780,8 @@ async function putBackRequest(conversationId: string, request: Pick<ChatMessage,
     if (view?.post && !(await openPost(view.post.collectionId, view.post.entryId))) return false;
     // Only into the conversation it came from, still open after the post's text was saved.
     if (getState().conversation?.id !== conv.id) return false;
+    // Nor while a copied component the author attached meanwhile is still being taken (#3476).
+    if (attachingCopy) return (toast(ATTACHING_COPY, 'info'), false);
     // Anything written into the box while the open post was saving is the author's own: it is never replaced unasked.
     if (view?.post && (draftFor(getState().chatDrafts, conv.id).trim() !== typed || imagesFor(getState().chatImages, conv.id).join('\n') !== attached.join('\n') || filesKey(textFilesFor(getState().chatTextFiles, conv.id)) !== filesKey(attachedFiles) || attachedCopyFor(getState().chatCopiedComponent, conv.id)?.definitionId !== attachedCopyNow?.definitionId)) {
       const nowState = getState().snapshot?.state;
