@@ -199,8 +199,6 @@ function list(el: Element, depth: number, out: DescriptionBlock[], marks: Marks)
       continue;
     }
     if (typeof child === 'string' || child.tag !== 'li') {
-      // readDescription keeps no space alone in a list, so two elements in a row had words apart.
-      if (typeof child !== 'string' && typeof loose.at(-1) === 'object') loose.push(' ');
       loose.push(child);
       continue;
     }

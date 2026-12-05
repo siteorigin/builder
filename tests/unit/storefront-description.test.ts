@@ -81,8 +81,8 @@ describe('a description as a template shows it', () => {
       { type: 'ol', items: [[{ text: 'B' }]], depth: 1 },
       { type: 'ul', items: [[{ text: 'C' }]] }
     ]);
-    // Two elements in a row straight inside a list are words apart, as readDescription keeps no space alone there.
-    expect(shownDescription('<ul><b>Wash</b> <em>Cold</em></ul>', '')).toEqual([{ type: 'ul', items: [[{ text: 'Wash', strong: true }, { text: ' ' }, { text: 'Cold', em: true }]] }]);
+    // Elements straight inside a list read as Product details reads them: readDescription keeps no space alone there.
+    expect(shownDescription('<ul><b>SKU</b><em>-123</em></ul>', '')).toEqual([{ type: 'ul', items: [[{ text: 'SKU', strong: true }, { text: '-123', em: true }]] }]);
     // A list inside that shows nothing makes no item.
     expect(shownDescription('<ol><ul></ul><li>A</li></ol>', '')).toEqual([{ type: 'ol', items: [[{ text: 'A' }]] }]);
     // Loose words with marks in them are one item; a rule in an item ends a line; a list in an item’s code is its code.
@@ -122,7 +122,7 @@ describe('a description as a template shows it', () => {
     expect(shownDescription(`<ul><li>${'<u> </u>'.repeat(2499)}${'<hr>'.repeat(4998)}x</li></ul>`, '')).toEqual([{ type: 'ul', items: [[{ text: 'x' }]] }]);
     expect(shownDescription(`<ul>${'<u> </u>'.repeat(2499)}${'<p></p>'.repeat(2499)}x</ul>`, '')).toEqual([{ type: 'ul', items: [[{ text: 'x' }]] }]);
     const [grown] = shownDescription(`<ul><u>${'界'.repeat(150_000)}</u>${'<u>x</u>'.repeat(4998)}</ul>`, '') as Array<{ items: Array<Array<{ text: string }>> }>;
-    expect(grown.items[0][0].text).toBe(`${'界'.repeat(150_000)} ${'x '.repeat(4997)}x`);
+    expect(grown.items[0][0].text).toBe(`${'界'.repeat(150_000)}${'x'.repeat(4998)}`);
   });
 
   it('keeps headings, quotes, code, rules, tables and definition lists as rich text can show them', () => {
