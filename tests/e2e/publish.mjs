@@ -281,8 +281,9 @@ try {
   // Asked again as the app comes back into focus, as for an endpoint made in another editor.
   await win.evaluate(() => window.dispatchEvent(new Event('focus')));
   await eventually(async () => assert.equal(await radio('Static site').getAttribute('aria-disabled'), 'true', 'Static site is unavailable'), 30000);
-  assert.match(await dialog.getByTestId('publish-static-blocked').innerText(), /the API endpoint \/api\/hello isn’t set to prerender, so it needs a server/);
+  assert.equal(await dialog.getByTestId('publish-static-blocked').count(), 0, 'the reason is not a standing line');
   await radio('Static site').click({ force: true });
+  assert.match(await dialog.getByTestId('publish-static-blocked').innerText(), /the API endpoint \/api\/hello isn’t set to prerender, so it needs a server/);
   assert.equal(await siteSettings(), 'node', 'Static site can’t be chosen');
   await win.locator('.modal-foot').getByRole('button', { name: 'Close' }).click();
   await dialog.waitFor({ state: 'hidden' });

@@ -871,7 +871,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   const staticBlocked = choice.staticRoutes.length > 0;
   // Why Static site is unavailable is said when the author tries to choose it, not as a standing line.
   const [staticTried, setStaticTried] = useState(false);
-  useEffect(() => { if (!staticBlocked) setStaticTried(false); }, [staticBlocked]);
+  useEffect(() => setStaticTried(false), [staticBlocked, mode]);
   // Full site is unavailable only when no destination takes one: choosing it moves the hosts shown to one that does.
   // A Git repository takes either: the host builds it.
   const fullOff = !gitChosen && HOSTING_PROVIDERS.every((p) => !!fullSiteUnavailable(p, connection(p), connections ? '' : problem)) ? fullSiteUnavailable(shown, shownConnection, connections ? '' : problem) : null;
