@@ -238,6 +238,11 @@ describe('a Components card’s Copy (#3473)', () => {
     const versions = versionIndex(t.components);
     expect(editedNote(card, versions)).toBe('You have 2 edited versions');
     expect(cardCopy(card, versions)).toMatchObject({ kind: 'choose', versions: [{ name: 'My band' }, { name: 'My band again' }] });
+    // A hop recorded as anything but words (a hand edit) ends the walk rather than throwing.
+    const odd = structuredClone(t);
+    (odd.components.pc_mine.provenance as unknown as { forkedFrom: unknown }).forkedFrom = { toString: null };
+    expect(isVersionOf(odd.components, odd.components.pc_again, callout.id)).toBe(false);
+    expect(() => versionIndex(odd.components)).not.toThrow();
     // A loop in a hand-edited project ends.
     t.components.pc_mine.provenance = { forkedFrom: 'pc_again' };
     expect(isVersionOf(t.components, t.components.pc_again, callout.id)).toBe(false);

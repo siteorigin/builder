@@ -17,7 +17,7 @@
   .cmp-acts { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: flex; gap: 2px; padding-left: 4px; border-radius: var(--r-sm); background: var(--panel); opacity: 0; pointer-events: none; }
   .cmp-row:hover .cmp-acts, .cmp-row:focus-within .cmp-acts, .cmp-row[data-selected] .cmp-acts, .cmp-acts:has([aria-expanded='true']) { opacity: 1; pointer-events: auto; }
   .cmp-acts [aria-disabled='true'] { opacity: 0.45; cursor: default; }
-  .cmp-edited { font-size: 12px; line-height: 16px; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cmp-edited { font-size: 12px; line-height: 16px; color: var(--accent); overflow-wrap: anywhere; }
   .cmp-copied { display: inline-flex; align-items: center; gap: 4px; min-width: 0; margin-left: auto; padding: 1px 6px; border-radius: var(--r-sm); background: var(--accent-soft); color: var(--text-2); font-size: 11px; line-height: 16px; }
   .cmp-copied svg { flex: none; width: 12px; height: 12px; }
   .cmp-copied-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

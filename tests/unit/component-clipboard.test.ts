@@ -619,6 +619,27 @@ describe('copying from the Components tab (#3473)', () => {
     expect(projectOwned()).toBe(own);
   });
 
+  it('pastes the original right beside a selected version inside a section, not after that section', async () => {
+    const gallery = session.state.components[nodeOf(homeId(), sectionOf('media.gallery')).definitionId];
+    const made = await bridge.project.apply({ operations: [{ type: 'component.duplicate', definitionId: gallery.id, name: 'My gallery' }] }, { label: 'Duplicate' });
+    const mine = made.results![0].definitionId as string;
+    // A version of a version, placed inside a Section's content.
+    const again = await bridge.project.apply({ operations: [{ type: 'component.duplicate', definitionId: mine, name: 'My gallery again' }] }, { label: 'Duplicate again' });
+    const deeper = again.results![0].definitionId as string;
+    const section = await bridge.project.apply({ operations: [{ type: 'node.insert', owner: contact(), parentId: null, index: 0, componentId: 'layout.section' }] }, { label: 'Add section' });
+    const sectionId = section.results![0].nodeId as string;
+    const placed = await bridge.project.apply({ operations: [{ type: 'node.insert', owner: contact(), parentId: sectionId, slot: 'content', definitionId: deeper }] }, { label: 'Place it' });
+    const version = placed.results![0].nodeId as string;
+    const rootsBefore = [...roots(contactId())];
+    await copyComponent(gallery.id, gallery.name);
+    actions.selectPage(contactId());
+    setState({ selection: ref(contact(), version) });
+    expect(clipboard.pasteCopy()).toBe(true);
+    await vi.waitFor(() => expect(placementsOf(gallery.id, contactId())).toHaveLength(1));
+    expect(nodeOf(contactId(), sectionId).slots!.content.slice(-2)).toEqual([version, placementsOf(gallery.id, contactId())[0].id]);
+    expect(roots(contactId())).toEqual(rootsBefore);
+  });
+
   it('pastes the original once the project no longer has it installed, from the theme it ships with', async () => {
     const gallery = session.state.components[nodeOf(homeId(), sectionOf('media.gallery')).definitionId];
     await copyComponent(gallery.id, gallery.name);

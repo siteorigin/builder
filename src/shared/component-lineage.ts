@@ -85,6 +85,12 @@ export function themeCopyRefusal(state: ProjectState, copy: ThemeCopy): string |
   return `Nothing was pasted. ${copy.label} comes with the ${copy.theme.packName} theme, which this project doesn’t use.`;
 }
 
+/** The ID a definition records it was copied from, when it records one as words (a hand edit can leave anything there). */
+const forkOf = (def: ComponentDefinition): string | undefined => {
+  const from: unknown = def.provenance?.forkedFrom;
+  return typeof from === 'string' && from ? from : undefined;
+};
+
 /**
  * Whether `def` is a version of the component `originalId` of the author's own (#3473): a copy of it, or a copy of a
  * copy, through the components a project has (an editable copy of a theme's code component, #3463, or a design rebuilt
@@ -94,7 +100,7 @@ export function themeCopyRefusal(state: ProjectState, copy: ThemeCopy): string |
 export function isVersionOf(components: ProjectState['components'], def: ComponentDefinition, originalId: string): boolean {
   if (def.owner !== 'project' || def.id === originalId) return false;
   const seen = new Set<string>();
-  for (let from = def.provenance?.forkedFrom; from && !seen.has(from); from = Object.hasOwn(components, from) ? components[from].provenance?.forkedFrom : undefined) {
+  for (let from = forkOf(def); from && !seen.has(from); from = Object.hasOwn(components, from) ? forkOf(components[from]) : undefined) {
     if (from === originalId) return true;
     seen.add(from);
   }
@@ -110,7 +116,7 @@ export function versionIndex(components: ProjectState['components']): Map<string
   for (const def of Object.values(components)) {
     if (def.owner !== 'project') continue;
     const seen = new Set<string>([def.id]);
-    for (let from = def.provenance?.forkedFrom; from && !seen.has(from); from = Object.hasOwn(components, from) ? components[from].provenance?.forkedFrom : undefined) {
+    for (let from = forkOf(def); from && !seen.has(from); from = Object.hasOwn(components, from) ? forkOf(components[from]) : undefined) {
       seen.add(from);
       out.set(from, [...(out.get(from) ?? []), def]);
     }

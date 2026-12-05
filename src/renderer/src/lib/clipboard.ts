@@ -26,6 +26,7 @@ import { layerRef } from './layer-set';
 import type { InsertSpec } from './insert-search';
 import { refLabel, treeFor } from './model';
 import { newId } from '@shared/ids';
+import { findParent } from '@engine/tree';
 
 /** What Cmd+C last copied: a section or element on a page, or several side by side selected together in Layers.
  *  The open project holds the content itself, taken when it was copied, so editing or deleting the original
@@ -349,19 +350,23 @@ export function componentPastePlace(definitionId: string, s: State = getState(),
   const owner = currentOwner(s);
   const state = s.snapshot?.state;
   if (!state || !owner) return { at: null, refusal: null };
-  // A selected placement of the author's own version of it (#3473) asks for the original beside it, as one of itself
-  // would, never inside its slot.
-  const at = listPlace(state, insertAt(state, owner, insertRole(state, spec), s.selection, versionPlaced(state, s.selection, definitionId) ?? definitionId, s.slotTarget), spec);
+  // A selected placement of the author's own version of it (#3473) takes the original right beside it, in the same
+  // list, whatever the original's role: never inside the version's slot, nor after the section holding it. A slot
+  // picked for Insert keeps its own place.
+  const beside = s.slotTarget ? null : versionBeside(state, owner, s.selection, definitionId);
+  const at = beside ?? listPlace(state, insertAt(state, owner, insertRole(state, spec), s.selection, definitionId, s.slotTarget), spec);
   return { at, refusal: slotRefusal(state, at, spec) };
 }
 
-/** The author's own version of `definitionId` the selection places (see isVersionOf), if it places one. */
-function versionPlaced(state: ProjectState, sel: ElementRef | null, definitionId: string): string | undefined {
+/** The place just after the placement of the author's own version of `definitionId` the selection is on (see isVersionOf), if it is on one. */
+function versionBeside(state: ProjectState, owner: InsertAt['owner'], sel: ElementRef | null, definitionId: string): InsertAt | null {
   const at = placementOf(sel);
-  const node = at ? treeFor(state, at.owner)?.nodes : undefined;
-  const placed = at && node && Object.hasOwn(node, at.nodeId) ? node[at.nodeId] : undefined;
+  if (!at || sel?.slot !== undefined || at.owner.kind !== owner.kind || at.owner.id !== owner.id) return null;
+  const tree = treeFor(state, at.owner);
+  const placed = tree && Object.hasOwn(tree.nodes, at.nodeId) ? tree.nodes[at.nodeId] : undefined;
   const def = placed?.kind === 'instance' && Object.hasOwn(state.components, placed.definitionId) ? state.components[placed.definitionId] : undefined;
-  return def && isVersionOf(state.components, def, definitionId) ? def.id : undefined;
+  const info = def && isVersionOf(state.components, def, definitionId) ? findParent(tree!, at.nodeId) : null;
+  return info ? { owner, parentId: info.parentId, ...(info.slot !== undefined ? { slot: info.slot } : {}), index: info.index + 1 } : null;
 }
 
 /**
@@ -389,7 +394,8 @@ async function pasteComponent(copy: ComponentCopy, pressed: State, opening: stri
   // A theme's original the project has no longer, or never had (copied from the theme's catalogue, #3473), is installed
   // with its placement, as Insert's tile of it does: never a copy of it of the project's own.
   const spec: InsertSpec | undefined = Object.hasOwn(snap.state.components, copy.definitionId) ? { definitionId: copy.definitionId } : catalogueSpec(snap.state, copy);
-  if (!spec) return void toast(`Nothing was pasted. ${copy.label} has been deleted from this project since it was copied.`, 'info');
+  // One of another theme than the site uses now is said as such, as in another project (#3480).
+  if (!spec) return void toast(themeCopyRefusal(snap.state, copy) ?? `Nothing was pasted. ${copy.label} has been deleted from this project since it was copied.`, 'info');
   const { at, refusal } = componentPastePlace(copy.definitionId, { ...pressed, snapshot: snap }, spec);
   if (refusal) return void toast(`${copy.label} can’t go here. ${refusal}`, 'error');
   if (!at) return void toast(`Nothing was pasted. There is no place here for ${copy.label}.`, 'info');

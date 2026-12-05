@@ -221,15 +221,17 @@ export function ComponentsPanel() {
     ];
   };
   // One of the author's own opens in Component Studio, as its card does (#3470), which its menu says.
-  const opens = (entry: LibraryEntry): entry is Extract<LibraryEntry, { source: 'own' }> => entry.source === 'own';
+  const opens = (entry: LibraryEntry) => entry.source === 'own';
   const openCard = (entry: LibraryEntry) => openComponentEntry(entry);
   // Copy from the card's button or ⌘C: at once, or the choice of which, under the card; a refusal says why.
   const copyCard = (entry: LibraryEntry, at: HTMLElement) => {
     const c = cardCopy(entry, versions);
     if (c.kind === 'refused') return void toast(c.reason, 'info');
     if (c.kind === 'copy') return void copyComponent(c.target.definitionId);
-    menu.openAt(at, copyItems(c), `Copy ${entry.name}`);
+    menu.openAt(at, copyItems(c), `Copy ${entry.name}`, { returnTo: cardOf(at) });
   };
+  // The card a control of its row belongs to, which keeps the keyboard (its arrows and ⌘C) once a menu closes.
+  const cardOf = (el: HTMLElement) => el.closest('.cmp-row')?.querySelector<HTMLElement>('.cmp-card') ?? el;
   const cardMenu = (entry: LibraryEntry): MenuItem[] => [
     { heading: entry.name },
     ...(opens(entry) ? [{ label: 'Open in Component Studio', icon: <SquareDashed />, onSelect: () => openCard(entry) }] : []),
@@ -351,6 +353,8 @@ export function ComponentsPanel() {
               {...(copy.kind === 'choose' ? menu.triggerProps(`copy-${entry.key}`) : {})}
               onClick={(e) => {
                 select(entry);
+                // A copy at once leaves the keyboard on the card; a choice opens a menu, which hands it back there.
+                if (copy.kind !== 'choose') cardOf(e.currentTarget).focus();
                 if (copy.kind !== 'refused') copyCard(entry, e.currentTarget);
               }}
             >
@@ -358,7 +362,7 @@ export function ComponentsPanel() {
             </button>
           </Tooltip>
           <Tooltip side="right" label="More">
-            <button type="button" className="icon-btn sm cmp-more" tabIndex={-1} {...menu.triggerProps(`more-${entry.key}`)} aria-label={`More for ${entry.name}`} onClick={(e) => (select(entry), menu.openAt(e.currentTarget, cardMenu(entry), entry.name))}>
+            <button type="button" className="icon-btn sm cmp-more" tabIndex={-1} {...menu.triggerProps(`more-${entry.key}`)} aria-label={`More for ${entry.name}`} onClick={(e) => (select(entry), menu.openAt(e.currentTarget, cardMenu(entry), entry.name, { returnTo: cardOf(e.currentTarget) }))}>
               <Ellipsis />
             </button>
           </Tooltip>

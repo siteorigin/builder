@@ -4,7 +4,7 @@
 // Changed in B since, the copy lands beside it as "Pricing card 2". One Undo takes back each.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { MOD, createProject, eventually, launch, openInspector, scratch, step } from './harness.mjs';
+import { MOD, createProject, eventually, launch, openInspector, scratch, setDeveloperMode, step } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('component-copy-paste');
 const { app, win, errors } = await launch(WORK);
@@ -143,8 +143,12 @@ step('Components tab: the theme’s original of a component with an editable cop
 // The author's version of the theme's Gallery, placed on About: its card in the theme's group then says so.
 const galleryKey = await card('Gallery', 'theme').locator('.cmp-card').getAttribute('data-key');
 const galleryId = galleryKey.replace(/^(def|theme):/, '');
+// Gallery is code: an editable copy of it needs Developer mode.
+await setDeveloperMode(win, true);
 const [{ definitionId: mine }] = await apply([{ type: 'component.duplicate', definitionId: galleryId, name: 'My gallery' }], 'Make my gallery');
 const [{ nodeId: version }] = await apply([{ type: 'node.insert', owner: { kind: 'page', id: about }, parentId: null, index: 0, definitionId: mine }], 'Place my gallery');
+// A section after it, so the original has to land between the two rather than at the end.
+await apply([{ type: 'node.insert', owner: { kind: 'page', id: about }, parentId: null, componentId: 'layout.section' }], 'Add a section after it');
 const original = card('Gallery', 'theme');
 await eventually(async () => assert.equal(await original.locator('[data-edited]').innerText(), 'You have an edited version: My gallery', 'the theme’s card says the author has a version'));
 await original.hover();
@@ -157,7 +161,8 @@ const own = await projectOwned();
 const withVersion = await placed(about);
 entries = await applied();
 await win.keyboard.press(`${MOD}+v`);
-await eventually(async () => assert.deepEqual(await placed(about), [mine, galleryId, ...withVersion.slice(1)], 'the original lands right after the author’s version'), 30000);
+assert.ok(withVersion.length >= 2 && withVersion[0] === mine, 'About has the author’s version first, then a section');
+await eventually(async () => assert.deepEqual(await placed(about), [mine, galleryId, ...withVersion.slice(1)], 'the original lands right after the author’s version, before the section'), 30000);
 const st = (await snapshot()).state;
 assert.equal(st.components[galleryId].owner, 'theme', 'as the theme’s own Gallery');
 assert.equal(st.themeLock.components[galleryId]?.componentId, st.components[galleryId].componentId, 'with its record of the theme');

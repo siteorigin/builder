@@ -438,8 +438,14 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     await expect.poll(copies).toEqual([await idOf('Promo')]);
     await expect.poll(() => page.locator('.cmp-copied').textContent()).toBe('Copied: Promo');
     await expect.poll(toasts).toContainEqual(expect.stringMatching(/^Copied Promo\. Paste it on any page/));
-    // The card it was copied from is the one selected.
+    // The card it was copied from is the one selected, and keeps the keyboard: the arrows go on from it.
     expect(await card('Promo').locator('.cmp-card').getAttribute('aria-pressed')).toBe('true');
+    expect(await page.evaluate('document.activeElement?.dataset.key')).toBe(`def:${await idOf('Promo')}`);
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(() => card('Hero band').locator('.cmp-card').getAttribute('aria-pressed')).toBe('true');
+    // The list's one tab stop follows the selection.
+    expect(await card('Hero band').locator('.cmp-card').getAttribute('tabindex')).toBe('0');
+    expect(await card('Promo').locator('.cmp-card').getAttribute('tabindex')).toBe('-1');
   });
 
   it('moves the selection with the arrow keys, copies the selected card with ⌘C and opens one of the author’s own with Enter', async () => {
@@ -457,6 +463,16 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     await expect.poll(() => card('Promo').locator('.cmp-card').getAttribute('aria-pressed')).toBe('true');
     await page.keyboard.press('Enter');
     await expect.poll(() => page.evaluate('window.store.getState().definitionMode?.definitionId')).toBe(await idOf('Promo'));
+    // A double-click opens one too; the card's menu, from Shift+F10, offers it with Copy.
+    await page.evaluate('window.store.setState({ definitionMode: null })');
+    await card('Hero band').locator('.cmp-card').dblclick();
+    await expect.poll(() => page.evaluate('window.store.getState().definitionMode?.definitionId')).toBe('pc_ai');
+    await page.evaluate('window.store.setState({ definitionMode: null })');
+    await card('Badge').locator('.cmp-card').focus();
+    await page.keyboard.press('Shift+F10');
+    expect((await page.getByRole('menu').getByRole('menuitem').allTextContents()).map((t) => t.replace(/\s+/g, ' ').trim())).toEqual(['Open in Component Studio', 'CopyThen paste it']);
+    await page.getByRole('menu').getByRole('menuitem', { name: /^Copy/ }).click();
+    await expect.poll(copies).toEqual(['pc_ai', await idOf('Badge')]);
   });
 
   it('copies nothing from the header and footer, and says why, on the button, in the menu and from ⌘C', async () => {
