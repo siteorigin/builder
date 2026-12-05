@@ -1024,7 +1024,7 @@ describe('a start macOS’s security check holds up (#3439)', () => {
   let samples = 0;
   beforeEach(() => {
     samples = 0;
-    setCloudFiles({ cloudOnly: async () => false, keepLocal: async () => true, cloudOnlyFiles: async () => [], download: async () => true });
+    setCloudFiles({ cloudOnly: async () => false, keepLocal: async () => true, marked: async () => null, cloudOnlyFiles: async () => [], download: async () => true });
     setCheckSampler(async () => (samples++, sample));
   });
   afterEach(() => {
