@@ -91,7 +91,7 @@ import {
 } from '@shared/styles';
 import { RANGE_WIDTHS, SCRIM_PROPERTY_CSS, SCRIM_VAR, backgroundImageAt, backgroundImageDecls, paintDecls, resetDecls } from './background';
 import { hasBackgroundImage } from '@shared/background-image';
-import { getTheme } from '@catalogue/index';
+import { getTheme, packsGeneration } from '@catalogue/index';
 import { fontFamilies, usedPackFonts } from '@catalogue/fonts';
 import { ICONS } from '@shared/icons';
 import { resolveAssetIcon } from '@shared/asset-icons';
@@ -7526,16 +7526,18 @@ export function generateProject(state: ProjectState, opts: GenerateOptions = {},
  * nothing that makes the website is ever handed them. One object for each state (states never change), so every run over a state, and
  * whatever asks a cache what a run worked out for it, sees the same one.
  */
-const withoutBriefs = new WeakMap<ProjectState, ProjectState>();
+const withoutBriefs = new WeakMap<ProjectState, { packs: number; site: ProjectState }>();
 function websiteState(state: ProjectState): ProjectState {
   if (!state.brief && !state.tasks && !isShopifyConnection(state.site.shopify)) return state;
-  let site = withoutBriefs.get(state);
-  if (!site) {
+  // The default Product template places a theme's Product details, so it is worked out again when the packs change.
+  const packs = packsGeneration();
+  let made = withoutBriefs.get(state);
+  if (made?.packs !== packs) {
     const { brief: _brief, tasks: _tasks, ...rest } = state;
     // A connected store's pages are made from a template's default design until the author makes it the project's own.
-    withoutBriefs.set(state, (site = withStorefrontTemplates(rest)));
+    withoutBriefs.set(state, (made = { packs, site: withStorefrontTemplates(rest) }));
   }
-  return site;
+  return made.site;
 }
 
 function generateFiles(state: ProjectState, opts: GenerateOptions, cache?: GenerationCache): FileMap {

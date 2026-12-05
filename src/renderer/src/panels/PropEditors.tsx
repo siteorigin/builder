@@ -8,7 +8,7 @@ import { copiesWrong } from '@shared/api';
 import { ICONS } from '@shared/icons';
 import { ICON_GROUPS, ICON_ORDER, iconName, searchIcons, searchSvgIcons, svgIconOptions, type SvgIconOption } from '../lib/icon-search';
 import { hasStorefront } from '@engine/storefront-templates';
-import { storefrontPath } from '@shared/storefront/routes';
+import { storefrontPath, type CatalogueKind } from '@shared/storefront/routes';
 import { resolveAssetIcon } from '@shared/asset-icons';
 import { api, copyTextAction, getState, markDraft, setState, toast, useStore, type PendingEdit } from '../store';
 import { isImeComposing } from '../lib/ime';
@@ -2338,7 +2338,7 @@ function DateProp({ wired, value, onChange, name }: { wired: { id?: string; 'ari
  * The control for one scalar value. With `id`, a visible <label htmlFor> names it and `describedBy` points at
  * its hint; without, it names itself with aria-label.
  */
-export function ScalarEditor({ schema, value, onChange, state, label, id, describedBy, invalid, onLive, onRevert, placeholder, everywhere, copyOnly, clearable }: { schema: ScalarPropSchema; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; state: ProjectState; label?: string; id?: string; describedBy?: string; invalid?: boolean; onLive?: (text: string) => void; onRevert?: () => void; placeholder?: string; everywhere?: boolean; copyOnly?: boolean; clearable?: boolean }) {
+export function ScalarEditor({ schema, value, onChange, state, label, id, describedBy, invalid, onLive, onRevert, placeholder, everywhere, template, copyOnly, clearable }: { schema: ScalarPropSchema; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; state: ProjectState; label?: string; id?: string; describedBy?: string; invalid?: boolean; onLive?: (text: string) => void; onRevert?: () => void; placeholder?: string; everywhere?: boolean; template?: CatalogueKind | null; copyOnly?: boolean; clearable?: boolean }) {
   const name = id ? undefined : (label ?? schema.label);
   const wired = { id, 'aria-describedby': describedBy, 'aria-invalid': invalid || undefined };
   switch (schema.type) {
@@ -2393,7 +2393,7 @@ export function ScalarEditor({ schema, value, onChange, state, label, id, descri
     case 'choices':
       return <ChoicesEditor schema={schema} value={value} onChange={onChange} label={label} />;
     case 'shopify':
-      return <ShopifyBindingField schema={schema} value={value} onChange={onChange} state={state} label={label ?? schema.label} id={id} describedBy={describedBy} invalid={invalid} everywhere={everywhere} />;
+      return <ShopifyBindingField schema={schema} value={value} onChange={onChange} state={state} label={label ?? schema.label} id={id} describedBy={describedBy} invalid={invalid} everywhere={everywhere} template={template} />;
     case 'token': {
       // The site's tokens of the property's group, by name. One a theme switch took away stays shown until changed.
       const ref = value && typeof value === 'object' ? (value as { token?: unknown }).token : undefined;
@@ -2835,7 +2835,7 @@ export interface FieldAction {
  * link can also offer an `action` that fixes its problem. `everywhere` is for a value in a component's design,
  * which shows on every page that places it (see LinkEditor).
  */
-export function ScalarField({ schema, value, onChange, read, state, label, hint, error, action, onLive, onRevert, placeholder, everywhere, notedBy, copyOnly, sameTab, clearable }: { schema: ScalarPropSchema; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; read?: () => ReadValue | undefined; state: ProjectState; label?: string; hint?: ReactNode; error?: string; action?: FieldAction; onLive?: (text: string) => void; onRevert?: () => void; placeholder?: string; everywhere?: boolean; notedBy?: string; copyOnly?: boolean; sameTab?: boolean; clearable?: boolean }) {
+export function ScalarField({ schema, value, onChange, read, state, label, hint, error, action, onLive, onRevert, placeholder, everywhere, template, notedBy, copyOnly, sameTab, clearable }: { schema: ScalarPropSchema; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; read?: () => ReadValue | undefined; state: ProjectState; label?: string; hint?: ReactNode; error?: string; action?: FieldAction; onLive?: (text: string) => void; onRevert?: () => void; placeholder?: string; everywhere?: boolean; template?: CatalogueKind | null; notedBy?: string; copyOnly?: boolean; sameTab?: boolean; clearable?: boolean }) {
   const id = useId();
   const shown = label ?? schema.label;
   // A hint the caller gives is what the field is doing now, under it; the schema's description says what the field is
@@ -2906,7 +2906,7 @@ export function ScalarField({ schema, value, onChange, read, state, label, hint,
     );
   return (
     <Field label={named} infoLabel={shown} hint={note} info={info} error={error} controlId={id}>
-      <ScalarEditor schema={schema} value={value} onChange={onChange} state={state} id={id} describedBy={[note || error ? `${id}-note` : '', info ? `${id}-info` : ''].filter(Boolean).join(' ') || undefined} invalid={!!error} onLive={onLive} onRevert={onRevert} placeholder={placeholder} everywhere={everywhere} copyOnly={copyOnly} clearable={clearable} />
+      <ScalarEditor schema={schema} value={value} onChange={onChange} state={state} id={id} describedBy={[note || error ? `${id}-note` : '', info ? `${id}-info` : ''].filter(Boolean).join(' ') || undefined} invalid={!!error} onLive={onLive} onRevert={onRevert} placeholder={placeholder} everywhere={everywhere} template={template} copyOnly={copyOnly} clearable={clearable} />
     </Field>
   );
 }
@@ -2987,7 +2987,7 @@ export interface ListOrder {
   locked: string | null;
 }
 
-export function PropField({ name, schema, value, onChange, onField, onList, onTable, read, alive, itemAlive, state, openItem, label, hint, annotate, hiddenFields, itemField, linkPairs, error, action, place, everywhere, pickImages, pickOnly, fill, order, refused, setProps, copyOnly, sameTab, typedAt }: {
+export function PropField({ name, schema, value, onChange, onField, onList, onTable, read, alive, itemAlive, state, openItem, label, hint, annotate, hiddenFields, itemField, linkPairs, error, action, place, everywhere, template, pickImages, pickOnly, fill, order, refused, setProps, copyOnly, sameTab, typedAt }: {
   name: string;
   schema: PropSchema;
   value: unknown;
@@ -3024,6 +3024,11 @@ export function PropField({ name, schema, value, onChange, onField, onList, onTa
   place?: ListPlace;
   /** A value in a component's design, shown on every page that places it (see ScalarField). */
   everywhere?: boolean;
+  /**
+   * With `everywhere`, in a storefront template: the kind of page it makes, whose own product or collection a Shopify
+   * field left empty shows (see ShopifyBindingField).
+   */
+  template?: CatalogueKind | null;
   /** For a list that takes several library images at once (a Gallery): the item field each image goes in. */
   pickImages?: string | null;
   /** With `pickImages`: rows are added only by choosing images, never as a row to fill in by hand. */
@@ -3066,7 +3071,7 @@ export function PropField({ name, schema, value, onChange, onField, onList, onTa
       </FieldHome>
     );
   const field = (onLive?: (text: string) => void, onRevert?: () => void) => (
-    <ScalarField schema={schema} value={value} onChange={onChange} read={read} state={state} label={label} hint={hint} error={refused?.({}) ?? error} action={action} everywhere={everywhere} copyOnly={copyOnly} sameTab={sameTab} onLive={onLive} onRevert={onRevert} />
+    <ScalarField schema={schema} value={value} onChange={onChange} read={read} state={state} label={label} hint={hint} error={refused?.({}) ?? error} action={action} everywhere={everywhere} template={template} copyOnly={copyOnly} sameTab={sameTab} onLive={onLive} onRevert={onRevert} />
   );
   return (
     <FieldHome part={`prop:${name}`} alive={alive}>

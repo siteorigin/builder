@@ -2414,6 +2414,7 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
                     state={state}
                     hint={mixedReach ? `Same in every ${itemLabel}.` : everywhere ? undefined : siteNameHint(state, inst, b.prop, () => void applyOps([{ type: 'instance.setProp', owner: instOwner, nodeId: instNodeId, prop: b.prop!, value: state.site.name }], `Use the site name in ${subjectWords(state, refTo(instOwner, instNodeId))}`))}
                     everywhere={!!everywhere}
+                    template={everywhere && instOwner.kind === 'component' && instOwner.id === everywhere.id ? templateKindOf(state, everywhere.id) : null}
                     onChange={(v, edit) => void claim(b.prop!, {}, () => applyWith(edit, [{ type: 'instance.setProp', owner: instOwner, nodeId: instNodeId, prop: b.prop!, value: v }], fieldLabel(state, schema.label, refTo(instOwner, instNodeId)), `${keyAt}:${b.prop}`))}
                     onField={(field, v, edit) => void claim(b.prop!, { field }, () => applyWith(edit, [{ type: 'instance.setProp', owner: instOwner, nodeId: instNodeId, prop: b.prop!, field, value: v }], fieldLabel(state, schema.label, refTo(instOwner, instNodeId)), `${keyAt}:${b.prop}:${field}`))}
                     onList={(op) => claim(b.prop!, op.kind === 'field' ? { itemId: op.itemId, field: op.field } : {}, () => applyListOp(instOwner, instNodeId, b.prop!, op, fieldLabel(state, schema.label, refTo(instOwner, instNodeId)), undefined, !!everywhere))}
@@ -3535,6 +3536,8 @@ function NestedInputs({ state, def, node, placedDef }: { state: ProjectState; de
   // The settings that change nothing as the others stand are left out here too, as on a page (#2176).
   const hidden = contentHiddenProps(state, placedDef, node.props, node.variants);
   const fields = groupFields(contentEntries(placedDef.properties, Object.keys(placedDef.properties).filter((key) => !hidden.includes(key))));
+  // In a storefront template, a product or collection left empty is each page's own (#3533).
+  const template = templateKindOf(state, def.id);
   if (!fields.length) return null;
   // An input the design passes one of its own properties to is filled in on each placement (a table exposed, #3455).
   const forwards = Object.keys(placedDef.properties).some((key) => !hidden.includes(key) && forwardedBinding(node.props[key]));
@@ -3583,6 +3586,7 @@ function NestedInputs({ state, def, node, placedDef }: { state: ProjectState; de
                 linkPairs={schema.type === 'list' ? itemLinkPairs(placedDef, key) : undefined}
                 openItem={reveal?.prop === key && reveal.itemId ? { seq: reveal.seq, itemId: reveal.itemId } : undefined}
                 everywhere
+                template={template}
                 pickImages={pickImagesField(placedDef, key, schema)}
               />
             );
