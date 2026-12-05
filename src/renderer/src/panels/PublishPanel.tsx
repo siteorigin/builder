@@ -707,7 +707,7 @@ function ReceiptNotes({ notes, disabled, onLeave }: { notes: ExportNote[]; disab
  * What to do after a website's first publish, under its receipt, whose buttons open the site and copy its address
  * (#3526): each step a short label with the one button that does it, and at most a line of why.
  */
-function FirstPublishSteps({ url, host, formPage, unverified, disabled, revealDomain }: { /** The address the website went live at, which the QR code opens. */ url: string; host: string; /** The page of a form that can send there, to test it from (#2657). */ formPage: HostingFormPage | null; /** Its check at the host failed: a test waits for the site to answer. */ unverified: boolean; disabled: boolean; /** Opens Use your own domain, below, at its field: null when it offers none to add (a web server's, #3287). */ revealDomain: (() => void) | null }) {
+function FirstPublishSteps({ url, host, formPage, unverified, disabled, revealDomain }: { /** The address the website went live at, which the QR code opens. */ url: string; /** The host by name alone, without the account. */ host: string; /** The page of a form that can send there, to test it from (#2657). */ formPage: HostingFormPage | null; /** Its check at the host failed: a test waits for the site to answer. */ unverified: boolean; disabled: boolean; /** Opens Use your own domain, below, at its field: null when it offers none to add (a web server's, #3287). */ revealDomain: (() => void) | null }) {
   const titleId = useId();
   const qrId = useId();
   const [qr, setQr] = useState(false);
@@ -1239,7 +1239,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               ))}
             {(outcome.kind === 'live' || outcome.kind === 'failed' || outcome.kind === 'trust' || outcome.kind === 'existing-site') && outcome.backup && <BackupLine backup={outcome.backup} />}
             {/* A first publish's steps show open, under the receipt: they show once, and the notes fold. */}
-            {live?.firstPublish && !restartPending && <FirstPublishSteps url={live.receipt.url} host={live.host} formPage={live.formPage} unverified={!!live.unverified} disabled={locked} revealDomain={revealDomain} />}
+            {live?.firstPublish && !restartPending && <FirstPublishSteps url={live.receipt.url} host={binding ? HOSTING_PROVIDER_LABELS[binding.provider] : live.host} formPage={live.formPage} unverified={!!live.unverified} disabled={locked} revealDomain={revealDomain} />}
             {live && live.notes.length > 0 && (
               <Disclosure className="publish-more" summary={live.notes.length === 1 ? '1 note about this publish' : `${live.notes.length} notes about this publish`} testId="publish-more">
                 <ReceiptNotes notes={live.notes} disabled={locked} onLeave={hosting.keep} />
