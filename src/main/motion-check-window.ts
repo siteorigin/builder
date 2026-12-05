@@ -39,7 +39,9 @@ export function createMotionChecker(): MotionChecker {
       let ok = false;
       try {
         const u = new URL(details.url);
-        ok = u.protocol === 'data:' || u.protocol === 'blob:' || u.href === 'about:blank' || (allowed !== null && (u.protocol === 'http:' || u.protocol === 'ws:') && u.host === allowed);
+        // Reading only: a page that posts to the site's own endpoints as it opens (a visit counted) changes nothing.
+        const reads = details.method === 'GET' || details.method === 'HEAD';
+        ok = u.protocol === 'data:' || u.protocol === 'blob:' || u.href === 'about:blank' || (allowed !== null && reads && (u.protocol === 'http:' || u.protocol === 'ws:') && u.host === allowed);
       } catch {
         ok = false;
       }
@@ -50,11 +52,14 @@ export function createMotionChecker(): MotionChecker {
     return ses;
   };
   let busy: Promise<unknown> = Promise.resolve();
+  /** Counted up by dispose: a check started before it opens no window after it. */
+  let generation = 0;
 
   const check = (server: string, route: string, targets: MotionTarget[], signal?: AbortSignal): Promise<MotionCheckResult> => {
     // One check at a time: each has the preview it may reach to itself.
+    const started = generation;
     const run = busy.then(async (): Promise<MotionCheckResult> => {
-      if (signal?.aborted) return { status: 'unchecked', why: 'The check was called off.' };
+      if (signal?.aborted || started !== generation) return { status: 'unchecked', why: 'The check was called off.' };
       let url: string;
       try {
         const base = new URL(server);
@@ -68,6 +73,7 @@ export function createMotionChecker(): MotionChecker {
       try {
         // Each check starts as a first visit: nothing an earlier page stored.
         await ses.clearStorageData().catch(() => undefined);
+        if (signal?.aborted || started !== generation) return { status: 'unchecked', why: 'The check was called off.' };
         const done = await inHiddenPage({ session: ses, width: WIDTH, height: HEIGHT, signal, open }, (page, gone) => checkMotionOnPage(page, url, { name: NAME, targets, width: WIDTH, height: HEIGHT, signal: gone }));
         if (!done.ok) return { status: 'unchecked', why: done.why === 'not-opened' ? 'The check’s window did not open.' : `The page could not be checked: ${done.error instanceof Error ? done.error.message : String(done.error)}` };
         if (done.lost && done.value.status !== 'unchecked') return { status: 'unchecked', why: 'The page stopped responding.' };
@@ -83,6 +89,7 @@ export function createMotionChecker(): MotionChecker {
   return {
     check,
     dispose() {
+      generation++;
       for (const w of open) if (!w.isDestroyed()) w.destroy();
       open.clear();
     }

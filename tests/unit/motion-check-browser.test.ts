@@ -27,12 +27,20 @@ let browser: Browser;
 const previews = new StaticPreviews();
 
 /** A page of the preview: the bridge, the helpers' rules and module, and a code placement holding `inner`. */
-const page = (inner: string, opts: { css?: string; script?: string } = {}) =>
+const page = (inner: string, opts: { css?: string; script?: string; bridge?: boolean } = {}) =>
   `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;font:20px/1.4 sans-serif}${motionCss()}${opts.css ?? ''}</style></head><body>
 <main id="main"><div style="display: contents" data-so-ctx="page:p" data-so-node="n_hero" data-so-code="true">${inner}</div></main>
-<script type="module" src="/bridge.js"></script>
+${opts.bridge === false ? '' : '<script type="module" src="/bridge.js"></script>'}
 <script type="module">${motionJs(true)}
 ${opts.script ?? ''}</script></body></html>`;
+/** Two one-pixel pictures, told apart by colour. */
+const GIF_A = 'data:image/gif;base64,R0lGODlhAQABAIAAAP8AAAAAACwAAAAAAQABAAACAkQBADs=';
+const GIF_B = 'data:image/gif;base64,R0lGODlhAQABAIAAAAD/AAAAACwAAAAAAQABAAACAkQBADs=';
+/** A card an observer of its own brings in once it is in view, shown at once to a visitor who asks for reduced motion. */
+const OBSERVED = {
+  css: '.card{opacity:0;transition:opacity .2s}.card.in{opacity:1}@media (prefers-reduced-motion: reduce){.card{opacity:1}}',
+  script: "const io = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) e.target.classList.add('in'); }); for (const c of document.querySelectorAll('.card')) io.observe(c);"
+};
 
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'so-motion-check-'));
@@ -48,16 +56,29 @@ beforeAll(async () => {
       script: "revealWords(document.getElementById('h')); reveal(document.getElementById('intro'), { effect: 'fade', delay: 1 }); reveal(document.getElementById('card')); reveal(document.getElementById('list'), { stagger: true });"
     })
   );
-  // Its own observer, which ignores reduced motion: what is below the screen shows only once scrolled to.
+  // Its own observer, which ignores reduced motion: what is below the screen shows only once scrolled to. The cards'
+  // text is inside them, so only an ancestor is transparent.
   put(
     'observer/index.html',
-    page('<h1>Our projects</h1><div style="height:1600px"></div><div class="card">Harbour house</div><div class="card">Hill studio</div>', {
+    page('<h1>Our projects</h1><div style="height:1600px"></div><div class="card"><p>Harbour house</p></div><div class="card"><p>Hill studio</p></div>', {
       css: '.card{opacity:0;transform:translateY(12px);transition:opacity .3s,transform .3s}.card.in{opacity:1;transform:none}',
       script: "const io = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) e.target.classList.add('in'); }); for (const c of document.querySelectorAll('.card')) io.observe(c);"
     })
   );
   // A reveal that never plays: its title shows only for a visitor who asks for reduced motion.
   put('never/index.html', page('<h1 class="title">Welcome home</h1><p>Read on.</p>', { css: '.title{opacity:0}@media (prefers-reduced-motion: reduce){.title{opacity:1}}' }));
+  // An entrance of its own as the page opens, for those who welcome motion: shown once it has played.
+  put('settles/index.html', page('<h1 class="title">Quiet rooms</h1>', { css: '@media (prefers-reduced-motion: no-preference){.title{animation:rise 1.2s cubic-bezier(0.22,1,0.36,1) both}}@keyframes rise{from{opacity:0;transform:translateY(12px)}}' }));
+  // One that takes far longer than an entrance should: still moving when the check reads it.
+  put('slow/index.html', page('<h1 class="title">Quiet rooms</h1>', { css: '@media (prefers-reduced-motion: no-preference){.title{animation:rise 8s both}}@keyframes rise{from{opacity:0}}' }));
+  // A page whose scripts never ran: what the server wrote shows, with nothing to say about its motion.
+  put('static/index.html', page('<h1>Quiet rooms</h1>', { bridge: false }));
+  // Text written straight into the placement, and a reveal that opens its height but never plays: cut away until it does.
+  put('clipped/index.html', page('Loose words<div class="fold"><p>Folded away</p></div>', { css: '.fold{height:0;overflow:hidden}@media (prefers-reduced-motion: reduce){.fold{height:auto}}' }));
+  // A working reveal further down than the check scrolls: never reached, so never judged.
+  put('far/index.html', page('<h1>Top</h1><div style="height:9000px"></div><div class="card"><p>Far down</p></div>', OBSERVED));
+  // A still picture in place of the moving one for reduced motion: the same picture.
+  put('still/index.html', page(`<picture><source media="(prefers-reduced-motion: reduce)" srcset="${GIF_B}"><img src="${GIF_A}" alt="The harbour" width="40" height="40"></picture>`));
   // A picture shown only while its row is pointed at: hidden with and without motion, by design.
   put('hover/index.html', page('<ul><li class="row"><a href="#a">Harbour house</a><img class="preview" alt="The harbour house" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="40" height="40"></li></ul>', { css: '.preview{opacity:0}.row:hover .preview{opacity:1}' }));
   server = await previews.serve(root);
@@ -105,6 +126,24 @@ describe.skipIf(!browserInstalled)('the motion check in a headless browser (#351
     expect(await check('/hover/')).toMatchObject({ status: 'shown', count: 1 });
   });
 
+  it('waits for an entrance of its own to play before reading what shows', async () => {
+    expect(await check('/settles/')).toEqual({ status: 'shown', count: 1 });
+  });
+
+  it('judges nothing still moving, or on a page whose scripts never ran', async () => {
+    expect(await check('/slow/')).toEqual({ status: 'unchecked', why: 'Its motion was still running after three seconds.' });
+    expect(await check('/static/')).toEqual({ status: 'unchecked', why: 'The page’s scripts did not start, so its motion never ran.' });
+  });
+
+  it('reads text written straight into the placement, and counts what is cut away as hidden', async () => {
+    expect(await check('/clipped/')).toEqual({ status: 'hidden', moving: ['“Folded away”'], reduced: [] });
+  });
+
+  it('leaves alone what the scroll never reached, and a still picture standing in for a moving one', async () => {
+    expect(await check('/far/')).toEqual({ status: 'shown', count: 2 });
+    expect(await check('/still/')).toEqual({ status: 'shown', count: 1 });
+  });
+
   it('says it could not check a page that does not show the component', async () => {
     expect(await check('/helpers/', [{ ctx: 'page:p', node: 'n_other' }])).toEqual({ status: 'unchecked', why: 'The component was not found on the page.' });
   });
@@ -113,18 +152,24 @@ describe.skipIf(!browserInstalled)('the motion check in a headless browser (#351
 describe('what the two loads of the page found (#3512)', () => {
   const item = (key: string, shown: boolean, waiting = false): MotionItem => ({ key, label: `“${key}”`, shown, waiting });
 
-  it('names content one load shows and the other hides, or does not render at all', () => {
-    expect(compareMotion([item('a', true), item('b', false)], [item('a', true), item('b', true)])).toEqual({ status: 'hidden', moving: ['“b”'], reduced: [] });
+  it('names content one load shows and the other hides, or does not render at all, matched by what it is', () => {
+    expect(compareMotion([item('a', true), item('b', false)], [item('b', true), item('a', true)])).toEqual({ status: 'hidden', moving: ['“b”'], reduced: [] });
     expect(compareMotion([item('a', true), item('b', true)], [item('a', true)])).toEqual({ status: 'hidden', moving: [], reduced: ['“b”'] });
+    expect(compareMotion([item('a', true)], [item('a', true), item('b', true)])).toEqual({ status: 'hidden', moving: ['“b”'], reduced: [] });
+    // A picture one load draws in place of another's is not missing.
+    const picture = (key: string): MotionItem => ({ ...item(key, true), picture: true });
+    expect(compareMotion([item('a', true), picture('moving')], [item('a', true), picture('still')])).toEqual({ status: 'shown', count: 2 });
   });
 
   it('counts content hidden in both as hidden by design, unless nothing shows at all', () => {
-    expect(compareMotion([item('a', true), item('b', false)], [item('a', true), item('b', false)])).toEqual({ status: 'shown', count: 1 });
+    expect(compareMotion([item('b', false), item('a', true)], [item('b', false), item('a', true)])).toEqual({ status: 'shown', count: 1 });
     expect(compareMotion([item('a', false)], [item('a', false)])).toEqual({ status: 'hidden', moving: ['“a”'], reduced: ['“a”'] });
   });
 
   it('leaves what a helper still holds back to the helper', () => {
     expect(compareMotion([item('a', true), item('b', false, true)], [item('a', true), item('b', true)])).toEqual({ status: 'shown', count: 2 });
+    // Hidden in both, never judged with motion: by design, as any content hidden in both is.
+    expect(compareMotion([item('a', true), item('b', false, true)], [item('a', true), item('b', false)])).toEqual({ status: 'shown', count: 1 });
     expect(compareMotion([], [])).toMatchObject({ status: 'unchecked' });
   });
 });

@@ -11,6 +11,9 @@ export interface MotionTarget {
   node: string;
 }
 
+/** Where to load the component: a page and its placements there, or its own isolated preview with its starting content. */
+export type MotionAt = { pageId: string; targets: MotionTarget[] } | { definitionId: string };
+
 export type MotionCheckResult =
   /** Everything of the placements' content that shows in one pass shows in the other, and something does. */
   | { status: 'shown'; count: number }

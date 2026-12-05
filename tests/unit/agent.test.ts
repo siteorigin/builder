@@ -28,7 +28,7 @@ import { drafts } from '@engine/draft';
 import { COMPONENT_BLUEPRINTS } from '@agent/examples';
 import { tableOccurrences } from '@generator/table-content';
 import { importsMotion, usesMotion } from '@generator/motion';
-import type { MotionCheckResult, MotionTarget } from '@shared/motion-check';
+import type { MotionAt, MotionCheckResult } from '@shared/motion-check';
 import { styleToCss, validateStyleValue } from '@shared/styles';
 import { ICONS } from '@shared/icons';
 import { diagnosticKey, validateState, type Diagnostic } from '@engine/validate';
@@ -3240,8 +3240,9 @@ describe('page scope (#513)', () => {
     // How code draws a table (#3444) is only a large model's: a focused run has no room for it in its window.
     const drawsTables = (req: CanonicalModelRequest) => req.system.includes('Table.svelte') || JSON.stringify(req.tools).includes('Table.svelte');
     for (const answer of ['yes', 'no'] as const) {
-      const seen: Array<{ offered: boolean; runes: boolean; table: boolean }> = [];
-      const note = (req: CanonicalModelRequest) => seen.push({ offered: createsCode(req), runes: req.system.includes('Svelte 5 runes mode'), table: drawsTables(req) });
+      const seen: Array<{ offered: boolean; runes: boolean; table: boolean; motion: boolean }> = [];
+      // How code moves (#3512) comes with the code it may write, in brief for a small model.
+      const note = (req: CanonicalModelRequest) => seen.push({ offered: createsCode(req), runes: req.system.includes('Svelte 5 runes mode'), table: drawsTables(req), motion: req.system.includes("'../runtime/motion.js'") });
       const env = await setup(
         [
           (req) => {
@@ -3265,8 +3266,8 @@ describe('page scope (#513)', () => {
       while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
       const result = env.events.findLast((e) => e.message?.result)?.message?.result;
       expect(seen, JSON.stringify(result)).toEqual([
-        { offered: false, runes: false, table: false },
-        { offered: answer === 'yes', runes: answer === 'yes', table: answer === 'yes' && !capabilities }
+        { offered: false, runes: false, table: false, motion: false },
+        { offered: answer === 'yes', runes: answer === 'yes', table: answer === 'yes' && !capabilities, motion: answer === 'yes' }
       ]);
       expect(Object.values(env.session.state.components).some((d) => d.name === 'Countdown' && d.kind === 'code')).toBe(answer === 'yes');
     }
@@ -10990,7 +10991,7 @@ describe('bespoke motion written in code components (#3512)', () => {
   it('builds a hero sequenced with the motion helpers, places it, and checks its content shows with motion and with reduced motion', async () => {
     let system = '';
     let made: Record<string, unknown> & { results?: Array<{ definitionId?: string }> } = {};
-    const checked: Array<{ pageId: string; targets: MotionTarget[] }> = [];
+    const checked: MotionAt[] = [];
     const env = await setup(
       [
         (req) => {
@@ -11003,7 +11004,7 @@ describe('bespoke motion written in code components (#3512)', () => {
         },
         () => finish('Built a hero whose heading comes in word by word, then its text and its button. The timing of the motion was not checked.')
       ],
-      { codeEnabled: true, checkMotion: async (pageId, targets) => (checked.push({ pageId, targets }), { status: 'shown', count: 3 }) }
+      { codeEnabled: true, checkMotion: async (at) => (checked.push(at), { status: 'shown', count: 3 }) }
     );
     const { result } = await env.run('Build a hero whose heading, text and button come in one after another, as a code component');
     expect(result?.status).toBe('completed');
@@ -11012,6 +11013,10 @@ describe('bespoke motion written in code components (#3512)', () => {
     expect(system).toMatch(/Never write your own IntersectionObserver, hide content until a script shows it/);
     expect(system).toMatch(/leave the header, footer, navigation and long-form text still/);
     expect(system).toMatch(/when you write motion, say that its timing was not checked/);
+    // A first screen comes in on load with CSS the helpers leave alone, at the epic's ease.
+    expect(system).toMatch(/leave what is on screen when the page loads as it is/);
+    expect(system).toContain('@media (prefers-reduced-motion: no-preference)');
+    expect(system).toContain('cubic-bezier(0.22, 1, 0.36, 1)');
     // Written with the helpers: saved with nothing to warn of, and the site's runtime takes the module.
     expect(made).toMatchObject({ ok: true });
     expect(made).not.toHaveProperty('codeWarnings');
@@ -11047,7 +11052,13 @@ describe('bespoke motion written in code components (#3512)', () => {
         },
         (req) => {
           const r = lastResult(req);
-          return [call('w4', 'apply_source_patch', { definitionId: id, scope: { kind: 'site' }, expectedRevision: r.revision, expectedHash: r.hash, source: GOOD })];
+          // First with a CSS animation of its own beside the helper: the patch's result warns of it too.
+          return [call('w4', 'apply_source_patch', { definitionId: id, scope: { kind: 'site' }, expectedRevision: r.revision, expectedHash: r.hash, source: `${GOOD}<style>\n\th1 { animation: rise 0.4s both; }\n\t@keyframes rise { from { transform: translateY(12px); } }\n</style>\n` })];
+        },
+        (req) => {
+          const r = lastResult(req);
+          replies.push(r);
+          return [call('w5', 'apply_source_patch', { definitionId: id, scope: { kind: 'site' }, expectedRevision: r.revision, expectedHash: r.hash, source: GOOD })];
         },
         (req) => {
           replies.push(lastResult(req));
@@ -11067,10 +11078,12 @@ describe('bespoke motion written in code components (#3512)', () => {
       ]
     });
     expect(Object.values(env.session.state.components).find((d) => d.id === id)?.kind).toBe('code');
-    // What the preview check found went back to the model, which rewrote it with the helpers: no warnings now.
+    // What the preview check found went back to the model, which rewrote it with the helpers: a patch's result warns
+    // too, and the last has nothing to warn of.
     expect(repair).toContain('On Home, “Welcome” hides “Welcome” from a visitor who asks for reduced motion.');
-    expect(replies[1], JSON.stringify(replies[1])).toMatchObject({ ok: true });
-    expect(replies[1]).not.toHaveProperty('codeWarnings');
+    expect(replies[1], JSON.stringify(replies[1])).toMatchObject({ ok: true, codeWarnings: [{ definitionId: id, code: 'MOTION_UNGUARDED', line: 8 }] });
+    expect(replies[2], JSON.stringify(replies[2])).toMatchObject({ ok: true });
+    expect(replies[2]).not.toHaveProperty('codeWarnings');
     expect(answers).toEqual([]);
     expect(result?.checks).toContainEqual({ status: 'pass', text: '“Welcome” shows its content on Home once its motion settles, and with reduced motion. The timing of its motion was not checked.' });
   });
@@ -11101,12 +11114,43 @@ describe('bespoke motion written in code components (#3512)', () => {
     // Code is not offered, and the run is told what to say and what to use instead.
     expect(ops).not.toContain('"component.createCode"');
     expect(system).not.toContain('Motion in code');
-    expect(system).toMatch(/writing it as code needs a code component, which needs Developer mode, and that is off\. Say so, and build it with the entrance fields instead: appear \(fade, lift, scale-subtle\), appearFrom, appearDelay "1" to "3"/);
+    expect(system).toMatch(/writing it as code needs a code component, which needs Developer mode, and that is off\. Say so, and build it with the entrance fields instead: appear \(fade, lift, scale-subtle\), appearFrom \("above" for a lift that comes down\), appearDelay 1 to 3 \(steps\)/);
+    for (const field of ['a heading\'s appear "words" or "lines"', 'an image\'s appear ("settle", or "reveal"', 'appearStagger: true on a design\'s repeat whose item has an entrance', 'a gallery\'s imageEntrance "settle"', 'upsert_managed_component']) expect(system).toContain(field);
     expect(applied).toMatchObject({ ok: true });
     expect((homeOf(env.session.state).nodes[gallery(env.session.state)] as InstanceNode).appear).toBe('lift');
     // The entrance landed; the bespoke part waits on the setting, which the result offers. No code, so no motion check.
     expect(result).toMatchObject({ status: 'partial', needs: 'developer-mode' });
     expect(checked).toEqual([]);
+    // Content mode leaves code out too, but Developer mode is on: nothing says it is off.
+    const content = await setup([() => finish('Done.')], { codeEnabled: true, prepare: (s) => void (s.manifest.editingMode = 'content') });
+    await content.run('Reveal the gallery images in a custom sequence as they scroll in');
+    expect(content.adapter.requests[0].system).not.toContain('needs Developer mode, and that is off');
+  });
+
+  it('checks a component on no page in its own preview, and lists what stays hidden after one repair without undoing it', async () => {
+    const FADE = `<script>\n\timport { reveal } from '../runtime/motion.js';\n\tlet { heading = 'Welcome' } = $props();\n</script>\n\n<h1 use:reveal={{ effect: 'fade' }}>{heading}</h1>\n`;
+    const checked: MotionAt[] = [];
+    let nudge = '';
+    const env = await setup(
+      [
+        () => [call('n1', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'component.createCode', name: 'Welcome', source: FADE, properties: { heading: text('Heading', 'Welcome') } }] })],
+        () => finish('Made a welcome heading that fades in.'),
+        (req) => {
+          nudge = (req.items.at(-1) as { text: string }).text;
+          return finish('It shows as written.');
+        }
+      ],
+      { codeEnabled: true, checkMotion: async (at) => (checked.push(at), { status: 'hidden', moving: ['“Welcome”'], reduced: [] }) }
+    );
+    const { result } = await env.run('Make a welcome heading component that fades in, as code');
+    const def = Object.values(env.session.state.components).find((d) => d.name === 'Welcome')!;
+    // Alone in its isolated preview, once for the revision: the second finish changed nothing.
+    expect(checked).toEqual([{ definitionId: def.id }]);
+    expect(nudge).toContain('In its preview, “Welcome” still hides “Welcome” once its motion has settled.');
+    // Sent back once; what is left is listed, and the component kept.
+    expect(result?.checks).toContainEqual({ status: 'issue', text: 'In its preview, “Welcome” still hides “Welcome” once its motion has settled.' });
+    expect(result?.canUndo).toBe(true);
+    expect(def.kind).toBe('code');
   });
 });
 

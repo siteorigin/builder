@@ -9,7 +9,7 @@ import { perf } from './perf';
 import { PERF_ARG, PERF_GLOBAL } from '@shared/perf';
 import type { Appearance, ChatContext, ConflictChoice, ExportNotesConsent, ImportChoices, InspectLayoutOptions, LocalWorkspaceState, ProviderConnectResult, ProviderId, SourceManifest, SourceSettingsDraft } from '@shared/api';
 import type { LibraryFontRef } from '@catalogue/font-library';
-import type { ComponentPreviewMeasure, ComponentPreviewResult, ComponentPreviewStep } from '@shared/component-preview';
+import { PREVIEW_NODE_ID, previewCtx, type ComponentPreviewMeasure, type ComponentPreviewResult, type ComponentPreviewStep } from '@shared/component-preview';
 import type { PreviewControlRequest, PreviewControlResult, PreviewControlSettings } from '@shared/preview-control';
 import { editorBackground, editorScheme } from '@shared/appearance';
 import { externalLink } from '@shared/links';
@@ -680,11 +680,28 @@ const orchestrator = new Orchestrator({
   captureReviewEdition: (runId, request, signal) => controller.captureReviewEdition(request, { runId, signal }),
   notes: { list: () => controller.notesForAi(), make: (draft) => controller.noteForAi(draft) },
   inspectComponent: (steps, signal, scheme) => previewComponents(steps, { readability: true, gaps: true, budgetMs: INSPECT_COMPONENT_BUDGET_MS, ...(scheme ? { scheme } : {}) }, signal),
-  checkMotion: async (pageId, targets, signal) => {
+  checkMotion: async (at, signal) => {
     const session = controller.session;
-    const page = session && Object.hasOwn(session.state.pages, pageId) ? session.state.pages[pageId] : undefined;
     if (!win || win.isDestroyed()) return { status: 'unchecked', why: 'The editor is closed.' };
-    if (!session || !page) return { status: 'unchecked', why: 'There is no such page on the site.' };
+    if (!session) return { status: 'unchecked', why: 'No project is open.' };
+    if ('definitionId' in at) {
+      // On no page yet: its isolated preview (Component Studio's), once the preview has what the run left.
+      if (!(await controller.previewPublished(session.revision, 10_000)) || signal.aborted) return { status: 'unchecked', why: signal.aborted ? 'The check was called off.' : 'The preview has not caught up with the latest changes.' };
+      const made = await controller.prepareComponentPreview({ definitionId: at.definitionId });
+      const server = controller.previewServerUrl();
+      if (!made.ok || !server) {
+        if (made.ok) void controller.releaseComponentPreview(made.key);
+        return { status: 'unchecked', why: made.ok ? 'The preview is not running.' : made.message };
+      }
+      try {
+        return await motionChecker.check(server, made.path, [{ ctx: previewCtx(at.definitionId), node: PREVIEW_NODE_ID }], signal);
+      } finally {
+        void controller.releaseComponentPreview(made.key);
+      }
+    }
+    const { pageId, targets } = at;
+    const page = Object.hasOwn(session.state.pages, pageId) ? session.state.pages[pageId] : undefined;
+    if (!page) return { status: 'unchecked', why: 'There is no such page on the site.' };
     // Loaded once the preview serves the page as the run left it.
     const ready = await controller.previewRouteReady(page.route, session.revision);
     const server = controller.previewServerUrl();

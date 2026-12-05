@@ -55,11 +55,15 @@ describe('motion warnings for the assistant’s code (#3512)', () => {
     expect(await codes(media)).toEqual([]);
     expect(await codes(media.replace("\t\tif (matchMedia('(prefers-reduced-motion: reduce)').matches) return;\n", ''))).toEqual(['MOTION_UNGUARDED']);
     expect(await codes(`<script>\n\timport { fade } from 'svelte/transition';\n\tlet { open = false } = $props();\n</script>\n{#if open}<p transition:fade={{ duration: 0 }}>Hi</p>{/if}\n`)).toEqual([]);
+    // A query about the screen's width is no reduced-motion path.
+    expect(await codes(media.replace('(prefers-reduced-motion: reduce)', '(min-width: 600px)'))).toEqual(['MOTION_UNGUARDED']);
   });
 
   it('warns about a tween or a spring from svelte/motion that nothing stops', async () => {
     const source = `<script>\n\timport { Tween } from 'svelte/motion';\n\tconst size = new Tween(0, { duration: 400 });\n</script>\n<p style:scale={size.current}>Hi</p>\n`;
     expect(await codes(source)).toEqual(['MOTION_UNGUARDED']);
+    for (const [name, made] of [['Spring', 'new Spring(0)'], ['spring', 'spring(0)'], ['tweened', 'tweened(0)']])
+      expect(await codes(`<script>\n\timport { ${name} } from 'svelte/motion';\n\tconst size = ${made};\n</script>\n<p>Hi</p>\n`), name).toEqual(['MOTION_UNGUARDED']);
   });
 
   it('warns about a CSS animation or a moving transition outside a reduced-motion query, and not inside one', async () => {
@@ -72,6 +76,14 @@ describe('motion warnings for the assistant’s code (#3512)', () => {
     expect(await codes(rule('.card { transition: transform 0.3s; }\n.card:hover { transform: scale(1.02); }\n@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }'))).toEqual([]);
     // A stop for some other element covers nothing here.
     expect(await codes(rule('.card { animation: rise 0.6s ease both; }\n@media (prefers-reduced-motion: reduce) { .other { animation: none; } }'))).toEqual(['MOTION_UNGUARDED']);
+    // A reduced-motion rule that only recolours it stops nothing, nor does a query any wide screen also meets.
+    expect(await codes(rule('.card { animation: rise 0.6s ease both; }\n@media (prefers-reduced-motion: reduce) { .card { color: gray; } }'))).toEqual(['MOTION_UNGUARDED']);
+    expect(await codes(rule('@media (prefers-reduced-motion: no-preference), (min-width: 600px) { .card { animation: rise 0.6s ease both; } }'))).toEqual(['MOTION_UNGUARDED']);
+    // The script's guard is not the stylesheet's: prefersReducedMotion read for a label leaves the animation running.
+    const guarded = (markup: string) => `<script>\n\timport { prefersReducedMotion } from 'svelte/motion';\n\tconst still = $derived(prefersReducedMotion.current);\n</script>\n${markup}\n<style>\n.card { animation: rise 0.6s ease both; }\n.still { animation: none; }\n@keyframes rise { from { transform: translateY(12px); } }\n</style>\n`;
+    expect(await codes(guarded('<p class="card">{still ? "Still" : "Moving"}</p>'))).toEqual(['MOTION_UNGUARDED']);
+    // Markup that switches on it is the stylesheet's path.
+    expect(await codes(guarded('<p class="card" class:still={prefersReducedMotion.current}>Hi</p>'))).toEqual([]);
     // A fade of colour or opacity on hover moves nothing; nor does `all` where nothing moves.
     expect(await codes(rule('.card { transition: opacity 0.2s, color 0.2s; }\n.card:hover { opacity: 0.8; }'))).toEqual([]);
     expect(await codes(`<p class="card">Hi</p>\n<style>\n.card { transition: all 0.2s; }\n.card:hover { color: red; }\n</style>\n`)).toEqual([]);
@@ -81,6 +93,11 @@ describe('motion warnings for the assistant’s code (#3512)', () => {
     const mounted = `<script>\n\timport { onMount } from 'svelte';\n\timport { fly } from 'svelte/transition';\n\tlet shown = $state(false);\n\tonMount(() => {\n\t\tshown = true;\n\t});\n</script>\n\n{#if shown}\n\t<h1 in:fly={{ y: 12 }}>Welcome</h1>\n{/if}\n`;
     const found = await motion(mounted);
     expect(found.map((p) => p.code).sort()).toEqual(['MOTION_HIDDEN', 'MOTION_UNGUARDED']);
+    expect(await motion(mounted, false)).toEqual([]);
+    // A mount handed its function by name, or an observer's answer, gates it all the same.
+    expect(await codes(mounted.replace('onMount(() => {\n\t\tshown = true;\n\t});', 'function show() {\n\t\tshown = true;\n\t}\n\tonMount(show);'))).toContain('MOTION_HIDDEN');
+    const seen = `<script>\n\timport { fade } from 'svelte/transition';\n\tlet seen = $state(false);\n\tlet box = $state();\n\t$effect(() => {\n\t\tconst io = new IntersectionObserver(([e]) => {\n\t\t\tif (e.isIntersecting) seen = true;\n\t\t});\n\t\tio.observe(box);\n\t});\n</script>\n<div bind:this={box}>\n\t{#if seen}<h2 in:fade>Our work</h2>{/if}\n</div>\n`;
+    expect(await codes(seen)).toContain('MOTION_HIDDEN');
     expect(found.find((p) => p.code === 'MOTION_HIDDEN')).toMatchObject({ line: 10 });
     expect(found.find((p) => p.code === 'MOTION_HIDDEN')!.message).toContain('use:reveal');
     // A block an author opens shows nothing hidden from the first paint.
@@ -88,6 +105,18 @@ describe('motion warnings for the assistant’s code (#3512)', () => {
     expect(await codes(toggled)).toEqual([]);
     const classed = `<script>\n\tlet ready = $state(false);\n\t$effect(() => {\n\t\tready = true;\n\t});\n</script>\n<div class="intro" class:ready>Hello</div>\n<style>\n.intro { opacity: 0; }\n.intro.ready { opacity: 1; }\n</style>\n`;
     expect(await codes(classed)).toEqual(['MOTION_HIDDEN']);
+    // Hidden only for those who welcome motion is still hidden without JavaScript.
+    expect(await codes(classed.replace('.intro { opacity: 0; }', '@media (prefers-reduced-motion: no-preference) { .intro { opacity: 0; } }'))).toEqual(['MOTION_HIDDEN']);
+    // Hidden only once the script has added its class: without JavaScript it shows.
+    const armed = classed
+      .replace('let ready = $state(false);', 'let ready = $state(false);\n\tlet armed = $state(false);')
+      .replace('\t\tready = true;', '\t\tarmed = true;\n\t\trequestAnimationFrame(() => (ready = true));')
+      .replace('class:ready>', 'class:armed class:ready>')
+      .replace('.intro { opacity: 0; }', '.armed.intro { opacity: 0; }');
+    expect(await codes(armed)).toEqual([]);
+    // A bare state class an observer adds shows whatever it lands on.
+    const bare = `<script>\n\tlet box = $state();\n\t$effect(() => {\n\t\tconst io = new IntersectionObserver(([e]) => e.target.classList.add('visible'));\n\t\tio.observe(box);\n\t});\n</script>\n<div class="reveal" bind:this={box}>Hello</div>\n<style>\n.reveal { opacity: 0; }\n.visible { opacity: 1; }\n</style>\n`;
+    expect(await codes(bare)).toEqual(['MOTION_HIDDEN']);
   });
 
   it('warns about a hand-rolled observer that reveals what the stylesheet hides, but not a hover preview', async () => {
@@ -97,5 +126,8 @@ describe('motion warnings for the assistant’s code (#3512)', () => {
     // Hidden only until it is pointed at: the visitor's own action shows it, not a script.
     const hover = `<script>\n\tlet { projects = [] } = $props();\n</script>\n<ul>\n\t{#each projects as p}<li class="row"><a href={p.url}>{p.title}</a><img class="preview" src={p.image} alt="" /></li>{/each}\n</ul>\n<style>\n\t.preview { opacity: 0; transition: opacity 0.2s; }\n\t.row:hover .preview, .row:focus-within .preview { opacity: 1; }\n</style>\n`;
     expect(await codes(hover)).toEqual([]);
+    // A class a mount adds to something else shows the preview no sooner.
+    const beside = hover.replace('</script>', '\tlet ready = $state(false);\n\t$effect(() => {\n\t\tready = true;\n\t});\n</script>\n<p class="lead" class:ready>Projects</p>').replace('</style>', '\t.lead.ready { opacity: 1; }\n</style>');
+    expect(await codes(beside)).toEqual([]);
   });
 });

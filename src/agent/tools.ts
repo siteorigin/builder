@@ -994,6 +994,11 @@ export interface RunTools {
   /** A page run: Developer mode is on, so a new component it asks to widen for may be written in code. A source run:
    *  Developer mode is on, so the code component's source may change. */
   code?: boolean;
+  /**
+   * Whether the author's Developer mode is on, whatever the run's reach or Content mode leaves it (#3512): unset for a
+   * collaborator's run, whose host's setting is not theirs to change.
+   */
+  developerMode?: boolean;
 }
 
 /**
@@ -1275,7 +1280,7 @@ export function toolsForRun(
   // The export's measurements are the author's: never a collaborator's to read. A small window keeps its room for the
   // edit itself unless the request is about speed (as Project health's Improve with AI is).
   const dropped = opts.delegated || (all.focused && all.mode !== 'ask' && !opts.performanceRequest);
-  const run = withShopifyTools(withEndpointTools(dropped ? { ...all, tools: all.tools.filter((t) => t.name !== 'audit_performance') } : all, opts), opts);
+  const run = { ...withShopifyTools(withEndpointTools(dropped ? { ...all, tools: all.tools.filter((t) => t.name !== 'audit_performance') } : all, opts), opts), ...(opts.delegated ? {} : { developerMode: opts.codeEnabled !== false }) };
   if (!run.focused || !run.tools.some((t) => t.name === 'validate_project')) return run;
   const schema = z.toJSONSchema(z.object({ profile: VALIDATE_ARGS.shape.profile.unwrap().extract(['schema', 'component']).optional() }), { unrepresentable: 'any', io: 'input' }) as Record<string, unknown>;
   delete schema.$schema;

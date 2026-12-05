@@ -1,9 +1,9 @@
 /**
  * The code check's two warnings about motion in the assistant's code (#3512), read from the compiler's syntax tree:
- * - motion with no reduced-motion path: a Svelte transition or animation, an element's own `.animate()`, a tween or
- *   spring from svelte/motion, or a CSS animation or transform transition, when nothing in the component stops it for a
- *   visitor who asks for reduced motion (a `prefers-reduced-motion` media query or matchMedia, or svelte/motion's
- *   prefersReducedMotion);
+ * - motion with no reduced-motion path: a Svelte transition or animation, an element's own `.animate()`, or a tween or
+ *   spring from svelte/motion, when the script never asks whether the visitor wants reduced motion (matchMedia, or
+ *   svelte/motion's prefersReducedMotion); or a CSS animation or transform transition that no `prefers-reduced-motion`
+ *   media query stops, nor the markup switches on prefersReducedMotion;
  * - content hidden until a script shows it: a block shown only once the component has mounted that brings its content
  *   in with a transition, or a stylesheet that hides content (opacity 0, visibility hidden) until an observer or a
  *   mount adds the class that shows it.
@@ -44,8 +44,9 @@ function walk(root: unknown, visit: (n: Node, ancestors: Node[]) => void, ancest
 }
 
 const REDUCED = /prefers-reduced-motion/;
-/** A media query that holds only for a visitor who has not asked for reduced motion: motion inside it has its path. */
+/** A media query that holds only for a visitor who has not asked for reduced motion (each of its alternatives does). */
 const NO_PREFERENCE = /prefers-reduced-motion\s*:\s*no-preference/;
+const onlyNoPreference = (media: string) => media.split(',').every((alt) => NO_PREFERENCE.test(alt));
 /** A media query for a visitor who asked for reduced motion (`(prefers-reduced-motion)` alone means the same). */
 const REDUCE = /prefers-reduced-motion\s*(?::\s*reduce\s*)?\)/;
 /** Selectors whose rule shows or hides on the visitor's own action (a hover preview, an open menu), not a script's. */
@@ -97,6 +98,13 @@ const shows = (d: { property: string; value: string }) => (d.property === 'opaci
 
 /** The class names and attributes a selector names (`.in`, `[data-shown]`), to tie a shown rule to a script. */
 const marks = (selector: string): string[] => [...selector.matchAll(/\.(-?[_a-zA-Z][\w-]*)|\[\s*([\w-]+)/g)].map((m) => m[1] ?? m[2]);
+const NOT = /:not\([^)]*\)/g;
+/** The element a selector styles, without what it must not be or its states: `.card` of `.list > .card:not(.in)`. */
+const subject = (selector: string) => (selector.replace(NOT, '').split(/[\s>+~]+/).filter(Boolean).at(-1) ?? '').replace(/::?[\w-]+(?:\([^)]*\))?/g, '');
+/** Declarations that stop motion: an animation or transition turned off or cut short, a transform undone. */
+const stops = (d: { property: string }) => /^(?:animation|transition)(?:-name|-duration|-property|-play-state)?$/.test(d.property) || ['transform', 'translate', 'rotate', 'scale'].includes(d.property);
+const LATE = ['onMount', '$effect', '$effect.pre', 'IntersectionObserver', 'requestAnimationFrame', 'setTimeout'];
+const calleeName = (callee: Node) => nameOf(callee) ?? (callee.type === 'MemberExpression' ? `${nameOf(callee.object)}.${nameOf(callee.property)}` : '');
 
 export function motionWarnings(ast: Node, source: string): MotionWarning[] {
   const scripts = [ast.instance, ast.module].filter(Boolean) as Node[];
@@ -112,23 +120,31 @@ export function motionWarnings(ast: Node, source: string): MotionWarning[] {
 
   // A reduced-motion path in the script: svelte/motion's prefersReducedMotion read, or a reduced-motion media query asked.
   let scriptGuard = false;
+  // The markup switches on prefersReducedMotion (a class, a style, a block): its stylesheet's motion can follow it.
+  let markupGuard = false;
+  // Functions a mount, an effect or an observer is handed by name: `onMount(show)`.
+  const lateNames = new Set<string>();
+  for (const s of scripts)
+    walk(s, (n) => {
+      if ((n.type === 'CallExpression' || n.type === 'NewExpression') && LATE.includes(calleeName(n.callee as Node))) for (const a of n.arguments as Node[]) if (nameOf(a)) lateNames.add(nameOf(a)!);
+    });
   const observers: Node[] = [];
   // The $state(false) flags a mount, an effect or an observer's callback sets: shown only once a script has run.
   const flags = new Set<string>();
   const declared = new Set<string>();
   const scriptMotion: Node[] = [];
-  /** Whether `ancestors` hold a function a mount, an effect or an observer calls. */
+  /** Whether `ancestors` hold a function a mount, an effect or an observer calls, handed to it there or by name. */
   const lateScript = (ancestors: Node[]) =>
     ancestors.some((a, i) => {
+      if (a.type === 'FunctionDeclaration') return lateNames.has(nameOf(a.id) ?? '');
       if (a.type !== 'ArrowFunctionExpression' && a.type !== 'FunctionExpression') return false;
       const call = ancestors[i - 1];
+      if (call?.type === 'VariableDeclarator') return lateNames.has(nameOf(call.id) ?? '');
       if (!call || (call.type !== 'CallExpression' && call.type !== 'NewExpression') || !(call.arguments as Node[]).includes(a)) return false;
-      const callee = call.callee as Node;
-      const name = nameOf(callee) ?? (callee.type === 'MemberExpression' ? `${nameOf(callee.object)}.${nameOf(callee.property)}` : '');
-      return ['onMount', '$effect', '$effect.pre', 'IntersectionObserver', 'requestAnimationFrame', 'setTimeout'].includes(name);
+      return LATE.includes(calleeName(call.callee as Node));
     });
   const readsReduced = (n: Node, ancestors: Node[]) => n.type === 'Identifier' && motionImports.get(String(n.name)) === 'prefersReducedMotion' && ancestors.at(-1)?.type !== 'ImportSpecifier';
-  walk(ast.fragment, (n, ancestors) => void (readsReduced(n, ancestors) && (scriptGuard = true)));
+  walk(ast.fragment, (n, ancestors) => void (readsReduced(n, ancestors) && (scriptGuard = markupGuard = true)));
   for (const s of scripts)
     walk(s, (n, ancestors) => {
       if (readsReduced(n, ancestors)) scriptGuard = true;
@@ -182,9 +198,10 @@ export function motionWarnings(ast: Node, source: string): MotionWarning[] {
 
   // The stylesheet's motion, and its reduced-motion paths.
   const rules = cssRules(ast.css as Node | null, source);
-  const reduceRules = rules.filter((r) => r.media.some((m) => REDUCE.test(m)));
+  // A rule for reduced motion stops what it names (or everything, with `*`); one that only recolours it stops nothing.
+  const reduceRules = rules.filter((r) => r.media.some((m) => REDUCE.test(m)) && r.declarations.some(stops));
   const covered = (r: CssRule) =>
-    r.media.some((m) => NO_PREFERENCE.test(m) || REDUCE.test(m)) || reduceRules.some((g) => g.selectors.some((s) => s.includes('*') || r.selectors.includes(s)));
+    r.media.some((m) => onlyNoPreference(m) || REDUCE.test(m)) || reduceRules.some((g) => g.selectors.some((s) => s.includes('*') || r.selectors.includes(s)));
   // `transition: all` moves something only where a rule moves it.
   const moved = rules.some((r) => r.declarations.some((d) => ['transform', 'translate', 'rotate', 'scale'].includes(d.property)));
   const transitions = (v: string) => MOVES.test(v) || (moved && /\ball\b/.test(v));
@@ -193,7 +210,8 @@ export function motionWarnings(ast: Node, source: string): MotionWarning[] {
       .filter((d) => ((d.property === 'animation' || d.property === 'animation-name') && !/^none\b/.test(d.value)) || ((d.property === 'transition' || d.property === 'transition-property') && transitions(d.value)))
       .map((d) => ({ rule: r, decl: d }))
   );
-  const unguardedCss = cssMotion.find((m) => !covered(m.rule) && !scriptGuard);
+  // The script's own guard covers the script's motion; the stylesheet's needs its own, or markup that follows the guard.
+  const unguardedCss = markupGuard ? undefined : cssMotion.find((m) => !covered(m.rule));
   const unguardedScript = scriptGuard ? undefined : [...directives, ...scriptMotion].sort((a, b) => (a.start ?? 0) - (b.start ?? 0))[0];
   const first = [unguardedScript?.start, unguardedCss?.decl.start].filter((s): s is number => typeof s === 'number').sort((a, b) => a - b)[0];
   if (unguardedScript || unguardedCss) out.push({ code: 'MOTION_UNGUARDED', message: UNGUARDED_MESSAGE, start: first });
@@ -201,7 +219,8 @@ export function motionWarnings(ast: Node, source: string): MotionWarning[] {
   // Hidden until a script runs: a mount-gated block with an entrance, or a hidden rule a script's class undoes.
   let hidden: number | undefined = mountGated ? (mountGated as Node).start : undefined;
   if (hidden === undefined) {
-    const hiddenRules = rules.filter((r) => !r.media.some((m) => NO_PREFERENCE.test(m)) && !INTERACTION.test(r.selector) && r.declarations.some(hides));
+    // Hidden for a visitor who welcomes motion counts too: without JavaScript, they see nothing there either.
+    const hiddenRules = rules.filter((r) => !r.media.some((m) => REDUCE.test(m)) && !INTERACTION.test(r.selector) && r.declarations.some(hides));
     const shownRules = rules.filter((r) => !INTERACTION.test(r.selector) && r.declarations.some(shows));
     // The classes a script adds once it runs: those a mount's flag sets, and any class or attribute when an observer runs.
     const toggled = new Set(classDirectives.filter((c) => c.flag).map((c) => c.name));
@@ -216,8 +235,21 @@ export function motionWarnings(ast: Node, source: string): MotionWarning[] {
           for (const a of n.arguments as Node[]) if (a.type === 'Literal' && typeof a.value === 'string') toggled.add(a.value);
         });
     }
-    const undone = (r: CssRule) => shownRules.some((s) => s !== r && marks(s.selector).some((m) => toggled.has(m))) || marks(r.selector).some((m) => toggled.has(m) && r.selector.includes(':not('));
-    const rule = toggled.size ? hiddenRules.find(undone) : undefined;
+    // The element a rule styles, by its tag and its classes; a bare state class (`.in`) may be put on any.
+    const parts = (sel: string) => ({ tag: /^[a-z][\w-]*/i.exec(subject(sel))?.[0].toLowerCase() ?? '', marks: marks(subject(sel)) });
+    const same = (hide: CssRule, show: CssRule) =>
+      hide.selectors.some((h) => {
+        const a = parts(h);
+        return show.selectors.some((sel) => {
+          const b = parts(sel);
+          return (!!a.tag && a.tag === b.tag) || a.marks.some((m) => b.marks.includes(m)) || (!b.tag && b.marks.length > 0 && b.marks.every((m) => toggled.has(m)));
+        });
+      });
+    // Shown again by a rule for the same element that a script's class holds, or hidden only while it lacks one.
+    const undone = (r: CssRule) => shownRules.some((s) => s !== r && same(r, s) && marks(s.selector).some((m) => toggled.has(m))) || r.selectors.some((sel) => (sel.match(NOT) ?? []).some((n) => marks(n).some((m) => toggled.has(m))));
+    // Hidden only once a script has added its class (`.js .card`): without JavaScript it shows.
+    const afterScript = (r: CssRule) => r.selectors.every((sel) => marks(sel.replace(NOT, '')).some((m) => toggled.has(m)));
+    const rule = toggled.size ? hiddenRules.find((r) => undone(r) && !afterScript(r)) : undefined;
     if (rule) hidden = rule.declarations.find(hides)?.start ?? rule.start;
   }
   if (hidden !== undefined) out.push({ code: 'MOTION_HIDDEN', message: HIDDEN_MESSAGE, start: hidden });
