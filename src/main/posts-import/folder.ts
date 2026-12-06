@@ -41,7 +41,9 @@ const LANGUAGES = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'n
 function languageCode(code: string): boolean {
   if (!isLanguageCode(code) || !/^[a-z]{2}(-|$)/i.test(code)) return false;
   try {
-    return LANGUAGES.of(code) !== undefined;
+    // The whole code must be well formed (`fr-v2` is not), and its language known (`sl-rozaj` is Slovenian).
+    LANGUAGES.of(code);
+    return LANGUAGES.of(code.slice(0, 2)) !== undefined;
   } catch {
     return false;
   }
@@ -188,12 +190,10 @@ async function findPostsIn(root: string, at: string[], skipped: string[], walk: 
     let known = stems.get(entries);
     if (!known) {
       known = new Map();
-      for (const o of entries) {
-        if (!o.isFile() || !MARKDOWN.test(o.name)) continue;
-        const stem = o.name.replace(MARKDOWN, '');
-        if (!known.has(stem)) known.set(stem, o.name);
-        if (!known.has(stem.toLowerCase())) known.set(stem.toLowerCase(), o.name);
-      }
+      const files = entries.filter((o) => o.isFile() && MARKDOWN.test(o.name));
+      // Each name as it is first, so a lowercase one never stands for another file of that exact name.
+      for (const o of files) if (!known.has(o.name.replace(MARKDOWN, ''))) known.set(o.name.replace(MARKDOWN, ''), o.name);
+      for (const o of files) if (!known.has(o.name.replace(MARKDOWN, '').toLowerCase())) known.set(o.name.replace(MARKDOWN, '').toLowerCase(), o.name);
       stems.set(entries, known);
     }
     return known;

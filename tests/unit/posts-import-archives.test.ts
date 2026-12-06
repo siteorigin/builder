@@ -172,15 +172,18 @@ describe('page bundles', () => {
         'Spring.md': post('Spring'),
         'spring.de.md': post('Frühling'),
         'summer.en-us.md': post('Summer'),
+        'autumn.md': post('Autumn'),
+        'autumn.sl-rozaj.md': post('Jesen'),
         ...Object.fromEntries(['notes', 'notes.old', 'notes.new', 'notes.v2', 'notes.fr-v2'].map((n) => [`${n}.md`, post(n)]))
       };
       const source = await readMarkdownFolder(folder(loose), {});
       // A name with a language in it but no post of that name beside it is a post, and so is one whose suffix is a word or
       // no language at all.
-      const posts = ['Spring.md', 'notes.fr-v2.md', 'notes.md', 'notes.new.md', 'notes.old.md', 'notes.v2.md', 'summer.en-us.md', 'winter.md'];
+      const posts = ['Spring.md', 'autumn.md', 'notes.fr-v2.md', 'notes.md', 'notes.new.md', 'notes.old.md', 'notes.v2.md', 'summer.en-us.md', 'winter.md'];
       expect(source.posts.map((p) => p.from)).toEqual(posts);
       // Hugo reads a file's name in lowercase, so `spring.de.md` is `Spring.md`'s.
       expect(source.skipped).toEqual([
+        'autumn.sl-rozaj.md: it is a translation of autumn.md, and an import brings each post in one language.',
         'spring.de.md: it is a translation of Spring.md, and an import brings each post in one language.',
         'winter.fr.md: it is a translation of winter.md, and an import brings each post in one language.'
       ]);
