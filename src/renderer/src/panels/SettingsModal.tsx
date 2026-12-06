@@ -1045,7 +1045,7 @@ export function SettingsModal() {
       const why = localProblem(localListing);
       // Nothing answering at the untouched default, with no key saved for it and another provider in use, is a server
       // nobody has set up yet: a first run says so, as a hosted provider with no key does (#3769).
-      if (why === 'offline' && !needed && !p.source && localUntouched(settings.ai.local)) return { text: 'Not set up', action: 'Set up' };
+      if (why === 'offline' && !needed && !p.source && !p.keysProblem && localUntouched(settings.ai.local)) return { text: 'Not set up', action: 'Set up' };
       if (why) return { text: LOCAL_REASON[why], problem: needed, action: why === 'auth' ? 'Add key' : 'Set up' };
       return { text: localListing.models.length === 1 ? '1 model' : `${localListing.models.length} models`, action: 'Edit' };
     }
