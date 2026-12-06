@@ -324,6 +324,18 @@ describe('a .wpress backup, read in place (#3703)', () => {
       }
     });
 
+    it('says a member whose last encrypted chunk isn’t an IV and whole blocks is damaged, rather than telling its size', async () => {
+      for (const length of [17, 31, 33, 47, SEALED_CHUNK + 20, SEALED_CHUNK + 40]) {
+        const bytes = wpress([{ name: 'package.json', bytes: '{}' }, { name: 'uploads/2019/03/loaf.jpg', bytes: randomBytes(length) }]);
+        const [, m] = await members(bytes);
+        await expect(wpressMemberSize(source(bytes), m, 10_000_000, { key }), String(length)).rejects.toThrow('"uploads/2019/03/loaf.jpg" in it is damaged.');
+      }
+      // Whole, it is sized without being opened, and only past the limit.
+      const whole = wpress([{ name: 'package.json', bytes: '{}' }, { name: 'uploads/2019/03/loaf.jpg', bytes: randomBytes(48) }]);
+      const [, m] = await members(whole);
+      expect(await wpressMemberSize(source(whole), m, 10_000_000, { key })).toBe(16);
+    });
+
     it.each([undefined, 'gzip'] as const)('refuses a member whose encrypted chunk is damaged or cut short (%s)', async (compression) => {
       const damaged = new WpressError('"database.sql" in it is damaged. Download or copy the backup again, then try again.');
       const files: WpressFile[] = [{ name: 'package.json', bytes: '{}' }, { name: 'database.sql', bytes: randomBytes(1_200_000) }];

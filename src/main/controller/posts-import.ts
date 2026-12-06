@@ -113,7 +113,7 @@ interface LockedBackup {
   dump: boolean;
   backup: WordPressBackup;
   /** A try under way: one at a time. */
-  trying?: boolean;
+  trying?: string;
 }
 
 /** A review's read of a backup that is protected by a password, read with none or the wrong one (#3709). */
@@ -230,7 +230,22 @@ export class PostsImport {
 
   /** Let go of backup `id` asking for its password (#3709), or with none named, whichever is (the project closing). */
   forgetBackupPassword(id?: string): void {
-    if (this.locked && (id === undefined || this.locked.id === id)) this.locked = null;
+    const asked = this.locked;
+    if (!asked || (id !== undefined && asked.id !== id)) return;
+    this.locked = null;
+    // Its password being tried: that read ends with it, and its reader with the password.
+    if (asked.trying) this.stopPostRead(asked.trying);
+  }
+
+  /**
+   * Let go of every backup password held (#3709): the backup asking for one, and a review or a choice of site read with
+   * one, which can't be imported without it. Called when nobody is left to see them (the editor's window closed, or its
+   * page gone) or the project is another app's.
+   */
+  dropBackupPasswords(): void {
+    this.forgetBackupPassword();
+    if (this.siteChoice?.password !== undefined) this.cancelPostImport(this.siteChoice.id);
+    if (this.postImport?.password !== undefined) this.cancelPostImport(this.postImport.id);
   }
 
   /**
@@ -370,12 +385,14 @@ export class PostsImport {
     }
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
     if (asked.trying) return { ok: false, message: 'The password is already being checked.' };
-    asked.trying = true;
+    // Named by its request, or by the backup's ID: either way forgetBackupPassword can end it.
+    const readId = requestId ?? id;
+    asked.trying = readId;
     let r: PostImportReviewResult | SitesToChoose | Locked;
     try {
-      r = await this.readForReview(asked.kind, opening, asked.collectionId, asked.path, requestId, asked.zip, asked.dump, asked.backup, password);
+      r = await this.readForReview(asked.kind, opening, asked.collectionId, asked.path, readId, asked.zip, asked.dump, asked.backup, password);
     } finally {
-      asked.trying = false;
+      asked.trying = undefined;
     }
     // Let go of, or another Import begun, meanwhile: whatever it read is no one's.
     if (this.locked !== asked) {

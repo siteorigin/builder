@@ -626,8 +626,7 @@ describe('an encrypted All-in-One WP Migration backup, read for the import (#370
     const dir = await siteFolder(join(scratch, 'again-encrypted'));
     const first = await readWith(file, PASSWORD, { keep: dir.file });
     // What the review keeps on disk holds nothing of the password.
-    expect(readFileSync(dir.file, 'latin1')).not.toContain(PASSWORD);
-    expect(readFileSync(dir.file).includes(Buffer.from(PASSWORD, 'utf16le'))).toBe(false);
+    for (const encoding of ['utf8', 'utf16le'] as const) expect(readFileSync(dir.file).includes(Buffer.from(PASSWORD, encoding))).toBe(false);
     const from = { file: dir.file, bytes: first.kept!.bytes, sha256: first.kept!.sha256 };
     const stamp = first.pictures.kind === 'wpress' ? first.pictures.stamp : '';
     const again = await readWith(file, PASSWORD, { from, stamp });
@@ -642,12 +641,18 @@ describe('an encrypted All-in-One WP Migration backup, read for the import (#370
     const bytes = wpress(files, shapeOf(undefined));
     const db = (await members(bytes)).find((m) => m.name === 'database.sql')!;
     // A byte of its next-to-last block: the same byte of its last is changed once opened, which its padding refuses.
-    bytes[db.offset + WPRESS_HEADER + db.size - 21] ^= 0xff;
-    const file = join(scratch, 'damaged-encrypted.wpress');
-    writeFileSync(file, bytes);
-    const e = (await readWith(file, PASSWORD).catch((x: unknown) => x)) as Error;
-    expect(e.message).toBe('damaged-encrypted.wpress can’t be read: "database.sql" in it is damaged. Download or copy the backup again, then try again.');
-    expect(e.message).not.toContain(PASSWORD);
+    const padding = Buffer.from(bytes);
+    padding[db.offset + WPRESS_HEADER + db.size - 21] ^= 0xff;
+    // A byte of its first IV: its first block opens to other text, its padding whole, which its CRC-32 refuses.
+    const text = Buffer.from(bytes);
+    text[db.offset + WPRESS_HEADER + 3] ^= 0x01;
+    for (const damaged of [padding, text]) {
+      const file = join(scratch, 'damaged-encrypted.wpress');
+      writeFileSync(file, damaged);
+      const e = (await readWith(file, PASSWORD).catch((x: unknown) => x)) as Error;
+      expect(e.message).toBe('damaged-encrypted.wpress can’t be read: "database.sql" in it is damaged. Download or copy the backup again, then try again.');
+      expect(e.message).not.toContain(PASSWORD);
+    }
   });
 
   it('is read by the import reader with the password its request carries, which says only that it is wanted or wrong', async () => {
@@ -655,7 +660,8 @@ describe('an encrypted All-in-One WP Migration backup, read for the import (#370
     let deliver!: (ev: { data: ReadRequest }) => void;
     const replies: ReadReply[] = [];
     const host = process as unknown as { parentPort?: Port };
-    host.parentPort = { on: (_e, cb) => void (deliver = cb), postMessage: (m) => void replies.push(m) };
+    // Each reply as it crosses to the main process: a copy, as structured clone makes it.
+    host.parentPort = { on: (_e, cb) => void (deliver = cb), postMessage: (m) => void replies.push(structuredClone(m)) };
     vi.resetModules();
     try {
       await import('../../src/main/posts-import/worker');
@@ -669,7 +675,8 @@ describe('an encrypted All-in-One WP Migration backup, read for the import (#370
       expect(await answer(1)).toEqual({ id: 1, ok: false, error: 'The backup is protected by a password.', locked: 'required' });
       expect(await answer(2, 'WRONG-sentinel-password')).toEqual({ id: 2, ok: false, error: 'That password isn’t the backup’s.', locked: 'incorrect' });
       const read = await answer(3, PASSWORD);
-      expect(read.ok && 'source' in read && read.source.pictures).toMatchObject({ kind: 'wpress', file, encrypted: true });
+      expect(Object.keys(read).sort()).toEqual(['id', 'ok', 'source']);
+      expect(read.ok && 'source' in read && read.source.pictures).toEqual({ kind: 'wpress', place: expect.any(String), file, stamp: backup.stamp, compression: null, encrypted: true });
       // Nothing it sent back holds either password.
       const said = JSON.stringify(replies);
       expect(said).not.toContain(PASSWORD);

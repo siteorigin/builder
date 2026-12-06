@@ -1062,6 +1062,10 @@ export class Controller {
     return this.posts.forgetBackupPassword(id);
   }
 
+  dropBackupPasswords(): void {
+    return this.posts.dropBackupPasswords();
+  }
+
   reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null, path: string, requestId?: string, zip?: ZipExport, dump = false, backup?: WordPressBackup): Promise<PostImportReviewResult> {
     return this.posts.reviewPostImport(kind, opening, collectionId, path, requestId, zip, dump, backup);
   }

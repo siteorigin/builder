@@ -2254,9 +2254,11 @@ async function createWindow() {
   self.webContents.on('render-process-gone', (_e, details) => {
     if (details.reason !== 'clean-exit') console.error(`The editor stopped working (${details.reason}, exit code ${details.exitCode}).`);
     recordingShortcut = false;
-    // Nobody is left to see or stop the code workspace's checks, nor a website export (#1891).
+    // Nobody is left to see or stop the code workspace's checks, nor a website export (#1891), nor to use a backup's
+    // password (#3709).
     void controller.stopProjectChecks();
     controller.cancelSiteExports();
+    controller.dropBackupPasswords();
     if (!self.webContents.isDestroyed()) self.webContents.setIgnoreMenuShortcuts(false);
     desktop?.windows.gone(selfId, { closed: false });
     committed = false;
@@ -2314,8 +2316,10 @@ async function createWindow() {
     menuCommands.unready(self);
     clearViewState(self);
     controller.cancelOpen();
-    // A website export the replaced editor started is called off: nobody can see it or stop it now (#1891).
+    // A website export the replaced editor started is called off: nobody can see it or stop it now (#1891). A backup's
+    // password it gave goes too (#3709).
     controller.cancelSiteExports();
+    controller.dropBackupPasswords();
     // The Welcome that pointed at a project is gone with the old page: its preview stops.
     void controller.dropWarm();
     pastedImages.releaseAll();

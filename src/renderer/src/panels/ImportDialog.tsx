@@ -74,6 +74,7 @@ export function ImportDialog({ id, opening, target, opener: asked, password: ask
   const [locked, setLocked] = useState<BackupPasswordAsk | null>(askedFirst ?? null);
   const [typed, setTyped] = useState(false);
   const passwordField = useRef<HTMLInputElement>(null);
+  const chooseFile = useRef<HTMLButtonElement>(null);
   const formId = useId();
   // Its own, while it asks: let go of when the dialog goes, however it goes.
   const asking = useRef<string | null>(askedFirst?.id ?? null);
@@ -141,7 +142,11 @@ export function ImportDialog({ id, opening, target, opener: asked, password: ask
       if (from?.isConnected && !(from as HTMLButtonElement).disabled && (document.activeElement === document.body || !document.activeElement)) from.focus();
     });
     // Read while the project was being left: nothing goes on from it, though the author may stay, and try again.
-    if (getState().leaving) return void letGo();
+    if (getState().leaving) {
+      // A backup unlocked meanwhile has used up its ask: it is let go of with what it read, and asks no more.
+      if (unlock && r.ok) setLocked(null);
+      return void letGo();
+    }
     // A backup with a password asks for it (again, when the last was wrong); cancelled, it still asks.
     if (!r.ok && r.password) return void setLocked(r.password);
     if (!r.ok && !r.message && unlock) return;
@@ -173,6 +178,11 @@ export function ImportDialog({ id, opening, target, opener: asked, password: ask
     void api.project.forgetBackupPassword(locked.id);
     setLocked(null);
     setTyped(false);
+    // Focus goes to choosing a file, where the prompt was, rather than to nothing.
+    requestAnimationFrame(() => {
+      const choose = chooseFile.current;
+      if (choose?.isConnected && !choose.disabled) choose.focus();
+    });
   };
 
   const onDragEnter = (e: DragEvent) => {
@@ -227,6 +237,7 @@ export function ImportDialog({ id, opening, target, opener: asked, password: ask
               className="input"
               type="password"
               autoComplete="off"
+              maxLength={4096}
               spellCheck={false}
               readOnly={reading}
               aria-invalid={locked.wrong || undefined}
@@ -276,7 +287,7 @@ export function ImportDialog({ id, opening, target, opener: asked, password: ask
                 Cancel
               </button>
             )}
-            <button className="btn btn-sm" disabled={reading || offer.refused} onClick={() => void read({ choose: 'file' })}>
+            <button ref={chooseFile} className="btn btn-sm" disabled={reading || offer.refused} onClick={() => void read({ choose: 'file' })}>
               <FileText aria-hidden="true" /> Choose a file…
             </button>
             <button className="btn btn-sm" disabled={reading || offer.refused} onClick={() => void read({ choose: 'folder' })}>

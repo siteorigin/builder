@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContentImportResult, PostImportPreview } from '@shared/api';
 
-const env = vi.hoisted(() => ({ userData: '', formats: [] as Array<string | undefined>, reads: 0 }));
+const env = vi.hoisted(() => ({ userData: '', formats: [] as Array<string | undefined>, reads: 0, signals: [] as Array<AbortSignal | undefined> }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
   BrowserWindow: class {},
@@ -27,6 +27,7 @@ vi.mock('../../src/main/posts-import/process', async () => {
   type Options = import('../../src/main/posts-import/client').ReadOptions;
   const read = async (_kind: string, file: string, pages: never, known: never, withPages?: boolean, postTypes?: string[], opts: Options = {}) => {
     env.formats.push(opts.backup?.format);
+    env.signals.push(opts.signal);
     env.reads++;
     const got = opts.backup?.format === 'wpress' ? await readWpressBackup(file, pages, undefined, known, withPages, postTypes, opts.onProgress, opts.keeping, opts.backup.stamp, opts.signal, opts.backup.site, opts.password) : await readWordPress(file, pages, undefined, known, withPages, postTypes, opts.onProgress, opts.keeping);
     return structuredClone(got);
@@ -54,6 +55,7 @@ beforeEach(() => {
   env.userData = temp('userdata');
   env.formats = [];
   env.reads = 0;
+  env.signals = [];
 });
 afterEach(async () => {
   for (const c of controllers.splice(0)) await c.close();
@@ -274,7 +276,40 @@ describe('importing an encrypted All-in-One WP Migration backup (#3709)', { time
       expect(filesIn(logs).length).toBeGreaterThan(0);
     } finally {
       stopTrace();
+      vi.restoreAllMocks();
     }
+  });
+
+  it('ends the read of a password being tried when Import lets the backup go, and keeps nothing of it', async () => {
+    const c = await open();
+    const asked = await c.reviewContentImport(key(c), { collectionId: null }, { path: await locked() });
+    if (asked.ok || !asked.password) throw new Error('no password asked');
+    const before = env.signals.length;
+    const trying = c.unlockBackup(key(c), asked.password.id, PASSWORD, 'read-1');
+    c.forgetBackupPassword(asked.password.id);
+    expect(await trying).toEqual({ ok: false });
+    // Its reader, if it started, was told to stop, not left to read the backup through with the password.
+    expect(env.signals.slice(before).map((x) => x?.aborted)).not.toContain(false);
+    expect(filesIn(join(env.userData, 'post-reviews'))).toEqual([]);
+  });
+
+  it('lets a review read with a password go when the editor that showed it is gone, keeping one without', async () => {
+    const c = await open();
+    const plain = await reviewed(c, await backup());
+    c.dropBackupPasswords();
+    // A review of a backup with no password is left as it was.
+    expect(await c.refreshPostImport(plain.id, key(c), ['post'])).toMatchObject({ ok: true });
+    const asked = await c.reviewContentImport(key(c), { collectionId: null }, { path: await locked() });
+    if (asked.ok || !asked.password) throw new Error('no password asked');
+    const right = await c.unlockBackup(key(c), asked.password.id, PASSWORD);
+    if (!right.ok || right.kind !== 'posts') throw new Error('not reviewed');
+    c.dropBackupPasswords();
+    expect(await c.commitPostImport(right.preview.id, key(c), false)).toMatchObject({ ok: false, message: expect.stringContaining('already finished or canceled') });
+    // Asked again, then gone: the ask goes too.
+    const again = await c.reviewContentImport(key(c), { collectionId: null }, { path: await locked() });
+    if (again.ok || !again.password) throw new Error('no password asked');
+    c.dropBackupPasswords();
+    expect(await c.unlockBackup(key(c), again.password.id, PASSWORD)).toEqual({ ok: false, message: 'That backup is no longer open. Choose Import… again.' });
   });
 
   it('forgets the backup when Import lets it go, another Import begins, or the review it made closes', async () => {

@@ -364,6 +364,11 @@ export async function wpressMemberSize(source: WpressSource, member: WpressMembe
   if (!storedAs(member, compression)) {
     const least = openedSize(member, key);
     const sealed = sealedBy(member, key);
+    // A sealed member's last chunk is an IV and whole blocks: any other length is damage, however small it looks.
+    if (sealed && member.size > 0) {
+      const tail = member.size - (Math.ceil(member.size / SEALED_CHUNK) - 1) * SEALED_CHUNK;
+      if (tail < 2 * BLOCK || tail % BLOCK) throw damagedMember(member.name);
+    }
     if (!sealed || member.size === 0 || least > maxBytes || least + BLOCK - 1 <= maxBytes) return least;
     // Within its last chunk's padding of the limit: that chunk is opened to tell. Every chunk before it gives 512000.
     const before = Math.ceil(member.size / SEALED_CHUNK) - 1;

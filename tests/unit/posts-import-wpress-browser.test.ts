@@ -357,8 +357,9 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
       const first = asked.find((x) => x.path === 'project.reviewContentImport')!.answer as { password: { id: string } };
       await field().fill(PASSWORD);
       await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-      // Back to choosing a file, the backup let go of: it can't be unlocked after.
+      // Back to choosing a file, with focus there, the backup let go of: it can't be unlocked after.
       await page.getByTestId('import-drop').waitFor();
+      await expect.poll(() => page.getByRole('button', { name: 'Choose a file…' }).evaluate((el) => el === (globalThis as unknown as { document: { activeElement: unknown } }).document.activeElement)).toBe(true);
       expect(await page.getByTestId('import-password').count()).toBe(0);
       await vi.waitFor(() => expect(asked.filter((x) => x.path === 'project.forgetBackupPassword').map((x) => x.args[0])).toEqual([first.password.id]));
       expect(await c.unlockBackup(c.snapshot()!.workspaceKey, first.password.id, PASSWORD)).toMatchObject({ ok: false, message: expect.stringContaining('no longer open') });
