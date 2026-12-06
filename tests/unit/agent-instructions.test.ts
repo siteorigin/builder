@@ -24,25 +24,30 @@ import { ProjectSession } from '../../src/main/project/session';
 
 class FakeAdapter implements AgentModelAdapter {
   requests: CanonicalModelRequest[] = [];
-  constructor(private toolCalling: 'native' | 'constrained-json' = 'native') {}
+  /** `opens`: tool groups the model asks for first with request_tools (#3863), as a small model does. */
+  constructor(
+    private toolCalling: 'native' | 'constrained-json' = 'native',
+    private opens: string[] = []
+  ) {}
   capabilities() {
     return { toolCalling: this.toolCalling, streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 100000, maxOutputTokens: 32000 } as ReturnType<AgentModelAdapter['capabilities']>;
   }
   async *streamTurn(req: CanonicalModelRequest): AsyncIterable<ModelEvent> {
     this.requests.push(structuredClone(req));
-    yield { type: 'done', stopReason: 'end', text: 'Done.', toolCalls: [] };
+    if (this.requests.length === 1 && this.opens.length) yield { type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id: 't1', name: 'request_tools', arguments: JSON.stringify({ groups: this.opens }) }] };
+    else yield { type: 'done', stopReason: 'end', text: 'Done.', toolCalls: [] };
   }
 }
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 
-/** The first request a run sends the model, for a chat context. */
-async function firstRequest(text: string, extra: (state: ProjectState) => Partial<ChatContext> = () => ({}), codeEnabled = true, toolCalling?: 'constrained-json'): Promise<CanonicalModelRequest> {
+/** The first request a run sends the model, for a chat context; with `opens`, the first after it asked for those groups. */
+async function firstRequest(text: string, extra: (state: ProjectState) => Partial<ChatContext> = () => ({}), codeEnabled = true, toolCalling?: 'constrained-json', opens: string[] = []): Promise<CanonicalModelRequest> {
   const dir = mkdtempSync(join(tmpdir(), 'so-instr-'));
   dirs.push(dir);
   const session = await ProjectSession.create(dir, createStarterState('business', 'Test', false));
-  const adapter = new FakeAdapter(toolCalling);
+  const adapter = new FakeAdapter(toolCalling, opens);
   let busy = false;
   const orch = new Orchestrator({
     session: () => session,
@@ -57,7 +62,7 @@ async function firstRequest(text: string, extra: (state: ProjectState) => Partia
   const r = await orch.send(text, ctx);
   expect(r.ok).toBe(true);
   while (orch.busy || busy) await new Promise((res) => setTimeout(res, 10));
-  return adapter.requests[0];
+  return adapter.requests[opens.length ? 1 : 0];
 }
 
 const easings = STYLE_PROP_MAP.transitionEasing.options!.map((o) => o.value);
@@ -291,7 +296,8 @@ describe('a page for each item of a list (#2536)', () => {
     ['a native model', undefined],
     ['a grammar-constrained model', 'constrained-json' as const]
   ])('tells %s to offer a collection or separate pages, and to publish the items it moves', async (_, toolCalling) => {
-    const req = await firstRequest('hey, please add a page for each one of these', () => ({ scope: 'site' }), true, toolCalling);
+    // A small model asks for the collection tools first (#3863).
+    const req = await firstRequest('hey, please add a page for each one of these', () => ({ scope: 'site' }), true, toolCalling, toolCalling ? ['collections'] : []);
     expect(req.tools.map((t) => t.name)).toEqual(expect.arrayContaining(['define_collection', 'connect_collection_list', 'request_clarification']));
     const said = line(req.system);
     expect(said).toMatch(/before changing anything ask with request_clarification, unless the request already says which/);

@@ -2325,7 +2325,7 @@ describe('selection tools', () => {
     // style properties (#3492): 2; for the site's motion style that the entrance field's "none" also turns off (#3499): 2;
     // for the selected hero's Heading entrance (#3503): 27; for parallax among them (#3494): 3; and for the motion style
     // the site takes from its theme, told with its source (#3510): 11; and for the domains a small model asks for itself
-    // in that menu (#3863), preview, Undo and Redo and find and replace: 6.
+    // in that menu (#3863), Undo and Redo and find and replace: 6.
     expect(estimateRequestTokens(adapter.requests[0].system, adapter.requests[0].tools, adapter.requests[0].items)).toBeLessThan(3000 + 70 + 100 + 5 + 2 + 30 + 3 + 12 + 6);
   });
 });

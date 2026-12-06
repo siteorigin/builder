@@ -10947,6 +10947,22 @@ describe('the tools a small model chooses for itself, in any language (#3863)', 
     expect(menu(env.adapter, 1)).not.toContain('section_blocks');
   });
 
+  it('repeats the request a "continue" carries on once it has left the conversation the model hears in full', async () => {
+    const env = await setup([() => [call('a', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'page.create', title: 'Notes' }, { type: 'node.insert', owner: { kind: 'page', id: '/notes/' }, componentId: 'cta.banner' }] })], ...Array.from({ length: 40 }, () => () => finish('Not yet.'))]);
+    const first = await env.run('Add a blank Notes page');
+    expect(first.result).toMatchObject({ incomplete: true });
+    /** The editor context of the request the last run sent. */
+    const carried = () => {
+      const item = env.adapter.requests.at(-1)!.items.findLast((i) => i.kind === 'user' && i.text.startsWith('Continue')) as { text: string };
+      return JSON.parse(/<editor_context>\n([\s\S]*)\n<\/editor_context>/.exec(item.text)![1]).continuesRequest;
+    };
+    await env.run('Continue');
+    // Still in the conversation the model hears: not repeated.
+    expect(carried()).toBeUndefined();
+    for (let i = 0; i < 6; i++) await env.run('Continue');
+    expect(carried()).toBe('Add a blank Notes page');
+  });
+
   it('keeps a larger model’s English shortcut, and lets it ask for the same tools in any other language', async () => {
     const english = await setup([() => finish('OK.')]);
     await english.run('Replace “Studio” with “Atelier” everywhere on the site');
@@ -10960,12 +10976,16 @@ describe('the tools a small model chooses for itself, in any language (#3863)', 
   });
 
   it('offers a live-session guest’s request the domains it could be given, never the host’s preview, History, sources or speed', async () => {
-    const env = await setup([() => finish('OK.')], { capabilities: SMALL });
+    const env = await setup([() => [call('t', 'request_tools', { groups: ['collections'] })], () => finish('OK.')], { capabilities: SMALL });
     const delegation: RunDelegation = { guestName: 'Sam', grantId: 'g_1', accept: () => null, check: () => null };
     expect(await env.orch.send('Crée une collection pour nos ateliers.', { ...ctxOf(env.session), mode: 'edit', scope: 'site' }, undefined, undefined, delegation)).toMatchObject({ ok: true });
     while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
     expect(menu(env.adapter)).toEqual(expect.arrayContaining(['collections', 'find_replace']));
-    for (const g of ['preview', 'undo_redo', 'data_sources', 'performance', 'api_endpoints', 'open_page', 'import_images']) expect(menu(env.adapter), g).not.toContain(g);
+    // Nor a component's design, which a guest never changes.
+    for (const g of ['preview', 'undo_redo', 'data_sources', 'performance', 'api_endpoints', 'open_page', 'import_images', 'components']) expect(menu(env.adapter), g).not.toContain(g);
+    // What it is offered, it gets.
+    expect(resultOf(env.adapter, 't')).toMatchObject({ ok: true, opened: ['collections'] });
+    expect(offered(env.adapter, 1)).toContain('define_collection');
   });
 });
 

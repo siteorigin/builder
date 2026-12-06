@@ -201,6 +201,9 @@ export const RERUN_READS = new Set(['search_components']);
 export const VERSION_YES = 'Save version';
 export const REVIEW_YES = 'Capture';
 export const LIBRARY_YES = 'Save to library';
+/** Undo or Redo the model opened itself (#3863): the History step the question names. */
+export const HISTORY_UNDO_YES = 'Undo';
+export const HISTORY_REDO_YES = 'Redo';
 export const WRITE_NO = 'Cancel';
 export const IMAGE_YES = 'Download this image';
 

@@ -125,11 +125,11 @@ const GROUP_TEXT: Record<ToolGroup, string> = {
 };
 
 /**
- * Groups whose tools write something the author keeps (a saved version, a review edition, a copy in the library): opened
- * through request_tools rather than by the author's own words, each such write asks the author first. Restoring a
- * version always does.
+ * Groups whose tools write something the author keeps (a saved version, a review edition, a copy in the library), or step
+ * the author's own History, which may hold changes the request is not about (#3863): opened through request_tools rather
+ * than by the author's own words, each such write asks the author first. Restoring a version always does.
  */
-export const CONFIRMED_GROUPS: ReadonlySet<ToolGroup> = new Set<ToolGroup>(['save_version', 'capture_review_edition', 'save_to_library']);
+export const CONFIRMED_GROUPS: ReadonlySet<ToolGroup> = new Set<ToolGroup>(['save_version', 'capture_review_edition', 'save_to_library', 'undo_redo']);
 
 /** Groups that open others with them: a restore reads the versions, a capture lists the editions, an import opens the editor. */
 export const GROUP_IMPLIES: Partial<Record<ToolGroup, readonly ToolGroup[]>> = {

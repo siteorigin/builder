@@ -1007,6 +1007,17 @@ describe('A small model asks for the preview and History controls itself, in any
   const menu = (adapter: FakeAdapter, i: number) => ((adapter.requests[i].tools.find((t) => t.name === 'request_tools')?.parameters.properties as { groups?: { items: { enum: string[] } } } | undefined)?.groups?.items.enum ?? []);
   const context = (adapter: FakeAdapter, i: number) => JSON.parse(/<editor_context>\n([\s\S]*)\n<\/editor_context>/.exec((adapter.requests[i].items.find((x) => x.kind === 'user') as { text: string }).text)![1]);
 
+  it('shows a phone’s view asked for indirectly in English, as any other request: the model asks for it', async () => {
+    const session = await sessionFor();
+    const { adapter, run, editor } = runner(session, [() => [call('t1', 'request_tools', { groups: ['preview'] })], () => [call('c1', 'set_preview', { viewport: 'phone' })], () => finish('Here it is.')]);
+    small(adapter);
+    await run('What would someone on the train see, holding it in one hand?', { mode: 'ask' });
+    expect(offered(adapter, 0)).not.toContain('set_preview');
+    expect(menu(adapter, 0)).toContain('preview');
+    expect(offered(adapter, 1)).toContain('set_preview');
+    expect(editor.asked).toEqual([{ viewport: 'phone' }]);
+  });
+
   it('shows a phone’s view asked for indirectly, in French, in a question, without a revision', async () => {
     const session = await sessionFor();
     const revision = session.revision;
@@ -1015,6 +1026,8 @@ describe('A small model asks for the preview and History controls itself, in any
     const result = await run('Montre-moi ce que verrait quelqu’un dans le métro, son téléphone à la main.', { mode: 'ask' });
     expect(offered(adapter, 0)).not.toContain('set_preview');
     expect(menu(adapter, 0)).toContain('preview');
+    // Only groups that would bring this question something: a site with no source gains nothing from one.
+    expect(menu(adapter, 0)).not.toContain('data_sources');
     // A question changes nothing: Undo and Redo are never on its menu.
     expect(menu(adapter, 0)).not.toContain('undo_redo');
     expect(resultOf(adapter, 't1')).toMatchObject({ ok: true, opened: ['preview'], tools: ['set_preview'] });
@@ -1025,12 +1038,29 @@ describe('A small model asks for the preview and History controls itself, in any
     expect(result?.status).toBe('no-changes');
   });
 
-  it('undoes the change asked for in German, told what Undo takes back once it has the tool', async () => {
+  /** Answer the run's question (the History step it names) with `answer`, and wait for the run to end. */
+  const answering = async (session: ProjectSession, turns: Array<(req: CanonicalModelRequest) => ModelEvent[]>, text: string, answer: string) => {
+    const r = runner(session, turns);
+    small(r.adapter);
+    const home = session.state.pages[session.state.site.homePageId];
+    const sent = await r.orch.send(text, { pageId: home.id, pageTitle: home.title, selection: null, selectionLabel: null, viewport: 1280 });
+    expect(sent.ok).toBe(true);
+    const asked = () => r.events.find((e) => e.message?.questions?.length)?.message?.questions?.[0];
+    for (let i = 0; i < 300 && !asked() && r.orch.busy; i++) await new Promise((res) => setTimeout(res, 10));
+    const question = asked();
+    if (question) expect(r.orch.answer(sent.runId!, question.id!, answer)).toBe(true);
+    while (r.orch.busy) await new Promise((res) => setTimeout(res, 5));
+    return { ...r, question, result: [...r.events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message?.result };
+  };
+
+  it('undoes the change asked for in German once the author says yes to the step it names, told what Undo takes back once it has the tool', async () => {
     const session = await sessionFor();
     await rename(session, 'Willkommen');
-    const { adapter, run } = runner(session, [() => [call('t1', 'request_tools', { groups: ['undo_redo'] })], () => [call('c1', 'step_history', { direction: 'undo' })], () => finish('Rückgängig gemacht.')]);
-    small(adapter);
-    const result = await run('Das war ein Fehler, nimm das bitte zurück.');
+    const turns = [() => [call('t1', 'request_tools', { groups: ['undo_redo'] })], () => [call('c1', 'step_history', { direction: 'undo' })], () => finish('Rückgängig gemacht.')];
+    const { adapter, question, result } = await answering(session, turns, 'Das war ein Fehler, nimm das bitte zurück.', 'Undo');
+    // The model's own reading opened Undo, so the author confirms the step, by its History label.
+    expect(question?.text).toBe('Undo “Rename Home to Willkommen”?');
+    expect(question?.choices).toEqual(['Undo', 'Cancel']);
     expect(offered(adapter, 0)).not.toContain('step_history');
     expect(menu(adapter, 0)).toContain('undo_redo');
     // What Undo would take back is told only to a run that has it, from the step it has it.
@@ -1040,6 +1070,19 @@ describe('A small model asks for the preview and History controls itself, in any
     expect(resultOf(adapter, 'c1')).toMatchObject({ ok: true, direction: 'undo', label: 'Rename Home to Willkommen' });
     expect(homeTitle(session)).toBe('Home');
     expect(result?.changes).toEqual([{ label: 'Undid "Rename Home to Willkommen"', historyStep: 'undo' }]);
+  });
+
+  it('steps nothing when the author declines, and asks nothing when their own words asked to undo', async () => {
+    const session = await sessionFor();
+    await rename(session, 'Willkommen');
+    const declined = await answering(session, [() => [call('t1', 'request_tools', { groups: ['undo_redo'] })], () => [call('c1', 'step_history', { direction: 'undo' })], () => finish('OK.')], 'Mach die Überschrift blau.', 'Cancel');
+    expect(declined.question?.text).toBe('Undo “Rename Home to Willkommen”?');
+    expect(resultOf(declined.adapter, 'c1')).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: expect.stringMatching(/did not confirm undoing/) } });
+    expect(homeTitle(session)).toBe('Willkommen');
+    // "Undo my last change" asks in so many words: the step needs no question, though a small model still asks for the tool.
+    const asked = await answering(session, [() => [call('t1', 'request_tools', { groups: ['undo_redo'] })], () => [call('c1', 'step_history', { direction: 'undo' })], () => finish('OK.')], 'Undo my last change', 'Undo');
+    expect(asked.question).toBeUndefined();
+    expect(homeTitle(session)).toBe('Home');
   });
 
   it('is never offered a control the run cannot be given: a guest’s request has neither', async () => {

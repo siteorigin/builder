@@ -186,8 +186,8 @@ describe('orchestrator with constrained JSON', () => {
     );
     const { runId, result } = await run('Update the Studio cards component: add a short label under each card title');
     expect(result?.status).toBe('completed');
-    // The design was read whole: its structure, with the node IDs the rebuild names again.
-    const first = server.requests.find((r) => r.method === 'POST')!.body;
+    // The design was read whole: its structure, with the node IDs the rebuild names again, once it asked for the tools.
+    const first = server.requests.filter((r) => r.method === 'POST')[1].body;
     expect(JSON.stringify(first.response_format)).toContain('"structure"');
     expect(toolResults().some((m) => m.content.startsWith('Result of read_component') && m.content.includes('"card"'))).toBe(true);
     const rebuilt = session.state.components[def.id];
@@ -914,9 +914,9 @@ describe('what a constrained local run sends first (#364)', () => {
   /**
    * request_tools (#2342): the groups of tools a request may ask for in any language, in a small model's grammar, its
    * signature and its brief, 608 bytes measured on the section run; and the domains a small model asks for itself
-   * (#3863), the preview, Undo and Redo and find and replace on that run, about 70 more.
+   * (#3863), Undo and Redo and find and replace on that run, 50 more.
    */
-  const REQUEST_TOOLS_BYTES = 690;
+  const REQUEST_TOOLS_BYTES = 670;
   /**
    * The selected Hero's Heading entrance (#3503): its value in the selection and its choices in the grammar, 100 bytes
    * measured on the section run.
