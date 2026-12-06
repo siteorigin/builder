@@ -278,8 +278,14 @@ function choiceFor(files: ToolsPackageFiles): StoreChoice | null {
  */
 async function storeChoice(dir: string): Promise<StoreChoice | null> {
   if (!store) return null;
-  const read = (name: string) => fs.readFile(join(dir, name), 'utf8').catch(() => null);
-  const [pkg, lock, shrinkwrap, npmrc, modules] = await Promise.all([read('package.json'), read('package-lock.json'), read('npm-shrinkwrap.json'), fs.lstat(join(dir, '.npmrc')).catch(() => null), fs.lstat(join(dir, 'node_modules')).catch(() => null)]);
+  // Only a file that is not there is none: one that cannot be read now says nothing (placeFromStore keeps what it had).
+  const missing = (e: NodeJS.ErrnoException) => {
+    if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return null;
+    throw e;
+  };
+  const read = (name: string) => fs.readFile(join(dir, name), 'utf8').catch(missing);
+  const look = (name: string) => fs.lstat(join(dir, name)).catch(missing);
+  const [pkg, lock, shrinkwrap, npmrc, modules] = await Promise.all([read('package.json'), read('package-lock.json'), read('npm-shrinkwrap.json'), look('.npmrc'), look('node_modules')]);
   if (npmrc) return null;
   const choice = choiceFor({ 'package.json': pkg, 'package-lock.json': lock, 'npm-shrinkwrap.json': shrinkwrap });
   if (!choice || !modules) return choice;
@@ -296,7 +302,13 @@ async function storeChoice(dir: string): Promise<StoreChoice | null> {
 export function placeFromStore(dir: string): Promise<StoreChoice | null> {
   return serially(dir, async () => {
     const key = folderKey(dir);
-    const choice = await storeChoice(dir).catch(() => null);
+    let choice: StoreChoice | null;
+    try {
+      choice = await storeChoice(dir);
+    } catch {
+      // Its package files could not be read just now: it stays where it was, never moved to an install of its own.
+      return null;
+    }
     const held = storePlaced.get(key);
     let root = choice && store ? store.entry(choice.key) : null;
     if (!held || held.root !== root) {
