@@ -44,6 +44,14 @@ const live = new Map<string, DraftCopy>();
 const recovered = new Map<string, { copy: DraftCopy; state: 'waiting' | 'changed' }>();
 /** Live copies that came back from a reading, until they are saved or discarded; and how to discard each. */
 const back = new Map<string, () => void>();
+/** How often each key was kept or taken back: a drop asked for once changes land is skipped if it was kept again since. */
+const gens = new Map<string, number>();
+const bump = (key: string) => gens.set(key, (gens.get(key) ?? 0) + 1);
+/** What leaving the project without its copies set aside, for a leave that is called off to bring back. */
+let stash: { live: Map<string, DraftCopy>; recovered: Map<string, { copy: DraftCopy; state: 'waiting' | 'changed' }>; back: Map<string, () => void> } | null = null;
+/** Resolves once the opening's set has been read back (or the opening went). */
+let ready: Promise<void> = Promise.resolve();
+let markReady = () => {};
 const listeners = new Set<() => void>();
 let writer: Writer | null = null;
 /** The opening whose copies these are; `token` once its set has been read back (writes wait for that). */
@@ -56,6 +64,20 @@ let parked = false;
 let idle: ReturnType<typeof setTimeout> | undefined;
 let most: ReturnType<typeof setTimeout> | undefined;
 let cards: CopyCard[] = [];
+
+/** A free key beside `key` for a copy kept to look at (`key~`, `key~~`, …). */
+const aside = (key: string) => {
+  let k = `${key}~`;
+  while (live.has(k) || recovered.has(k) || stash?.recovered.has(k)) k += '~';
+  return k;
+};
+
+const clearAll = () => {
+  live.clear();
+  recovered.clear();
+  back.clear();
+  stash = null;
+};
 
 const stopTimers = () => {
   clearTimeout(idle);
@@ -109,9 +131,9 @@ export function beginDraftCopies(opening: string): void {
   // An editor that failed and was closed from its failure screen, then opened a project again in this page: its fields
   // are new, and keep copies again. What the failed one held stayed on disk for that project.
   frozen = false;
-  live.clear();
-  recovered.clear();
-  back.clear();
+  markReady();
+  ready = new Promise((r) => (markReady = r));
+  clearAll();
   changed();
 }
 
@@ -123,9 +145,12 @@ export function beginDraftCopies(opening: string): void {
 export function attachDraftCopies(opening: string, token: string, copies: DraftCopy[]): void {
   if (current?.opening !== opening || current.token) return;
   current.token = token;
+  markReady();
+  // Read back while the project is being left without its copies: set aside with them, for a leave called off.
+  const into = parked && stash ? stash.recovered : recovered;
   for (const c of copies) {
-    const key = live.has(c.key) ? `${c.key}~` : c.key;
-    recovered.set(key, { copy: { ...c, key }, state: key === c.key ? 'waiting' : 'changed' });
+    const key = live.has(c.key) || recovered.has(c.key) || into.has(c.key) ? aside(c.key) : c.key;
+    into.set(key, { copy: { ...c, key }, state: key === c.key ? 'waiting' : 'changed' });
   }
   changed();
   if (live.size) void flushDraftCopies();
@@ -136,9 +161,8 @@ export function detachDraftCopies(): void {
   stopTimers();
   current = null;
   parked = false;
-  live.clear();
-  recovered.clear();
-  back.clear();
+  markReady();
+  clearAll();
   changed();
 }
 
@@ -151,6 +175,16 @@ export function freezeDraftCopies(): void {
 /** Record what a field or editor holds that the project does not have yet, for `opening`. */
 export function keepDraftCopy(opening: string | undefined, key: string, c: CopyText): void {
   if (frozen || parked || !current || opening !== current.opening) return;
+  bump(key);
+  // Typed over a copy read back that was not taken up (its field changed since, or the editor held other changes): that
+  // copy is set aside beside the new text, still to look at, never replaced by it.
+  const r = live.has(key) ? undefined : recovered.get(key);
+  if (r) {
+    const k = aside(key);
+    recovered.delete(key);
+    recovered.set(k, { copy: { ...r.copy, key: k }, state: 'changed' });
+    changed();
+  }
   const prev = live.get(key);
   if (prev && prev.text === c.text && prev.base === c.base && prev.revision === c.revision && prev.label === c.label) return;
   live.set(key, { key, label: c.label, text: c.text, base: c.base, revision: c.revision, at: Date.now() });
@@ -165,6 +199,18 @@ export function dropDraftCopy(key: string): void {
   schedule();
 }
 
+/**
+ * Drop `key`'s copy once `landed` resolves (every change on its way into the project then has landed), unless it was kept
+ * again meanwhile: a save still queued behind another, or still crossing to the main process, keeps its copy until then.
+ */
+export function dropDraftCopyLater(key: string, landed: Promise<unknown>): void {
+  if (frozen || !live.has(key)) return;
+  const g = gens.get(key) ?? 0;
+  void landed.then(() => {
+    if ((gens.get(key) ?? 0) === g) dropDraftCopy(key);
+  });
+}
+
 /** A copy read back for `key` that no field holds yet. */
 export function recoveredDraftCopy(key: string): { copy: DraftCopy; state: 'waiting' | 'changed' } | undefined {
   return recovered.get(key);
@@ -176,6 +222,7 @@ export function takeDraftCopy(key: string, discard: () => void): DraftCopy | und
   const r = recovered.get(key);
   if (!r) return undefined;
   recovered.delete(key);
+  bump(key);
   live.set(key, r.copy);
   back.set(key, discard);
   changed();
@@ -216,19 +263,33 @@ export function settleDraftCopy(key: string): void {
 }
 
 /** Every copy for the opening goes, durably, before the project is left without them; nothing is kept again unless
- *  the leave is called off (resumeDraftCopies). */
+ *  the leave is called off (resumeDraftCopies), which brings them back. A set not read back yet is waited for (a moment),
+ *  so the copies on disk go too. */
 export async function discardDraftCopies(): Promise<void> {
+  if (frozen || !current) return;
+  if (!parked) stash = { live: new Map(live), recovered: new Map(recovered), back: new Map(back) };
   parked = true;
   live.clear();
   recovered.clear();
   back.clear();
   changed();
+  if (!current.token) await Promise.race([ready, new Promise((r) => setTimeout(r, 3000))]);
   await flushDraftCopies();
 }
 
-/** Leaving was called off after all (the project could not be closed): fields keep copies again as they change. */
+/** Leaving was called off after all (the project could not be closed): the copies it set aside come back, and fields
+ *  keep copies again as they change. */
 export function resumeDraftCopies(): void {
+  if (!parked) return;
   parked = false;
+  const s = stash;
+  stash = null;
+  if (!s) return;
+  for (const [k, v] of s.live) if (!live.has(k)) live.set(k, v);
+  for (const [k, v] of s.recovered) if (!recovered.has(k) && !live.has(k)) recovered.set(k, v);
+  for (const [k, v] of s.back) if (live.has(k) && !back.has(k)) back.set(k, v);
+  changed();
+  schedule();
 }
 
 /** The copies read back that are not saved yet, for their notices. */
@@ -244,9 +305,10 @@ export function onDraftCopiesChange(fn: () => void): () => void {
 /** Test helper: forget everything. */
 export function resetDraftCopiesForTests(): void {
   stopTimers();
-  live.clear();
-  recovered.clear();
-  back.clear();
+  clearAll();
+  gens.clear();
+  markReady();
+  ready = Promise.resolve();
   listeners.clear();
   writer = null;
   current = null;

@@ -33,6 +33,7 @@ import { ADAPTER_IDS, FIELD_KIND_WORDS, MAPPED_DETAILS, SOURCE_KIND_LOCKED_HINT,
 // The app's code frame and syntax colours, as the Svelte editor draws them.
 import './SourceModal.css';
 import './SourceDialog.css';
+import { RecoveredCodeOffer, useCodeCopy } from '../components/RecoveredCode';
 
 /** What happens to a record the source no longer has: each choice as the list names it, and what the chosen one means. */
 const REMOVALS = {
@@ -814,6 +815,20 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
   useEffect(() => {
     if (sample?.result.ok) sampleRef.current?.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
   }, [sample]);
+  // The conversion script and the GraphQL query, kept for a crash (#3838) while they differ from the saved settings, and
+  // taken back as the dialog opens on those settings again after one. Kept, too, while the form is kept unsaved for the
+  // next opening. Never the other settings: those hold credentials.
+  const codeCopy = (k: 'converter' | 'graphql', label: string) => ({
+    key: snap && collection && form && savedForm && snap.workspaceKey === opening ? `code:source:${collectionId}:${k}` : null,
+    label,
+    saved: savedForm?.[k] ?? null,
+    edit: form?.[k] ?? null,
+    restore: (text: string) => setForm((f) => (f ? { ...f, [k]: text } : f)),
+    revert: () => setForm((f) => (f && savedForm ? { ...f, [k]: savedForm[k] } : f)),
+    keepOnClose: () => keptForms.has(keptKey(opening, collectionId))
+  });
+  const keptScript = useCodeCopy(codeCopy('converter', `Edit the conversion script of ${collection?.settings.name ?? 'a collection'}`));
+  const keptQuery = useCodeCopy(codeCopy('graphql', `Edit the GraphQL query of ${collection?.settings.name ?? 'a collection'}`));
   if (!snap || !collection || !form || snap.workspaceKey !== opening) return null;
   const set = (patch: Partial<SourceForm>) => setForm({ ...form, ...patch });
   const spec = SOURCE_ADAPTERS[form.adapter];
@@ -888,6 +903,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
         <div className="field-label" id={`${uid}-${k}-label`} onClick={() => handle.current?.focus()}>
           {label}
         </div>
+        {k === 'graphql' && keptQuery.offer && <RecoveredCodeOffer offer={keptQuery.offer} onUse={keptQuery.use} onDiscard={keptQuery.discard} busy={busy !== null} />}
         <CodeEditor language={language} testId={`source-${k}`} id={`${uid}-${k}`} value={form[k]} onChange={(v) => set({ [k]: v } as Partial<SourceForm>)} locked={busy !== null} labelledBy={`${uid}-${k}-label`} describedBy={describedBy} problems={problem ? [problem] : NO_PROBLEMS} handle={handle} placeholder={placeholder} />
         {problem && (
           <div className="field-error sd-script-error" id={`${uid}-${k}-error`}>
@@ -1451,6 +1467,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
               <div className="field-label" id={`${uid}-script-label`} onClick={() => scriptHandle.current?.focus()}>
                 Conversion script (JavaScript)
               </div>
+              {keptScript.offer && <RecoveredCodeOffer offer={keptScript.offer} onUse={keptScript.use} onDiscard={keptScript.discard} busy={busy !== null} />}
               <CodeEditor
                 language="javascript"
                 testId="source-script"

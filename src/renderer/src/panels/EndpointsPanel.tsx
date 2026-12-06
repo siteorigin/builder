@@ -63,9 +63,10 @@ export function EndpointsPanel() {
   const [declared, setDeclared] = useState<string[] | null>(null);
   const checkEndpoint = (text: string, language: EndpointLanguage) => api.project.checkEndpoint(text, language, declared);
   const dirty = !!open && open.text !== open.saved;
-  // Unsaved source kept for a crash (#3838), and taken back as this endpoint is read again after one.
+  // Unsaved source kept for a crash (#3838), and taken back as this endpoint is read again after one. Not while another
+  // endpoint is being read to take its place (the editor is locked then): nothing is put back into one about to go.
   const kept = useCodeCopy({
-    key: open ? `code:endpoint:${open.file}` : null,
+    key: open && !pending ? `code:endpoint:${open.file}` : null,
     label: open ? `Edit ${open.file}` : '',
     saved: open?.saved ?? null,
     edit: open?.text ?? null,

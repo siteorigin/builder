@@ -149,14 +149,15 @@ describe.skipIf(!browserInstalled)('a code editor\'s unsaved text survives the e
 
   it('offers the edit, never applying it, when the file changed since; Use my changes puts it back unsaved', async () => {
     await edit();
-    await reload({ values: { file: 'export const a = 3;\n' }, revision: 6 });
+    // The same revision: the file's own text is what tells.
+    await reload({ values: { file: 'export const a = 3;\n' } });
     await offer().waitFor();
     expect(await code().inputValue()).toBe('export const a = 3;\n');
     await offer().getByRole('button', { name: 'Use my changes' }).click();
     expect(await code().inputValue()).toBe(EDITED);
     expect(await offer().count()).toBe(0);
     await page.clock.runFor(2_000);
-    expect(await lastWrite()).toEqual([expect.objectContaining({ key: KEY, text: EDITED, base: 'export const a = 3;\n', revision: 6 })]);
+    expect(await lastWrite()).toEqual([expect.objectContaining({ key: KEY, text: EDITED, base: 'export const a = 3;\n', revision: 5 })]);
   });
 
   it('offers the edit at another revision, and Discard lets it go', async () => {
@@ -168,5 +169,22 @@ describe.skipIf(!browserInstalled)('a code editor\'s unsaved text survives the e
     expect(await offer().count()).toBe(0);
     await page.clock.runFor(2_000);
     expect(await lastWrite()).toEqual([]);
+  });
+
+  it('keeps an offered edit beside new changes typed while it is unanswered, and still offers it', async () => {
+    await edit();
+    await reload({ values: { file: 'export const a = 3;\n' } });
+    await offer().waitFor();
+    await code().click();
+    await code().press('ControlOrMeta+End');
+    await code().pressSequentially('// new');
+    await page.clock.runFor(2_000);
+    const kept = (await lastWrite()) ?? [];
+    expect(Object.fromEntries(kept.map((c) => [c.key, c.text]))).toEqual({ [KEY]: 'export const a = 3;\n// new', [`${KEY}~`]: EDITED });
+    await offer().waitFor();
+    await offer().getByRole('button', { name: 'Use my changes' }).click();
+    expect(await code().inputValue()).toBe(EDITED);
+    await page.clock.runFor(2_000);
+    expect(await lastWrite()).toEqual([expect.objectContaining({ key: KEY, text: EDITED })]);
   });
 });

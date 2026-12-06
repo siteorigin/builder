@@ -3,10 +3,10 @@
  * project, never in the project; read back only for the project they were typed in; written whole and in order, so a
  * late write from an editor that has since been reloaded never brings back a copy that was settled.
  */
-import { mkdtempSync, promises as fs, rmSync, statSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, promises as fs, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DraftCopy } from '@shared/draft-copies';
 import { createDraftCopies, draftCopyFile, type DraftCopyProject } from '../../src/main/draft-copies';
 
@@ -26,7 +26,10 @@ beforeEach(async () => {
   await fs.mkdir(projectDir);
   open = { opening: `${projectDir}#1`, project: { dir: projectDir, projectId: 'p-1' } };
 });
-afterEach(() => rmSync(tmp, { recursive: true, force: true }));
+afterEach(() => {
+  vi.restoreAllMocks();
+  rmSync(tmp, { recursive: true, force: true });
+});
 
 describe('the copies kept for a project', () => {
   it('are read back by the next editor to open it, from a private file outside the project', async () => {
@@ -56,7 +59,14 @@ describe('the copies kept for a project', () => {
     const { token } = (await s.list(open!.opening))!;
     await s.keep(open!.opening, token, 1, [copy('field:a', 'one')]);
     open = { opening: `${projectDir}#2`, project: { dir: projectDir, projectId: 'p-2' } };
-    expect((await store().list(open.opening))?.copies).toEqual([]);
+    const second = store();
+    const read = (await second.list(open.opening))!;
+    expect(read.copies).toEqual([]);
+    // Each keeps its own file: the second project's copies never replace the first's.
+    await second.keep(open.opening, read.token, 1, [copy('field:a', 'two')]);
+    expect(await filesIn(root)).toHaveLength(2);
+    open = { opening: `${projectDir}#3`, project: { dir: projectDir, projectId: 'p-1' } };
+    expect((await store().list(open.opening))?.copies.map((c) => c.text)).toEqual(['one']);
     const other = join(tmp, 'Florist');
     await fs.mkdir(other);
     open = { opening: `${other}#3`, project: { dir: other, projectId: 'p-1' } };
@@ -101,6 +111,7 @@ describe('writes', () => {
     const { token } = (await s.list(open!.opening))!;
     const writes = [s.keep(open!.opening, token, 1, [copy('field:a', 'a')]), s.keep(open!.opening, token, 2, [copy('field:a', 'ab')]), s.keep(open!.opening, token, 3, [copy('field:a', 'abc')])];
     expect(await s.keep(open!.opening, token, 2, [copy('field:a', 'stale')])).toBe(false);
+    expect(await s.keep(open!.opening, token, 3, [copy('field:a', 'again')])).toBe(false);
     expect(await Promise.all(writes)).toEqual([true, true, true]);
     expect((await store().list(open!.opening))!.copies.map((c) => c.text)).toEqual(['abc']);
   });
@@ -118,6 +129,44 @@ describe('writes', () => {
     expect(await s.keep(open!.opening, token, 1, 'not a list')).toBe(false);
     expect(await s.keep(open!.opening, token, 1.5, [])).toBe(false);
     expect(await s.keep(open!.opening, 'guess', 2, [])).toBe(false);
+  });
+});
+
+describe('reading the set back', () => {
+  it('from an editor that has since been loaded again never takes the writer back, however late it finishes', async () => {
+    const s = store();
+    const first = (await s.list(open!.opening))!;
+    await s.keep(open!.opening, first.token, 1, [copy('field:a', 'kept')]);
+    // The departed editor's read stalls in the file; the new editor's read begins after it and finishes first.
+    const real = fs.readFile.bind(fs);
+    let release = () => {};
+    const stalled = new Promise<void>((r) => (release = r));
+    let calls = 0;
+    vi.spyOn(fs, 'readFile').mockImplementation((async (...args: Parameters<typeof fs.readFile>) => {
+      if (calls++ === 0) await stalled;
+      return real(...args);
+    }) as typeof fs.readFile);
+    const departed = s.list(open!.opening);
+    await vi.waitFor(() => expect(calls).toBe(1));
+    const shown = s.list(open!.opening);
+    const read = (await shown)!;
+    release();
+    expect(await departed).toBeNull();
+    expect(read.copies.map((c) => c.text)).toEqual(['kept']);
+    expect(await s.keep(open!.opening, read.token, 1, [copy('field:a', 'typed on')])).toBe(true);
+  });
+});
+
+describe('a write that fails', () => {
+  it('says so, and the next set tries again', async () => {
+    const blocker = join(tmp, 'blocker');
+    writeFileSync(blocker, 'a file where the folder would go');
+    root = join(blocker, 'editor-drafts');
+    const s = store();
+    const { token } = (await s.list(open!.opening))!;
+    expect(await s.keep(open!.opening, token, 1, [copy('field:a', 'one')])).toBe(false);
+    rmSync(blocker);
+    expect(await s.keep(open!.opening, token, 2, [copy('field:a', 'one')])).toBe(true);
   });
 });
 

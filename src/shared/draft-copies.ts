@@ -30,7 +30,21 @@ export const DRAFT_COPY_LIMITS = { text: 4 * 1024 * 1024, count: 200, bytes: 32 
  */
 export const UNKEPT_PROPS: ReadonlySet<string> = new Set<string>([...FORM_DESTINATIONS, TURNSTILE_PROP]);
 
+/** A property whose name says it holds a secret (a component's own `apiKey` or `webhookSecret`): never kept either. */
+const SECRET_NAME = /secret|token|passw|api[-_ ]?key|access[-_ ]?key|private[-_ ]?key|credential/i;
+export const unkeptProp = (name: string): boolean => UNKEPT_PROPS.has(name) || SECRET_NAME.test(name);
+
+/** Text that carries a credential: a web address with a user name and password in it (`https://ann:pw@host/`). */
+export const holdsCredential = (text: string): boolean => /[a-z][a-z0-9+.-]*:\/\/[^\s/?#@:]+:[^\s/?#@]*@/i.test(text);
+
 const KEY = /^(field|code):[^\n]{1,1024}$/;
+
+/** A field key naming a property that is never kept: `…|prop:accessKey|…`, or a design default's `default:<id>:<prop>`. */
+const unkeptKey = (key: string): boolean => {
+  for (const m of key.matchAll(/\|prop:([^|]+)/g)) if (unkeptProp(m[1])) return true;
+  const d = /^field:default:[^:|]+:([^:|]+)/.exec(key);
+  return !!d && unkeptProp(d[1]);
+};
 
 const isCopy = (v: unknown): v is DraftCopy => {
   if (!v || typeof v !== 'object') return false;
@@ -38,6 +52,7 @@ const isCopy = (v: unknown): v is DraftCopy => {
   return (
     typeof c.key === 'string' &&
     KEY.test(c.key) &&
+    !(c.key.startsWith('field:') && (unkeptKey(c.key) || (typeof c.text === 'string' && holdsCredential(c.text)))) &&
     typeof c.label === 'string' &&
     c.label.length <= 1024 &&
     typeof c.text === 'string' &&

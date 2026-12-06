@@ -38,4 +38,4 @@ onDraftCopiesChange(() => markDraft(RECOVERED_DRAFT, waitingDraftCopies() > 0));
 if (typeof window !== 'undefined') window.addEventListener('pagehide', () => void flushDraftCopies());
 
 /** The copies read back that are not saved yet, for their notices. */
-export const useDraftCopyCards = () => useSyncExternalStore(onDraftCopiesChange, draftCopyCards);
+export const useDraftCopyCards = () => useSyncExternalStore(onDraftCopiesChange, draftCopyCards, draftCopyCards);

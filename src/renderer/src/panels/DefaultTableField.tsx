@@ -2,7 +2,7 @@ import { useId } from 'react';
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import type { TableEdit } from '@engine/table';
 import { api, applyOps, commitOps, getState, useStore } from '../store';
-import { Switch } from '../components/ui';
+import { FieldHome, Switch } from '../components/ui';
 import { defaultReach, reachText } from '../lib/design-content';
 import { tableDefaultKey, tableDefaultOp, tableMarkOp } from '../lib/default-table';
 import { TableEditor } from './TableEditor';
@@ -36,7 +36,10 @@ export function DefaultTableField({ state, def, prop }: { state: ProjectState; d
   };
   return (
     <div className="default-table" data-field={prop} data-default-table={prop}>
-      <TableEditor name={prop} schema={schema} value={schema.default} pages={state.pages} onTable={onTable} />
+      {/* The default's place, as its other fields have it: cells typed in are kept for a crash (#3838). */}
+      <FieldHome root={`default:${def.id}:${prop}`} alive={() => Object.hasOwn(getState().snapshot?.state.components[def.id]?.properties ?? {}, prop)}>
+        <TableEditor name={prop} schema={schema} value={schema.default} pages={state.pages} onTable={onTable} />
+      </FieldHome>
       <p className="insp-note muted">Each placement starts from this table. {reachText(defaultReach(state, def.id, prop))}</p>
       {!readOnly && (
         <span className="contract-required" data-sample-default>

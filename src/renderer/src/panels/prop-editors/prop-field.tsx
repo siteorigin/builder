@@ -6,7 +6,7 @@ import { type PendingEdit, getState, setState } from '../../store';
 import { isImeComposing } from '../../lib/ime';
 import type { ListPlace, TypedText } from '../../lib/reveal';
 import { FieldHome, missingNote, NoDraftCopies, RequiredMark } from '../../components/ui';
-import { UNKEPT_PROPS } from '@shared/draft-copies';
+import { unkeptProp } from '@shared/draft-copies';
 import type { TableEdit } from '@engine/table';
 import { TableEditor } from '../TableEditor';
 import { type FieldAction, type LinkPairs, type ListFill, type ListItemNote, type ListOp, type ListOrder, type ListReveal, type ReadValue } from './shared';
@@ -111,7 +111,7 @@ export function PropField({ name, schema, value, onChange, onField, onList, onTa
   return (
     <FieldHome part={`prop:${name}`} alive={alive}>
       {/* A credential's text is never kept outside its field for a crash (lib/draft-copies.ts). */}
-      {UNKEPT_PROPS.has(name) ? <NoDraftCopies>{shown}</NoDraftCopies> : shown}
+      {unkeptProp(name) ? <NoDraftCopies>{shown}</NoDraftCopies> : shown}
     </FieldHome>
   );
 }

@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DraftCopy } from '@shared/draft-copies';
-import { readDraftCopies, UNKEPT_PROPS } from '@shared/draft-copies';
+import { holdsCredential, readDraftCopies, UNKEPT_PROPS, unkeptProp } from '@shared/draft-copies';
 import {
   attachDraftCopies,
   beginDraftCopies,
@@ -15,6 +15,8 @@ import {
   discardDraftCopies,
   draftCopyCards,
   dropDraftCopy,
+  dropDraftCopyLater,
+  flushDraftCopies,
   freezeDraftCopies,
   keepDraftCopy,
   recoveredDraftCopy,
@@ -99,6 +101,44 @@ describe('keeping what is typed', () => {
     expect(recoveredDraftCopy('field:a')).toBeUndefined();
   });
 
+  it('keeps a copy read back beside one already set aside for the same field', () => {
+    beginDraftCopies(OPENING);
+    keepDraftCopy(OPENING, 'field:a', { label: 'A', text: 'new', base: '', revision: 3 });
+    attachDraftCopies(OPENING, 'token-1', [copy('field:a~', 'older'), copy('field:a', 'old')]);
+    expect(texts()).toEqual({ 'field:a': 'new', 'field:a~': 'older', 'field:a~~': 'old' });
+  });
+
+  it('sets a copy read back aside when its field or editor is typed in without taking it up, still to look at', () => {
+    open([copy('field:a', 'offered', { base: 'Hi' })]);
+    reviewDraftCopy('field:a');
+    keepDraftCopy(OPENING, 'field:a', { label: 'A', text: 'typed since', base: 'Hello', revision: 3 });
+    vi.advanceTimersByTime(COPY_IDLE_MS);
+    expect(texts()).toEqual({ 'field:a': 'typed since', 'field:a~': 'offered' });
+    expect(recoveredDraftCopy('field:a~')?.state).toBe('changed');
+  });
+
+  it('lets a copy whose save was sent go only once it lands, and not if it was kept again meanwhile', async () => {
+    open();
+    let land = () => {};
+    keepDraftCopy(OPENING, 'field:a', { label: 'A', text: 'one', base: '', revision: 3 });
+    dropDraftCopyLater('field:a', new Promise<void>((r) => (land = r)));
+    vi.advanceTimersByTime(COPY_IDLE_MS);
+    expect(texts()).toEqual({ 'field:a': 'one' });
+    land();
+    await Promise.resolve();
+    vi.advanceTimersByTime(COPY_IDLE_MS);
+    expect(last().copies).toEqual([]);
+
+    keepDraftCopy(OPENING, 'field:b', { label: 'B', text: 'sent', base: '', revision: 3 });
+    dropDraftCopyLater('field:b', new Promise<void>((r) => (land = r)));
+    // Refused once it arrived: the field keeps the same text again.
+    keepDraftCopy(OPENING, 'field:b', { label: 'B', text: 'sent', base: '', revision: 3 });
+    land();
+    await Promise.resolve();
+    vi.advanceTimersByTime(COPY_IDLE_MS);
+    expect(texts()).toEqual({ 'field:b': 'sent' });
+  });
+
   it('ignores what a field of another opening says', () => {
     open();
     keepDraftCopy('/sites/other#2', 'field:a', { label: 'A', text: 'elsewhere', base: '', revision: 3 });
@@ -109,7 +149,9 @@ describe('keeping what is typed', () => {
 
 describe('copies read back', () => {
   it('wait for their field, hold the project open as unsaved, and show a notice each', () => {
-    open([copy('field:a', 'Hello there', { base: 'Hello' })]);
+    open([copy('field:a', 'Hello there', { base: 'Hello' }), copy('field:b', 'Two')]);
+    expect(waitingDraftCopies()).toBe(2);
+    settleDraftCopy('field:b');
     expect(waitingDraftCopies()).toBe(1);
     expect(draftCopyCards()).toEqual([{ key: 'field:a', label: 'Edit field:a', text: 'Hello there', state: 'waiting' }]);
   });
@@ -139,10 +181,15 @@ describe('copies read back', () => {
 
   it('wait again when the field that took them back goes before they were saved or typed in', () => {
     open([copy('field:a', 'Hello there', { base: 'Hello' })]);
-    takeDraftCopy('field:a', () => undefined);
+    const gone = vi.fn();
+    takeDraftCopy('field:a', gone);
     returnDraftCopy('field:a');
     expect(recoveredDraftCopy('field:a')?.state).toBe('waiting');
     expect(waitingDraftCopies()).toBe(1);
+    // Discarded from its notice now, it goes from the list: the field that went is not asked.
+    settleDraftCopy('field:a');
+    expect(gone).not.toHaveBeenCalled();
+    expect(waitingDraftCopies()).toBe(0);
   });
 
   it('whose field changed since stay to look at, and go only when discarded', () => {
@@ -159,7 +206,7 @@ describe('copies read back', () => {
 });
 
 describe('what never lets a copy go', () => {
-  it('an editor that failed writes nothing more, so its fields unmounting take nothing from its reload', () => {
+  it('an editor that failed writes nothing more, so its fields unmounting take nothing from its reload', async () => {
     open();
     keepDraftCopy(OPENING, 'field:a', { label: 'A', text: 'a paragraph', base: '', revision: 3 });
     vi.advanceTimersByTime(COPY_IDLE_MS);
@@ -169,6 +216,8 @@ describe('what never lets a copy go', () => {
     returnDraftCopy('field:a');
     settleDraftCopy('field:a');
     vi.advanceTimersByTime(COPY_MOST_MS * 2);
+    await flushDraftCopies();
+    await discardDraftCopies();
     expect(writes).toHaveLength(before);
     expect(texts()).toEqual({ 'field:a': 'a paragraph' });
   });
@@ -186,23 +235,77 @@ describe('what never lets a copy go', () => {
 });
 
 describe('leaving the project', () => {
-  it('discards every copy on disk before the leave goes on, and keeps none again until it is called off', async () => {
+  it('discards every copy on disk before the leave goes on, keeps none meanwhile, and brings them back if it is called off', async () => {
     open([copy('field:b', 'waiting')]);
     keepDraftCopy(OPENING, 'field:a', { label: 'A', text: 'typed', base: '', revision: 3 });
     await discardDraftCopies();
     expect(last().copies).toEqual([]);
     expect(draftCopyCards()).toEqual([]);
+    expect(waitingDraftCopies()).toBe(0);
     keepDraftCopy(OPENING, 'field:a', { label: 'A', text: 'typed after', base: '', revision: 3 });
     vi.advanceTimersByTime(COPY_MOST_MS);
     expect(last().copies).toEqual([]);
     resumeDraftCopies();
+    vi.advanceTimersByTime(COPY_IDLE_MS);
+    expect(texts()).toEqual({ 'field:a': 'typed', 'field:b': 'waiting' });
+    expect(waitingDraftCopies()).toBe(1);
     keepDraftCopy(OPENING, 'field:a', { label: 'A', text: 'kept again', base: '', revision: 3 });
     vi.advanceTimersByTime(COPY_IDLE_MS);
-    expect(texts()).toEqual({ 'field:a': 'kept again' });
+    expect(texts()).toEqual({ 'field:a': 'kept again', 'field:b': 'waiting' });
+  });
+
+  it('goes on only once the main process has the empty set', async () => {
+    open([copy('field:b', 'waiting')]);
+    let answer = (_: boolean) => {};
+    setDraftCopyWriter((opening, token, seq, copies) => {
+      writes.push({ opening, token, seq, copies });
+      return new Promise<boolean>((r) => (answer = r));
+    });
+    let left = false;
+    const leaving = discardDraftCopies().then(() => (left = true));
+    await Promise.resolve();
+    expect(last().copies).toEqual([]);
+    expect(left).toBe(false);
+    answer(true);
+    await leaving;
+    expect(left).toBe(true);
+  });
+
+  it('waits for a set still being read back, so the copies on disk go too', async () => {
+    beginDraftCopies(OPENING);
+    const leaving = discardDraftCopies();
+    await Promise.resolve();
+    expect(writes).toHaveLength(0);
+    attachDraftCopies(OPENING, 'token-1', [copy('field:b', 'kept before')]);
+    await leaving;
+    expect(last()).toMatchObject({ token: 'token-1', copies: [] });
+    expect(waitingDraftCopies()).toBe(0);
+    // Called off: what was read back meanwhile comes back too.
+    resumeDraftCopies();
+    expect(waitingDraftCopies()).toBe(1);
   });
 });
 
 describe('the set as it crosses to the main process', () => {
+  it('keeps no field copy that names a credential property or carries a credential in its text', () => {
+    const read = readDraftCopies([
+      copy('field:page:p1:node:f|prop:accessKey|text', 'key'),
+      copy('field:default:c1:webhookSecret|text', 'secret'),
+      copy('field:page:p1:node:a|text', 'see https://ann:pw@example.test/'),
+      copy('code:endpoint:api/db.ts', 'const db = "postgres://ann:pw@db.example/app";'),
+      copy('field:page:p1:node:a|title', 'fine')
+    ]);
+    expect(read?.map((c) => c.key)).toEqual(['code:endpoint:api/db.ts', 'field:page:p1:node:a|title']);
+    expect(['apiKey', 'webhookSecret', 'accessToken', 'password', 'heading', 'title'].map(unkeptProp)).toEqual([true, true, true, true, false, false]);
+    expect(holdsCredential('https://example.test/a@b')).toBe(false);
+    expect(holdsCredential('mailto:ann@example.test')).toBe(false);
+  });
+
+  it('keeps at most the count limit', () => {
+    const many = Array.from({ length: 205 }, (_, i) => copy(`field:f${i}`, 't'));
+    expect(readDraftCopies(many)).toHaveLength(200);
+  });
+
   it('keeps only well formed copies, one per key, within the limits', () => {
     expect(readDraftCopies('nope')).toBeNull();
     const read = readDraftCopies([copy('field:a', 'one'), { ...copy('field:a', 'two') }, { key: 'other:x', label: '', text: '', base: '', revision: 0, at: 0 }, { ...copy('code:file:a.ts', 'x'), revision: -1 }, null, copy('code:file:b.ts', 'b')]);

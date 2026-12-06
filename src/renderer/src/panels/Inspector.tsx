@@ -98,7 +98,7 @@ import { applyOps, applyWith, claimRefusals, commitOps, getState, renamePage, se
 import { isRequiredRefusal } from '@shared/required';
 import { CutTip } from '../components/CutTip';
 import { quietFocus, Tooltip } from '../components/Tooltip';
-import { DraftInput, Field, FieldHome, InfoTip, LockedFields, openSection, Section as PanelSection, Segmented, SwitchRow, useMenu, type MenuItem } from '../components/ui';
+import { DraftInput, Field, FieldHome, InfoTip, LockedFields, NoDraftCopies, openSection, Section as PanelSection, Segmented, SwitchRow, useMenu, type MenuItem } from '../components/ui';
 import { contentMode } from '../lib/content-mode';
 import { copyEditableListsOf, copyEditablePropsOf, copyEditableTablesOf, copyEditableText, copyGrant } from '../lib/copy-only';
 import { StructuredDataFields, structuredSummary } from '../components/StructuredDataFields';
@@ -170,6 +170,7 @@ import { loopMembers } from '@engine/collection-sources';
 import { formServiceHostWarning } from '@engine/website-forms';
 import { sampleEntries } from '../lib/template-view';
 import { MAX_PROPERTIES, isHeadingLevel, newStyleProperty, placementOrder, variantStylable, type StyleTarget } from '../lib/component-contract';
+import { unkeptProp } from '@shared/draft-copies';
 
 /**
  * The Inspector's sections that change only the site's design (its styles, a design's choices, columns, a page's
@@ -2426,7 +2427,7 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
                 if (!schema) return null;
                 // Filled in from a property of the design this component sits in: that property's default.
                 const forwarded = everywhere ? forwardedBinding(inst.props[b.prop]) : null;
-                if (forwarded) return <ForwardedDefault key={i} state={state} def={everywhere!} binding={forwarded} />;
+                if (forwarded) return <ForwardedDefault key={i} state={state} def={everywhere!} binding={forwarded} input={b.prop} />;
                 // Filled in from each item of a list the design repeats it over.
                 if (isBinding(inst.props[b.prop]))
                   return (
@@ -3000,15 +3001,18 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
         {node.kind === 'text' && !isBinding(node.text) && (
           <>
             <div data-field="text">
+              {/* The node's place, as its copy-text field has it: what is typed here is kept for a crash (#3838). */}
+              <FieldHome root={`${owner.kind}:${owner.id}:${node.id}`} alive={nodeAlive(owner, node.id)}>
               {node.rich && !isBinding(node.text) ? (
                 <Field label="Text" hint="Or double-click the text on the page to edit it there." controlId={`${node.id}-text`}>
                   <RichTextField id={`${node.id}-text`} describedBy={`${node.id}-text-note`} value={richTextToMarkdown(toRichText(node.text), state.pages)} onCommit={(v, edit) => content('text', v, edit)} pages={state.pages} />
                 </Field>
               ) : (
                 <Field label="Text" hint="Or double-click the text on the page to edit it there.">
-                  <DraftInput prose multiline rows={2} value={Array.isArray(node.text) ? richTextToMarkdown(toRichText(node.text), state.pages) : isBinding(node.text) ? '' : String(node.text)} onCommit={(v) => content('text', v)} />
+                  <DraftInput prose multiline rows={2} recover={`${owner.kind}:${owner.id}:${node.id}|text`} value={Array.isArray(node.text) ? richTextToMarkdown(toRichText(node.text), state.pages) : isBinding(node.text) ? '' : String(node.text)} onCommit={(v) => content('text', v)} />
                 </Field>
               )}
+              </FieldHome>
             </div>
           </>
         )}
@@ -3399,23 +3403,25 @@ function EverywhereScope({ state, def, aside }: { state: ProjectState; def: Comp
 const FIELD_NAME: Record<ContentField, string> = { text: 'text', label: 'button text', link: 'link', image: 'image', icon: 'icon' };
 
 /** A property default's field: its editor, then which placements show it. `content`: the node's field it fills in. */
-function DefaultField({ state, def, prop, field, schema, onChange, label, content }: { state: ProjectState; def: ComponentDefinition; prop: string; /** The field of an object property it is. */ field?: string; schema: ScalarPropSchema; onChange: (v: unknown, edit?: PendingEdit) => void; label?: string; content?: ContentField }) {
-  return (
+function DefaultField({ state, def, prop, field, schema, onChange, label, content, secret }: { state: ProjectState; def: ComponentDefinition; prop: string; /** The field of an object property it is. */ field?: string; /** It fills in a credential (a nested form's access key). */ secret?: boolean; schema: ScalarPropSchema; onChange: (v: unknown, edit?: PendingEdit) => void; label?: string; content?: ContentField }) {
+  const shown = (
     <div data-field={prop} data-content={content}>
-      <FieldHome root={`default:${def.id}:${prop}`} alive={() => Object.hasOwn(getState().snapshot?.state.components[def.id]?.properties ?? {}, prop)}>
+      <FieldHome root={`default:${def.id}:${prop}${field === undefined ? '' : `:${field}`}`} alive={() => Object.hasOwn(getState().snapshot?.state.components[def.id]?.properties ?? {}, prop)}>
         <CountsLinks.Provider value={countsLinks(def)}>
         <ScalarField schema={asCodeTakes(state, def, prop, schema, field)} value={schema.default} state={state} label={label ?? schema.label} hint={`Each placement fills this in. ${reachText(defaultReach(state, def.id, prop))}`} onChange={onChange} everywhere />
         </CountsLinks.Provider>
       </FieldHome>
     </div>
   );
+  // A default that holds a credential (a form's access key passed on) is never kept outside its field (#3838).
+  return secret || unkeptProp(prop) || (field !== undefined && unkeptProp(field)) ? <NoDraftCopies>{shown}</NoDraftCopies> : shown;
 }
 
 /**
  * A nested component's input that the design fills in from one of its own properties: that property's default,
  * which every placement without its own value shows.
  */
-function ForwardedDefault({ state, def, binding }: { state: ProjectState; def: ComponentDefinition; binding: { $prop: string; field?: string } }) {
+function ForwardedDefault({ state, def, binding, input }: { state: ProjectState; def: ComponentDefinition; binding: { $prop: string; field?: string }; /** The nested component's input it fills in. */ input: string }) {
   const prop = binding.$prop;
   // One field of an object reads that field, with the object's default for it.
   const schema = propBindingSchema(def.properties, binding);
@@ -3426,7 +3432,7 @@ function ForwardedDefault({ state, def, binding }: { state: ProjectState; def: C
   const field = binding.field;
   const change = (v: unknown, edit?: PendingEdit) =>
     void applyWith(edit, [propDefaultOp(def.id, prop, field === undefined ? v : { [field]: v })], `Edit ${schema.label} default in the ${def.name} design`, `${def.id}:default:${prop}${field === undefined ? '' : `:${field}`}`);
-  return <DefaultField state={state} def={def} prop={prop} field={field} schema={schema} onChange={change} />;
+  return <DefaultField state={state} def={def} prop={prop} field={field} schema={schema} onChange={change} secret={unkeptProp(input)} />;
 }
 
 /** The content a node of the design holds: defaults each placement fills in, values fixed in the design, per-item notes. */
@@ -3616,7 +3622,7 @@ function NestedInputs({ state, def, node, placedDef }: { state: ProjectState; de
           render={({ key, schema, label }) => {
             const raw = node.props[key];
             const forwarded = forwardedBinding(raw);
-            if (forwarded) return <ForwardedDefault key={key} state={state} def={def} binding={forwarded} />;
+            if (forwarded) return <ForwardedDefault key={key} state={state} def={def} binding={forwarded} input={key} />;
             if (isBinding(raw))
               return (
                 <p key={key} className="muted insp-note">

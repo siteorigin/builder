@@ -17,13 +17,16 @@ const SITE = 'http://draft-recovery.test';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 const KEY = 'field:page:p1:node:a|text';
 
-// A page's fields: one with a lasting place, one holding a credential, one password, one with no place. Each commit is
-// written at once and moves the project's revision on, as a save does.
+// A page's fields: one with a lasting place, one holding a credential, one inside fields that keep nothing, one password,
+// one with no place, one whose save waits for the test (as a save queued behind another does), and one whose check
+// refuses an exclamation mark that the test can take away. Each other commit is written at once and moves the project's
+// revision on, as a save does.
 const ENTRY = [
   "import { createElement as h, useState } from 'react';",
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
-  `import { DraftInput } from ${renderer('components/ui')};`,
+  `import { DraftInput, NoDraftCopies } from ${renderer('components/ui')};`,
+  `import { trackApply } from ${renderer('lib/pending')};`,
   `import { RenderFailure } from ${renderer('components/RenderFailure')};`,
   `import { setState, useStore } from ${renderer('store')};`,
   `import { draftCopyCards } from ${renderer('lib/draft-copies')};`,
@@ -35,10 +38,15 @@ const ENTRY = [
   'function App() {',
   '  useStore((s) => s.snapshot);',
   '  const [, again] = useState(0);',
+  '  const [checked, setChecked] = useState(true);',
   '  window.breakEditor = () => { window.broken = true; flushSync(() => again((n) => n + 1)); };',
-  '  const commit = (name) => (v) => { window.commits.push({ name, v }); window.values = { ...window.values, [name]: v }; window.revision++; queueMicrotask(window.project); };',
+  '  window.hideChecked = () => flushSync(() => setChecked(false));',
+  '  const write = (name, v) => { window.values = { ...window.values, [name]: v }; window.revision++; queueMicrotask(window.project); };',
+  '  const commit = (name) => (v) => { window.commits.push({ name, v }); write(name, v); };',
+  '  const slow = (v) => { window.commits.push({ name: "slow", v }); trackApply(new Promise((done) => (window.landSlow = () => { write("slow", v); done({ ok: true }); }))); };',
   "  const field = (name, props) => h(DraftInput, { className: 'input', ariaLabel: name, value: window.values[name], onCommit: commit(name), ...props });",
-  "  return h('div', null, h(Boom), field('text', { recover: 'page:p1:node:a|text', multiline: true }), field('key', { recover: 'page:p1:node:a|key', noCopy: true }), field('pass', { recover: 'page:p1:node:a|pass', type: 'password' }), field('plain', {}), h('button', null, 'Elsewhere'));",
+  "  const noBang = (v) => (v.includes('!') ? { message: 'No exclamation marks.' } : null);",
+  "  return h('div', null, h(Boom), field('text', { recover: 'page:p1:node:a|text', multiline: true }), field('key', { recover: 'page:p1:node:a|key', noCopy: true }), h(NoDraftCopies, null, field('token', { recover: 'page:p1:node:a|token' })), field('pass', { recover: 'page:p1:node:a|pass', type: 'password' }), field('plain', {}), field('slow', { recover: 'page:p1:node:a|slow', onCommit: slow }), checked && field('checked', { recover: 'page:p1:node:a|checked', check: noBang }), h('button', null, 'Elsewhere'));",
   '}',
   'window.project();',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(RenderFailure, null, h(App))));"
@@ -84,7 +92,7 @@ async function bundle(): Promise<string> {
   return chunk.code;
 }
 
-const VALUES = { text: 'Hello', key: '', pass: '', plain: 'Plain' };
+const VALUES = { text: 'Hello', key: '', token: '', pass: '', plain: 'Plain', slow: 'Slow', checked: 'Hi' };
 
 describe.skipIf(!browserInstalled)('text typed and not saved yet survives the editor stopping', { timeout: 60_000 }, () => {
   let browser: Browser;
@@ -170,10 +178,10 @@ describe.skipIf(!browserInstalled)('text typed and not saved yet survives the ed
     await expect.poll(() => field('text').inputValue()).toBe('Hello world');
   });
 
-  it('puts nothing back over a field that changed since, and offers it to look at instead', async () => {
+  it('puts nothing back over a field that changed since, though at the same revision, and offers it to look at instead', async () => {
     await typeInto('text', ' there');
     await page.clock.runFor(2_000);
-    await reload({ values: { ...VALUES, text: 'Hi' }, revision: 6 });
+    await reload({ values: { ...VALUES, text: 'Hi' } });
     await expect.poll(cards).toEqual([{ key: KEY, text: 'Hello there', state: 'changed' }]);
     expect(await field('text').inputValue()).toBe('Hi');
     expect(await commits()).toEqual([]);
@@ -212,6 +220,8 @@ describe.skipIf(!browserInstalled)('text typed and not saved yet survives the ed
   it('never keeps a credential, a password, or a field with no lasting place', async () => {
     await typeInto('key', 'sk_live_secret');
     await page.clock.runFor(2_000);
+    await typeInto('token', 'tok_inside_no_copies');
+    await page.clock.runFor(2_000);
     await typeInto('pass', 'hunter2');
     await page.clock.runFor(2_000);
     await typeInto('plain', ' text');
@@ -220,8 +230,40 @@ describe.skipIf(!browserInstalled)('text typed and not saved yet survives the ed
     await page.clock.runFor(2_000);
     const written = JSON.stringify(await page.evaluate('window.writes'));
     expect(written).not.toContain('sk_live_secret');
+    expect(written).not.toContain('tok_inside_no_copies');
     expect(written).not.toContain('hunter2');
     expect(written).not.toContain('Plain text');
     expect(await lastWrite()).toEqual([expect.objectContaining({ key: KEY, text: 'Hello there' })]);
+  });
+
+  it('never keeps text that carries a credential, even in a field that keeps copies', async () => {
+    await typeInto('text', ' https://ann:pw-secret@example.test/');
+    await page.clock.runFor(2_000);
+    expect(JSON.stringify(await page.evaluate('window.writes'))).not.toContain('pw-secret');
+  });
+
+  it('keeps the copy of a save still on its way until it lands', async () => {
+    await typeInto('slow', ' and steady');
+    await page.clock.runFor(2_000);
+    await page.getByRole('button', { name: 'Elsewhere' }).click();
+    expect(await commits()).toEqual([{ name: 'slow', v: 'Slow and steady' }]);
+    await page.clock.runFor(2_000);
+    // Sent, but only as far as this window: a crash now still finds it.
+    expect(await lastWrite()).toEqual([expect.objectContaining({ key: 'field:page:p1:node:a|slow', text: 'Slow and steady' })]);
+    await page.evaluate('window.landSlow()');
+    await page.clock.runFor(2_000);
+    expect(await lastWrite()).toEqual([]);
+  });
+
+  it('keeps the copy of refused text when its field goes and offers it only to copy, for the field to take back after a crash', async () => {
+    await typeInto('checked', ' there!');
+    await page.getByRole('button', { name: 'Elsewhere' }).click();
+    await page.clock.runFor(2_000);
+    expect(await commits()).toEqual([]);
+    await page.evaluate('window.hideChecked()');
+    await page.clock.runFor(2_000);
+    expect(await lastWrite()).toEqual([expect.objectContaining({ key: 'field:page:p1:node:a|checked', text: 'Hi there!' })]);
+    await reload();
+    await expect.poll(() => field('checked').inputValue()).toBe('Hi there!');
   });
 });

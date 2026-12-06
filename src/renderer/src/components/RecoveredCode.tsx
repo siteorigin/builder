@@ -18,6 +18,9 @@ export interface CodeCopyOptions {
   restore: (text: string) => void;
   /** Put the editor back to what is saved, nothing kept: its notice's Discard. */
   revert: () => void;
+  /** Whether unsaved text the editor closes on stays kept, as a dialog keeps its form for the next opening: its copy
+   *  then stays too, until the next showing takes it up. */
+  keepOnClose?: () => boolean;
 }
 
 /**
@@ -26,14 +29,14 @@ export interface CodeCopyOptions {
  * project revision; already saved, it is let go; otherwise it is offered (`offer`) for the author to use, copy or
  * discard, never put back on its own. Nothing is ever saved from here: the editor's own Save does that.
  */
-export function useCodeCopy({ key, label, saved, edit, restore, revert }: CodeCopyOptions): { offer: DraftCopy | null; use: () => void; discard: () => void } {
+export function useCodeCopy({ key, label, saved, edit, restore, revert, keepOnClose }: CodeCopyOptions): { offer: DraftCopy | null; use: () => void; discard: () => void } {
   const snap = useStore((s) => s.snapshot);
   const opening = snap?.workspaceKey;
   // What editing began from: the code as it was then, and the project's revision.
   const start = useRef<{ base: string; revision: number } | null>(null);
   const holds = useRef<string | null>(null);
-  const latest = useRef({ saved, edit, restore, revert });
-  latest.current = { saved, edit, restore, revert };
+  const latest = useRef({ saved, edit, restore, revert, keepOnClose });
+  latest.current = { saved, edit, restore, revert, keepOnClose };
   const dirty = key !== null && saved !== null && edit !== null && edit !== saved;
   if (!dirty) start.current = null;
   else start.current ??= { base: saved, revision: snap?.revision ?? 0 };
@@ -52,19 +55,22 @@ export function useCodeCopy({ key, label, saved, edit, restore, revert }: CodeCo
   // failed writes nothing more, so this takes nothing from its reload.
   useEffect(
     () => () => {
-      if (key && holds.current === key) dropDraftCopy(key);
+      if (key && holds.current === key && !latest.current.keepOnClose?.()) dropDraftCopy(key);
       holds.current = null;
     },
     [key]
   );
 
-  /** Take the copy in as the editor's unsaved edit, against what the code holds now. */
+  /** Take the copy in as the editor's unsaved edit, against what the code holds now. One set aside beside newer changes
+   *  (`key~`) replaces them, and is kept under the editor's own key from then on. */
   const takeIn = (k: string) => {
     const now = latest.current;
+    if (!key || now.saved === null) return;
     const copy = takeDraftCopy(k, () => latest.current.revert());
-    if (!copy || now.saved === null) return;
+    if (!copy) return;
+    if (k !== key) dropDraftCopy(k);
     start.current = { base: now.saved, revision: useStore.getState().snapshot?.revision ?? 0 };
-    holds.current = k;
+    holds.current = key;
     now.restore(copy.text);
   };
 
@@ -84,11 +90,17 @@ export function useCodeCopy({ key, label, saved, edit, restore, revert }: CodeCo
     return onDraftCopiesChange(takeUp);
   }, [key, saved !== null]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const found = useSyncExternalStore(onDraftCopiesChange, () => (key ? recoveredDraftCopy(key) : undefined));
+  const offered = () => {
+    if (!key) return undefined;
+    const r = recoveredDraftCopy(key);
+    return r?.state === 'changed' ? r : recoveredDraftCopy(`${key}~`);
+  };
+  const found = useSyncExternalStore(onDraftCopiesChange, offered, offered);
+  const offer = found?.state === 'changed' ? found.copy : null;
   return {
-    offer: found?.state === 'changed' ? found.copy : null,
-    use: () => key && takeIn(key),
-    discard: () => key && settleDraftCopy(key)
+    offer,
+    use: () => offer && takeIn(offer.key),
+    discard: () => offer && settleDraftCopy(offer.key)
   };
 }
 
@@ -99,7 +111,7 @@ export function RecoveredCodeOffer({ offer, onUse, onDiscard, busy }: { offer: D
     <div className="scope-note site code-recovered" role="group" aria-label="Changes kept from before the editor stopped">
       <History aria-hidden="true" />
       <span className="grow">
-        <strong>Changes you made here before the editor stopped were kept.</strong> This code has changed since, so they were not put back. Using them replaces what the editor shows with them, unsaved.
+        <strong>Changes you made here before the editor stopped were kept.</strong> This code, or the project, has changed since, so they were not put back. Using them replaces what the editor shows with them, unsaved.
       </span>
       <button className="btn btn-sm" disabled={busy} onClick={onUse}>
         Use my changes
