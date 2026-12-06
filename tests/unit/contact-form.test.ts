@@ -2481,7 +2481,7 @@ describe('the page after sending for a Web3Forms visitor without JavaScript (#36
     };
     /** The link the placed form is given on Home, as the generated page passes it. */
     const placedLink = /\bredirect=\{(\{[^}]*\})\}/.exec(files.get('src/routes/+page.svelte')!)?.[1];
-    return { module: files.get(`${RUNTIME_DIR}/site-address.js`), redirects, placedLink: placedLink && (JSON.parse(placedLink) as { href: string }) };
+    return { module: files.get(`${RUNTIME_DIR}/site-address.js`), redirects, placedLink: placedLink ? (JSON.parse(placedLink) as { href: string }) : undefined };
   }
 
   it('gives Web3Forms a page of the site at the site’s full address, under its sub-path once, in the preview and once published', async () => {
