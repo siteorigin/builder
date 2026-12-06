@@ -6,6 +6,7 @@ import react from '@vitejs/plugin-react';
 import type * as Notices from './build/notices.cjs';
 import type * as OneByte from './build/one-byte.cjs';
 import { readBuildStamp } from './src/main/build-info';
+import { editorCspPlugin } from './src/shared/editor-csp';
 
 // Each build records the packages compiled into it, for the app's third-party notices (build/notices.cjs).
 const { bundledPackagesPlugin } = createRequire(import.meta.url)('./build/notices.cjs') as typeof Notices;
@@ -27,6 +28,14 @@ const syncCli = () => ({
   }
 });
 
+/** The stamp itself beside the main process, for packaging to name the sample photos it makes by (scripts/build-samples.ts). */
+const buildStamp = () => ({
+  name: 'siteorigin-build-stamp',
+  generateBundle(this: { emitFile(f: { type: 'asset'; fileName: string; source: string }): string }) {
+    this.emitFile({ type: 'asset', fileName: 'build-stamp.json', source: JSON.stringify(stamp) });
+  }
+});
+
 const alias = {
   '@shared': resolve('src/shared'),
   '@engine': resolve('src/engine'),
@@ -40,7 +49,7 @@ export default defineConfig({
   main: {
     resolve: { alias },
     define: { __BUILD_COMMIT__: JSON.stringify(stamp.commit), __BUILD_DATE__: JSON.stringify(stamp.builtAt) },
-    plugins: [notices('main'), syncCli(), oneByteScriptsPlugin('main')],
+    plugins: [notices('main'), syncCli(), buildStamp(), oneByteScriptsPlugin('main')],
     build: {
       externalizeDeps: { exclude: ['zod'] },
       rollupOptions: {
@@ -80,7 +89,7 @@ export default defineConfig({
   renderer: {
     root: resolve('src/renderer'),
     resolve: { alias: { ...alias, '@renderer': resolve('src/renderer/src') } },
-    plugins: [react(), notices('renderer'), oneByteScriptsPlugin('renderer')],
+    plugins: [react(), editorCspPlugin(), notices('renderer'), oneByteScriptsPlugin('renderer')],
     build: {
       // The editor's scripts are minified (#958), keeping every function's and class's name, so a stack trace from a
       // packaged build still names what failed. Its stylesheets are minified by Lightning CSS for the Chromium this

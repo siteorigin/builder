@@ -123,11 +123,29 @@ export interface AuthoredPack extends PackMeta {
   components: ComponentDefinition[];
 }
 
+/** A pack that ships with the app, as BUNDLED_PACKS declares it. */
+export interface BundledPack {
+  id: string;
+  /** A development fixture: committed in `resources/packs-dev/`, loaded only from a checkout, never packaged. */
+  devOnly: boolean;
+}
+
 /**
- * IDs of the packs that ship with the app, which an installed pack can never take, even when a release is missing.
- * Listed in the order the app loads them: the first that is not a development fixture is the default theme.
+ * The packs that ship with the app, declared once: adding a bundled theme starts here (CONTRIBUTING.md, "Theme
+ * releases"). Their releases are built from siteorigin/builder-themes, whose `BUNDLED_THEMES` must name exactly these,
+ * and committed under `resources/` with `resources/packs.lock.json` (scripts/packs/locked-releases.ts). An installed
+ * pack can never take one of these IDs, even when its release is missing.
+ *
+ * Listed in the order the app loads them: Foundation first, since the first that is not a development fixture is the
+ * default theme, and the development fixtures last, since their folder loads after the shipped one's.
  */
-export const BUNDLED_PACK_IDS = ['foundation', 'foundation-alt'];
+export const BUNDLED_PACKS: readonly BundledPack[] = [
+  { id: 'foundation', devOnly: false },
+  { id: 'foundation-alt', devOnly: true }
+];
+
+/** The IDs of BUNDLED_PACKS, in their order. */
+export const BUNDLED_PACK_IDS: readonly string[] = BUNDLED_PACKS.map((p) => p.id);
 
 /** The release format this version of the app reads. */
 export const PACK_FORMAT = 2;

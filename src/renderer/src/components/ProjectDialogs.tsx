@@ -1,8 +1,9 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Check, CircleAlert, CloudDownload, CloudOff, Copy, CopyCheck, FileArchive, FolderOpen, Info, LayoutTemplate, ShieldAlert, TriangleAlert } from 'lucide-react';
+import { Check, CircleAlert, CloudDownload, Copy, CopyCheck, FileArchive, FolderOpen, Info, LayoutTemplate, ShieldAlert, TriangleAlert } from 'lucide-react';
 import type { Downloading, DuplicateProjectResult, ProgressEvent, ProjectTrustSummary, TrustRequest, Unpacking, WebsiteTools } from '@shared/api';
 import { trustSummaryText } from '@shared/trust-summary';
 import { MAX_COPY_NAME, projectDisplayName, projectFolderName } from '@shared/project-name';
+import type { StyleVariation } from '@catalogue/content';
 import { defaultTheme, getTheme, listThemes } from '@catalogue/index';
 import { startersFor, starterTakesSamples, type StarterId, type StarterOption } from '@catalogue/starter-options';
 import { showcaseHome, showcasePages } from '@catalogue/showcase';
@@ -13,6 +14,7 @@ import { api, errorText, getState, memoryRelease, setState, toast, useStore } fr
 import { damagedReply } from '../lib/damaged-project';
 import { loadEditor } from '../lib/editor-module';
 import { usePackPreview, usePreviewExtent } from './PackPreview';
+import { siteLookVars, variationSwatches } from '../lib/site-look';
 import { Field, Modal, Spinner, SwitchRow } from './ui';
 import { perfMark, perfMarkAtCommit } from '../lib/perf';
 import './ProjectDialogs.css';
@@ -122,23 +124,9 @@ function starterBlurb(s: StarterOption): string {
  * The fonts are the theme's stacks: the editor does not load a pack's font files, so each falls back to a face of
  * its own kind (a serif display stays a serif), which keeps a theme's character even on a blank page.
  */
-function siteLook(themeId: string): CSSProperties {
-  const tokens = getTheme(themeId).tokens;
-  const read = (id: string) => {
-    const v = tokens.find((t) => t.id === id)?.value;
-    return typeof v === 'string' ? v : undefined;
-  };
-  const vars: Record<string, string | undefined> = {
-    '--site-display': read('font.display'),
-    '--site-body': read('font.body'),
-    '--site-bg': read('color.background'),
-    '--site-text': read('color.text'),
-    '--site-muted': read('color.muted'),
-    '--site-border': read('color.border'),
-    '--site-inverse': read('color.inverse'),
-    '--site-on-inverse': read('color.on-inverse')
-  };
-  return Object.fromEntries(Object.entries(vars).filter(([, v]) => v)) as CSSProperties;
+function siteLook(themeId: string, variationId?: string): CSSProperties {
+  const theme = getTheme(themeId);
+  return siteLookVars(theme.tokens, variationId ? theme.styleVariations?.find((v) => v.id === variationId) : undefined) as CSSProperties;
 }
 
 /** One section's thumbnail, cropped to where its content ends, as the Insert panel shows it. */
@@ -201,7 +189,7 @@ function PageSheet({ themeId, page, nav, siteName, className, onReady }: { theme
  * real section thumbnails in the order the starter builds it, and each other page beside it, showing its top. A
  * blank site is its one empty page, at the same scale.
  */
-function StarterArt({ starter, siteName, themeId }: { starter: StarterId; siteName: string; themeId: string }) {
+function StarterArt({ starter, siteName, themeId, variation }: { starter: StarterId; siteName: string; themeId: string; variation?: string }) {
   // The showcase draws Home and the first two of its kind pages, each showing its top; the rest would be slivers.
   const pages = starter === 'showcase' ? starterPages(starter, themeId).slice(0, 3) : starterPages(starter, themeId);
   const keys = () => pages.flatMap((p) => p.sections.map((s) => `${p.name}:${s.id}`));
@@ -219,7 +207,7 @@ function StarterArt({ starter, siteName, themeId }: { starter: StarterId; siteNa
   const name = siteName.trim() || 'Your site';
   const nav = pages.map((p) => p.name);
   return (
-    <div className={`starter-art ${starter === 'blank' || starter === 'showcase' ? starter : 'kit'}`} aria-hidden="true" data-loading={waiting.size ? '' : undefined} data-theme={themeId} style={siteLook(themeId)}>
+    <div className={`starter-art ${starter === 'blank' || starter === 'showcase' ? starter : 'kit'}`} aria-hidden="true" data-loading={waiting.size ? '' : undefined} data-theme={themeId} style={siteLook(themeId, variation)}>
       <PageSheet key={themeId} themeId={themeId} page={home} nav={nav} siteName={name} className="home" onReady={onReady} />
       {rest.length > 0 && (
         <div className="sheet-side">
@@ -871,13 +859,10 @@ export function DownloadingModal() {
 
 // ---------- New project ----------
 
-/** What to do when the website tools could not be downloaded, said the same way on the step and to a screen reader. */
-const OFFLINE_STEP = 'Your project opens without its preview. Once you’re connected, choose “Try again” in the preview.';
-
+// The website tools are set up once the project is open, its preview saying so (#3830): the dialog waits for neither.
 const STEPS: Array<{ id: ProgressEvent['step']; label: string }> = [
   { id: 'files', label: 'Preparing files' },
-  { id: 'dependencies', label: 'Setting up website tools' },
-  { id: 'preview', label: 'Starting preview' }
+  { id: 'preview', label: 'Opening your project' }
 ];
 
 /**
@@ -956,14 +941,16 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
   const starter: StarterId = STARTERS.find((s) => s.id === chosen)?.id ?? STARTERS[0]?.id ?? 'blank';
   // The theme's style variations; the kit's own until one is chosen.
   const [variation, setVariation] = useState<string>('');
+  // The style the previews draw: the chosen one, else the starting point's own.
+  const chosenVariation = theme.styleVariations?.some((v) => v.id === variation) ? variation : '';
+  const shownFor = (id: StarterId) => (id === 'showcase' ? undefined : chosenVariation || theme.siteKits?.find((k) => k.id === id)?.variation || undefined);
+  const shownVariation = shownFor(starter);
   const [images, setImages] = useState(true);
   const [progress, setProgress] = useState<ProgressEvent | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   // Whether setup will download anything, known before Create is pressed (null while it is being checked).
   const [tools, setTools] = useState<WebsiteTools | null>(null);
   const [cancelling, setCancelling] = useState(false);
-  // The website tools could not be downloaded: the project still opens, and its preview waits for a connection.
-  const [toolsMissing, setToolsMissing] = useState(false);
   const [stepSince, setStepSince] = useState<number | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const chooseRef = useRef<HTMLButtonElement>(null);
@@ -1038,8 +1025,6 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
     );
     const off = api.on('create:progress', (p) => {
       if (!attempt.current || p.attempt !== attempt.current) return;
-      // Main opens the project without its preview when the tools could not be downloaded, and says so here.
-      if (p.step === 'preview' && /^Opening/.test(p.message)) setToolsMissing(true);
       // Each step is timed from when it began, so a long one shows it is still going.
       if (stepRef.current !== p.step) {
         stepRef.current = p.step;
@@ -1094,9 +1079,7 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
       ? 'Canceling setup, and removing what it made so far.'
       : idx < 0
         ? progress.message
-        : toolsMissing && idx === 2
-          ? `Step 3 of ${STEPS.length}. Website tools not downloaded. ${OFFLINE_STEP} Setup can no longer be canceled.`
-          : `Step ${idx + 1} of ${STEPS.length}. ${STEPS[idx].label}.${progress.detail ? ` ${progress.detail}` : ''}${lastStep ? ' Setup can no longer be canceled.' : ''}`;
+        : `Step ${idx + 1} of ${STEPS.length}. ${STEPS[idx].label}.${progress.detail ? ` ${progress.detail}` : ''}${lastStep ? ' Setup can no longer be canceled.' : ''}`;
   const status = (
     <div className="sr-only" role="status">
       {announce}
@@ -1117,7 +1100,6 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
     attempt.current = id;
     setProblem(null);
     setCancelling(false);
-    setToolsMissing(false);
     stepRef.current = 'files';
     setStepSince(Date.now());
     setProgress({ step: 'files', message: 'Preparing project files…' });
@@ -1161,8 +1143,6 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
         requestAnimationFrame(() => cancelRef.current?.focus());
       });
     };
-    const downloading = tools !== 'local' || /\bdownload/i.test(progress.detail ?? '');
-    const waitHint = cancelling ? null : idx === 1 && downloading ? 'Downloads can take a few minutes on a slow connection.' : null;
     return (
       <Modal
         title={`Creating ${name.trim()}`}
@@ -1197,33 +1177,29 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
       >
         {status}
         <div className={`setup${cancelling && !lastStep ? ' stopping' : ''}`}>
-          <StarterArt starter={starter} siteName={name} themeId={theme.id} />
+          <StarterArt starter={starter} siteName={name} themeId={theme.id} variation={shownVariation} />
           <div className="setup-main">
             <ol id="setup-steps" className="progress-steps">
               {STEPS.map((s, i) => {
                 const done = i < idx || progress.step === 'done';
-                const warn = toolsMissing && i === 1;
                 const active = i === idx;
-                const label = warn ? 'Website tools not downloaded' : toolsMissing && i === 2 ? 'Opening your project' : s.label;
                 return (
-                  <li key={s.id} className={`progress-step${warn ? ' warn' : done ? ' done' : active ? ' active' : ''}`} aria-current={active ? 'step' : undefined}>
-                    <span className="dot">{warn ? <CloudOff aria-hidden="true" /> : done ? <Check aria-hidden="true" /> : active && !(cancelling && !lastStep) ? <Spinner decorative /> : active ? <span className="stop" /> : null}</span>
+                  <li key={s.id} className={`progress-step${done ? ' done' : active ? ' active' : ''}`} aria-current={active ? 'step' : undefined}>
+                    <span className="dot">{done ? <Check aria-hidden="true" /> : active && !(cancelling && !lastStep) ? <Spinner decorative /> : active ? <span className="stop" /> : null}</span>
                     <span className="step-label">
-                      {done && !warn ? <span className="sr-only">Done: </span> : null}
-                      {label}
+                      {done ? <span className="sr-only">Done: </span> : null}
+                      {s.label}
                     </span>
                     {active && elapsed && (
                       <span className="elapsed" aria-hidden="true">
                         {elapsed}
                       </span>
                     )}
-                    {warn && <span className="progress-detail">{OFFLINE_STEP}</span>}
                     {active && cancelling && !lastStep ? (
                       <span className="progress-detail">Removing what setup made so far…</span>
-                    ) : active && progress.detail && !(toolsMissing && i === 2) ? (
+                    ) : active && progress.detail ? (
                       <span className="progress-detail">{progress.detail}</span>
                     ) : null}
-                    {active && waitHint && <span className="progress-hint">{waitHint}</span>}
                   </li>
                 );
               })}
@@ -1405,7 +1381,7 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
                   tabIndex={on ? 0 : -1}
                   onClick={() => setStarter(s.id)}
                 >
-                  <StarterArt starter={s.id} siteName={name} themeId={theme.id} />
+                  <StarterArt starter={s.id} siteName={name} themeId={theme.id} variation={shownFor(s.id)} />
                   <span className="copy">
                     <span className="title-row">
                       <span className="mark" aria-hidden="true">
@@ -1424,17 +1400,37 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
           {/* The same height for either starter, so choosing one never moves the buttons under the pointer. */}
           <div className="np-option">
             {(theme.styleVariations?.length ?? 0) > 0 && starter !== 'showcase' && (
-              <label className="np-variation">
+              <div
+                className="np-variation"
+                role="radiogroup"
+                aria-label="Style"
+                onKeyDown={(e) => {
+                  const ids = ['', ...theme.styleVariations!.map((v) => v.id)];
+                  const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+                  if (!step) return;
+                  e.preventDefault();
+                  const next = ids[(ids.indexOf(chosenVariation) + step + ids.length) % ids.length];
+                  setVariation(next);
+                  const radios = e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]');
+                  radios[ids.indexOf(next)]?.focus();
+                }}
+              >
                 <span className="field-label">Style</span>
-                <select className="select" value={variation} onChange={(e) => setVariation(e.target.value)}>
-                  <option value="">{theme.siteKits?.find((k) => k.id === starter)?.variation ? 'The starting point’s own' : `${theme.name} default`}</option>
-                  {theme.styleVariations!.map((v) => (
-                    <option key={v.id} value={v.id}>
+                {[{ id: '', name: theme.siteKits?.find((k) => k.id === starter)?.variation ? 'Starting point’s own' : `${theme.name} default` }, ...theme.styleVariations!].map((v) => {
+                  const own = v.id === '' ? theme.styleVariations!.find((x) => x.id === theme.siteKits?.find((k) => k.id === starter)?.variation) : (v as StyleVariation);
+                  const on = chosenVariation === v.id;
+                  return (
+                    <button key={v.id} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} className="np-style" data-on={on ? '' : undefined} onClick={() => setVariation(v.id)}>
+                      <span className="np-swatches" aria-hidden="true">
+                        {variationSwatches(theme.tokens, own).map((c, k) => (
+                          <i key={k} style={{ background: c }} />
+                        ))}
+                      </span>
                       {v.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                    </button>
+                  );
+                })}
+              </div>
             )}
             {starterTakesSamples(starter, theme.id) ? (
               <SwitchRow checked={images} onChange={setImages} label="Include sample images" hint="Adds photos to the empty spaces when your site is created." />

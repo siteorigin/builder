@@ -20,8 +20,9 @@ export function removeRendered() {
 /**
  * The exported Home page (or another route's page) rendered on the server, hydration markers and all, as the static site
  * ships it. With `styles`, the components' own (scoped) styles come with it, in `<style>` elements before the markup.
+ * `props` go to the route's component: a layout's `children`, say.
  */
-export async function serverHtml(files: Map<string, string>, prefix = 'generated-site-', route = 'src/routes/+page.svelte', styles = false): Promise<string> {
+export async function serverHtml(files: Map<string, string>, prefix = 'generated-site-', route = 'src/routes/+page.svelte', styles = false, props: Record<string, unknown> = {}): Promise<string> {
   mkdirSync(resolve('.tmp'), { recursive: true });
   const dir = mkdtempSync(join(resolve('.tmp'), prefix));
   roots.push(dir);
@@ -31,6 +32,8 @@ export async function serverHtml(files: Map<string, string>, prefix = 'generated
   writeFileSync(navigation, `${NO_NAVIGATION}\n`);
   const state = join(dir, 'app-state.js');
   writeFileSync(state, `${PAGE_STATE}\n`);
+  const env = join(dir, 'app-env.js');
+  writeFileSync(env, 'export const dev = false; export const building = false;\n');
   for (const [path, source] of files) {
     if (!path.startsWith('src/') || !/\.(svelte|js|ts)$/.test(path)) continue;
     const out = join(dir, path.endsWith('.svelte') ? `${path}.js` : path);
@@ -45,10 +48,13 @@ export async function serverHtml(files: Map<string, string>, prefix = 'generated
         .replace(/(["'])\$app\/paths\1/g, JSON.stringify(paths))
         .replace(/(["'])\$app\/navigation\1/g, JSON.stringify(navigation))
         .replace(/(["'])\$app\/state\1/g, JSON.stringify(state))
+        .replace(/(["'])\$app\/env\1/g, JSON.stringify(env))
+        // A layout's stylesheets, which the server render has no use for.
+        .replace(/^import (["'])[^"'\n]+\.css\1;?$/gm, '')
     );
   }
   const Page = (await import(/* @vite-ignore */ join(dir, `${route}.js`))).default as Component<Record<string, unknown>>;
-  const out = render(Page, { props: {} });
+  const out = render(Page, { props });
   return styles ? out.head + out.body : out.body;
 }
 

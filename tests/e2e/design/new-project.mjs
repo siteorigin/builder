@@ -286,10 +286,6 @@ await create();
 await win.waitForSelector('.progress-steps');
 await step('files', 'Preparing project files…');
 await shot('progress-files', '.progress-steps', { themes: LIGHT, text: 'Preparing' });
-// npm's own output follows the line written for people, and must not replace it.
-await step('dependencies', 'Setting up website tools…', 'A saved copy of the website tools could not be used, so it is being downloaded again…');
-await step('dependencies', 'Setting up website tools…', 'npm warn deprecated inflight@1.0.6: This module is not supported');
-await shot('progress-tools', '.progress-steps', { text: 'being downloaded again' });
 await win.locator('.modal').getByRole('button', { name: 'Cancel', exact: true }).click();
 await pause(150);
 await shot('progress-cancelling', '.modal', { themes: LIGHT, text: 'Canceling' });
@@ -299,20 +295,10 @@ await openNew();
 await nameIt(LONG_NAME);
 await create();
 await win.waitForSelector('.progress-steps');
-await step('dependencies', 'Setting up website tools…');
-await step('preview', 'Starting preview…');
-await shot('progress-preview', '.progress-steps', { themes: LIGHT, text: 'Starting preview' });
-
-// The website tools could not be downloaded: main opens the project without its preview and says so.
-await fresh({ recents: RECENTS, tools: 'download' });
-await openNew();
-await win.locator('.starter-card', { hasText: 'Blank site' }).click();
-await nameIt();
-await create();
-await win.waitForSelector('.progress-steps');
-await step('dependencies', 'Setting up website tools…', 'Installing the tools that build and preview your site.');
-await step('preview', 'Opening the project…', 'The website tools could not be downloaded, so the preview waits until you are back online.');
-await shot('progress-offline', '.progress-steps', { themes: LIGHT });
+// The website tools are set up once the project is open, its preview saying so (#3830): the dialog's last step is the
+// switch to it.
+await step('preview', 'Opening the project…');
+await shot('progress-preview', '.progress-steps', { themes: LIGHT, text: 'Opening your project' });
 
 // DESIGN_CAPTURE_ONLY=new stops after New project and setup, for reviewing those alone.
 if (process.env.DESIGN_CAPTURE_ONLY !== 'new') {

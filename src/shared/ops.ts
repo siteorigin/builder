@@ -594,7 +594,7 @@ const REDIRECT_PATH_MAX = 2000;
 const REDIRECT_TARGET = {
   pageId: z.string().optional().describe('A page, by ID: the redirect follows it to wherever it moves.'),
   entryId: z.string().optional().describe('A collection entry (a post), by ID: the redirect follows it to wherever it moves.'),
-  to: z.string().max(REDIRECT_PATH_MAX).optional().describe('Another address of the site, as a route ("/services/", or "/" for Home): whatever has it then. It may end in a query and a section ("/pricing/?term=annual", "/docs/#sign-in"). Or another site\u2019s full https:// address ("https://shop.example.com/"), for a store or booking page that moved elsewhere.')
+  to: z.string().max(REDIRECT_PATH_MAX).optional().describe('Another address of the site, as a route ("/services/", or "/" for Home): whatever has it then. Or "/rss.xml", the site\u2019s RSS feed, while the site has it (a public URL and a published post in its feed). It may end in a query and a section ("/pricing/?term=annual", "/docs/#sign-in"). Or another site\u2019s full https:// address ("https://shop.example.com/"), for a store or booking page that moved elsewhere.')
 };
 
 /**
@@ -700,7 +700,13 @@ export const OPERATION_SCHEMAS = {
     parentId: z.string().nullable().optional().describe('Parent element or instance node. Omit or null to insert a top-level section on a page; a component definition has one top-level element, so insert inside it.'),
     slot: z.string().optional().describe('Slot name when inserting into a component instance slot (e.g. "content").'),
     index: z.number().int().min(0).optional().describe('Position among siblings. Defaults to the end.'),
-    componentId: z.string().optional().describe('Catalog component ID such as "features.grid".'),
+    componentId: z.string().optional().describe('Catalog component ID such as "features.grid": the site theme\'s, unless packId names another installed theme.'),
+    packId: z
+      .string()
+      .min(1)
+      .max(40)
+      .optional()
+      .describe('With componentId only: the installed theme whose component to place, when not the site\'s own. Installed into the project on first use and reused after; it renders with the site\'s tokens and fonts.'),
     definitionId: z.string().optional().describe('An installed project component definition ID.'),
     primitive: z
       .enum(['container', 'stack', 'row', 'grid', 'heading', 'paragraph', 'richtext', 'image', 'button', 'icon', 'divider', 'badge', 'figure', 'slot', 'repeat'])

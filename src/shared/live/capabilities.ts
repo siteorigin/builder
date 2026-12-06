@@ -138,7 +138,7 @@ function beyondGuestGrant(op: EditOperation): string | null {
     if (fields.length) return `Only the host can change a page’s ${fields.join(', ')}.`;
   }
   // Content from a theme other than the site's would install that theme's components, which is the host's to do.
-  if ((op.type === 'page.create' && op.layoutTheme !== undefined) || (op.type === 'pattern.insert' && op.packId !== undefined)) return 'Only the host can add content from another theme.';
+  if ((op.type === 'page.create' && op.layoutTheme !== undefined) || (op.type === 'pattern.insert' && op.packId !== undefined) || (op.type === 'node.insert' && op.packId !== undefined)) return 'Only the host can add content from another theme.';
   // A new page is held to the same: keeping it out of the website is the host's.
   if (op.type === 'page.create' && op.draft !== undefined) return 'Only the host can set a new page’s draft.';
   // A draft copy keeps a page out of the website, which is the host's call as much as drafting it.

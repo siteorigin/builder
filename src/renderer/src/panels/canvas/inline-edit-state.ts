@@ -1,5 +1,20 @@
 /** What the canvas knows of text being typed in the preview, for the shortcuts and the bridge to read. */
-import type { BridgeDesc } from '../../lib/model';
+import type { ProjectSnapshot } from '@shared/api';
+import type { ElementRef } from '@shared/types';
+import type { BridgeDesc, CodeTextTarget } from '../../lib/model';
+
+/** An inline text edit the editor started and the preview has not handed back yet. */
+export interface PendingTextEdit {
+  ref: ElementRef;
+  /** Its element, as editDescKey names it. */
+  desc: string;
+  /** The project, and the AI's activity, when it began. */
+  base: ProjectSnapshot | null;
+  ai: number;
+  code?: CodeTextTarget;
+  /** Its text differs from what it began as, as the page last said (#3768). */
+  changed?: boolean;
+}
 
 /** True while an inline text edit is open in the preview; shortcuts must not act on the selection then. */
 export const inlineEdit = { active: false };

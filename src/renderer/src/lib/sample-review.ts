@@ -4,11 +4,12 @@
  * store's keepSamples remembers with the workspace). Project health counts them with the
  * project's own findings, so the status bar never says "No problems" over a detail the Export dialog asks about.
  */
-import type { Diagnostic } from '@shared/api';
+import type { Diagnostic, ProjectSnapshot } from '@shared/api';
 import type { OwnerRef, ProjectState } from '@shared/types';
 import type { SampleContactKind } from '@shared/sample-contact';
 import { isSampleFinding, samplePlace } from '@engine/sample-content';
 import { expiredHeaderNotices } from '@generator/checks';
+import { isDraftPage } from '@generator/index';
 import { todayDate } from '@shared/dates';
 import { sameSurroundings, sampleContactMatches, sampleScan, type ContentField, type SampleContactGroup } from './find-content';
 import { breadcrumb, treeFor } from './model';
@@ -85,7 +86,47 @@ function endedNotices(state: ProjectState, today: string): Diagnostic[] {
 let last: { state?: ProjectState; diagnostics?: readonly Diagnostic[]; kept?: readonly string[]; today?: string; out: Diagnostic[] } = { out: NONE };
 
 /**
- * Everything Project health lists and the status bar counts: the project's own findings, the header notices shown past
+ * Whether the website has never gone out: never exported from this computer (no export baseline, nor the addresses an
+ * export records) and never published to a host or a Git repository. Unknown (no project) counts as gone out.
+ */
+export function neverPublished(snap: Pick<ProjectSnapshot, 'state' | 'publishStatus' | 'unexported'> | null | undefined): boolean {
+  const publish = snap?.publishStatus;
+  return !!snap && !snap.state.published && snap.unexported === undefined && (publish?.state ?? 'never') === 'never' && (publish?.hostTarget?.state ?? 'never') === 'never';
+}
+
+/**
+ * What the status bar sets apart from its warnings, in neutral ink, as "Review before publishing" (#3763): the
+ * placeholders a starter came with, which a brand-new site shows on purpose, so it never opens under warning triangles.
+ * That is its sample content (isSampleFinding), and while the website has never gone out, its sample contact details
+ * (SAMPLE_CONTACT) and the empty Home page of a site with no other page visitors can open, as a new Blank site is.
+ * Once the website is out they are warnings again, as is a page left empty beside others. Project health and Publish
+ * list each of them as they always have.
+ */
+export function reviewBeforePublishing(d: Diagnostic, state: ProjectState | undefined, unpublished: boolean): boolean {
+  if (isSampleFinding(d)) return true;
+  if (d.severity !== 'warning' || !unpublished || !state) return false;
+  if (d.code === 'SAMPLE_CONTACT') return true;
+  if (d.code !== 'PAGE_EMPTY' || d.owner?.kind !== 'page' || d.owner.id !== state.site.homePageId) return false;
+  return state.site.pageOrder.every((id) => id === state.site.homePageId || !Object.hasOwn(state.pages, id) || isDraftPage(state, state.pages[id]));
+}
+
+/**
+ * The status bar's tallies from Project health's findings (#3763): its warnings, leaving out what it sets apart as
+ * review before publishing, and whether there is any of that to review.
+ */
+export function statusTallies(diagnostics: readonly Diagnostic[], snap: Pick<ProjectSnapshot, 'state' | 'publishStatus' | 'unexported'> | null | undefined): { warnings: number; review: boolean } {
+  const unpublished = neverPublished(snap);
+  let warnings = 0;
+  let review = false;
+  for (const d of diagnostics) {
+    if (reviewBeforePublishing(d, snap?.state, unpublished)) review = true;
+    else if (d.severity === 'warning') warnings++;
+  }
+  return { warnings, review };
+}
+
+/**
+ * Everything Project health lists and the status bar counts:the project's own findings, the header notices shown past
  * their end date on this computer's today (#2136), then the sample details not kept on purpose. The same list (the very
  * same array) while the project, its findings, the day and the kept details are, so a store selector reading it is
  * stable, and an editor left open overnight finds a notice that ended yesterday.

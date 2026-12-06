@@ -212,7 +212,7 @@ function siteSetting(state: ProjectState, field: SiteField): { path: string[]; v
     case 'publisherUrl':
       return details('Publisher', 'Home page', identity.url ?? null);
     case 'logo':
-      return details('Publisher', identity.kind === 'Person' ? 'Photo' : 'Logo', imageNamed(state, identity.logo));
+      return details('Publisher', identity.kind === 'Person' ? 'Publisher photo' : 'Publisher logo', imageNamed(state, identity.logo));
     case 'sameAs':
       return details('Publisher', 'Profiles', identity.sameAs ?? []);
     case 'noindex':

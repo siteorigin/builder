@@ -297,8 +297,11 @@ async function saveNow(dir: string, path: unknown, text: string, expectedHash: s
 const changedOnDisk = (path: string) => refuse('changed', `${path} changed on disk since it was opened, so it was not saved.`);
 
 
-/** What a new file starts with: the server hook runs the site's beside its own, a test file has one to fill in. */
-export function starterText(path: string): string {
+/**
+ * What a new file starts with: the server hook runs the site's beside its own, a test file has one to fill in (for
+ * Vitest, unless `ownRunner`: the project runs its tests with a runner of its own, so the file starts empty).
+ */
+export function starterText(path: string, ownRunner = false): string {
   if (path === 'src/hooks.server.ts')
     return `import type { Handle } from '@sveltejs/kit';
 import { sequence } from '@sveltejs/kit/hooks';
@@ -312,6 +315,7 @@ const yourHandle: Handle = async ({ event, resolve }) => {
 export const handle = sequence(${SITE_HANDLE}, yourHandle);
 `;
   const test = /^(.*\/)?([^/]+)\.(?:test|spec)\.[cm]?[jt]s$/.exec(path);
+  if (test && ownRunner) return '';
   if (test)
     return `import { describe, expect, it } from 'vitest';
 
@@ -329,6 +333,8 @@ export interface CodeChangeOptions extends SaveCodeFileOptions {
   trash?: (abs: string) => Promise<void>;
   /** Told, inside the fence, the moment the change has landed on disk: nothing is told of a change refused. */
   landed?: () => void;
+  /** The project runs its tests with a runner of its own (not Vitest): a new test file starts empty (starterText). */
+  ownTestRunner?: boolean;
 }
 
 /** A refusal about the name a new or renamed file would take, rather than the file itself: the name is to fix. */
@@ -522,7 +528,7 @@ export async function createCodeFile(dir: string, path: unknown, opts: CodeChang
     const refused = namePolicy(path, opts.appWrites);
     if (refused) return refused;
     const rel = path as string;
-    const data = Buffer.from(starterText(rel), 'utf8');
+    const data = Buffer.from(starterText(rel, opts.ownTestRunner), 'utf8');
     let outcome: { ok: true; path: string; hash: string } | Refused = refuse('closed', 'The project was closed before this file could be made.');
     const fenced = await opts.fence(async () => {
       if (!opts.open()) return;

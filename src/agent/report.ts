@@ -463,7 +463,7 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       }
       case 'node.insert': {
         const what = op.componentId
-          ? (catalogueComponent(after.site.themeId, op.componentId)?.name ?? op.componentId)
+          ? (catalogueComponent(op.packId ?? after.site.themeId, op.componentId)?.name ?? op.componentId)
           : op.definitionId
             ? componentName(op.definitionId)
             : op.primitive

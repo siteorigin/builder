@@ -806,7 +806,8 @@ export interface ProjectPackages {
 export type PackageChange = { add: string } | { remove: string };
 
 export interface ProgressEvent {
-  step: 'files' | 'dependencies' | 'preview' | 'done' | 'error';
+  /** `preview`: the project opening in the editor, its website tools then set up behind it (#3830). */
+  step: 'files' | 'preview' | 'done' | 'error';
   message: string;
   detail?: string;
   /** The attempt this is about, as its create call named it. */
@@ -2010,11 +2011,16 @@ export interface PostImportDownloads {
   failed: number;
 }
 
-/** The old site's category and tag archive addresses an import keeps working (see PostImportPreview.archiveRedirects). */
+/**
+ * The old site's category and tag archive addresses an import keeps working (see PostImportPreview.archiveRedirects),
+ * and its feed's (#3660): `feed` is the old feed address the import sends to the website's feed, and one that can't
+ * keep working is among the `lost`.
+ */
 export interface PostImportArchiveRedirects {
   kept: number;
   pending: number;
   lost: Array<{ from: string; reason: string }>;
+  feed?: string;
 }
 
 /** What importing does with posts already in the project: leaves them as they are, or updates each from the source. */
