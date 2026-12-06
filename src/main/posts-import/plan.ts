@@ -5,7 +5,7 @@
  * before anything changes, and turns into one batch of operations: one change in the project's history, undone in one
  * step.
  */
-import type { AssetRecord, CollectionTaxonomy, EntryDoc, EntryImport, LinkValue, PageDoc, ProjectState, PropSchema, RichBlock, RichSpan, RichText } from '@shared/types';
+import type { AssetRecord, CollectionFieldSchema, CollectionTaxonomy, EntryDoc, EntryImport, LinkValue, PageDoc, ProjectState, PropSchema, RichBlock, RichSpan, RichText } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
 export { postImportTargetProblem } from '@shared/collections';
 import { POSTS_COLLECTION_ID, archiveFolders, archiveRouteOwner, postImportTargetProblem, collectionHasBody, collectionKind, findEntry, hasArchivePages, hasTermArchives, hasDetailPages, isDeviceName, isSyncedCollection, isTermId, routeOwners, underArchiveFolder, type RouteOwner } from '@shared/collections';
@@ -21,6 +21,8 @@ import { DEFAULT_TEXT_MAX, MAX_CAPTION, MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS, MAX_R
 import { catalogueComponent } from '@catalogue/index';
 import { pageIds } from '@generator/checks';
 import { linkNotes, type LinkNotes } from './notes';
+import { customFieldSchema, customFieldValue, offerCustomFields, type CustomFieldOffer } from './custom-fields';
+import { fieldValue } from '@engine/collections';
 import { parentFirstOrder } from '@shared/page-tree';
 import { PAGE_LINK_PREFIX, POST_LINK_PREFIX, importedPageId, type KnownPosts, type ParsedSource, type SourceMedia, type SourcePage, type SourcePost, type SourceSeo, type SourceTerm, type SourceWidget } from './source';
 import { redirectRecords, redirectSourceProblem, redirectTargetKey } from '@shared/redirects';
@@ -100,6 +102,8 @@ export interface PlannedPost {
   terms: Partial<Record<TaxonomyId, string[]>>;
   /** Pictures carry media keys; links to other imported posts already go to their entries. */
   body: RichText;
+  /** The values of the custom fields the author chose to bring (#3879), by the collection field's name. */
+  values?: Record<string, unknown>;
   /** Its text links to entries of this import, so it is set once they all exist. */
   linksEntries: boolean;
   featured?: string;
@@ -224,6 +228,11 @@ export interface PostImportPlan {
   collection: { id: string; name: string; route: string; create: boolean };
   /** The collection's whole set of groupings after the import, when the import changes it. */
   taxonomies: Record<string, CollectionTaxonomy> | null;
+  /**
+   * The custom fields of a WordPress export's posts (#3879), as the review offers them, the ticked ones `chosen`; and
+   * the fields the collection has already, which a field the import adds goes beside.
+   */
+  customFields?: { offers: CustomFieldOffer[]; existing: Record<string, unknown> };
   /** Every category's and tag's name by ID, as they will be: what the review shows. */
   termLabels: Record<TaxonomyId, Record<string, string>>;
   newTerms: Record<TaxonomyId, string[]>;
@@ -651,6 +660,9 @@ function termLinksFor(plan: PostImportPlan, posts: PlannedPost[], pages: Planned
   return { posts: posts.map((p) => ({ ...p, body: p.body.map(settle) })), pages: pages.map((p) => ({ ...p, sections: p.sections.map((section) => section.map(settle)) })) };
 }
 
+/** What a value of each kind of custom field is, as a note saying one wasn't names it (#3879). */
+const FIELD_KINDS: Record<CustomFieldOffer['type'], string> = { string: 'text', number: 'a number', boolean: 'yes or no', date: 'a date', link: 'a web address' };
+
 /**
  * Plans `source` into `state`'s collection `collectionId` (absent or null: Posts, made when the project has none; one
  * named must be a collection of articles the project has, edited here rather than synced). Never changes `state`. With
@@ -658,7 +670,7 @@ function termLinksFor(plan: PostImportPlan, posts: PlannedPost[], pages: Planned
  * read's posts and their plan are never both held whole. With `check: false`, what the engine would refuse is left
  * for checkPlan to find, against the same state.
  */
-export function planPostImport(state: ProjectState, source: ParsedSource, today = todayDate(), opts: { consume?: boolean; check?: boolean; collectionId?: string | null; frontPage?: 'home'; replaceStarter?: readonly string[] } = {}): PostImportPlan {
+export function planPostImport(state: ProjectState, source: ParsedSource, today = todayDate(), opts: { consume?: boolean; check?: boolean; collectionId?: string | null; frontPage?: 'home'; replaceStarter?: readonly string[]; customFields?: readonly string[] } = {}): PostImportPlan {
   const problems: string[] = [];
   const collectionId = opts.collectionId ?? POSTS_COLLECTION_ID;
   const existing = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
@@ -1050,6 +1062,13 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     }
     return out;
   };
+  // The posts' own custom fields (#3879): each offered, and those the author ticked brought into the collection's fields.
+  const ownFields = existing?.settings.fields ?? {};
+  // A post already here whose text could not be read this time brings none of its values, so it says nothing of them.
+  const fieldOffers = source.kind === 'wordpress' ? offerCustomFields(source.posts.map((p) => (already.has(p.key) && p.unread ? undefined : p.customFields)), ownFields, new Set(opts.customFields ?? [])) : [];
+  const chosenFields = fieldOffers.filter((o) => o.chosen);
+  // Each value is checked as the field it goes in keeps it: the collection's own field, with its limits, or the new one.
+  const fieldSchemas = new Map(chosenFields.map((o) => [o.name, (o.existing ? ownFields[o.name] : customFieldSchema(o)) as CollectionFieldSchema]));
   const posts: PlannedPost[] = source.posts.map((p, i) => {
     const notes = [...p.notes];
     // A published post linking to one that arrives as a draft: the website can't be exported until one of them changes.
@@ -1109,6 +1128,23 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     const { terms } = termsOf[i];
     notes.push(...termsOf[i].notes);
     if (was && p.unread) notes.push('Its text could not be read this time, so updating leaves the post already here as it is.');
+    const values: Record<string, unknown> = {};
+    for (const o of was && p.unread ? [] : chosenFields) {
+      const f = p.customFields && Object.hasOwn(p.customFields, o.key) ? p.customFields[o.key] : undefined;
+      if (!f) continue;
+      const v = customFieldValue(o, f);
+      let kept: unknown;
+      try {
+        kept = v === undefined ? undefined : fieldValue(state, fieldSchemas.get(o.name)!, v, o.label);
+      } catch {
+        kept = undefined;
+      }
+      const said = `Its ${o.label} (“${clip(f.value, 60).text}”) was left out`;
+      if (v === undefined) notes.push(`${said}: it is not ${FIELD_KINDS[o.type]}.`);
+      // Text the field would keep otherwise (run onto one line, say) is never changed on the way in.
+      else if (kept === undefined || (typeof v === 'string' && kept !== v)) notes.push(`${said}: the ${name} collection’s ${o.label} field doesn’t take it as it is.`);
+      else values[o.name] = kept;
+    }
     let redirectFrom: string | undefined;
     let lostAddress: string | undefined;
     // A post already here keeps its own address and old addresses.
@@ -1202,6 +1238,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       ...(excerpt ? { excerpt: excerpt.text } : {}),
       terms,
       body,
+      ...(Object.keys(values).length ? { values } : {}),
       linksEntries,
       ...(featured ? { featured } : {}),
       ...(featuredAlt ? { featuredAlt } : {}),
@@ -1670,6 +1707,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     source: { kind: source.kind, label: source.label, ...(source.site ? { site: source.site } : {}), ...(source.siteKey ? { siteKey: source.siteKey } : {}), ...(source.postTypes ? { postTypes: source.postTypes } : {}) },
     collection: { id: collectionId, name, route, create: !existing && withPosts },
     taxonomies: taxChanged ? taxonomies : null,
+    ...(fieldOffers.length ? { customFields: { offers: fieldOffers, existing: structuredClone(ownFields) as Record<string, unknown> } } : {}),
     termLabels: Object.fromEntries(Object.keys(TAXONOMIES).map((tax) => [tax, Object.fromEntries(Object.entries(taxonomies[tax]?.terms ?? {}).map(([id, v]) => [id, v.label]))])) as PostImportPlan['termLabels'],
     newTerms,
     newTermIds,
@@ -2732,8 +2770,11 @@ function fitBlock(b: RichBlock): RichBlock[] {
 export function planOperations(plan: PostImportPlan, assetIds: Map<string, string>, assets: AssetRecord[] = [], { addToNavigation = false }: { addToNavigation?: boolean } = {}): EditOperation[] {
   const ops: EditOperation[] = assets.map((asset) => ({ type: 'asset.add', asset }) as EditOperation);
   const c = plan.collection;
-  if (c.create) ops.push({ type: 'collection.create', collectionId: c.id, ...(plan.taxonomies ? { taxonomies: plan.taxonomies } : {}), ...(addToNavigation ? { addToNavigation } : {}) } as EditOperation);
-  else if (plan.taxonomies) ops.push({ type: 'collection.update', collectionId: c.id, taxonomies: plan.taxonomies } as EditOperation);
+  // The custom fields the author chose that a post brings a value for (#3879), beside the collection's own.
+  const added = (plan.customFields?.offers ?? []).filter((o) => o.chosen && !o.existing && plan.posts.some((p) => p.values && Object.hasOwn(p.values, o.name)));
+  const fields = added.length ? { fields: { ...plan.customFields!.existing, ...Object.fromEntries(added.map((o) => [o.name, customFieldSchema(o)])) } } : {};
+  if (c.create) ops.push({ type: 'collection.create', collectionId: c.id, ...(plan.taxonomies ? { taxonomies: plan.taxonomies } : {}), ...fields, ...(addToNavigation ? { addToNavigation } : {}) } as EditOperation);
+  else if (plan.taxonomies || added.length) ops.push({ type: 'collection.update', collectionId: c.id, ...(plan.taxonomies ? { taxonomies: plan.taxonomies } : {}), ...fields } as EditOperation);
   // The pages, each with its introduction and search settings, before any text that links to them; their text comes
   // once the entries it may link to are made too (#2278), each section named so a later update finds it (#2276).
   const pages = plan.pages.filter((p) => !p.existing);
@@ -2783,6 +2824,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
       ...(p.excerpt ? { excerpt: p.excerpt } : {}),
       ...(featured ? { featuredImage: featured, ...(p.featuredAlt ? { featuredImageAlt: p.featuredAlt } : {}) } : {}),
       terms: p.terms,
+      ...(p.values ? { values: p.values } : {}),
       ...(p.linksEntries ? {} : { body: body(p) }),
       ...seoFields(p.seo),
       ...(socialImage ? { socialImage } : {}),
@@ -2811,6 +2853,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
         // The source's description goes with its picture; one it doesn't describe goes back to the library's suggestion.
         ...(featured ? { featuredImage: featured, featuredImageAlt: p.featuredAlt ?? null } : p.featured || p.keepFeatured ? {} : { featuredImage: null }),
         terms: p.terms,
+        ...(p.values ? { values: p.values } : {}),
         body: body(p),
         ...seoFields(p.seo, true),
         ...(socialImage ? { socialImage } : {})

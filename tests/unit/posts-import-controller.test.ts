@@ -540,6 +540,54 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     expect(portfolio.preview).toMatchObject({ existing: 2, update: { posts: 2 } });
   });
 
+  it('brings the custom fields ticked, checked against those the review offers, and keeps them through another read (#3879)', async () => {
+    const c = await open();
+    await portfolioCollection(c);
+    const key = () => c.snapshot()!.workspaceKey;
+    const file = await withPortfolio();
+    const meta = (k: string, v: string) => `<wp:postmeta><wp:meta_key>${k}</wp:meta_key><wp:meta_value><![CDATA[${v}]]></wp:meta_value></wp:postmeta>`;
+    let n = 0;
+    writeFileSync(file, readFileSync(file, 'utf8').replace(/<wp:post_type><!\[CDATA\[portfolio\]\]><\/wp:post_type><\/item>/g, (m) => `${meta('tiers', String(++n + 1))}${meta('_edit_lock', '1')}${m}`));
+    const r = await c.reviewPostImport('wordpress', key(), 'work', file);
+    if (!r.ok) throw new Error(r.message);
+    const types = await c.refreshPostImport(r.preview.id, key(), ['portfolio']);
+    if (!types.ok) throw new Error(types.message);
+    expect(types.preview.customFields).toEqual([{ key: 'tiers', name: 'tiers', label: 'Tiers', type: 'number', count: 2, chosen: false }]);
+
+    // A field the review never offered is refused, and the review stays.
+    expect(await c.refreshPostImport(types.preview.id, key(), ['portfolio'], undefined, false, [], ['_edit_lock'])).toEqual({ ok: false, message: 'Those custom fields can’t be imported.' });
+    expect(await c.refreshPostImport(types.preview.id, key(), ['portfolio'], undefined, false, [], ['flavour'])).toEqual({ ok: false, message: 'Those custom fields can’t be imported.' });
+    // Ticked, then read for posts, which have none of it, and back: the tick stays. An empty choice unticks it.
+    const tickedOnce = await c.refreshPostImport(types.preview.id, key(), ['portfolio'], undefined, false, [], ['tiers']);
+    if (!tickedOnce.ok) throw new Error(tickedOnce.message);
+    const postsOnly = await c.refreshPostImport(tickedOnce.preview.id, key(), ['post']);
+    if (!postsOnly.ok) throw new Error(postsOnly.message);
+    expect(postsOnly.preview.customFields).toBeUndefined();
+    // A choice made while it is out of sight leaves it as it was.
+    const hidden = await c.refreshPostImport(postsOnly.preview.id, key(), ['post'], undefined, false, [], []);
+    if (!hidden.ok) throw new Error(hidden.message);
+    const back = await c.refreshPostImport(hidden.preview.id, key(), ['portfolio']);
+    if (!back.ok) throw new Error(back.message);
+    expect(back.preview.customFields?.[0].chosen).toBe(true);
+    const cleared = await c.refreshPostImport(back.preview.id, key(), ['portfolio'], undefined, false, [], []);
+    if (!cleared.ok) throw new Error(cleared.message);
+    expect(cleared.preview.customFields?.[0].chosen).toBe(false);
+    const ticked = await c.refreshPostImport(cleared.preview.id, key(), ['portfolio'], undefined, false, [], ['tiers']);
+    if (!ticked.ok) throw new Error(ticked.message);
+    expect(ticked.preview.customFields?.[0].chosen).toBe(true);
+    // Read again for something else, the ticked field stays ticked.
+    const kept = await c.refreshPostImport(ticked.preview.id, key(), ['portfolio']);
+    if (!kept.ok) throw new Error(kept.message);
+    expect(kept.preview.customFields?.[0].chosen).toBe(true);
+    expect(await c.commitPostImport(kept.preview.id, key(), false)).toMatchObject({ ok: true, imported: 2 });
+    const work = c.snapshot()!.state.collections.work;
+    expect(work.settings.fields?.tiers).toMatchObject({ type: 'number', label: 'Tiers' });
+    expect(Object.values(work.entries).map((e) => [e.title, e.values]).sort()).toEqual([
+      ['Birthday cake', { tiers: 3 }],
+      ['Wedding cake', { tiers: 2 }]
+    ]);
+  });
+
   it('leaves the review as it was when it is canceled, or another begins, while it is read again', async () => {
     const c = await open();
     await portfolioCollection(c);

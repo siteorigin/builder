@@ -76,6 +76,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     source: plan.source.label,
     ...(plan.source.site ? { site: plan.source.site } : {}),
     ...(plan.source.postTypes ? { postTypes: plan.source.postTypes.map(({ type, count, chosen }) => ({ type, count, chosen })) } : {}),
+    ...(plan.customFields ? { customFields: plan.customFields.offers.map(({ key, name, label, type, count, chosen, existing }) => ({ key, name, label, type, count, chosen, ...(existing ? { existing } : {}) })) } : {}),
     collection: { id: plan.collection.id, name: plan.collection.name, route: plan.collection.route, create: plan.collection.create },
     posts: plan.posts.map((p) => ({
       title: p.title,

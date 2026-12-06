@@ -386,6 +386,12 @@ interface PostReviewRead {
   file: string;
   collectionId: string | null;
   postTypes: string[];
+  /**
+   * The custom fields it offers by meta key (#3879), and those the author ticked: kept through a read for other post
+   * types, which may not offer them, so choosing those types again brings them again.
+   */
+  customFields: string[];
+  chosenFields: string[];
 }
 
 /**
@@ -6560,7 +6566,7 @@ export class Controller {
    * `id` is still the one under review: one that can't be planned leaves it so, and one canceled or replaced meanwhile
    * is no one's.
    */
-  async refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome = false, replaceStarter: string[] = []): Promise<PostImportReviewResult> {
+  async refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome = false, replaceStarter: string[] = [], customFields?: string[]): Promise<PostImportReviewResult> {
     const s = this.session;
     const pending = this.postImport;
     if (!pending || pending.id !== id) return { ok: false, message: 'This import was already finished or canceled. Choose Import… again.' };
@@ -6570,6 +6576,12 @@ export class Controller {
     if (pending.refreshing) return { ok: false, message: 'The review is already being updated.' };
     const offered = new Set(pending.read.postTypes);
     if (pending.read.kind !== 'wordpress' || postTypes.some((t) => !offered.has(t))) return { ok: false, message: 'Those post types can’t be imported.' };
+    // The custom fields ticked (#3879), among those the review offered; left out, the ones it brings.
+    const fieldsOffered = new Set([...pending.read.customFields, ...pending.read.chosenFields]);
+    if (customFields?.some((k) => !fieldsOffered.has(k))) return { ok: false, message: 'Those custom fields can’t be imported.' };
+    // A tick this review can't show (its post types aren't chosen now) stays as it was.
+    const shown = new Set(pending.read.customFields);
+    const fields = customFields ? [...customFields, ...pending.read.chosenFields.filter((k) => !shown.has(k))] : pending.read.chosenFields;
     // Only the addresses this review showed the author, for the way of importing they chose (#2131).
     const urls = download ? pending.offer[download] : undefined;
     if (urls && !urls.length) return { ok: false, message: 'There are no pictures to download from the old site.' };
@@ -6579,7 +6591,7 @@ export class Controller {
     const generation = this.postReviews;
     // Read again, it is never imported as it was: the author is choosing other types (#2132).
     pending.refreshing = true;
-    const planned = this.planReview(s, opening, pending.read, postTypes, () => generation === this.postReviews && this.postImport === pending, { from: pending, ...(urls ? { download: urls } : {}) }, intoHome, replaceStarter, id);
+    const planned = this.planReview(s, opening, pending.read, postTypes, () => generation === this.postReviews && this.postImport === pending, { from: pending, ...(urls ? { download: urls } : {}) }, intoHome, replaceStarter, id, fields);
     pending.reading = planned;
     try {
       return await planned;
@@ -6598,7 +6610,7 @@ export class Controller {
   private async planReview(
     s: ProjectSession,
     opening: string,
-    { kind, file, collectionId }: Omit<PostReviewRead, 'postTypes'>,
+    { kind, file, collectionId }: Pick<PostReviewRead, 'kind' | 'file' | 'collectionId'>,
     postTypes: string[] | undefined,
     wanted: () => boolean,
     /** A review read again: the one it replaces, whose downloaded pictures it keeps, and the addresses to download first. */
@@ -6608,7 +6620,9 @@ export class Controller {
     /** The starter pages imported pages take the place of (#3097), by the keys the review offered them by. */
     replaceStarter: string[] = [],
     /** Names the read's progress events and its cancel (#3691). */
-    requestId?: string
+    requestId?: string,
+    /** The custom fields the posts bring (#3879), by meta key. */
+    customFields: string[] = []
   ): Promise<PostImportReviewResult> {
     const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };
     // Another review began while the chooser was open: this one is no one's, and its reader never starts.
@@ -6723,7 +6737,7 @@ export class Controller {
       // The read is this review's alone: its posts' text goes as the plan takes it in. A plan that can be imported
       // waits on disk, not in memory, and is put there before the engine checks it, so the copy kept and the engine's
       // copies of every post are never in memory at once; one that can't needs only its reason.
-      const plan = planPostImport(s.state, source, undefined, { consume: true, check: false, collectionId, ...(intoHome ? { frontPage: 'home' as const } : {}), ...(replaceStarter.length ? { replaceStarter } : {}) });
+      const plan = planPostImport(s.state, source, undefined, { consume: true, check: false, collectionId, ...(intoHome ? { frontPage: 'home' as const } : {}), ...(replaceStarter.length ? { replaceStarter } : {}), ...(customFields.length ? { customFields } : {}) });
       const id = randomUUID();
       let stored: StoredPlan | null = null;
       if (!plan.problems.length) {
@@ -6766,7 +6780,7 @@ export class Controller {
       }
       // Pictures are read later from where the reader found them (the very folder it checked them in, never one moved
       // into its place), each only when it is the very file found.
-      this.setPostImport({ id, session: s, opening, revision, stored, problems, pictures: source.pictures, read: { kind, file, collectionId, postTypes: (source.postTypes ?? []).map((t) => t.type) }, site, downloads, offer });
+      this.setPostImport({ id, session: s, opening, revision, stored, problems, pictures: source.pictures, read: { kind, file, collectionId, postTypes: (source.postTypes ?? []).map((t) => t.type), customFields: (preview.customFields ?? []).map((f) => f.key), chosenFields: customFields }, site, downloads, offer });
       ownSite = null;
       return { ok: true, preview };
     } finally {
