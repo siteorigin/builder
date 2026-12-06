@@ -992,20 +992,16 @@ export function Chat() {
     }
   };
   /**
-   * The empty chat's free choice (#3865): SiteOrigin AI becomes this chat's model and the one new chats start with, as
-   * setting up a provider in Settings would make it, so the next chat doesn't ask again. Nothing is sent until a message.
+   * The empty chat's free choice (#3865): SiteOrigin AI becomes this chat's model, like any pick from the model menu.
+   * The default model, which other chats and the code editor's repairs use, is left alone: making it the default is
+   * the model menu's Make default, or Settings'. Nothing is sent until a message.
    */
-  const useFreeTier = async () => {
+  const useFreeTier = () => {
     const now = getState();
-    if (!now.conversation || !now.settings) return;
+    if (!now.conversation) return;
     const pick: ChatModel = { provider: 'siteorigin', id: SITEORIGIN_AI_MODEL.id };
     setState({ chatModels: { ...now.chatModels, [now.conversation.id]: pick } });
     storePick(now.conversation.id, pick);
-    try {
-      await saveSettings(defaultPatch(pick, now.settings.ai));
-    } catch (e) {
-      toast(`New chats couldn’t be set to start with SiteOrigin AI: ${e instanceof Error ? e.message : 'try again'}.`, 'error');
-    }
     focusComposer();
   };
   /** Make this conversation's model the one new chats start with. */
@@ -1920,12 +1916,18 @@ export function Chat() {
                 ) : freeTier ? (
                   // The free tier needs nothing set up, so it leads, with what it receives said before it is chosen (#3865).
                   <>
-                    <button className="btn btn-primary" aria-describedby="chat-free-tier-note" onClick={() => void useFreeTier()}>
+                    <button className="btn btn-primary" aria-describedby={freeTier.serviceCheck?.ok === false ? 'chat-free-tier-problem chat-free-tier-note' : 'chat-free-tier-note'} onClick={useFreeTier}>
                       <Sparkles /> Use free SiteOrigin AI
                     </button>
                     <button className="btn" onClick={openSettings}>
                       <KeyRound /> Connect a provider
                     </button>
+                    {/* What it showed last, such as a used-up allowance, is said before it is chosen again. */}
+                    {freeTier.serviceCheck?.ok === false && (
+                      <p className="chat-free-tier-note" id="chat-free-tier-problem">
+                        <CircleAlert aria-hidden="true" /> {freeTier.serviceCheck.message}
+                      </p>
+                    )}
                     <p className="chat-free-tier-note" id="chat-free-tier-note">
                       {freeTier.disclosure ?? SITEORIGIN_AI_DISCLOSURE}
                     </p>

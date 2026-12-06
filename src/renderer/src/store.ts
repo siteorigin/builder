@@ -2941,9 +2941,8 @@ export function applyAiEvent(e: AiEvent) {
         : { runStatus: e.status!, activeRunId: e.runId, runMode: ask ? 'ask' : 'edit', runConversationId: detached ? '' : e.conversationId, runSaveable: !ask && e.status === 'awaiting-input' && !!e.saveable, runCapturing: !ask && !!e.capturing, ...(stopped !== s.chatQueue ? { chatQueue: stopped } : {}) }
     );
     // What the request learned about a local server (it answered, or it is down), or about the free SiteOrigin tier (it
-    // answered, or its allowance is used up), is what Chat shows next.
-    const used = getState();
-    if (terminal && (used.settings?.ai.provider === 'local' || used.settings?.ai.provider === 'siteorigin' || Object.values(used.chatModels).some((m) => m.provider === 'siteorigin'))) void refreshProviders();
+    // answered, or its allowance is used up), is what Chat and Settings show next, whichever model the chat used.
+    if (terminal) void refreshProviders();
     return;
   }
   const conv = s.conversation;

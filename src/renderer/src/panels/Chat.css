@@ -611,6 +611,7 @@
   .chat-examples-label, .chat-byok-note { margin: 0; font-size: 12px; line-height: 16px; color: var(--text-3); }
   /* What the free tier receives, said under its button before it is chosen (#3865). */
   .chat-free-tier-note { flex-basis: 100%; margin: 0; font-size: 12px; line-height: 16px; color: var(--text-2); text-align: left; text-wrap: pretty; }
+  .chat-free-tier-note svg { width: 12px; height: 12px; vertical-align: -2px; color: var(--danger, currentColor); }
   .chat-examples { overflow-wrap: anywhere; margin: 0; padding: 0 0 0 16px; font-size: 12px; line-height: 16px; color: var(--text-3); }
   .chat-off-choice { flex-basis: 100%; margin: 4px 0 0; font-size: 12px; line-height: 16px; color: var(--text-2); }
   .chat-off-choice .link-btn { font-size: inherit; }

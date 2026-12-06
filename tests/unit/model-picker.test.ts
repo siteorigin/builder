@@ -29,6 +29,13 @@ describe('the composer’s model menu (#954)', () => {
     expect(rows.find((r) => r.kind === 'model' && r.id === 'gpt-a')).toMatchObject({ description: 'Recommended for most edits' });
   });
 
+  it('lists the free SiteOrigin AI tier first, choosable with nothing set up, switching provider and model at once (#3865)', () => {
+    const FREE = [{ id: 'siteorigin-qwen4-35b-a4b', label: 'Qwen 4 35B-A4B' }];
+    const rows = modelPickerRows([status('openai', false, OPENAI), status('siteorigin', true, FREE), status('anthropic', true, ANTHROPIC), status('local', false)], ai('anthropic'), { state: 'loading' });
+    expect(shape(rows).slice(0, 2)).toEqual(['# SiteOrigin AI', '  siteorigin:siteorigin-qwen4-35b-a4b Qwen 4 35B-A4B']);
+    expect(rows.find((r) => r.kind === 'model' && r.provider === 'siteorigin')).toMatchObject({ patch: { ai: { provider: 'siteorigin', models: { siteorigin: 'siteorigin-qwen4-35b-a4b' } } } });
+  });
+
   it('switches the provider and its model in one change', () => {
     const rows = modelPickerRows([status('openai', true, OPENAI), status('anthropic', true, ANTHROPIC)], ai('anthropic'), { state: 'loading' });
     expect(rows.find((r) => r.kind === 'model' && r.id === 'gpt-b')).toMatchObject({ patch: { ai: { provider: 'openai', models: { openai: 'gpt-b' } } } });

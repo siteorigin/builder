@@ -2775,11 +2775,12 @@ export class Orchestrator extends ConversationStore {
             if (expired) break;
             if (!err || err.code === 'cancelled') throw new Error('Canceled');
             // The free SiteOrigin tier's wait is the service's own (#3865): asking again sooner only meets another refusal,
-            // so a wait longer than a retry takes is said rather than cut short.
-            const longWait = ad.provider === 'siteorigin' && (err.retryAfterMs ?? 0) > RETRY_WAIT_CAP_MS;
-            if (['rate_limit', 'overloaded', 'network'].includes(err.code) && attempt < LIMITS.providerRetries && !longWait) {
-              const wait = Math.min(err.retryAfterMs ?? 1000 * 3 ** attempt, RETRY_WAIT_CAP_MS);
-              const a = addActivity(`${err.message} Retrying…`, 'provider');
+            // so it is waited out in full when the run has the time, and the run ends when it hasn't.
+            const asked = ad.provider === 'siteorigin' ? err.retryAfterMs : undefined;
+            const fits = asked === undefined || asked <= RETRY_WAIT_CAP_MS || asked < remaining();
+            if (['rate_limit', 'overloaded', 'network'].includes(err.code) && attempt < LIMITS.providerRetries && fits) {
+              const wait = asked ?? Math.min(err.retryAfterMs ?? 1000 * 3 ** attempt, RETRY_WAIT_CAP_MS);
+              const a = addActivity(wait > RETRY_WAIT_CAP_MS ? `${err.message} Retrying in ${Math.ceil(wait / 1000)} seconds…` : `${err.message} Retrying…`, 'provider');
               await sleep(wait, turn.signal);
               if (signal.aborted) throw new Error('Canceled');
               if (expired || remaining() <= 0) {

@@ -8,7 +8,7 @@ import type { ProviderTestResult, TokenUsage } from '@shared/api';
 import { SITEORIGIN_AI_MODEL, type ServiceCheck, type ServiceCheckCause } from '@shared/siteorigin-ai';
 import { modelProfile } from './models';
 import { safeJson, SseParser } from './sse';
-import { isAbort, redact, type AdapterNote, type AgentModelAdapter, type CanonicalItem, type CanonicalModelRequest, type ModelCapabilities, type ModelErrorCode, type ModelEvent, type StopReason, type ToolCall } from './types';
+import { isAbort, type AdapterNote, type AgentModelAdapter, type CanonicalItem, type CanonicalModelRequest, type ModelCapabilities, type ModelErrorCode, type ModelEvent, type StopReason, type ToolCall } from './types';
 
 /** The service is held to a first token within this, however long the prompt. */
 export const FIRST_TOKEN_TIMEOUT_MS = 60_000;
@@ -16,8 +16,8 @@ export const FIRST_TOKEN_TIMEOUT_MS = 60_000;
 export const IDLE_TIMEOUT_MS = 30_000;
 /** How long a refusal's body is read for before it is classified without one. */
 const ERROR_BODY_MS = 5_000;
-/** The longest a service's own words are kept, as a diagnostic beside the app's message. */
-const DETAIL_CHARS = 300;
+/** The most a stream may send without completing a frame: past this it isn't the service's stream. */
+const MAX_PENDING_CHARS = 1_000_000;
 
 /** What a failure is, in the terms the orchestrator acts on. */
 export interface ServiceFailure {
@@ -88,19 +88,18 @@ export function retryAfter(value: string | null | undefined, now: number): numbe
   return Number.isNaN(at) ? undefined : Math.max(0, at - now);
 }
 
-/** The service's diagnostic words, short and with anything key-shaped removed. */
-function detail(v: unknown): string {
-  return typeof v === 'string' ? redact(v.replace(/\s+/g, ' ').trim()).slice(0, DETAIL_CHARS) : '';
-}
+/** The envelope codes the contract defines. Any other is read by its HTTP status, as one with no code is. */
+const CODES = new Set(['unauthenticated', 'rate_limited', 'quota_exhausted', 'overloaded', 'context_length_exceeded']);
 
 /**
  * A refusal in the contract's envelope (`{"error":{"code":…}}`), by HTTP status or inside the stream, as the orchestrator
- * acts on it. The envelope's code wins over the status; a body that isn't the envelope falls back to the status.
+ * acts on it. A known code wins over the status; any other body falls back to the status. The service's own message is
+ * never repeated: it could echo the request's credentials, so every message here is the app's.
  */
 export function serviceFailure(status: number | null, body: unknown, retryAfterMs?: number): ServiceFailure {
   const env = body && typeof body === 'object' && 'error' in body ? (body as { error: unknown }).error : null;
-  const e = env && typeof env === 'object' ? (env as { code?: unknown; message?: unknown; reset_at?: unknown; retry_after_ms?: unknown }) : {};
-  const code = typeof e.code === 'string' ? e.code : '';
+  const e = env && typeof env === 'object' ? (env as { code?: unknown; reset_at?: unknown; retry_after_ms?: unknown }) : {};
+  const code = typeof e.code === 'string' && CODES.has(e.code) ? e.code : '';
   const wait = retryAfterMs ?? (typeof e.retry_after_ms === 'number' && Number.isFinite(e.retry_after_ms) && e.retry_after_ms >= 0 ? Math.round(e.retry_after_ms) : undefined);
   const timing = wait !== undefined ? { retryAfterMs: wait } : {};
   if (code === 'quota_exhausted') {
@@ -111,8 +110,7 @@ export function serviceFailure(status: number | null, body: unknown, retryAfterM
   if (code === 'unauthenticated' || (!code && (status === 401 || status === 403))) return { code: 'auth', message: MESSAGES.auth };
   if (code === 'overloaded' || (!code && status !== null && status >= 500)) return { code: 'overloaded', message: MESSAGES.overloaded, ...timing };
   if (code === 'context_length_exceeded') return { code: 'invalid_request', message: MESSAGES.tooLong };
-  const said = detail(e.message);
-  return { code: status !== null && status >= 400 && status < 500 ? 'invalid_request' : 'unknown', message: `SiteOrigin AI could not answer this request${status ? ` (HTTP ${status})` : ''}${said ? `: ${said}` : '.'}` };
+  return { code: status !== null && status >= 400 && status < 500 ? 'invalid_request' : 'unknown', message: `SiteOrigin AI could not answer this request${status ? ` (HTTP ${status})` : ''}.` };
 }
 
 /** A fetch that failed before any answer, as the orchestrator acts on it. */
@@ -191,10 +189,10 @@ export class StrictToolCalls {
     if (this.broken) return null;
     const out: ToolCall[] = [];
     for (const [, c] of [...this.calls].sort(([a], [b]) => a - b)) {
-      const args = c.args.trim() ? c.args : '{}';
-      const parsed = safeJson(args);
+      // A call with no arguments sends `{}`: arguments missing altogether are a call cut short.
+      const parsed = safeJson(c.args);
       if (!c.id || !c.name || !parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-      out.push({ id: c.id, name: c.name, arguments: args });
+      out.push({ id: c.id, name: c.name, arguments: c.args });
     }
     return out;
   }
@@ -268,7 +266,8 @@ export class SiteOriginAdapter implements AgentModelAdapter {
         yield result.event;
         return;
       }
-      if (result.retryable) this.opts.auth.rejected(token);
+      // A refused token is forgotten whether the refusal came as a 401 or inside the stream; only a 401 is sent again.
+      if (result.failure.code === 'auth') this.opts.auth.rejected(token);
       if (result.retryable && attempt === 0 && !signal.aborted) {
         // The token itself is never written down: only that one was replaced.
         note?.({ kind: 'resend', reason: 'session renewed' });
@@ -316,9 +315,7 @@ export class SiteOriginAdapter implements AgentModelAdapter {
         const wait = retryAfter(res.headers.get('retry-after'), this.now());
         const text = await Promise.race([res.text().catch(() => ''), new Promise<string>((r) => setTimeout(() => r(''), ERROR_BODY_MS))]);
         if (signal.aborted) return ended();
-        const failure = serviceFailure(res.status, safeJson(text), wait);
-        // The service's own words never carry the token back out, even when it echoes the request.
-        return { kind: 'failed', failure: { ...failure, message: failure.message.split(token).join('…') }, retryable: res.status === 401 };
+        return { kind: 'failed', failure: serviceFailure(res.status, safeJson(text), wait), retryable: res.status === 401 };
       }
       if (!res.body) return { kind: 'failed', failure: { code: 'unknown', message: MESSAGES.unusable } };
       reader = res.body.getReader();
@@ -329,6 +326,10 @@ export class SiteOriginAdapter implements AgentModelAdapter {
       let finish: string | null = null;
       let usage: TokenUsage | undefined;
       let finished = false;
+      /** The model has started answering: from then on the stream is held to the idle limit, not the first token's. */
+      let answering = false;
+      /** Characters read since the last complete frame. */
+      let pending = 0;
       /** One payload: the text it adds, or the failure it ends the request with. */
       const take = (payload: string): { failed: Attempt } | { delta: string } => {
         if (payload === '[DONE]') {
@@ -347,11 +348,14 @@ export class SiteOriginAdapter implements AgentModelAdapter {
           const cached = u.prompt_tokens_details?.cached_tokens;
           usage = { inputTokens: u.prompt_tokens, outputTokens: u.completion_tokens, ...(typeof cached === 'number' ? { cachedInputTokens: cached } : {}) };
         }
-        const choice = chunk.choices?.[0];
+        // After the reply's finish only its usage is read: nothing can add to a finished reply, or change how it ended.
+        const choice = finish === null ? chunk.choices?.[0] : undefined;
         if (!choice) return { delta: '' };
         if (choice.delta?.tool_calls !== undefined) calls.push(choice.delta.tool_calls);
         if (typeof choice.finish_reason === 'string' && choice.finish_reason) finish = choice.finish_reason;
-        return { delta: typeof choice.delta?.content === 'string' ? choice.delta.content : '' };
+        const content = typeof choice.delta?.content === 'string' ? choice.delta.content : '';
+        if (content || choice.delta?.tool_calls !== undefined || finish !== null) answering = true;
+        return { delta: content };
       };
       for (;;) {
         let read: Awaited<ReturnType<typeof reader.read>>;
@@ -360,7 +364,10 @@ export class SiteOriginAdapter implements AgentModelAdapter {
         } catch {
           return ended();
         }
-        const payloads = read.done ? [...sse.push(decoder.decode()), ...sse.flush()] : sse.push(decoder.decode(read.value, { stream: true }));
+        const chunk = read.done ? decoder.decode() : decoder.decode(read.value, { stream: true });
+        const payloads = read.done ? [...sse.push(chunk), ...sse.flush()] : sse.push(chunk);
+        pending = payloads.length ? 0 : pending + chunk.length;
+        if (pending > MAX_PENDING_CHARS) return { kind: 'failed', failure: { code: 'unknown', message: MESSAGES.unusable } };
         for (const p of payloads) {
           const got = take(p);
           if ('failed' in got) return got.failed;
@@ -368,11 +375,15 @@ export class SiteOriginAdapter implements AgentModelAdapter {
             text += got.delta;
             yield { type: 'text', delta: got.delta };
           }
+          // Nothing after the end of the stream is read.
+          if (finished) break;
         }
         if (read.done || finished) break;
-        arm(idleMs);
+        // Only a complete frame from a model that has started answering resets the clock: a comment, a frame cut in
+        // two, or a role-only opening frame leaves the first token's deadline running.
+        if (answering && payloads.length) arm(idleMs);
       }
-      if (!finish || !(finish in FINISH)) return { kind: 'failed', failure: { code: 'network', message: MESSAGES.cutOff } };
+      if (!finish || !Object.hasOwn(FINISH, finish)) return { kind: 'failed', failure: { code: 'network', message: MESSAGES.cutOff } };
       const stopReason = FINISH[finish];
       // A reply cut off by its length inside a call, or with calls that can't be read, runs none of them.
       const toolCalls = stopReason === 'max_tokens' && calls.any ? [] : (calls.result() ?? null);

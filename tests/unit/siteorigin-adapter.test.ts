@@ -137,7 +137,11 @@ describe('a streamed turn', () => {
     ['a call with no ID', [{ index: 0, function: { name: 'apply_edit', arguments: '{}' } }]],
     ['one ID on two calls', [{ index: 0, id: 'dup', function: { name: 'a', arguments: '{}' } }, { index: 1, id: 'dup', function: { name: 'b', arguments: '{}' } }]],
     ['a name that changes', [{ index: 0, id: 'c1', function: { name: 'a', arguments: '{' } }, { index: 0, function: { name: 'b', arguments: '}' } }]],
-    ['arguments that aren’t a JSON object', [{ index: 0, id: 'c1', function: { name: 'a', arguments: '{"x":' } }]]
+    ['arguments that aren’t JSON', [{ index: 0, id: 'c1', function: { name: 'a', arguments: '{"x":' } }]],
+    ['arguments that are a JSON array', [{ index: 0, id: 'c1', function: { name: 'a', arguments: '[]' } }]],
+    ['arguments that are a JSON number', [{ index: 0, id: 'c1', function: { name: 'a', arguments: '3' } }]],
+    ['a call with no arguments at all, beside a good one', [{ index: 0, id: 'c1', function: { name: 'a' } }, { index: 1, id: 'c2', function: { name: 'b', arguments: '{"x":1}' } }]],
+    ['arguments of only spaces', [{ index: 0, id: 'c1', function: { name: 'a', arguments: '  ' } }]]
   ])('runs no call from a turn with %s', async (_, fragments) => {
     const fetch = vi.fn(async () => sse([delta({ tool_calls: fragments }), delta({}, 'tool_calls')]));
     const events = await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch }));
@@ -253,6 +257,8 @@ describe('the tier’s failures', () => {
     const events = await run(new SiteOriginAdapter({ origin: ORIGIN, auth: a, fetch }));
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(events).toEqual([{ type: 'error', code: 'auth', message: expect.any(String) }]);
+    // The refused token is still forgotten, so the next turn doesn't present it again.
+    expect(a.rejectedTokens).toEqual(['tok-aaaaaaaaaaaaaaaa']);
   });
 
   it('reports a session that could not be had, without sending the request', async () => {
@@ -274,5 +280,89 @@ describe('the tier’s failures', () => {
     expect(body.messages).toEqual([{ role: 'user', content: 'Reply with the word OK.' }]);
     const offline = await testSiteOrigin({ origin: ORIGIN, auth: auth(), fetch: vi.fn(async () => Promise.reject(new TypeError('fetch failed'))) }, new AbortController().signal);
     expect(offline).toMatchObject({ ok: false, reason: 'offline' });
+  });
+});
+
+describe('the stream’s edges (#3865 review)', () => {
+  it('reads nothing after [DONE], and nothing but usage after the finish', async () => {
+    const late = delta({ tool_calls: [{ index: 0, id: 'c9', function: { name: 'apply_edit', arguments: '{}' } }] });
+    // [DONE] and a call after it, in one read.
+    const one = vi.fn(async () => sse([delta({ content: 'Hi' }, 'stop') + 'data: [DONE]\n\n' + late]));
+    expect((await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: one }))).at(-1)).toEqual({ type: 'done', stopReason: 'end', text: 'Hi', toolCalls: [] });
+    // A reply cut off by its length stays cut off, whatever a later frame says.
+    const relabelled = vi.fn(async () =>
+      sse([delta({ tool_calls: [{ index: 0, id: 'c1', function: { name: 'apply_edit', arguments: '{"id":"x"}' } }] }), delta({}, 'length'), delta({ content: 'more' }, 'tool_calls'), frame({ choices: [], usage: { prompt_tokens: 3, completion_tokens: 4 } })])
+    );
+    const events = await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: relabelled }));
+    expect(events.some((e) => e.type === 'tool_call' || e.type === 'text')).toBe(false);
+    expect(events.at(-1)).toEqual({ type: 'done', stopReason: 'max_tokens', text: '', toolCalls: [], usage: { inputTokens: 3, outputTokens: 4 } });
+    // A finish that isn't one of the contract's four, even one every object has, is a reply cut off.
+    const odd = vi.fn(async () => sse([delta({ content: 'Hi' }, 'constructor')]));
+    expect((await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: odd }))).at(-1)).toMatchObject({ type: 'error', code: 'network', message: expect.stringMatching(/cut off/) });
+  });
+
+  it('reads an unknown error code by its HTTP status, keeping the wait', async () => {
+    const maintenance = vi.fn(async () => json(503, { error: { code: 'maintenance' } }, { 'retry-after': '7' }));
+    expect(await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: maintenance }))).toEqual([{ type: 'error', code: 'overloaded', message: 'SiteOrigin AI is busy right now.', retryAfterMs: 7000 }]);
+    const limited = vi.fn(async () => json(429, { error: { code: 'too_many_tokens', message: 'too many tokens' } }, { 'retry-after': '3' }));
+    expect(await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: limited }))).toEqual([{ type: 'error', code: 'rate_limit', message: 'SiteOrigin AI is rate limiting requests.', retryAfterMs: 3000 }]);
+  });
+
+  it('never repeats the service’s own words, so an echoed token never reaches a message', async () => {
+    const token = 'tok-aaaaaaaaaaaaaaaa';
+    const echoed = `${'x'.repeat(290)} Authorization: Bearer ${token}`;
+    const http = vi.fn(async () => json(500, { error: { code: 'internal', message: echoed } }));
+    const inStream = vi.fn(async () => sse([delta({ content: 'Hi' }), frame({ error: { code: 'internal', message: echoed } })]));
+    for (const fetch of [http, inStream]) {
+      const checks: ServiceCheck[] = [];
+      const events = await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch, onCheck: (c) => checks.push(c) }));
+      expect(events.at(-1)).toMatchObject({ type: 'error', code: 'unknown', message: expect.stringMatching(/^SiteOrigin AI could not answer this request/) });
+      expect(JSON.stringify([events, checks])).not.toMatch(/tok-a|xxxx/);
+    }
+  });
+
+  it('holds the first token’s deadline through a frame cut in two and a role-only opening', async () => {
+    const started = Date.now();
+    const fetch = vi.fn((_: unknown, init?: RequestInit) =>
+      Promise.resolve(
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(c) {
+              c.enqueue(enc.encode(delta({ role: 'assistant' }) + 'data: {"cho'));
+              init?.signal?.addEventListener('abort', () => c.error(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+            }
+          }),
+          { status: 200 }
+        )
+      )
+    );
+    const events = await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch, timeouts: { firstTokenMs: 50, idleMs: 60_000 } }));
+    expect(events).toEqual([{ type: 'error', code: 'network', message: 'The SiteOrigin AI reply was cut off before it finished.' }]);
+    expect(Date.now() - started).toBeLessThan(10_000);
+  });
+
+  it('times out a stream that only sends keep-alive comments once the model has started', async () => {
+    let ping: ReturnType<typeof setInterval> | undefined;
+    const fetch = vi.fn((_: unknown, init?: RequestInit) =>
+      Promise.resolve(
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(c) {
+              c.enqueue(enc.encode(delta({ content: 'Thinking' })));
+              ping = setInterval(() => c.enqueue(enc.encode(': ping\n\n')), 5);
+              init?.signal?.addEventListener('abort', () => {
+                clearInterval(ping);
+                c.error(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+              });
+            },
+            cancel: () => clearInterval(ping)
+          }),
+          { status: 200 }
+        )
+      )
+    );
+    const events = await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch, timeouts: { firstTokenMs: 60_000, idleMs: 60 } }));
+    clearInterval(ping);
+    expect(events).toEqual([{ type: 'text', delta: 'Thinking' }, { type: 'error', code: 'network', message: 'The SiteOrigin AI reply was cut off before it finished.' }]);
   });
 });

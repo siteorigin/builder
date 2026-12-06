@@ -58,7 +58,8 @@ async function setup(replies: Response[]) {
     return { result: msg?.result, turn: msg?.model };
   };
   const sent = () => fetch.mock.calls.map((c) => JSON.parse(String((c[1] as RequestInit).body)));
-  return { session, header, run, sent, fetch };
+  const activity = () => events.flatMap((e) => (e.kind === 'message' ? (e.message?.activities ?? []).map((a) => a.label) : []));
+  return { session, header, run, sent, fetch, orch, activity };
 }
 
 const headerName = (session: ProjectSession, header: string) => (session.state.site.shell.header.nodes[header] as { props: Record<string, unknown> }).props.siteName;
@@ -96,12 +97,26 @@ describe('the orchestrator on the free SiteOrigin AI tier (#3865)', () => {
     expect(result?.summary).toMatch(/SiteOrigin AI could not start a session/);
   });
 
-  it('doesn’t ask again sooner than a long rate limit allows', async () => {
-    const { run, fetch } = await setup([refusal(429, 'rate_limited', {}, { 'retry-after': '120' })]);
+  it('ends at once at a rate limit longer than the run has left, rather than asking again sooner', async () => {
+    const { run, fetch } = await setup([refusal(429, 'rate_limited', {}, { 'retry-after': '3600' })]);
     const { result } = await run('Rename the site to Harbor Coffee');
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({ status: 'failed' });
     expect(result?.summary).toMatch(/rate limiting/);
+  });
+
+  it('waits out a rate limit longer than other providers’ retries take, in full, when the run has the time', async () => {
+    const { orch, fetch, activity, session } = await setup([refusal(429, 'rate_limited', {}, { 'retry-after': '25' })]);
+    const ctx: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
+    expect((await orch.send('Rename the site to Harbor Coffee', ctx)).ok).toBe(true);
+    await expect.poll(activity, { timeout: 5_000, interval: 10 }).toContain('SiteOrigin AI is rate limiting requests. Retrying in 25 seconds…');
+    // The wait is the service's 25 seconds, not cut to the 20 other providers' retries are held to, and nothing is sent
+    // again while it lasts.
+    await new Promise((r) => setTimeout(r, 300));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    orch.stop();
+    await expect.poll(() => orch.busy, { timeout: 15_000, interval: 5 }).toBe(false);
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it('retries a short rate limit as it would any provider', async () => {

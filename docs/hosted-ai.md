@@ -88,11 +88,11 @@ The request is OpenAI-compatible chat completions:
 The answer is a server-sent event stream of `data:` frames in UTF-8, one choice each:
 
 - `choices[0].delta.content`: text, streamed as it comes.
-- `choices[0].delta.tool_calls`: calls by `index`. A call's first fragment carries its unique `id` and its whole `function.name`. Later fragments carry only more `function.arguments` text, and fragments of different calls may interleave. The service's IDs are kept, and the results come back under them in the next request.
+- `choices[0].delta.tool_calls`: calls by `index`. A call's first fragment carries its unique `id` and its whole `function.name`. Later fragments carry only more `function.arguments` text, and fragments of different calls may interleave. A call's arguments, once joined, are always a JSON object, `{}` for a call with none. The service's IDs are kept, and the results come back under them in the next request.
 - `choices[0].finish_reason`: `stop`, `tool_calls`, `length` or `content_filter`, which the app reads as the end, tool use, the output limit and a refusal.
-- A final frame may carry only `usage` (`prompt_tokens`, `completion_tokens`, optionally `prompt_tokens_details.cached_tokens`), then `data: [DONE]`.
+- A final frame may carry only `usage` (`prompt_tokens`, `completion_tokens`, optionally `prompt_tokens_details.cached_tokens`), then `data: [DONE]`. After the first `finish_reason` only `usage` is read, and nothing after `[DONE]`.
 
-The app runs a turn's calls only once its stream has finished in order. It runs none of them when any call has no ID or name, changes its ID or name, shares an ID with another, or has arguments that aren't a JSON object, or when the reply hit `length` inside a call. A stream that ends with no `finish_reason` is a cut-off reply. The service must send its first token within 60 seconds and never go 30 seconds without a frame.
+The app runs a turn's calls only once its stream has finished in order. It runs none of them when any call has no ID or name, changes its ID or name, shares an ID with another, or has arguments that are missing or aren't a JSON object, or when the reply hit `length` inside a call. A stream that ends with no `finish_reason` is a cut-off reply. The service must send its first text or tool call within 60 seconds, and after that never go 30 seconds without a complete frame: comments and role-only frames don't count.
 
 ## Failures
 
@@ -102,18 +102,18 @@ Both endpoints use one envelope, as an HTTP response body and as an SSE `event: 
 { "error": { "code": "quota_exhausted", "message": "…", "reset_at": "2026-12-07T00:00:00Z", "retry_after_ms": 2500 } }
 ```
 
-`message` is a diagnostic. The app shows its own words for every known code. A rate limit sends `Retry-After` (seconds or an HTTP date) on an HTTP refusal; inside a stream it uses `retry_after_ms`.
+`message` is a diagnostic for the service's own logs. The app never shows or records it, for any code, since it could echo the request's credentials: every message the app shows is its own. A rate limit sends `Retry-After` (seconds or an HTTP date) on an HTTP refusal; inside a stream it uses `retry_after_ms`.
 
 | HTTP | `error.code` | The app |
 |---|---|---|
 | 401 | `unauthenticated` | Before anything streamed: forgets that token, gets a new one, and sends once more. A second refusal, a refused session request, or a refusal inside a stream ends the request as `auth`, repaired in Settings (never "update your API key"). |
-| 429 | `rate_limited` | `rate_limit` with the wait. A run retries waits up to 20 seconds, as for any provider. A longer one ends the run, since asking sooner only meets another refusal. |
+| 429 | `rate_limited` | `rate_limit` with the wait. A run waits the whole of it before asking again, since asking sooner only meets another refusal, and ends when the run's time limit would come first. |
 | 429 | `quota_exhausted` | `quota_exhausted`, with `reset_at` when given. Never retried, never a billing page: the run says when the allowance resets and points to Settings for another provider. |
 | 503 | `overloaded` | `overloaded`, retried like a rate limit. |
 | 400, 413, 422 | `context_length_exceeded` or another | `invalid_request`. |
 | none | (no answer) | `unreachable` when nothing answered at the address, `network` when the connection dropped or stalled. |
 
-Without a known code, the HTTP status decides: 401 and 403 are `auth`, 429 a rate limit, 5xx overloaded. No error the app shows or records carries a token or the installation secret.
+Without a known code (none, or one this table doesn't list), the HTTP status decides, keeping its `Retry-After`: 401 and 403 are `auth`, 429 a rate limit, 5xx overloaded. No error the app shows or records carries a token or the installation secret.
 
 ## Privacy
 

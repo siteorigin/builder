@@ -49,21 +49,29 @@ export function createSiteOriginSession(deps: SiteOriginSessionDeps) {
   const read = deps.read ?? readCredentialFile;
   const write = deps.write ?? writeCredentialFile;
   let bearer: { token: string; expiresAt: number } | null = null;
+  /** Every token handed out and not yet expired: one a request still streams with stays secret after a renewal. */
+  const issued = new Map<string, number>();
+  /** The installation secret being made: shared, and never stopped by a reset, so two are never written. */
+  let creating: Promise<string> | null = null;
   /** The session being issued, shared by every request waiting on it; aborted once none is left. */
   let pending: { promise: Promise<string>; abort: AbortController; waiters: number } | null = null;
   /** Bumped when AI features turn off: a session issued before then is never kept. */
   let epoch = 0;
 
-  /** The saved secrets, by origin. Rejects when the file is there but can't be read, so it is never written over. */
+  /**
+   * The saved secrets, by origin. Rejects when the file is there but can't be read, or isn't what this app writes, so
+   * it is never written over: the secret in it is this app's free allowance, and a publication still checks for it.
+   */
   async function saved(): Promise<Record<string, string>> {
     const text = await read(deps.file);
-    const parsed = text === null ? {} : safeJson(text);
-    const all = isRecord(parsed) && isRecord(parsed.installations) ? parsed.installations : {};
-    return Object.fromEntries(Object.entries(all).filter((e): e is [string, string] => typeof e[1] === 'string' && TOKEN.test(e[1])));
+    if (text === null) return {};
+    const parsed = safeJson(text);
+    const all = isRecord(parsed) && isRecord(parsed.installations) ? parsed.installations : null;
+    if (!all || !Object.values(all).every((v) => typeof v === 'string' && TOKEN.test(v))) throw new Error('The file is damaged.');
+    return all as Record<string, string>;
   }
 
-  /** This origin's installation secret, made and saved first when there is none. */
-  async function installation(): Promise<string> {
+  async function make(): Promise<string> {
     let all: Record<string, string>;
     try {
       all = await saved();
@@ -73,8 +81,27 @@ export function createSiteOriginSession(deps: SiteOriginSessionDeps) {
     const have = all[deps.origin];
     if (have) return have;
     const made = `sid_${randomBytes(32).toString('base64url')}`;
-    await write(deps.file, JSON.stringify({ installations: { ...all, [deps.origin]: made } }));
+    try {
+      await write(deps.file, JSON.stringify({ installations: { ...all, [deps.origin]: made } }));
+    } catch (e) {
+      throw new SiteOriginAuthError({ code: 'auth', message: `SiteOrigin AI’s session could not be saved, so nothing was sent. ${(e as Error).message}` });
+    }
     return made;
+  }
+
+  /** This origin's installation secret, made and saved first when there is none: one at a time. */
+  function installation(): Promise<string> {
+    if (!creating) {
+      const p = make();
+      creating = p;
+      void p.then(
+        () => undefined,
+        () => undefined
+      ).finally(() => {
+        if (creating === p) creating = null;
+      });
+    }
+    return creating;
   }
 
   async function issue(signal: AbortSignal): Promise<{ token: string; expiresAt: number }> {
@@ -91,7 +118,10 @@ export function createSiteOriginSession(deps: SiteOriginSessionDeps) {
       if (timeout.aborted && !signal.aborted) throw new SiteOriginAuthError({ code: 'network', message: 'SiteOrigin AI did not answer in time.' });
       throw e;
     });
-    const text = await res.text().catch(() => '');
+    const text = await res.text().catch(() => {
+      if (signal.aborted) throw aborted();
+      throw new SiteOriginAuthError({ code: 'network', message: timeout.aborted ? 'SiteOrigin AI did not answer in time.' : 'The connection to SiteOrigin AI dropped while a session was being issued.' });
+    });
     if (signal.aborted) throw aborted();
     if (!res.ok) throw new SiteOriginAuthError(serviceFailure(res.status, safeJson(text), retryAfter(res.headers.get('retry-after'), now())));
     const body = safeJson(text);
@@ -114,6 +144,7 @@ export function createSiteOriginSession(deps: SiteOriginSessionDeps) {
           // Turned off meanwhile, or abandoned: nobody keeps it.
           if (at !== epoch || abort.signal.aborted) throw aborted();
           bearer = b;
+          issued.set(b.token, b.expiresAt);
           return b.token;
         });
         const entry = { promise, abort, waiters: 0 };
@@ -131,8 +162,12 @@ export function createSiteOriginSession(deps: SiteOriginSessionDeps) {
       try {
         return await untilAborted(shared.promise, signal);
       } finally {
-        // The last request waiting on it stopped waiting: nobody needs it, so it stops too.
-        if (--shared.waiters === 0) shared.abort.abort();
+        // The last request waiting on it stopped waiting: nobody needs it, so it stops too, and a request that comes
+        // after starts its own rather than joining one already stopped.
+        if (--shared.waiters === 0) {
+          if (pending === shared) pending = null;
+          shared.abort.abort();
+        }
       }
     },
     rejected(token) {
@@ -154,7 +189,9 @@ export function createSiteOriginSession(deps: SiteOriginSessionDeps) {
      * never makes a session. Rejects when the saved file can't be read, rather than passing as one with none.
      */
     async secrets(): Promise<string[]> {
-      return [...Object.values(await saved()), ...(bearer ? [bearer.token] : [])];
+      const at = now();
+      for (const [token, expiresAt] of issued) if (expiresAt <= at) issued.delete(token);
+      return [...Object.values(await saved()), ...issued.keys()];
     }
   };
 }

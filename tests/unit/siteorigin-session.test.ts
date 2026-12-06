@@ -60,11 +60,17 @@ describe('the SiteOrigin AI session (#3865)', () => {
 
   it('keeps one secret per origin, so a test server never learns the production one', async () => {
     const d = disk(JSON.stringify({ installations: { 'https://ai.siteorigin.com': 'sid_production-secret-000000000000' } }));
-    const s = createSiteOriginSession({ origin: ORIGIN, file: FILE, fetch: vi.fn(async () => issued('tok-local-0000000000')), read: d.read, write: d.write });
+    const fetch = vi.fn(async (_url: string, _init?: RequestInit) => issued('tok-local-0000000000'));
+    const s = createSiteOriginSession({ origin: ORIGIN, file: FILE, fetch, read: d.read, write: d.write });
     await s.auth.token(signal());
     const saved = JSON.parse(d.store.text!).installations;
     expect(saved['https://ai.siteorigin.com']).toBe('sid_production-secret-000000000000');
     expect(saved[ORIGIN]).not.toBe(saved['https://ai.siteorigin.com']);
+    // The test server is sent its own new secret, and nothing of the production one.
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(url).toBe(`${ORIGIN}/v1/sessions`);
+    expect((init!.headers as Record<string, string>).authorization).toBe(`Device ${saved[ORIGIN]}`);
+    expect(JSON.stringify(fetch.mock.calls)).not.toContain('production-secret');
   });
 
   it('issues one session for requests that ask at the same time', async () => {
@@ -160,5 +166,85 @@ describe('the SiteOrigin AI session (#3865)', () => {
     await s.auth.token(signal());
     const secret = JSON.parse(d.store.text!).installations[ORIGIN];
     expect(await s.secrets()).toEqual([secret, 'tok-listed-000000000']);
+  });
+
+  it.each([
+    ['truncated JSON', '{"installations":{"https://ai.siteorigin.com":"sid_'],
+    ['no installations map', '{"other":1}'],
+    ['a secret that isn’t one', JSON.stringify({ installations: { [ORIGIN]: 42 } })]
+  ])('keeps a damaged session file (%s) as it is, sends nothing, and fails a publication’s leak check', async (_, text) => {
+    const d = disk(text);
+    const fetch = vi.fn();
+    const s = createSiteOriginSession({ origin: ORIGIN, file: FILE, fetch, read: d.read, write: d.write });
+    await expect(s.auth.token(signal())).rejects.toMatchObject({ failure: { code: 'auth', message: expect.stringMatching(/could not be read/) } });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(d.write).not.toHaveBeenCalled();
+    expect(d.store.text).toBe(text);
+    await expect(s.secrets()).rejects.toThrow('damaged');
+  });
+
+  it('makes one installation secret, even when AI features go off and on while the first is being saved', async () => {
+    const d = disk();
+    const saving = deferred<void>();
+    let writes = 0;
+    const write = vi.fn(async (f: string, t: string) => {
+      writes++;
+      await saving.promise;
+      await d.write(f, t);
+    });
+    const fetch = vi.fn(async () => issued('tok-only-00000000000'));
+    const s = createSiteOriginSession({ origin: ORIGIN, file: FILE, fetch, read: d.read, write });
+    const first = s.auth.token(signal());
+    await vi.waitFor(() => expect(writes).toBe(1));
+    s.reset();
+    const second = s.auth.token(signal());
+    saving.resolve();
+    await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+    expect(await second).toBe('tok-only-00000000000');
+    expect(write).toHaveBeenCalledTimes(1);
+    const secret = JSON.parse(d.store.text!).installations[ORIGIN];
+    for (const call of fetch.mock.calls as unknown as Array<[string, RequestInit]>) expect((call[1].headers as Record<string, string>).authorization).toBe(`Device ${secret}`);
+  });
+
+  it('starts a new issuance for a request that comes after every earlier one stopped waiting', async () => {
+    const d = disk();
+    const reading = deferred<string | null>();
+    const read = vi.fn().mockImplementationOnce(() => reading.promise).mockImplementation(d.read);
+    const fetch = vi.fn(async () => issued('tok-fresh-0000000000'));
+    const s = createSiteOriginSession({ origin: ORIGIN, file: FILE, fetch, read, write: d.write });
+    const gone = new AbortController();
+    const a = s.auth.token(gone.signal);
+    gone.abort();
+    await expect(a).rejects.toMatchObject({ name: 'AbortError' });
+    // The stopped issuance is still reading its file: a new request doesn't join it.
+    const b = s.auth.token(signal());
+    reading.resolve(null);
+    expect(await b).toBe('tok-fresh-0000000000');
+  });
+
+  it('reports a session body that drops as a network failure, and a secret it couldn’t save as its own', async () => {
+    const d = disk();
+    const body = new ReadableStream<Uint8Array>({ start: (c) => c.error(new TypeError('terminated')) });
+    const dropped = createSiteOriginSession({ origin: ORIGIN, file: FILE, fetch: vi.fn(async () => new Response(body, { status: 200 })), read: d.read, write: d.write });
+    await expect(dropped.auth.token(signal())).rejects.toMatchObject({ failure: { code: 'network', message: expect.stringMatching(/dropped/) } });
+    const fetch = vi.fn();
+    const unsaved = createSiteOriginSession({ origin: ORIGIN, file: FILE, fetch, read: async () => null, write: async () => Promise.reject(new Error('disk full')) });
+    await expect(unsaved.auth.token(signal())).rejects.toMatchObject({ failure: { code: 'auth', message: expect.stringMatching(/could not be saved.*disk full/) } });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('keeps a renewed token’s predecessor in the leak check until it expires', async () => {
+    let now = 1_000_000;
+    const d = disk();
+    const fetch = vi.fn().mockResolvedValueOnce(issued('tok-old-000000000000', 600)).mockResolvedValueOnce(issued('tok-new-000000000000', 600));
+    const s = createSiteOriginSession({ origin: ORIGIN, file: FILE, fetch, now: () => now, read: d.read, write: d.write });
+    await s.auth.token(signal());
+    now += 600_000 - RENEW_BEFORE_MS + 1;
+    await s.auth.token(signal());
+    // A request may still be streaming with the old one.
+    expect(await s.secrets()).toEqual(expect.arrayContaining(['tok-old-000000000000', 'tok-new-000000000000']));
+    now += RENEW_BEFORE_MS;
+    expect(await s.secrets()).not.toContain('tok-old-000000000000');
+    expect(await s.secrets()).toContain('tok-new-000000000000');
   });
 });

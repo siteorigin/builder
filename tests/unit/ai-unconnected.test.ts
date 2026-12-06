@@ -24,5 +24,9 @@ describe('aiUnconnected', () => {
     expect(aiUnconnected(list, 'openai')).toBe(true);
     expect(aiUnconnected(list)).toBe(true);
     expect(aiUnconnected(list, 'siteorigin')).toBe(false);
+    // A provider that is ready counts whichever is chosen.
+    expect(aiUnconnected([p('siteorigin', true), p('openai', false), p('anthropic', true)], 'openai')).toBe(false);
+    expect(aiUnconnected([p('siteorigin', true), p('openai', true)], 'anthropic')).toBe(false);
+    expect(aiUnconnected([p('siteorigin', true), p('openai', false), p('local', true, true)], 'openai')).toBe(false);
   });
 });
