@@ -360,6 +360,8 @@ export class SiteOriginAdapter implements AgentModelAdapter {
         const content = typeof choice.delta?.content === 'string' ? choice.delta.content : '';
         // A role-only frame, or an empty list of calls, isn't the model answering.
         if (content || (Array.isArray(fragments) && fragments.length) || finish !== null) answering = moved = true;
+        // Once it has, any text frame keeps the reply going, an empty one included.
+        else if (answering && typeof choice.delta?.content === 'string') moved = true;
         return { delta: content };
       };
       for (;;) {
@@ -371,9 +373,10 @@ export class SiteOriginAdapter implements AgentModelAdapter {
         }
         const chunk = read.done ? decoder.decode() : decoder.decode(read.value, { stream: true });
         const payloads = read.done ? [...sse.push(chunk), ...sse.flush()] : sse.push(chunk);
-        if (sse.pending > MAX_PENDING_CHARS || payloads.some((p) => p.length > MAX_PENDING_CHARS)) return { kind: 'failed', failure: { code: 'unknown', message: MESSAGES.unusable } };
+        const tooBig: Attempt = { kind: 'failed', failure: { code: 'unknown', message: MESSAGES.unusable } };
         moved = false;
         for (const p of payloads) {
+          if (p.length > MAX_PENDING_CHARS) return tooBig;
           const got = take(p);
           if ('failed' in got) return got.failed;
           if (got.delta) {
@@ -384,6 +387,7 @@ export class SiteOriginAdapter implements AgentModelAdapter {
           if (finished) break;
         }
         if (read.done || finished) break;
+        if (sse.pending > MAX_PENDING_CHARS) return tooBig;
         // Only a frame that brings the reply on resets the clock: a comment, a frame cut in two, or a role-only frame
         // leaves the deadline running, the first token's until the model has started answering.
         if (answering && moved) arm(idleMs);

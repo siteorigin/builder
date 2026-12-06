@@ -319,10 +319,40 @@ describe('the stream’s edges (#3865 review)', () => {
     expect(events).toEqual([{ type: 'error', code: 'quota_exhausted', message: expect.stringMatching(/allowance is used up/) }]);
   });
 
-  it('fails a frame that grows past the limit, however the reads split it', async () => {
+  it('fails a frame past the size limit, complete in one read or still growing, but reads nothing after [DONE]', async () => {
     const huge = 'data: {"choices":[{"delta":{"content":"' + 'x'.repeat(1_000_001);
-    const fetch = vi.fn(async () => sse([delta({ role: 'assistant' }) + huge, '"}}]}\n\n', delta({}, 'stop')]));
-    expect((await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch }))).at(-1)).toMatchObject({ type: 'error', code: 'unknown', message: 'SiteOrigin AI sent a reply that could not be read.' });
+    const unusable = { type: 'error', code: 'unknown', message: 'SiteOrigin AI sent a reply that could not be read.' };
+    // Complete, in one read.
+    const whole = vi.fn(async () => sse([delta({ role: 'assistant' }) + huge + '"}}]}\n\n', delta({}, 'stop')]));
+    expect((await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: whole }))).at(-1)).toMatchObject(unusable);
+    // Still growing, on a stream that stays open: it fails at once rather than at a timeout.
+    const growing = vi.fn(async () => new Response(new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(enc.encode(delta({ content: 'Hi' }) + huge)) }), { status: 200 }));
+    expect((await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: growing, timeouts: { firstTokenMs: 60_000, idleMs: 60_000 } }))).at(-1)).toMatchObject(unusable);
+    // After [DONE], in the same read, it isn't read at all.
+    const after = vi.fn(async () => sse([delta({ content: 'Hi' }, 'stop') + 'data: [DONE]\n\n' + huge]));
+    expect((await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: after }))).at(-1)).toMatchObject({ type: 'done', text: 'Hi' });
+  });
+
+  it('counts an empty text frame as the reply going on once the model has started', async () => {
+    const fetch = vi.fn(
+      async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            async start(c) {
+              c.enqueue(enc.encode(delta({ content: 'Hi' })));
+              for (let i = 0; i < 4; i++) {
+                await new Promise((r) => setTimeout(r, 40));
+                c.enqueue(enc.encode(delta({ content: '' })));
+              }
+              c.enqueue(enc.encode(delta({}, 'stop')));
+              c.close();
+            }
+          }),
+          { status: 200 }
+        )
+    );
+    // 160ms of empty frames, each well inside the 100ms idle limit.
+    expect((await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch, timeouts: { firstTokenMs: 60_000, idleMs: 100 } }))).at(-1)).toMatchObject({ type: 'done', text: 'Hi' });
   });
 
   it('reads an unknown error code by its HTTP status, keeping the wait', async () => {

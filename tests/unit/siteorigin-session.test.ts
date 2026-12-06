@@ -256,8 +256,13 @@ describe('the SiteOrigin AI session (#3865)', () => {
     await s.auth.token(signal());
     // A request may still be streaming with the old one.
     expect(await s.secrets()).toEqual(expect.arrayContaining(['tok-old-000000000000', 'tok-new-000000000000']));
+    // The old token expires while the file is being read: it isn't listed.
+    const reading = deferred<string | null>();
+    d.read.mockImplementationOnce(() => reading.promise);
+    const listed = s.secrets();
     now += RENEW_BEFORE_MS;
-    expect(await s.secrets()).not.toContain('tok-old-000000000000');
-    expect(await s.secrets()).toContain('tok-new-000000000000');
+    reading.resolve(d.store.text);
+    expect(await listed).not.toContain('tok-old-000000000000');
+    expect(await listed).toContain('tok-new-000000000000');
   });
 });
