@@ -184,6 +184,9 @@ describe.skipIf(!browserInstalled)('encrypting saved credentials, from Settings 
     await page.getByText('Your saved keys can’t be read').waitFor();
     await page.getByText(locked.keysProblem).waitFor();
     expect(await page.getByRole('button', { name: /^Get an OpenAI key/ }).count()).toBe(0);
+    // The default model hint points to the locked keys, not at a key to add (#3998).
+    await page.getByText(/once your saved keys can be read/).waitFor();
+    expect(await page.getByText(/Add one (above|below)/).count()).toBe(0);
     await page.locator('#settings-api-key').fill('sk-proj-notARealKey');
     await page.getByText('A new key can’t be saved until your saved keys can be read.').waitFor();
     // Connect stays in place, unavailable, and pressing it or Enter sends and saves nothing (#3387).
