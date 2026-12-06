@@ -8,6 +8,7 @@
  */
 import type { ComponentDefinition, SiteDoc } from '@shared/types';
 import { runsOnNode } from '@shared/deploy-target';
+import { publicUrl } from '@shared/public-url';
 import type { EndpointFile } from '@shared/endpoints';
 import { isBinding } from '@shared/types';
 
@@ -179,8 +180,8 @@ export const PROJECT_ENDPOINT_WORDS = {
 /** Why a form sending to one of the site's own API endpoints cannot send: the site is not built to run them. */
 export const PROJECT_ENDPOINT_STATIC = 'Only a site with a server runs the site’s own API endpoints, such as /api/contact: Publish to web publishes the site with one by itself, and an export as a Node.js server needs Site with server under Deployment in Site settings. Or use the HTTPS endpoint your form service gives you.';
 
-/** The site a form is placed in, as far as its sending goes: how the site is deployed. */
-export type FormSite = Pick<SiteDoc, 'deployTarget'>;
+/** The site a form is placed in, as far as its sending goes: how the site is deployed, and its Public URL. */
+export type FormSite = Pick<SiteDoc, 'deployTarget' | 'baseUrl'>;
 
 const reachOf = (def: ComponentDefinition, site: FormSite): EndpointReach => ({ project: sendsToProjectEndpoints(def), node: runsOnNode(site) });
 
@@ -359,6 +360,40 @@ export interface FormServiceSetup {
   files?: string;
   /** Cloudflare Turnstile's site key, for a service that can verify its token: where its secret goes, and what is wrong with it. */
   turnstile?: { setup: string; problem?: string };
+  /** Why a visitor without JavaScript stays on the service's own page instead of going to the page after sending. */
+  redirect?: string;
+}
+
+/**
+ * What the inspector says under a Web3Forms form's page after sending while a visitor without JavaScript can't reach it
+ * (#3684). Web3Forms answers such a visitor's post itself and goes on only to a full https:// address: a page of the
+ * site gets one from the site's Public URL (generator/site-address.ts), which may not be set yet, or may be an http://
+ * address on a private network.
+ */
+export const WEB3FORMS_REDIRECT_NOTES = {
+  unset: 'Visitors without JavaScript stay on Web3Forms’ own page after sending: Web3Forms goes on only to a full https:// address, and this site has no Public URL yet. Set one in Site settings to send them here too.',
+  http: 'Visitors without JavaScript stay on Web3Forms’ own page after sending: Web3Forms goes on only to an https:// address, and the site’s Public URL starts with http://.',
+  insecure: 'Visitors without JavaScript stay on Web3Forms’ own page after sending: Web3Forms goes on only to an https:// address.'
+};
+
+/** How a form's code reads the site's address (generator/site-address.ts): without it, no Public URL helps. */
+export const SITE_ADDRESS_IMPORT = "import { siteAddress } from '../runtime/site-address.js';";
+
+/** Links that go nowhere after sending, which the form ignores. Every other kind but a web address is a page of the site. */
+const NOWHERE_LINKS: ReadonlySet<unknown> = new Set(['none', 'email', 'tel', 'anchor']);
+
+/** The note for a Web3Forms form whose page after sending a visitor without JavaScript never reaches, or undefined. */
+function redirectNote(def: ComponentDefinition, props: Record<string, unknown>, provider: string, site: FormSite): string | undefined {
+  if (provider !== 'web3forms' || def.properties.redirect?.type !== 'link') return undefined;
+  const link = exported(def, props, 'redirect');
+  if (!link || typeof link !== 'object' || isBinding(link)) return undefined;
+  const { type, target } = link as { type?: unknown; target?: unknown };
+  if (typeof target !== 'string' || !target.trim() || NOWHERE_LINKS.has(type)) return undefined;
+  if (type === 'url') return /^http:\/\//i.test(target.trim()) ? WEB3FORMS_REDIRECT_NOTES.insecure : undefined;
+  // Code that never reads the site's address gives Web3Forms no page of the site, whatever the site's address is.
+  if (!def.source?.includes(SITE_ADDRESS_IMPORT)) return undefined;
+  const address = publicUrl(site);
+  return !address ? WEB3FORMS_REDIRECT_NOTES.unset : /^http:/i.test(address) ? WEB3FORMS_REDIRECT_NOTES.http : undefined;
 }
 
 /**
@@ -401,6 +436,7 @@ export function formServiceSetup(def: ComponentDefinition | undefined, props: Re
   const projectEndpoints = provider === 'endpoint' && reach.project && reach.node;
   const files = filePlanNote(def, props, provider, reach);
   const turnstile = asksTurnstile(def) && takesTurnstile(def, props);
+  const redirect = redirectNote(def, props, provider, site);
   return {
     prop: service.prop,
     // The form's name stays for every service: besides naming a Netlify form, it names the form's submissions in the
@@ -410,7 +446,8 @@ export function formServiceSetup(def: ComponentDefinition | undefined, props: Re
     problem: formConnectionProblem(def, props, site),
     ...(projectEndpoints ? { projectEndpoints } : {}),
     ...(files ? { files } : {}),
-    ...(turnstile ? { turnstile: { setup: turnstileSetup(provider, exported(def, props, 'endpoint')), problem: turnstileProblem(def, props) } } : {})
+    ...(turnstile ? { turnstile: { setup: turnstileSetup(provider, exported(def, props, 'endpoint')), problem: turnstileProblem(def, props) } } : {}),
+    ...(redirect ? { redirect } : {})
   };
 }
 

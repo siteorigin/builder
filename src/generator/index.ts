@@ -130,6 +130,7 @@ import { entryNeighbours, materializeTemplate } from './entry-template';
 import type { EntryNeighbours } from '@shared/entry-fields';
 import { connectedList, connectedListItems, loopBrowses, prepareLoops, type LoopRows, type OnDay } from './collection-loops';
 import { TODAY_FILE, TODAY_IMPORT, TODAY_JS } from './today';
+import { SITE_ADDRESS_FILE, siteAddressJs } from './site-address';
 import { archiveFile, generateArchive, siteArchives } from './archive';
 import { archiveNoindex, archivePages, collectionIndexRoutes, hasArchiveLayout, termArchiveKey, termArchiveRoutes } from '@shared/archives';
 import { actionWraps, brokenCardKeys, cardKey, isCardLink, isCarouselTrack } from './card-links';
@@ -7533,6 +7534,8 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   put(`${RUNTIME_DIR}/Icon.svelte`, () => iconSvelte());
   put(`${RUNTIME_DIR}/icons.js`, () => file('icons.js', iconsJs));
   put(`${RUNTIME_DIR}/util.js`, () => UTIL_JS);
+  // The site's address, for a page's full address where a path won't do (Web3Forms' page after sending).
+  put(`${RUNTIME_DIR}/${SITE_ADDRESS_FILE}`, () => file(SITE_ADDRESS_FILE, (s) => siteAddressJs(s.site)));
   put(`${RUNTIME_DIR}/drafts.js`, () => DRAFTS_JS);
   put(`${RUNTIME_DIR}/history-scroll.js`, () => HISTORY_SCROLL_JS);
   // Telling the integrations that ask of each page change, on the published website alone, while one is added.

@@ -211,6 +211,16 @@ function formServiceHint(service: FormServiceSetup, value: unknown, pick?: (rout
 }
 
 /** Under a form's Turnstile site key: where its secret key goes, and what is wrong with the one entered. */
+/** A form's page after sending, with why a visitor without JavaScript never reaches it (#3684), under what it is for. */
+function redirectHint(description: string | undefined, note: string): ReactNode {
+  return (
+    <>
+      {description}
+      <span className="field-hint-note">{note}</span>
+    </>
+  );
+}
+
 function turnstileHint({ setup, problem }: NonNullable<FormServiceSetup['turnstile']>): ReactNode {
   return (
     <>
@@ -1854,7 +1864,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
                   name={key}
                   schema={asCodeTakes(state, def, key, isHeadingLevel(schema) ? { ...schema, description: HEADING_LEVEL_HINT } : schema)}
                   label={label}
-                  hint={hostWarning && key === 'provider' ? <span className="field-warning">{hostWarning}</span> : service && key === service.prop ? formServiceHint(service, node.props[key] ?? schema.default, readOnly ? undefined : (route) => void claim(key, {}, () => set(key, route))) : service?.turnstile && key === TURNSTILE_PROP ? turnstileHint(service.turnstile) : (fieldHint(fieldNote(key)) ?? siteNameHint(state, node, key, () => void applyOps([{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: state.site.name }], `Use the site name in ${subjectWords(state, here)}`)) ?? detailHint(key))}
+                  hint={hostWarning && key === 'provider' ? <span className="field-warning">{hostWarning}</span> : service && key === service.prop ? formServiceHint(service, node.props[key] ?? schema.default, readOnly ? undefined : (route) => void claim(key, {}, () => set(key, route))) : service?.turnstile && key === TURNSTILE_PROP ? turnstileHint(service.turnstile) : service?.redirect && key === 'redirect' ? redirectHint(schema.description, service.redirect) : (fieldHint(fieldNote(key)) ?? siteNameHint(state, node, key, () => void applyOps([{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: state.site.name }], `Use the site name in ${subjectWords(state, here)}`)) ?? detailHint(key))}
                   value={node.props[key] ?? schema.default}
                   onChange={(v, edit) => claim(key, {}, () => mapPlace(key, v, edit, false) ?? set(key, v, edit))}
                   onField={(field, v, edit) => claim(key, { field }, () => applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, field, value: v }], fieldLabel(state, schema.label, here), `${node.id}:${key}:${field}`))}
@@ -3558,6 +3568,8 @@ function NestedInputs({ state, def, node, placedDef }: { state: ProjectState; de
   // A form in the design set to Netlify Forms, on a site published elsewhere: said under its menu, as on a page (#2989).
   const host = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.provider);
   const hostWarning = formServiceHostWarning({ def: placedDef, props: node.props }, host);
+  // Why a visitor without JavaScript stays on Web3Forms' page after sending, as on a page (#3684).
+  const redirectNote = formServiceSetup(placedDef, node.props, state.site)?.redirect;
   // The settings that change nothing as the others stand are left out here too, as on a page (#2176).
   const hidden = contentHiddenProps(state, placedDef, node.props, node.variants);
   const fields = groupFields(contentEntries(placedDef.properties, Object.keys(placedDef.properties).filter((key) => !hidden.includes(key))));
@@ -3595,7 +3607,7 @@ function NestedInputs({ state, def, node, placedDef }: { state: ProjectState; de
                 name={key}
                 schema={asCodeTakes(state, placedDef, key, schema)}
                 label={label}
-                hint={hostWarning && key === 'provider' ? <span className="field-warning">{hostWarning}</span> : undefined}
+                hint={hostWarning && key === 'provider' ? <span className="field-warning">{hostWarning}</span> : redirectNote && key === 'redirect' ? redirectHint(schema.description, redirectNote) : undefined}
                 value={raw ?? schema.default}
                 onChange={(v, edit) => void claim(key, {}, () => applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: v }], fieldLabel(state, schema.label, refTo(owner, node.id)), `${def.id}:${node.id}:${key}`))}
                 onField={(field, v, edit) => void claim(key, { field }, () => applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, field, value: v }], fieldLabel(state, schema.label, refTo(owner, node.id)), `${def.id}:${node.id}:${key}:${field}`))}
