@@ -2217,17 +2217,25 @@ function chatUnavailable(o: EditorOpening): string | null {
 }
 
 /**
- * Import into the open project from the File menu's Import from WordPress…, the app menu or Content's empty state
- * (#3776), which opens the one Import dialog (#3695) for Posts: the entry open in the writer is saved first, then the
+ * Import into the open project from the File menu's Import…, the command menu, the app menu or Content's empty state
+ * (#3776, #3697), which opens the one Import dialog (#3695) for Posts: the entry open in the writer is saved first, then the
  * author drops or chooses the export or folder, which Import tells apart by what it holds, and reviews what it would
  * import before anything is. A project that can't be changed says so.
  */
 let siteImporting = false;
+/** Why Import can't open while an import's file is still being read for its review (#3691). */
+export const IMPORT_READ_BUSY = 'Another import is still being read. Wait for it, or cancel it from the status bar.';
+/** Whether an import's read is under way in the open project: one at a time. */
+export const importReadBusy = (): boolean => {
+  const s = getState();
+  return !!s.postRead && s.postRead.opening === s.snapshot?.workspaceKey;
+};
 export async function importIntoSite() {
   const snap = getState().snapshot;
   // One at a time, while the entry being written is saved.
   if (!snap || siteImporting) return;
   if (snap.readOnly) return toast(snap.readOnly.reason, 'info');
+  if (importReadBusy()) return toast(IMPORT_READ_BUSY, 'info');
   const opening = snap.workspaceKey;
   // What focus goes back to, taken before the save can move it.
   const opener = (document.activeElement as HTMLElement | null) ?? null;

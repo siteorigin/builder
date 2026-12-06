@@ -69,7 +69,7 @@ describe('the application menu (#810)', () => {
       const a = actions();
       const file = menu(p, 'File', false, a)!;
       const ids = file.map((i) => i.id).filter(Boolean);
-      expect(ids.indexOf('duplicate-project'), p).toBe(ids.indexOf('import-wordpress') + 1);
+      expect(ids.indexOf('duplicate-project'), p).toBe(ids.indexOf('import') + 1);
       const item = file.find((i) => i.id === 'duplicate-project');
       expect(item, p).toMatchObject({ label: 'Duplicate Project…', enabled: true });
       click(item);
@@ -79,18 +79,21 @@ describe('the application menu (#810)', () => {
     }
   });
 
-  it('offers Import from WordPress… in File after Export while a project is open (#3776)', () => {
+  it('offers Import… in File after Export while a project is open (#3776, #3697)', () => {
     for (const p of PLATFORMS) {
       const a = actions();
       const file = menu(p, 'File', false, a)!;
       const ids = file.map((i) => i.id).filter(Boolean);
-      expect(ids.indexOf('import-wordpress'), p).toBe(ids.indexOf('export') + 1);
-      const item = file.find((i) => i.id === 'import-wordpress');
-      expect(item, p).toMatchObject({ label: 'Import from WordPress…', enabled: true });
+      expect(ids.indexOf('import'), p).toBe(ids.indexOf('export') + 1);
+      const item = file.find((i) => i.id === 'import');
+      expect(item, p).toMatchObject({ label: 'Import…', enabled: true });
       click(item);
-      expect(a.command).toHaveBeenCalledWith('import-wordpress');
-      const closed = (appMenuTemplate(p, { projectOpen: false, developer: false }, a).find((m) => m.label === 'File')!.submenu as MenuItemConstructorOptions[]).find((i) => i.id === 'import-wordpress');
+      expect(a.command).toHaveBeenCalledWith('import');
+      const closed = (appMenuTemplate(p, { projectOpen: false, developer: false }, a).find((m) => m.label === 'File')!.submenu as MenuItemConstructorOptions[]).find((i) => i.id === 'import');
       expect(closed?.enabled, p).toBe(false);
+      // Not offered while this app is in another computer's live session, whose files are not its own (#3697).
+      const remote = (appMenuTemplate(p, { projectOpen: true, remoteActive: true, developer: false }, a).find((m) => m.label === 'File')!.submenu as MenuItemConstructorOptions[]).find((i) => i.id === 'import');
+      expect(remote?.enabled, p).toBe(false);
     }
   });
 

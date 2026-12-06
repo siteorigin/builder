@@ -163,4 +163,33 @@ describe.skipIf(!browserInstalled)('Command menu Enter (#1371)', { timeout: 60_0
     expect(await page.evaluate('window.__store.getState().dockOpen')).toBe(false);
     expect(errors).toEqual([]);
   });
+
+  it('lists Import… in the command menu: it opens the Import dialog with no destination, and says why it cannot (#3697)', async () => {
+    const search = page.getByRole('combobox', { name: 'Search pages, sections, content and commands' });
+    const option = page.getByRole('option', { name: /^Import…/ });
+    const open = async (patch: string) => {
+      await page.evaluate(`window.__store.setState((s) => ({ modal: { kind: 'cmdk' }, remote: { ...s.remote, phase: 'idle' }, postRead: null, snapshot: { ...s.snapshot, workspaceKey: 'w-import', readOnly: undefined }, ...${patch} }))`);
+      await search.fill('import');
+      await option.waitFor();
+    };
+    // Read-only, in another computer's live session, or while another import is read: listed unavailable, with the reason.
+    await open(`{ snapshot: { ...window.__store.getState().snapshot, readOnly: { reason: 'Another window has this project open.' } } }`);
+    expect(await option.getAttribute('aria-disabled')).toBe('true');
+    expect(await option.textContent()).toContain('Read-only');
+    await open(`{ remote: { ...window.__store.getState().remote, phase: 'admitted' } }`);
+    expect(await option.getAttribute('aria-disabled')).toBe('true');
+    expect(await option.textContent()).toContain('Not in a live session');
+    await open(`{ postRead: { opening: 'w-import', requestId: 'r1', kind: 'wordpress', name: 'site.xml', progress: null } }`);
+    expect(await option.getAttribute('aria-disabled')).toBe('true');
+    expect(await option.textContent()).toContain('Another import is still being read');
+    await page.keyboard.press('Enter');
+    expect(await page.evaluate('window.__store.getState().modal?.kind')).toBe('cmdk');
+    // Otherwise Enter opens Import with no collection chosen, so posts go to Posts and pages to Pages.
+    await open('{}');
+    expect(await option.getAttribute('aria-disabled')).toBeNull();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.evaluate('window.__store.getState().modal?.kind')).toBe('import');
+    expect(await page.evaluate('window.__store.getState().modal.target')).toEqual({ collectionId: null });
+    expect(errors).toEqual([]);
+  });
 });
