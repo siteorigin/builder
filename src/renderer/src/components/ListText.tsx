@@ -3,7 +3,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { fold, folded } from '../lib/fold';
+import { fold, folded } from '@shared/fold';
 
 export { fold, folded };
 

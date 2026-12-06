@@ -14,7 +14,7 @@ import { archivePages, archivePathTail, archiveWords, defaultArchiveDescription,
 import { archiveFolders, archiveRouteOwner } from '@shared/collections';
 import { entryFieldSchema, entryFieldValue, isLinkedForm, linkedTermsGrouping } from '@shared/entry-fields';
 import { seoDocuments } from '../../src/renderer/src/lib/seo-view';
-import { taxonomyIdFor } from '../../src/renderer/src/lib/content';
+import { taxonomyIdFor } from '@shared/content';
 import { collectionGrantRefusal } from '@shared/collection-grant';
 import { withPublished } from '@shared/published';
 import { deliveredEntries } from '@shared/collections';

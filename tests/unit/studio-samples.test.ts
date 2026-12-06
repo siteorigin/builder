@@ -4,7 +4,7 @@ import { createStarterState } from '@catalogue/starters';
 import { catalogueComponent, catalogueEntries } from '@catalogue/index';
 import { generateComponentPreview } from '@generator/preview';
 import { PREVIEW_MODULE } from '@shared/component-preview';
-import { studioSampleProps } from '../../src/renderer/src/lib/studio-samples';
+import { studioSampleProps } from '@shared/studio-samples';
 
 const starter = () => createStarterState('blank', 'Studio Samples', false);
 

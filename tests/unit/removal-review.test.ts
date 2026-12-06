@@ -12,7 +12,7 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { blocksSaving, validateState } from '@engine/validate';
-import { slotInsertAt } from '../../src/renderer/src/lib/insert-at';
+import { slotInsertAt } from '@shared/insert-at';
 import { createSlotOps, removeSlotOp } from '../../src/renderer/src/lib/slot-contract';
 import { componentRemovalReview, placementRows, planSlotRemoval } from '../../src/renderer/src/lib/removal-review';
 import { ProjectSession } from '../../src/main/project/session';

@@ -15,7 +15,7 @@ import { GenerationCache } from '@generator/cache';
 import { checkCrawlerPath, checkCrawlerPathLines, checkCrawlerToken, checkCrawlerTokenLines, crawlerRules, NOAI_META, patchCrawlerPolicy, patchedCrawlerRules, robotsTxt, siteRobotsTxt, storedCrawlerPolicy } from '@shared/crawler-policy';
 import { validateRoute } from '@shared/routes';
 import { projectSummary } from '../../src/agent/context';
-import { checkHeld, fieldKey, readField, readFields, shownField, typedText } from '../../src/renderer/src/lib/held';
+import { checkHeld, fieldKey, readField, readFields, shownField, typedText } from '@shared/held';
 import { destinationLabel } from '../../src/renderer/src/lib/destinations';
 import { run, seoSite } from './fixtures/seo-site';
 

@@ -14,7 +14,7 @@ import { isDefaultLayout } from '@engine/collection-layouts';
 import { loopProblem } from '@engine/collection-sources';
 import { generateProject, publishedState } from '@generator/index';
 import { materializeTemplate } from '@generator/entry-template';
-import { insertOps } from '../../src/renderer/src/lib/insert-at';
+import { insertOps } from '@shared/insert-at';
 import { removeRendered, serverHtml } from './generated-site';
 
 afterAll(removeRendered);

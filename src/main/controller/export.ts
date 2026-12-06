@@ -20,7 +20,7 @@ import { installedThemeNote, installedThemeRequirement } from '@catalogue/index'
 import { isFileAddress, routeUrl, slugify } from '@shared/routes';
 import { formNameNotes, searchSocketNote, websiteFormNotes } from '@engine/validate';
 import { hostFormNotes, withHostFormNotes } from '@engine/website-forms';
-import { builtStore, exportedCounts, siteOwnRoutes } from '../../renderer/src/lib/export-summary';
+import { builtStore, exportedCounts, siteOwnRoutes } from '@shared/export-summary';
 import { holdingState, HOLDING_PAGE_CLASS } from '@generator/holding';
 import { basePath, liveRedirects, isDraftPage, nodeRedirectAnswer, notFoundLanguageSections, publishedState, siteEntries } from '@generator/index';
 import { changedParts, endpointParts, laterWebsiteEdits, unexportedChanges, websitePrint, withEndpoints, type WebsitePrint } from '../later-edits';

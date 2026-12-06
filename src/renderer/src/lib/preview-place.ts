@@ -7,7 +7,7 @@ import type { ProjectState } from '@shared/types';
 import { linkableIndexes } from '@shared/archives';
 import { activeWorkspace } from './workspace';
 import type { PostRef } from './posts';
-import { shownView, viewAt, type TemplateMode } from './template-view';
+import { shownView, viewAt, type TemplateMode } from '@shared/template-view';
 
 export type PreviewPlace = { kind: 'index'; collectionId: string; name: string; path: string } | { kind: 'address'; path: string };
 

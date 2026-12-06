@@ -11,7 +11,7 @@ import { Tooltip } from '../../components/Tooltip';
 import { useMenu } from '../../components/ui';
 import { StyleControls } from '../StyleControls';
 import type { SharedReach } from '../../lib/component-reach';
-import { shellReach, shellPageNames, ownerLabel } from '../../lib/model';
+import { shellReach, shellPageNames, ownerLabel } from '@shared/model';
 import { planLayers, groupCount, followChange } from '../../lib/actions';
 import { siteLanguage, collectionLanguage, pageLanguage, languageKey } from '@shared/languages';
 import { LEVEL, Scope, Section, type Tokens } from './chrome';

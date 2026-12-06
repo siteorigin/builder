@@ -11,8 +11,8 @@ import { shownSlots } from '@engine/theme-updates';
 import { dependentsOf } from '@engine/definitions';
 import { codeImports } from '@engine/code-imports';
 import { slotIdent } from '@generator/index';
-import { nodeLabel } from './insert-at';
-import { treeFor } from './model';
+import { nodeLabel } from '@shared/insert-at';
+import { treeFor } from '@shared/model';
 import { fillsSlot } from './slot-contract';
 
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && Object.hasOwn(rec, key) ? rec[key] : undefined);

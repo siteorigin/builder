@@ -2,7 +2,7 @@ import type { LiveCommandResult, LiveHostState, LiveJoinRequest, LiveRun } from 
 import type { SessionDuration } from '@shared/live/expiry';
 import { api, getState, setState, toast, useStore, type State } from '../store';
 import { hasRoom, hostPresence, joinNotice, liveFor, liveRun, presenceKey, readRelayClock, sameRun, sharedSelection, waitingGuests } from './live-session';
-import { shownView } from './template-view';
+import { shownView } from '@shared/template-view';
 import { postAt, postShown, postWorkspace } from './posts';
 import { entryRoute } from '@shared/collections';
 

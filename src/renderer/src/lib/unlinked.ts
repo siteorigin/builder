@@ -2,7 +2,7 @@
 import type { OwnerRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { unlinkedButtonsAt, type PlacementField, type UnlinkedButton } from '@generator/checks';
-import { treeFor } from './model';
+import { treeFor } from '@shared/model';
 
 /** Said under a button's link and on a closed list item whose button has none; "hide" only when it can be. */
 export const unlinkedNote = (b: Pick<UnlinkedButton, 'hide'>) => `No link yet, so visitors won’t see this button. Choose where it goes${b.hide ? ', or hide it' : ''}.`;

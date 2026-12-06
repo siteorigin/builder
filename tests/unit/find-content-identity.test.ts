@@ -3,7 +3,7 @@ import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { sitePublisher } from '@shared/site-identity';
-import { contentTarget, findContent, literalResult, planReplace, type ContentMatch } from '../../src/renderer/src/lib/find-content';
+import { contentTarget, findContent, literalResult, planReplace, type ContentMatch } from '@shared/find-content';
 
 const PHONE = '+47 22 55 01 90';
 

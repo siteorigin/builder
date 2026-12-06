@@ -16,7 +16,7 @@ import type { PaletteScheme } from '@shared/color-scheme';
 import { axesOf } from '@shared/variants';
 import { getState, setState, useStore } from '../store';
 import { setStudioView } from '../lib/actions';
-import { studioBoard, studioBoardChoice, type StudioBoardFrame } from '../lib/studio';
+import { studioBoard, studioBoardChoice, type StudioBoardFrame } from '@shared/studio';
 import { IsolatedFrame } from '../components/IsolatedFrame';
 import { Tooltip } from '../components/Tooltip';
 import './StudioBoard.css';

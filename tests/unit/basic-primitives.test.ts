@@ -20,8 +20,8 @@ import { validateState } from '@engine/validate';
 import { compile } from 'svelte/compiler';
 import { STYLES_DIR, generateProject, generateStandaloneComponent, pageFile } from '@generator/index';
 import { ProjectSession } from '../../src/main/project/session';
-import { BASICS, basicSpec, basicHay, searchItems } from '../../src/renderer/src/lib/insert-search';
-import { insertOps, insertSelection, placeFor } from '../../src/renderer/src/lib/insert-at';
+import { BASICS, basicSpec, basicHay, searchItems } from '@shared/insert-search';
+import { insertOps, insertSelection, placeFor } from '@shared/insert-at';
 import { removeRendered, serverHtml } from './generated-site';
 import { foundationDesign } from './fixtures/packs';
 

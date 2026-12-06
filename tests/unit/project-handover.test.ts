@@ -31,7 +31,7 @@ const { previewFsPolicy } = await import('../../src/runtime/policy');
 const { publicationState } = await import('../../src/main/publication');
 const { canEditOperation } = await import('@shared/live/capabilities');
 const { handoverCardOnOpen, handoverUnseen, markHandoverSeen } = await import('../../src/renderer/src/lib/handover-seen');
-const { checkHeld, placeOf, readField, shownField, typedText } = await import('../../src/renderer/src/lib/held');
+const { checkHeld, placeOf, readField, shownField, typedText } = await import('@shared/held');
 
 const dirs: string[] = [];
 const temp = (name: string) => {

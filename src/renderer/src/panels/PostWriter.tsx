@@ -63,7 +63,7 @@ import { PostSearchFields } from './PostSearchFields';
 import { MAX_CAPTION, PostPicturesDialog, placeablePictures, unsaidPictures, type BatchPicture } from './PostPicturesDialog';
 import { EntryValueFields } from './EntryValueFields';
 import { AddCollection } from './AddCollection';
-import { entryNoun, entryNounLower, inSentence, isArticleCollection, isReadOnlyCollection } from '../lib/content';
+import { entryNoun, entryNounLower, inSentence, isArticleCollection, isReadOnlyCollection } from '@shared/content';
 import { EntryList } from './EntryList';
 
 const MAX_EXCERPT = 320;

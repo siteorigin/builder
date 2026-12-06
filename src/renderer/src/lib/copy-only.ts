@@ -8,7 +8,7 @@ import { tableCell } from '@engine/values';
 import { TABLE_LIMITS } from '@engine/table';
 import { cellSpans } from '@shared/table-cells';
 import { sameValue } from '@shared/same';
-import type { CodeTextTarget } from './model';
+import type { CodeTextTarget } from '@shared/model';
 
 /**
  * A live session's copy editor (#1318): the host's project is read-only to it but for the words of the text on its

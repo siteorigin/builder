@@ -12,7 +12,7 @@ import { codePartField } from '@generator/code-part-field';
 import { childLists, findParent } from '@engine/tree';
 import { placedItemIndex } from '@engine/install';
 import type { ProjectSnapshot } from '@shared/api';
-import { listPropFor, refLabel, resolveRef } from './model';
+import { listPropFor, refLabel, resolveRef } from '@shared/model';
 import { editLabel } from './edit-label';
 import { listEditLabel } from './list-editor';
 import { contentMode } from './content-mode';

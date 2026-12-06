@@ -22,7 +22,7 @@ import { locate } from '@engine/locate';
 import { siteSeoToolSchema } from '../../src/agent/seo-tools';
 import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';
 import { projectSummary } from '../../src/agent/context';
-import { checkHeld, fieldKey, readField, readFields, shownField, typedText } from '../../src/renderer/src/lib/held';
+import { checkHeld, fieldKey, readField, readFields, shownField, typedText } from '@shared/held';
 
 const LAYOUT = 'src/routes/+layout.svelte';
 const GOOGLE = 'gH3kQ9rT2vXw7yZ1aB4cD5eF6gH7iJ8kL9mN0pQ1rS2';

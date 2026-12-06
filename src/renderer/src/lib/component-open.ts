@@ -13,7 +13,7 @@ import { pageShowing } from '@shared/page-shell';
 import { axesOf } from '@shared/variants';
 import { placesOf } from '@engine/tree';
 import { themeDefinition } from '@engine/install';
-import type { InsertSpec } from './insert-search';
+import type { InsertSpec } from '@shared/insert-search';
 import type { LibraryEntry } from './component-library';
 import { definitionActionsOffered } from './components-view';
 import { getState, setState, toast, type State } from '../store';

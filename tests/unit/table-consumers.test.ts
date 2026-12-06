@@ -9,7 +9,7 @@ import { createStarterState } from '@catalogue/starters';
 import { validateState } from '@engine/validate';
 import { siteLinks } from '@generator/checks';
 import { samplePlace } from '@engine/sample-content';
-import { contentFields, contentTarget, findContent, planReplace } from '../../src/renderer/src/lib/find-content';
+import { contentFields, contentTarget, findContent, planReplace } from '@shared/find-content';
 import { guestMatches } from '../../src/renderer/src/lib/find-guest';
 
 const PRICES = (about: string, page = about): TableValue => ({

@@ -44,7 +44,7 @@ import { BRIEF_NOTES_CONSTRAINED_TOKENS, BRIEF_NOTES_TOKENS, NOTES_SHORTENED, br
 import { estimateTokens } from '@shared/tokens';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { runSeoAudit } from '@engine/seo-audit';
-import { findingHandoff } from '../../src/renderer/src/lib/seoHandoff';
+import { findingHandoff } from '@shared/seoHandoff';
 import { managedStarter } from './fixtures/agent-designs';
 import { GRID_REBUILD, HERO_REBUILD } from './fixtures/rebuild-designs';
 import { catalogueComponent } from '@catalogue/index';

@@ -18,7 +18,7 @@ import { versionsOf } from '@shared/component-lineage';
 import { getState, setState, toast, useStore } from '../store';
 import { currentOwner } from '../lib/actions';
 import { insertLanding } from '../lib/command-inserts';
-import { ownerLabel } from '../lib/model';
+import { ownerLabel } from '@shared/model';
 import { usageOf } from '../lib/component-library';
 import { closeComponentPreview, comparedVariants, focusPickedCard, insertPreviewed, previewSubject, previewVariants, subjectSpec } from '../lib/component-open';
 import { canDuplicate } from '../lib/duplicate-component';

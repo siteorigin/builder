@@ -25,7 +25,7 @@ import {
   tableMoveAnnouncement,
   tableMoveFocus,
   type TableMove
-} from '../lib/table-editor';
+} from '@shared/table-editor';
 
 /** A cell's full text for its tooltip, never a page of it. */
 const clip = (text: string) => (text.length > 320 ? `${text.slice(0, 319)}…` : text);

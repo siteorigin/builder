@@ -35,14 +35,14 @@ import { COPYRIGHT_PROP, keptCopyrightYear, shownCopyright } from '@shared/site-
 import { showAsset } from './place';
 import { endArrival, markArrival } from './arrival';
 import { claimForInsert } from './clip-keys';
-import type { InsertSpec } from './insert-search';
-import { elementWhere, insertAt, insertOps, insertRole, insertSelection, listPlace, nodeBefore, nodeLabel, slotInsertAt, whereFor, whereText, type InsertAt, type InsertRole, type Where } from './insert-at';
+import type { InsertSpec } from '@shared/insert-search';
+import { elementWhere, insertAt, insertOps, insertRole, insertSelection, listPlace, nodeBefore, nodeLabel, slotInsertAt, whereFor, whereText, type InsertAt, type InsertRole, type Where } from '@shared/insert-at';
 import { SLOT_NO_PLACE } from './slot-contract';
 import { clearSlotOps, moveOutOps, slotTitle } from './slot-overview';
-import { boundaryOf, codeTextFollowsPage, codeTextShown, codeTextTarget, codeTextDesc, computedAt, followsPageAt, inDefinition, keepPagesValid, listPropFor, refExists, refLabel, resolveRef, shownOrDefault, treeFor, type BridgeDesc, type CodeTextTarget } from './model';
-import { NEW_STUDIO, type StudioView } from './studio';
+import { boundaryOf, codeTextFollowsPage, codeTextShown, codeTextTarget, codeTextDesc, computedAt, followsPageAt, inDefinition, keepPagesValid, listPropFor, refExists, refLabel, resolveRef, shownOrDefault, treeFor, type BridgeDesc, type CodeTextTarget } from '@shared/model';
+import { NEW_STUDIO, type StudioView } from '@shared/studio';
 import { forgetPlace, placeOn, selectionBack } from './page-place';
-import { sampleEntries, templateOwner } from './template-view';
+import { sampleEntries, templateOwner } from '@shared/template-view';
 import { entryAt } from './entry-source';
 import { duplicateOps, groupOf, layerRef, liveSet, moveIntoOps, moveStepOps, moveToPageOps, removeOps, type Group, type LayerSet } from './layer-set';
 import { editLabel, fieldLabel, placeWords, subjectWords } from './edit-label';
@@ -52,11 +52,11 @@ import { dropRefusal, savingProblems } from './insert-drop';
 import { draftFor, imagesFor, textFilesFor, withDraft } from './chatDrafts';
 import { compactSidePanels } from './layout';
 import { draftPending } from './chat-drop';
-import { guestCanSend, previewHandoff, type SeoHandoff, type SeoTextField } from './seoHandoff';
+import { guestCanSend, previewHandoff, type SeoHandoff, type SeoTextField } from '@shared/seoHandoff';
 import { aiFeaturesOn } from './ai-features';
 import { admittedRemote, aiChatOffered, aiChatUnavailable, aiHandoffOffered, guestAiWaits, isRemoteShell, seoViewOffered, shellRole } from './remote-session';
 import { openProjectSettings, openSiteSettings } from './site-settings';
-import type { SlotTarget } from './slot-target';
+import type { SlotTarget } from '@shared/slot-target';
 import { aiRunning, projectBlock } from './blocked';
 import { copyEditableCode, copyEditableText, copyEditing, copyGrant } from './copy-only';
 import { contentMode } from './content-mode';
@@ -65,7 +65,7 @@ import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { saidLocked, selectionLock, structuralLockWhy } from './locks';
 import { partDelete } from './part-delete';
 
-export type { InsertSpec, Primitive } from './insert-search';
+export type { InsertSpec, Primitive } from '@shared/insert-search';
 
 export function currentOwner(s: Pick<State, 'definitionMode' | 'templateMode' | 'pageId'> = getState()): OwnerRef | null {
   if (s.definitionMode) return { kind: 'component', id: s.definitionMode.definitionId };
@@ -734,8 +734,8 @@ export async function moveToPage(pageId: string, plan = planLayers(), follow = f
   return ids;
 }
 
-export type { InsertAt, Where } from './insert-at';
-export { elementWhere, nodeBefore, nodeLabel } from './insert-at';
+export type { InsertAt, Where } from '@shared/insert-at';
+export { elementWhere, nodeBefore, nodeLabel } from '@shared/insert-at';
 
 /** Work out where an inserted section or element should go, relative to the selection (or to `from`; a part of a
  *  placed component counts as the placement, see insertAt), in the project as this window has it (or as `snapshot`
