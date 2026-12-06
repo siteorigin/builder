@@ -14,7 +14,9 @@ import { getTheme, type ThemePack } from '@catalogue/index';
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://new-project-themes.test';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
-const LONG = 'Harbor Lane Editorial Collection (development fixture)';
+// Long enough to wrap in every UI font, and short enough to stay within the two lines each card keeps for a name: a
+// name that needs a third line leaves the smallest window's previews at their floor, where the body scrolls instead.
+const LONG = 'Harbor Lane Editorial Studios';
 
 const ENTRY = [
   "import { createElement as h } from 'react';",
@@ -243,7 +245,7 @@ describe.skipIf(!browserInstalled)('New project’s theme switcher (#3756)', { t
       art: document.querySelector('.starter-art').getBoundingClientRect().height
     })`);
 
-  // The row is taller than the list it replaced, and taller again when a long name wraps: on the smallest window the
+  // The row is taller than the list it replaced, with two lines kept for every name: on the smallest window the
   // previews give that height back, measured, so the dialog stands as tall as it does with one theme and still fits.
   it('takes the switcher’s height from the previews on the smallest window', async () => {
     await open(700, one);
@@ -251,6 +253,8 @@ describe.skipIf(!browserInstalled)('New project’s theme switcher (#3756)', { t
     const alone = await measure();
     await context.close();
     await open(700);
+    // The long name wraps onto both of the lines its card keeps, in whatever font the platform draws it.
+    expect(await page.evaluate<number>(`document.querySelector('#theme-harbor-name').offsetHeight`)).toBe(34);
     const many = await measure();
     expect(Math.abs(many.scroll - alone.scroll)).toBeLessThanOrEqual(1);
     expect(Math.abs(many.modal - alone.modal)).toBeLessThanOrEqual(1);
