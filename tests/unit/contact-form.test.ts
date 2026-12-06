@@ -2433,3 +2433,71 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
     }, 30_000);
   });
 });
+
+describe('the page after sending for a Web3Forms visitor without JavaScript (#3684)', () => {
+  let dir: string;
+  beforeAll(() => {
+    mkdirSync(resolve('.tmp'), { recursive: true });
+    dir = mkdtempSync(join(resolve('.tmp'), 'contact-form-3684-'));
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  /**
+   * The site's address module and both of the theme's forms as a site with this Public URL exports them, each form
+   * rendered on the server, as a visitor whose JavaScript is off gets it, below `base` (the sub-path SvelteKit adds to
+   * links: the editor's preview runs at the root).
+   */
+  async function exported(baseUrl: string | undefined) {
+    const s = createStarterState('business', 'Test Studio', false);
+    if (baseUrl !== undefined) s.site.baseUrl = baseUrl;
+    const defs = ['contact.form', 'block.signup'].map((id) => s.components[installComponent(s, id)]);
+    const files = generateProject(s);
+    const at = mkdtempSync(join(dir, 'site-'));
+    mkdirSync(join(at, 'components'));
+    mkdirSync(join(at, 'runtime'));
+    for (const file of ['visitor-text.js', 'util.js']) writeFileSync(join(at, 'runtime', file), files.get(`${RUNTIME_DIR}/${file}`)!);
+    writeFileSync(join(at, 'app-state.js'), "export const page = { url: new URL('https://site.test/contact/') };\n");
+    writeFileSync(join(at, 'app-paths.js'), `export const resolve = (route) => (globalThis.soTestBase ?? '') + route; ${ASSET_STUB}\n`);
+    const richText = writeServerRichRuntime(at, files, join(at, 'app-paths.js'));
+    const forms: Array<Component<Record<string, unknown>>> = [];
+    for (const [i, def] of defs.entries()) {
+      const code = compile(files.get(defFile(def))!, { filename: `Form${i}.svelte`, generate: 'server', runes: true }).js.code;
+      writeFileSync(join(at, 'components', `form${i}.js`), richText(code).replace(/(["'])\$app\/state\1/g, JSON.stringify(join(at, 'app-state.js'))).replace(/(["'])\$app\/paths\1/g, JSON.stringify(join(at, 'app-paths.js'))));
+      forms.push((await import(/* @vite-ignore */ join(at, 'components', `form${i}.js`))).default);
+    }
+    /** The redirect each form gives Web3Forms for this link, or null when it gives none. */
+    const redirects = (href: string, base = '') => {
+      (globalThis as { soTestBase?: string }).soTestBase = base;
+      try {
+        return forms.map((form) => /<input type="hidden" name="redirect" value="([^"]*)"/.exec(render(form, { props: { provider: 'web3forms', accessKey: 'k', fields: FIELDS, redirect: { href } } }).body)?.[1] ?? null);
+      } finally {
+        delete (globalThis as { soTestBase?: string }).soTestBase;
+      }
+    };
+    return { module: files.get(`${RUNTIME_DIR}/site-address.js`), redirects };
+  }
+
+  it('gives Web3Forms a page of the site at the site’s full address, under its sub-path once, in the preview and once published', async () => {
+    const site = await exported('https://example.com/handbook');
+    expect(site.module).toContain('export const siteAddress = "https://example.com/handbook";');
+    const page = 'https://example.com/handbook/about/#team';
+    expect(site.redirects('/about/#team')).toEqual([page, page]);
+    expect(site.redirects('/about/#team', '/handbook')).toEqual([page, page]);
+    // An entry's address keeps what follows it.
+    expect(site.redirects('/journal/first-post/?mode=briefing')).toEqual(Array(2).fill('https://example.com/handbook/journal/first-post/?mode=briefing'));
+    // A web address goes as it is, and Web3Forms is never given an http:// one.
+    expect(site.redirects('https://studio.example/thanks/')).toEqual(Array(2).fill('https://studio.example/thanks/'));
+    expect(site.redirects('http://studio.example/thanks/')).toEqual([null, null]);
+    expect((await exported('https://example.com')).redirects('/about/')).toEqual(Array(2).fill('https://example.com/about/'));
+  }, 30_000);
+
+  it('gives none for a page of a site without a full https:// address: none set, a folder alone, or an http:// one on a private network', async () => {
+    for (const baseUrl of [undefined, '/handbook', 'http://intranet.local/handbook']) {
+      const site = await exported(baseUrl);
+      expect(site.module, String(baseUrl)).toContain(baseUrl?.startsWith('http:') ? 'export const siteAddress = "http://intranet.local/handbook";' : 'export const siteAddress = "";');
+      expect(site.redirects('/about/'), String(baseUrl)).toEqual([null, null]);
+      // A web address is still given.
+      expect(site.redirects('https://studio.example/thanks/'), String(baseUrl)).toEqual(Array(2).fill('https://studio.example/thanks/'));
+    }
+  }, 30_000);
+});
