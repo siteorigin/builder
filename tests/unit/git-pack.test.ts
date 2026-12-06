@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import git from 'isomorphic-git';
 import * as nodeFs from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { KEEP_NOTE, objectId, packIndexOids, writePack, type PackObject } from '../../src/main/git/pack';
+import { KEEP_NOTE, objectId, packHolds, packIndex, writePack, type PackObject } from '../../src/main/git/pack';
 import { detectSystemGit } from '../../src/main/git/system-git';
 
 const found = await detectSystemGit();
@@ -43,7 +43,23 @@ describe('writing a pack', () => {
     expect(readdirSync(packDir()).sort()).toEqual([`${written!.name}.idx`, `${written!.name}.keep`, `${written!.name}.pack`]);
     expect(written!.keep).toBe(join(packDir(), `${written!.name}.keep`));
     expect(readFileSync(written!.keep!, 'utf8')).toMatch(KEEP_NOTE);
-    expect(packIndexOids(readFileSync(join(packDir(), `${written!.name}.idx`)))?.sort()).toEqual(all.map((o) => o.oid).sort());
+    const offsets = packIndex(readFileSync(join(packDir(), `${written!.name}.idx`)))!;
+    expect([...offsets.keys()].sort()).toEqual(all.map((o) => o.oid).sort());
+    // Each entry, read back alone from where the index says it starts, is its object whole.
+    const sorted = [...offsets].sort((a, b) => a[1] - b[1]);
+    const packSize = readFileSync(join(packDir(), `${written!.name}.pack`)).byteLength;
+    const handle = await nodeFs.promises.open(join(packDir(), `${written!.name}.pack`), 'r');
+    try {
+      for (const [i, [oid, at]] of sorted.entries()) {
+        const end = i + 1 < sorted.length ? sorted[i + 1][1] : packSize - 20;
+        expect(await packHolds(handle, at, end, oid)).toBe(true);
+        // Not under another name, and not cut short.
+        expect(await packHolds(handle, at, end, small.oid === oid ? mid.oid : small.oid)).toBe(false);
+        expect(await packHolds(handle, at, end - 1, oid)).toBe(false);
+      }
+    } finally {
+      await handle.close();
+    }
     for (const o of all) {
       const read = await git.readObject({ fs: nodeFs, gitdir, oid: o.oid, format: 'content' });
       expect(read.type).toBe(o.type);
@@ -83,12 +99,16 @@ describe('writing a pack', () => {
   });
 
   it('reads no index it does not know, nor one of a pack the bundled Git cannot read', async () => {
-    expect(packIndexOids(Buffer.from('not an index'))).toBeNull();
+    expect(packIndex(Buffer.from('not an index'))).toBeNull();
     const written = await writePack(packDir(), 1, [obj('blob', Buffer.from('x'))]);
     const idx = readFileSync(join(packDir(), `${written!.name}.idx`));
     // A table of large offsets, as a pack past 2 GiB has, before the two checksums.
     const withLarge = Buffer.concat([idx.subarray(0, idx.byteLength - 40), Buffer.alloc(8), idx.subarray(idx.byteLength - 40)]);
-    expect(packIndexOids(idx)).toHaveLength(1);
-    expect(packIndexOids(withLarge)).toBeNull();
+    expect(packIndex(idx)?.size).toBe(1);
+    expect(packIndex(withLarge)).toBeNull();
+    // An offset that points into a table of large offsets, even with no table there.
+    const highBit = Buffer.from(idx);
+    highBit.writeUInt32BE(0x80000000, 8 + 256 * 4 + 20 + 4);
+    expect(packIndex(highBit)).toBeNull();
   });
 });

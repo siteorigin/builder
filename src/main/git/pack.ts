@@ -11,7 +11,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
-import { crc32, deflateSync } from 'node:zlib';
+import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import { renameReplacing, syncDir } from '../project/fsutil';
 import { HOST } from './fs';
 import type { Oid } from './protocol';
@@ -30,6 +30,8 @@ const TYPE_CODE: Record<ObjectType, number> = { commit: 1, tree: 2, blob: 3, tag
  */
 export const TMP_PACK_PREFIX = 'tmp_pack_';
 export const TMP_IDX_PREFIX = 'tmp_idx_';
+/** A `.keep` being written, before it takes its name. */
+export const TMP_KEEP_PREFIX = 'tmp_keep_';
 const IDX_MAGIC = Buffer.from([0xff, 0x74, 0x4f, 0x63]);
 /** Writes of a pack are gathered to about this size before they go to the disk. */
 const WRITE_CHUNK = 1024 * 1024;
@@ -165,10 +167,7 @@ export async function writePack(packDir: string, count: number, objects: AsyncIt
     const name = `pack-${checksum.toString('hex')}`;
     // Kept from a stock Git's repack until the caller has done with it, made before anything can find the pack.
     const keepPath = join(packDir, `${name}.keep`);
-    const keep = await fs.writeFile(keepPath, keepNote(HOST, process.pid), { flag: 'wx' }).then(
-      () => keepPath,
-      (e: NodeJS.ErrnoException) => (e.code === 'EEXIST' ? null : Promise.reject(e))
-    );
+    const keep = await claimKeep(join(packDir, `${TMP_KEEP_PREFIX}${tag}`), keepPath);
     try {
       // The pack is on the disk, folder entry and all, before the index that makes readers use it.
       await publish(tmpPack, join(packDir, `${name}.pack`));
@@ -184,6 +183,30 @@ export async function writePack(packDir: string, count: number, objects: AsyncIt
     // Only the temporary names: a pack or index once named may be another writer's of the same objects, in use.
     await fs.rm(tmpPack, { force: true }).catch(() => undefined);
     await fs.rm(tmpIdx, { force: true }).catch(() => undefined);
+    await fs.rm(join(packDir, `${TMP_KEEP_PREFIX}${tag}`), { force: true }).catch(() => undefined);
+  }
+}
+
+/**
+ * Make the `.keep` at `path`, whole from its first moment: written under `tmp`, then linked to its name, which fails if
+ * one is there (another writer's: theirs is left as it is, and null given back). Where the disk has no hard links, it
+ * is made the plain way.
+ */
+async function claimKeep(tmp: string, path: string): Promise<string | null> {
+  await fs.writeFile(tmp, keepNote(HOST, process.pid), { flag: 'wx' });
+  try {
+    await fs.link(tmp, path);
+    return path;
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code ?? '';
+    if (code === 'EEXIST') return null;
+    if (!['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV', 'EINVAL', 'UNKNOWN'].includes(code)) throw e;
+    return fs.writeFile(path, keepNote(HOST, process.pid), { flag: 'wx' }).then(
+      () => path,
+      (err: NodeJS.ErrnoException) => (err.code === 'EEXIST' ? null : Promise.reject(err))
+    );
+  } finally {
+    await fs.rm(tmp, { force: true }).catch(() => undefined);
   }
 }
 
@@ -211,16 +234,48 @@ async function publish(tmp: string, path: string): Promise<void> {
 }
 
 /**
- * The objects an index (version 2, as every Git since 1.5.2 writes) names; null for one this cannot read, or that the
- * bundled Git cannot: one of a pack past 2 GiB, whose index holds a table of large offsets the bundled Git misreads.
+ * Where each object an index (version 2, as every Git since 1.5.2 writes) names starts in its pack; null for an index
+ * this cannot read, or that the bundled Git cannot: one of a pack past 2 GiB, with large offsets it misreads.
  */
-export function packIndexOids(idx: Uint8Array): Oid[] | null {
+export function packIndex(idx: Uint8Array): Map<Oid, number> | null {
   const b = Buffer.from(idx.buffer, idx.byteOffset, idx.byteLength);
   if (b.byteLength < 8 + 256 * 4 + 40 || !b.subarray(0, 4).equals(IDX_MAGIC) || b.readUInt32BE(4) !== 2) return null;
   const count = b.readUInt32BE(8 + 255 * 4);
   const start = 8 + 256 * 4;
   if (b.byteLength !== start + count * (20 + 4 + 4) + 40) return null;
-  const out: Oid[] = new Array(count);
-  for (let i = 0; i < count; i++) out[i] = b.toString('hex', start + i * 20, start + (i + 1) * 20);
+  const offsets = start + count * 24;
+  const out = new Map<Oid, number>();
+  for (let i = 0; i < count; i++) {
+    const offset = b.readUInt32BE(offsets + i * 4);
+    if (offset & 0x80000000) return null;
+    out.set(b.toString('hex', start + i * 20, start + (i + 1) * 20), offset);
+  }
   return out;
+}
+
+/**
+ * Whether the entry at `start` of the pack open in `handle`, ending before `end`, is the whole object `oid`: a commit,
+ * tree, blob or tag stored as it is (as the app packs every object), its content's name `oid`. One stored as a change
+ * to another (a stock Git's delta) cannot be checked alone, and counts as not there.
+ */
+export async function packHolds(handle: FileHandle, start: number, end: number, oid: Oid): Promise<boolean> {
+  if (!(end > start) || end - start > 64 * 1024 * 1024) return false;
+  const entry = Buffer.alloc(end - start);
+  const { bytesRead } = await handle.read(entry, 0, entry.length, start);
+  if (bytesRead !== entry.length) return false;
+  const type = (['', 'commit', 'tree', 'blob', 'tag'] as const)[(entry[0] >> 4) & 7];
+  if (!type) return false;
+  let size = entry[0] & 0x0f;
+  let at = 1;
+  for (let shift = 4, byte = entry[0]; byte & 0x80; shift += 7) {
+    if (at >= entry.length || shift > 49) return false;
+    byte = entry[at++];
+    size += (byte & 0x7f) * 2 ** shift;
+  }
+  try {
+    const content = inflateSync(entry.subarray(at), { maxOutputLength: size + 1 });
+    return content.byteLength === size && objectId(type, content) === oid;
+  } catch {
+    return false;
+  }
 }

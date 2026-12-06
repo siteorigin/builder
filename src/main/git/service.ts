@@ -24,7 +24,7 @@ export interface ServiceOptions extends RepoOptions {
   remote?: RemoteOptions;
   /**
    * How long after a branch moves its repository's loose objects are looked at (#3895), once the save has its answer;
-   * null never. Saves that follow each other quickly are looked at once.
+   * null never. Saves within that time of the first are looked at together.
    */
   compactAfterMs?: number | null;
 }
@@ -46,11 +46,10 @@ export function createGitService(send: (reply: GitReply) => void, opts: ServiceO
     if (compactAfter === null) return;
     const now = compacting.get(root);
     if (now) {
-      if (now.timer) clearTimeout(now.timer);
-      else {
-        now.again = true;
-        return;
-      }
+      // Waiting: it starts when it was going to, saves meanwhile or not, so a run of quick saves cannot put it off.
+      // Running: one more follows it.
+      if (!now.timer) now.again = true;
+      return;
     }
     const entry = { timer: null as ReturnType<typeof setTimeout> | null, again: false };
     compacting.set(root, entry);

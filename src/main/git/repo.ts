@@ -25,7 +25,7 @@ import git from 'isomorphic-git';
 import { eachAtMost, ensureDir, renameReplacing, safeJoinLooking, syncDir } from '../project/fsutil';
 import { openRegularFile, readAtMost } from '../regular-file';
 import { HOST, repoFs, TMP_PREFIX, type Fault, type RepoFs } from './fs';
-import { KEEP_NOTE, packIndexOids, TMP_IDX_PREFIX, TMP_PACK_PREFIX, writePack, type ObjectType, type PackObject } from './pack';
+import { KEEP_NOTE, packHolds, packIndex, TMP_IDX_PREFIX, TMP_KEEP_PREFIX, TMP_PACK_PREFIX, writePack, type ObjectType, type PackObject } from './pack';
 import { BRANCH_RE, GIT_LIMITS, GitError, OID_RE, VERSIONS_BRANCH, VERSIONS_GITDIR, type BlobInput, type CommitInfo, type CommitInput, type FileInput, type GitLimits, type Identity, type Oid, type TreeEntry } from './protocol';
 
 /** Set when the caller no longer wants the result: checked between files and before a branch moves. */
@@ -207,34 +207,71 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
   const compaction: CompactionLimits = { ...COMPACTION, ...opts.compaction };
   const packDir = join(gitdir, 'objects', 'pack');
   /**
-   * The objects each published pack holds, by its index's name, as last read: a pack and its index never change once
-   * named. Looked at again once per operation (present), so one added or removed meanwhile is seen.
+   * Each published pack, as last read: where in it each object its index names starts and ends, and the pack and index
+   * files' identity then, so a pair replaced since is read again. Looked at again once per operation (present), so a
+   * pack added or removed meanwhile is seen.
    */
-  const packIndexes = new Map<string, Set<Oid>>();
+  type PackView = { stamp: string; pack: string; spans: Map<Oid, [number, number]> };
+  const packViews = new Map<string, PackView>();
+  /** Objects read back from a pack whole and found to be their names' content, with that pack's stamp then. */
+  const packedWhole = new Map<Oid, string>();
   let packsRead: Promise<void> | null = null;
+  const fileStamp = (st: { ino: number; size: number; mtimeMs: number }) => `${st.ino}:${st.size}:${st.mtimeMs}`;
   const readPacks = async () => {
     if (!(await realDir(packDir, 'objects/pack'))) {
-      packIndexes.clear();
+      packViews.clear();
       return;
     }
     const names = new Set(await fs.readdir(packDir));
     // An index counts only beside its pack: one whose pack is gone names objects no one can read.
     const indexes = [...names].filter((n) => /^pack-[0-9a-f]{40,64}\.idx$/.test(n) && names.has(`${n.slice(0, -4)}.pack`));
-    for (const n of [...packIndexes.keys()]) if (!indexes.includes(n)) packIndexes.delete(n);
+    for (const n of [...packViews.keys()]) if (!indexes.includes(n)) packViews.delete(n);
     for (const n of indexes) {
-      if (packIndexes.has(n)) continue;
-      const st = await fs.lstat(join(packDir, n)).catch(() => null);
-      const oids = st?.isFile() ? packIndexOids(await fs.readFile(join(packDir, n))) : null;
-      if (oids) packIndexes.set(n, new Set(oids));
+      const pack = join(packDir, `${n.slice(0, -4)}.pack`);
+      const [ist, pst] = await Promise.all([fs.lstat(join(packDir, n)).catch(() => null), fs.lstat(pack).catch(() => null)]);
+      if (!ist?.isFile() || !pst?.isFile()) {
+        packViews.delete(n);
+        continue;
+      }
+      const stamp = `${fileStamp(ist)}/${fileStamp(pst)}`;
+      if (packViews.get(n)?.stamp === stamp) continue;
+      const offsets = packIndex(await fs.readFile(join(packDir, n)));
+      if (!offsets) {
+        packViews.delete(n);
+        continue;
+      }
+      // Each entry ends where the next begins, the last before the pack's closing checksum.
+      const sorted = [...offsets].sort((a, b) => a[1] - b[1]);
+      const spans = new Map<Oid, [number, number]>();
+      sorted.forEach(([oid, at], i) => spans.set(oid, [at, i + 1 < sorted.length ? sorted[i + 1][1] : pst.size - 20]));
+      packViews.set(n, { stamp, pack, spans });
     }
   };
-  /** Whether a published pack holds the object. */
+  /**
+   * Whether a published pack holds the object whole, read back from the pack itself as its name's content (once per
+   * worker while the pack is unchanged): what a save may rely on instead of writing it, and what lets its loose copy go.
+   * An index alone is not enough, since its pack may be cut short or another's.
+   */
   const isPacked = async (oid: Oid): Promise<boolean> => {
     await (packsRead ??= readPacks().catch((e) => {
       packsRead = null;
       throw e;
     }));
-    for (const oids of packIndexes.values()) if (oids.has(oid)) return true;
+    for (const view of packViews.values()) {
+      const span = view.spans.get(oid);
+      if (!span) continue;
+      if (packedWhole.get(oid) === view.stamp) return true;
+      const handle = await fs.open(view.pack, 'r').catch(() => null);
+      if (!handle) continue;
+      try {
+        if (await packHolds(handle, span[0], span[1], oid)) {
+          packedWhole.set(oid, view.stamp);
+          return true;
+        }
+      } finally {
+        await handle.close();
+      }
+    }
     return false;
   };
   const gfs = repoFs(gitdir, opts.fault, isPacked);
@@ -327,13 +364,19 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
     });
     if (await realDir(packDir, 'objects/pack').catch(() => false))
       for (const name of await fs.readdir(packDir).catch(() => [] as string[])) {
-        const prefix = [TMP_PACK_PREFIX, TMP_IDX_PREFIX].find((p) => name.startsWith(`${p}${HOST}_`));
+        const prefix = [TMP_PACK_PREFIX, TMP_IDX_PREFIX, TMP_KEEP_PREFIX].find((p) => name.startsWith(`${p}${HOST}_`));
         const m = prefix ? /^(\d+)_/.exec(name.slice(prefix.length + HOST.length + 1)) : null;
         if (m && !alive(Number(m[1]))) await fs.rm(join(packDir, name), { force: true }).catch(() => undefined);
         // A `.keep` a pass of an exited process left: the app's only when it says so, never another's.
+        // With it, the pack it kept when that process stopped before the pack's index was named, which nothing reads.
         if (/^pack-[0-9a-f]{40,64}\.keep$/.test(name)) {
-          const k = KEEP_NOTE.exec(await fs.readFile(join(packDir, name), 'utf8').catch(() => ''));
-          if (k && k[1] === HOST && !alive(Number(k[2]))) await fs.rm(join(packDir, name), { force: true }).catch(() => undefined);
+          const keep = join(packDir, name);
+          const st = await fs.lstat(keep).catch(() => null);
+          const k = st?.isFile() && st.size < 128 ? KEEP_NOTE.exec(await fs.readFile(keep, 'utf8').catch(() => '')) : null;
+          if (!k || k[1] !== HOST || alive(Number(k[2]))) continue;
+          const base = join(packDir, name.slice(0, -5));
+          if (!(await fs.lstat(`${base}.idx`).catch(() => null))) await fs.rm(`${base}.pack`, { force: true }).catch(() => undefined);
+          await fs.rm(keep, { force: true }).catch(() => undefined);
         }
       }
   };
@@ -744,7 +787,11 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
       }
       top.open = true;
       top.size = head.size;
-      if (head.type === 'blob') continue;
+      // A small blob is read whole now, so one that is damaged is known before what names it is packed.
+      if (head.type === 'blob') {
+        if (head.size <= compaction.maxObjectBytes && !(await looseContent(top.oid, head.size))) top.size = Infinity;
+        continue;
+      }
       const whole = head.size <= MAX_LISTING_BYTES ? await looseContent(top.oid, head.size) : null;
       if (!whole) {
         top.size = Infinity;
@@ -785,10 +832,15 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
           const loose = await looseObjects();
           // Loose copies of what a pack holds, as `git prune-packed` removes them: left by a pass stopped part way.
           let removed = 0;
-          for (const oid of [...loose]) {
-            if (!(await isPacked(oid))) continue;
-            loose.delete(oid);
-            if (await dropLoose(oid)) removed++;
+          const duplicates: Oid[] = [];
+          for (const oid of loose) if (await isPacked(oid)) duplicates.push(oid);
+          if (duplicates.length) {
+            // The packs they are in are on the disk, folder entry and all, before their loose copies go.
+            await syncDir(packDir);
+            for (const oid of duplicates) {
+              loose.delete(oid);
+              if (await dropLoose(oid)) removed++;
+            }
           }
           if (loose.size < Math.max(compaction.looseThreshold, quietBelow)) return { packed: 0, removed, more: false };
           const { picked, more } = await pickBatch(loose);
@@ -798,8 +850,11 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
             return { packed: 0, removed, more: false };
           }
           quietBelow = 0;
-          await fs.mkdir(packDir, { recursive: true });
-          if (!(await realDir(packDir, 'objects/pack'))) return { packed: 0, removed, more: false };
+          if (!(await realDir(packDir, 'objects/pack'))) {
+            // Only the pack folder itself: a project removed meanwhile is never made again.
+            await fs.mkdir(packDir);
+            await syncDir(join(gitdir, 'objects'));
+          }
           const written = await writePack(
             packDir,
             picked.length,
@@ -815,7 +870,8 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
           // The pack and its index are on the disk and named: what they hold can be read from them. A stock Git that
           // started meanwhile is left its loose copies until the next pass.
           try {
-            if (!(await gitBusy())) for (const oid of written.oids) await dropLoose(oid);
+            // Each loose copy goes only once its object is read back whole from the pack.
+            if (!(await gitBusy())) for (const oid of written.oids) if (await isPacked(oid)) await dropLoose(oid);
           } finally {
             if (written.keep) await fs.rm(written.keep, { force: true }).catch(() => undefined);
           }

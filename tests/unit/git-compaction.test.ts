@@ -13,7 +13,7 @@ import { deflateSync } from 'node:zlib';
 import git from 'isomorphic-git';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { HOST } from '../../src/main/git/fs';
-import { keepNote, objectId } from '../../src/main/git/pack';
+import { keepNote, objectId, packIndex } from '../../src/main/git/pack';
 import { GitError, VERSIONS_BRANCH, type GitReply, type Identity, type Oid } from '../../src/main/git/protocol';
 import { openRepo, type CompactionLimits, type Repo } from '../../src/main/git/repo';
 import { createGitService } from '../../src/main/git/service';
@@ -39,6 +39,8 @@ const loose = () =>
     .filter((d) => /^[0-9a-f]{2}$/.test(d))
     .flatMap((d) => readdirSync(join(gitdir(), 'objects', d)).filter((f) => /^[0-9a-f]{38}$/.test(f)).map((f) => d + f));
 const isLoose = (oid: Oid) => existsSync(join(gitdir(), 'objects', oid.slice(0, 2), oid.slice(2)));
+/** Every object the packs' indexes name. */
+const packed = () => new Set(packs().flatMap((p) => [...packIndex(readFileSync(join(packDir(), p.replace(/pack$/, 'idx'))))!.keys()]));
 const packs = () => (existsSync(packDir()) ? readdirSync(packDir()).filter((f) => f.endsWith('.pack')) : []);
 /** A large file that does not compress: kept loose. */
 const photo = (seed: number) => Buffer.from(Array.from({ length: 80_000 }, (_, i) => (Math.imul(i + seed, 2654435761) >>> 13) & 255));
@@ -135,6 +137,10 @@ describe('compacting the versions repository', () => {
     await compactAll(repo);
     expect(packs().length).toBeGreaterThan(0);
     for (const oid of [pending, tree, blob]) expect(isLoose(oid)).toBe(true);
+    // In no pack either, while what the branch reaches is packed and gone from the loose objects.
+    for (const oid of [pending, tree, blob]) expect(packed().has(oid)).toBe(false);
+    expect(packed().has(tip!)).toBe(true);
+    expect(isLoose(tip!)).toBe(false);
     await repo.advanceRef(VERSIONS_BRANCH, pending, tip);
     expect(decode(await openRepo(root).readBlob(pending, 'pending.txt'))).toBe('not yet on the branch');
   });
@@ -184,6 +190,29 @@ describe('compacting the versions repository', () => {
     expect(decode(await openRepo(root).readBlob(damaged))).toBe('{"version":0}\n');
   });
 
+  it('neither removes a loose copy nor skips a write on the word of an index whose pack is cut short', async () => {
+    const repo = openRepo(root, { compaction: SMALL });
+    for (let n = 0; n < 6; n++) await save(repo, versionFiles(n));
+    const bytes = versionFiles(2)['siteorigin/site.json'];
+    const oid = objectId('blob', bytes);
+    const path = join(gitdir(), 'objects', oid.slice(0, 2), oid.slice(2));
+    const copy = readFileSync(path);
+    await compactAll(repo);
+    expect(packed().has(oid)).toBe(true);
+    // The pack cut short after its header, its index left as it was; and the loose copy back.
+    const pack = join(packDir(), packs()[0]);
+    writeFileSync(pack, readFileSync(pack).subarray(0, 12));
+    writeFileSync(path, copy);
+    const fresh = openRepo(root, { compaction: SMALL });
+    await expect(fresh.compact()).resolves.toMatchObject({ removed: 0 });
+    expect(isLoose(oid)).toBe(true);
+    // Gone loose too: a save of the same bytes writes them again rather than relying on the pack.
+    rmSync(path);
+    expect(await fresh.writeBlob({ bytes })).toBe(oid);
+    expect(isLoose(oid)).toBe(true);
+    expect(Buffer.from(await openRepo(root).readBlob(oid)).equals(Buffer.from(bytes))).toBe(true);
+  });
+
   it('leaves the repository alone while a stock Git is repacking it, its files untouched', async () => {
     const repo = openRepo(root, { compaction: SMALL });
     for (let n = 0; n < 6; n++) await save(repo, versionFiles(n));
@@ -208,8 +237,19 @@ describe('compacting the versions repository', () => {
     writeFileSync(join(packDir(), `${name}.keep`), keepNote(HOST, 999999));
     writeFileSync(join(packDir(), `pack-${'2'.repeat(40)}.keep`), 'kept by hand\n');
     writeFileSync(join(packDir(), `pack-${'3'.repeat(40)}.keep`), keepNote(HOST, process.pid));
+    // Another computer's, a live process's temporary pack, and a stock Git's.
+    writeFileSync(join(packDir(), `pack-${'4'.repeat(40)}.keep`), keepNote('0badf00d' === HOST ? 'feedf00d' : '0badf00d', 999999));
+    writeFileSync(join(packDir(), `tmp_pack_${HOST}_${process.pid}_abcdef`), 'being written');
+    writeFileSync(join(packDir(), 'tmp_pack_XXXXXX'), 'stock Git');
+    // A pack an exited pass named but never gave an index: cleared with its `.keep`. One with its index stays.
+    writeFileSync(join(packDir(), `${name}.pack`), 'orphan');
+    writeFileSync(join(packDir(), `pack-${'5'.repeat(40)}.keep`), keepNote(HOST, 999999));
+    writeFileSync(join(packDir(), `pack-${'5'.repeat(40)}.pack`), 'p');
+    writeFileSync(join(packDir(), `pack-${'5'.repeat(40)}.idx`), 'i');
     await openRepo(root, { processAlive: (pid) => pid === process.pid }).compact();
-    expect(readdirSync(packDir()).sort()).toEqual([`pack-${'2'.repeat(40)}.keep`, `pack-${'3'.repeat(40)}.keep`]);
+    expect(readdirSync(packDir()).sort()).toEqual(
+      [`pack-${'2'.repeat(40)}.keep`, `pack-${'3'.repeat(40)}.keep`, `pack-${'4'.repeat(40)}.keep`, `pack-${'5'.repeat(40)}.idx`, `pack-${'5'.repeat(40)}.pack`, `tmp_pack_${HOST}_${process.pid}_abcdef`, 'tmp_pack_XXXXXX'].sort()
+    );
   });
 
   it('keeps the loose count bounded over many saves, with the history whole', async () => {
