@@ -299,7 +299,7 @@ describe('ZIP64', () => {
     const specs: Spec[] = [{ name: 'a.txt', data: 'alpha' }];
     const plain = layout(specs);
     const cd = plain.pieces[plain.pieces.length - 2];
-    for (const classic of [{ count: 1, size: cd.bytes.length, offset: cd.at }, { count: 1 }]) {
+    for (const classic of [{ count: 1, size: cd.bytes.length, offset: cd.at }, { count: 1 }, { count: 1, size: SENTINEL32 }]) {
       const archive = await open(specs, { zip64End: true, classic });
       expect(await texts(archive)).toEqual({ 'a.txt': 'alpha' });
       await archive.close();
@@ -374,8 +374,22 @@ describe('ZIP64', () => {
     const archive = await open(specs, { zip64End: true });
     try {
       expect(archive.members).toHaveLength(count);
+      // Some writers leave the classic count cut to its low 16 bits rather than full.
+      const truncated = await open(specs, { zip64End: true, classic: { count: count % 0x10000 } });
+      expect(truncated.members).toHaveLength(count);
+      await truncated.close();
       expect(count).toBeLessThan(MAX_MEMBERS);
       expect(await archive.readText(archive.get('wp-includes/f65599.php')!, { maxBytes: 10 })).toBe('last');
+    } finally {
+      await archive.close();
+    }
+  });
+
+  it('reads a classic archive of exactly 65,535 members, whose count looks full', async () => {
+    const specs: Spec[] = Array.from({ length: 0xffff }, (_, i) => ({ name: `f${i}` }));
+    const archive = await open(specs);
+    try {
+      expect(archive.members).toHaveLength(0xffff);
     } finally {
       await archive.close();
     }

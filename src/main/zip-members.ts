@@ -156,7 +156,9 @@ async function findDirectory(source: ZipSource): Promise<Directory> {
       const found = await zip64Directory(source, tail.subarray(i - 20, i), at - 20, { disk, cdDisk, diskCount, count, cdSize, cdOffset });
       if (found) return found;
     }
-    if (count === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff || cdOffset + cdSize !== at) continue;
+    // Without ZIP64, a full field is a real value (65,535 members is a count like any other), so only where the
+    // directory ends decides.
+    if (cdOffset + cdSize !== at) continue;
     if (disk !== 0 || cdDisk !== 0 || diskCount !== count) throw new ZipError(SPLIT);
     return { count, offset: cdOffset, size: cdSize };
   }
@@ -181,8 +183,9 @@ async function zip64Directory(
   const cdSize = u64(record, 40);
   const cdOffset = u64(record, 48);
   if (cdOffset + cdSize !== Number(recordAt)) return null;
-  // Values the classic record holds in full must agree with the ZIP64 ones.
-  const agrees = (value: number, full: number, sentinel: number) => value === sentinel || value === full;
+  // Values the classic record holds must agree with the ZIP64 ones: full (the sentinel), the same, or cut to their low
+  // bits, as some writers (Python's zipfile among them) leave a count past 65,535.
+  const agrees = (value: number, full: number, sentinel: number) => value === sentinel || value === full % (sentinel + 1);
   if (!agrees(classic.count, count, 0xffff) || !agrees(classic.cdSize, cdSize, 0xffffffff) || !agrees(classic.cdOffset, cdOffset, 0xffffffff)) return null;
   if (locator.readUInt32LE(4) !== 0 || disks > 1 || record.readUInt32LE(16) !== 0 || record.readUInt32LE(20) !== 0 || u64(record, 24) !== count) throw new ZipError(SPLIT);
   if (!agrees(classic.disk, 0, 0xffff) || !agrees(classic.cdDisk, 0, 0xffff)) throw new ZipError(SPLIT);
