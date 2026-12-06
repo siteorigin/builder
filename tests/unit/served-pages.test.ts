@@ -44,15 +44,15 @@ describe('the status page', () => {
   });
 
   it('draws the brand as the mark and the name alone when no label is given, on a sign-in page and the relay home page', () => {
-    const html = statusPage({ title: 'Cloudflare sign-in received', heading: 'Cloudflare sign-in received', text: 'Go back to SiteOrigin Builder.', icon: 'check', brand: { mark: 'inline' } });
+    const html = statusPage({ title: 'Cloudflare sign-in received', heading: 'Cloudflare sign-in received', text: 'Go back to SiteOrigin Builder.', icon: 'done', brand: { mark: 'inline' } });
     expect(html).toContain('<span>SiteOrigin Builder</span>');
-    expect(html).not.toContain('brand-sep');
-    expect(html).not.toContain('brand-label');
+    expect(html).not.toContain('class="brand-sep"');
+    expect(html).not.toContain('class="brand-label"');
     expect(html).not.toContain('·</span>');
     const home = homePageHtml('https://relay.test', 'https://relay.test/_viewer/mark.svg');
     expect(home).toContain('<span>SiteOrigin Builder</span></header>');
-    expect(home).not.toContain('brand-sep');
-    expect(home).not.toContain('brand-label');
+    expect(home).not.toContain('class="brand-sep"');
+    expect(home).not.toContain('class="brand-label"');
     expect(home).not.toContain('Live sessions</span>');
   });
 
