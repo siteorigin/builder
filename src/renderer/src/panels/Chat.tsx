@@ -14,7 +14,7 @@ import { fullModelId, providerLabel, remoteServerHost, turnModelText } from '@sh
 import { SITEORIGIN_AI_DISCLOSURE, SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { localServerKey } from '@shared/local';
 import { modelPickerRows, type LocalListing, type ModelPickerRow } from '../lib/modelPicker';
-import { carryPick, chatAi, chatModelFor, defaultChatModel, defaultPatch, pickFor, sameChatModel, storedPick, storePick, type ChatModel } from '../lib/chatModel';
+import { carryPick, chatAi, chatModelFor, defaultChatModel, defaultPatch, pickFor, ROUTED_CHAT, sameChatModel, storedPick, storePick, type ChatModel } from '../lib/chatModel';
 import { newId } from '@shared/ids';
 import { holdQueuedAfter, queuedContext, queuedFor, queuedStep, queuedTarget, sameDestination, updateQueued, withQueued, type QueuedMessage } from '../lib/chatQueue';
 import { componentReachText } from '../lib/component-reach';
@@ -212,6 +212,8 @@ export function Chat() {
   const keptPick = useMemo(() => (conversationKey ? storedPick(conversationKey) : null), [conversationKey]);
   const picked = sessionPick ?? keptPick ?? undefined;
   const chatModel = settings ? chatModelFor(settings.ai, providers, conversation?.messages, picked) : null;
+  /** This chat routes automatically (#3866): each request goes to the tier that suits it, so no one model is named. */
+  const routed = !!chatModel?.routed;
   const defaultModel = settings ? defaultChatModel(settings.ai) : null;
   const chatSettings = useMemo(() => (settings && chatModel ? chatAi(settings.ai, chatModel) : undefined), [settings, chatModel?.provider, chatModel?.id]);
   const provider = providers.find((p) => p.id === chatSettings?.provider);
@@ -350,11 +352,12 @@ export function Chat() {
   const reportedWindow = serverContext && serverContext.key === contextKey ? serverContext.window : null;
   // A message to a model that has not seen this conversation's recent messages says so before it is sent.
   // It is about the next message, so while a run is under way it waits until something is written for that message.
-  const notice = asking || (pending && !draft.trim() && !images.length && !textFiles.length) ? null : switchNotice(msgs, next);
+  // A chat that routes (#3866) sends each request where it suits, as its model menu says, so no one model is new to it.
+  const notice = asking || routed || (pending && !draft.trim() && !images.length && !textFiles.length) ? null : switchNotice(msgs, next);
   const noticeId = useId();
   const headroomId = useId();
   const freshing = useRef(false);
-  const answerElsewhere = !!(asking && inFlight && next && !sameRecipient(inFlight, next));
+  const answerElsewhere = !!(asking && inFlight && next && (routed || !sameRecipient(inFlight, next)));
   // Undo turn is offered only while that turn is the newest step in the project's undo history: history
   // undoes in order, so any later edit (manual or AI) makes an older turn's Undo fail.
   const undoableId = undoableTurn(msgs, history);
@@ -689,7 +692,8 @@ export function Chat() {
   // The running turn's model is said in the strip where it differs from the composer's next one, and while a question
   // waits, when the composer's answer box has no model to show; otherwise the composer names both, and the model menu
   // says what the running request went to.
-  const runModelShown = !!inFlight && (!next || !sameRecipient(inFlight, next) || !!asking);
+  // A routed chat's composer names no model (#3866), so the strip says which one routing chose.
+  const runModelShown = !!inFlight && (!next || routed || !sameRecipient(inFlight, next) || !!asking);
   // The footnote under a waiting question's answers, when there is something the answers and the composer do not say.
   const askingHint = asking
     ? [questionHint(asking.question, reviewing), answerElsewhere && inFlight ? `Your answer goes to ${turnModelText(inFlight)}, which asked.` : '', draft.trim() || images.length || textFiles.length ? 'Your unsent message is kept for afterwards.' : ''].filter(Boolean).join(' ')
@@ -991,6 +995,14 @@ export function Chat() {
       setServerModel({ baseURL: now.settings.ai.local.baseURL, id: first });
     }
   };
+  /** Automatic routing for this chat alone (#3866), like any pick from the model menu. */
+  const chooseRouting = () => {
+    const now = getState();
+    if (!now.conversation) return;
+    const pick: ChatModel = { ...ROUTED_CHAT };
+    setState({ chatModels: { ...now.chatModels, [now.conversation.id]: pick } });
+    storePick(now.conversation.id, pick);
+  };
   /**
    * The empty chat's free choice (#3865): SiteOrigin AI becomes this chat's model, like any pick from the model menu.
    * The default model, which other chats and the code editor's repairs use, is left alone: making it the default is
@@ -1023,8 +1035,8 @@ export function Chat() {
     if (!ai) return [];
     // The model the running request went to, which may differ from the next message's: a fact, not a choice.
     const thisRequest: MenuItem[] = running ? [{ heading: 'This request' }, { id: 'running', label: turnModelText(running), info: true }, { separator: true }] : [];
-    const rows = modelPickerRows(list, ai, local);
-    const isDefault = (row: Extract<ModelPickerRow, { kind: 'model' }>) => !!def && sameChatModel({ provider: row.provider, id: row.id }, def);
+    const rows = modelPickerRows(list, ai, local, !!mine?.routed);
+    const isDefault = (row: Extract<ModelPickerRow, { kind: 'model' | 'routing' }>) => !!def && (row.kind === 'routing' ? !!def.routed : sameChatModel({ provider: row.provider, id: row.id }, def));
     // A provider that can't take a message is one row under its own heading after the ones that can, named once, with
     // the step that sets it up in the words Settings' Providers list uses (#3393).
     const unready = new Set(rows.filter((r) => r.kind === 'setup').map((r) => r.provider));
@@ -1032,6 +1044,21 @@ export function Chat() {
       .filter((r): r is Extract<ModelPickerRow, { kind: 'setup' }> => r.kind === 'setup')
       .map((row) => ({ id: `s-${row.provider}`, label: row.label, description: row.reason, action: row.action, ariaLabel: `${row.label}, ${row.reason}: ${row.action}`, onSelect: () => openProviderSettings(row.provider) }));
     const items: MenuItem[] = rows.filter((r) => r.kind !== 'setup' && !(r.kind === 'heading' && unready.has(r.provider))).map((row): MenuItem => {
+      // Automatic (#3866): this chat's requests each go to the tier that suits them.
+      if (row.kind === 'routing')
+        return {
+          id: 'routing',
+          label: row.label,
+          description: row.description,
+          ariaLabel: `${row.label}: ${row.description}${isDefault(row) ? ', the default for new chats' : ''}`,
+          badge: isDefault(row) ? 'Default' : undefined,
+          checked: row.checked,
+          disabled: busy || undefined,
+          onSelect: () => {
+            chooseRouting();
+            focusComposer();
+          }
+        };
       if (row.kind === 'heading') return { id: `h-${row.provider}`, heading: row.label };
       if (row.kind === 'info') return { id: `i-${row.provider}`, label: row.label, info: true };
       if (row.kind === 'setup') return { id: `s-${row.provider}`, label: row.label };
@@ -1053,11 +1080,11 @@ export function Chat() {
       };
     });
     // A pick here is this chat's alone: the menu says so, and offers to make this chat's model the default.
-    const chosen = rows.find((r): r is Extract<ModelPickerRow, { kind: 'model' }> => r.kind === 'model' && r.checked);
+    const chosen = rows.find((r): r is Extract<ModelPickerRow, { kind: 'model' | 'routing' }> => (r.kind === 'model' || r.kind === 'routing') && r.checked);
     // A model the server no longer lists can stay this chat's, but is not made anyone else's.
     const promote: MenuItem[] =
       mine && chosen && !isDefault(chosen) && chosen.description !== 'Not listed by the server now'
-        ? [{ id: 'make-default', label: `Make ${chosen.label} the default`, description: 'New chats start with it', disabled: busy || undefined, onSelect: () => void makeDefault(mine, chosen.label) }]
+        ? [{ id: 'make-default', label: chosen.kind === 'routing' ? 'Make Automatic the default' : `Make ${chosen.label} the default`, description: 'New chats start with it', disabled: busy || undefined, onSelect: () => void makeDefault(mine, chosen.kind === 'routing' ? 'Automatic routing' : chosen.label) }]
         : [];
     // What a pick changes is said before the choices: this chat alone.
     const scope: MenuItem = { id: 'scope', label: 'Your pick changes this chat only.', info: true };
@@ -1117,12 +1144,13 @@ export function Chat() {
       <ChevronDown className="caret" aria-hidden="true" />
     </button>
   );
+  // A routed chat (#3866) is named Automatic: routing chooses each request's model, which its turn then says.
   const modelButton = next ? (
-    <Tooltip label="Change this chat’s model" state={`This chat: ${recipientText({ ...next, label: fullModelId(next) ?? next.label })}`}>
+    <Tooltip label="Change this chat’s model" state={routed ? 'This chat: Automatic. Each request goes to the model that suits it.' : `This chat: ${recipientText({ ...next, label: fullModelId(next) ?? next.label })}`}>
     <button
       type="button"
       className="btn btn-sm btn-ghost composer-model"
-      aria-label={`${pending && runModelShown ? 'Next: ' : 'This chat: '}${next.id ? `${next.label}, ${providerLabel(next.provider, next.localServer)}` : providerLabel(next.provider, next.localServer)}. Change this chat’s model`}
+      aria-label={`${pending && runModelShown ? 'Next: ' : 'This chat: '}${routed ? 'Automatic' : next.id ? `${next.label}, ${providerLabel(next.provider, next.localServer)}` : providerLabel(next.provider, next.localServer)}. Change this chat’s model`}
       {...modelMenu.triggerProps()}
       onClick={(e) => openModelMenu(e.currentTarget)}
       onKeyDown={(e) => {
@@ -1135,7 +1163,7 @@ export function Chat() {
         {/* Shown while the run strip names the running turn's model, so the two are told apart. */}
         {pending && runModelShown ? 'Next: ' : ''}
         {/* A server on another machine says so even where the model alone has the room. */}
-        {next.id ? `${remoteServerHost(next.localServer) ? 'Remote · ' : ''}${next.label}` : providerLabel(next.provider, next.localServer)}
+        {routed ? 'Automatic' : next.id ? `${remoteServerHost(next.localServer) ? 'Remote · ' : ''}${next.label}` : providerLabel(next.provider, next.localServer)}
       </span>
       <ChevronDown className="caret" aria-hidden="true" />
     </button>
@@ -1358,7 +1386,8 @@ export function Chat() {
     // A colour still being picked is saved before the AI takes the project, which would refuse it.
     sendPicksAhead();
     try {
-      r = await api.ai.send(text.trim(), ctx, conversationId, next ? { provider: next.provider, model: next.id, ...(next.provider === 'local' ? { localServer: next.localServer ?? null, ...(next.auto ? { auto: true as const } : {}) } : {}) } : undefined);
+      // A chat that routes automatically names no one model (#3866): routing chooses where each request goes.
+      r = await api.ai.send(text.trim(), ctx, conversationId, next ? (routed ? { provider: next.provider, model: next.id, routed: true as const } : { provider: next.provider, model: next.id, ...(next.provider === 'local' ? { localServer: next.localServer ?? null, ...(next.auto ? { auto: true as const } : {}) } : {}) }) : undefined);
     } catch (e) {
       // A send that never got an answer leaves the composer usable, as a refused one does.
       r = { ok: false, message: e instanceof Error && e.message ? e.message : 'Could not start the request.' };
@@ -1387,8 +1416,8 @@ export function Chat() {
   });
   /** Where the next message goes now, as a queued one records it: one queued for elsewhere waits for the author. */
   const destination = useMemo<QueuedMessage['recipient']>(
-    () => (configured && next ? { provider: next.provider, id: next.id, ...(next.provider === 'local' ? { localServer: next.localServer ?? '' } : {}) } : null),
-    [configured, next?.provider, next?.id, settings?.ai.local.baseURL]
+    () => (configured && next ? { provider: next.provider, id: next.id, ...(next.provider === 'local' ? { localServer: next.localServer ?? '' } : {}), ...(routed ? { routed: true as const } : {}) } : null),
+    [configured, next?.provider, next?.id, settings?.ai.local.baseURL, routed]
   );
   const changeQueued = (q: QueuedMessage, change: Partial<QueuedMessage> | null) => setState({ chatQueue: updateQueued(getState().chatQueue, q.conversationId, q.id, change) });
   const STOPPED = 'You stopped the request before it.';
@@ -1497,7 +1526,7 @@ export function Chat() {
     // It goes on its own only where it was meant to go when it was queued, and to a model known to have this
     // conversation's messages, as a handed request does.
     if (!destination) return holdQueued(queued, 'The AI is not set up. Connect a provider, then send it.');
-    if (!sameDestination(queued, destination) || !!switchNotice(msgs, next) || (msgs.length > 0 && next?.id == null)) return holdQueued(queued, 'Your next message goes to another model now. Check the model under the box, then send it.');
+    if (!sameDestination(queued, destination) || (!routed && !!switchNotice(msgs, next)) || (msgs.length > 0 && next?.id == null)) return holdQueued(queued, 'Your next message goes to another model now. Check the model under the box, then send it.');
     sendQueued(queued, true);
     // `send` reads the state it needs when it runs; `next` is compared by what it names.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1744,7 +1773,7 @@ export function Chat() {
   // A thread usually stays with one model and one target, so each is said where it starts or changes, not on every
   // turn: the model under the first turn it handled and any turn that went elsewhere (every turn keeps it in its
   // details), and a request's target on the first request that names it.
-  const modelShown = modelLines(msgs, next);
+  const modelShown = modelLines(msgs, routed ? null : next);
   useLayoutEffect(() => {
     turnActions.current = { undoTurn, reviewTurn, continueRequest, retryRequest, msgs };
     composerNow.current = { configured, clearingHistory, sending };
@@ -2475,7 +2504,7 @@ export function Chat() {
               rows around it show them. */}
           {!asking && (
             <span id={`${headroomId}-sends`} className="sr-only">
-              {[askMode ? 'Ask, read only' : 'Edit', scopeName.replace(/^[^:]*: /, ''), next ? (next.id ? next.label : providerLabel(next.provider, next.localServer)) : ''].filter(Boolean).join(', ')}
+              {[askMode ? 'Ask, read only' : 'Edit', scopeName.replace(/^[^:]*: /, ''), next ? (routed ? 'Automatic model' : next.id ? next.label : providerLabel(next.provider, next.localServer)) : ''].filter(Boolean).join(', ')}
             </span>
           )}
           <textarea

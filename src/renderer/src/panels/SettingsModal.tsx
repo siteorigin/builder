@@ -15,6 +15,7 @@ import { InlineRow, LocalModelSettings, StackedRow, type LocalServerStatus } fro
 import { serviceStatus, SiteOriginAiSettings } from './SiteOriginAiSettings';
 import { checkLocalBaseURL, keyDoubt, localKeyProblem, localModelName, localUntouched } from '@shared/local';
 import { PROVIDER_LABELS } from '@shared/turn-model';
+import { FRONTIER_PROVIDERS, isFrontierProvider, type FrontierProvider } from '@shared/ai-routing';
 import { MyThemes } from './MyThemes';
 import { AskAiShortcut, SendKeyChoice, SHORTCUT_REFERENCE_HEADING, ShortcutReference } from './ShortcutSettings';
 import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY } from '../lib/ai-privacy';
@@ -941,7 +942,8 @@ export function SettingsModal() {
   // providers set up now. A chat's menu changes that chat alone.
   const pickerRows = modelPickerRows(providers, settings.ai, localListing).filter((r): r is Extract<ModelPickerRow, { kind: 'model' }> => r.kind === 'model');
   const optionKey = (m: { provider: ProviderId; id: string | null }) => JSON.stringify([m.provider, m.id ?? '']);
-  const defaultModel = defaultChatModel(settings.ai);
+  // The saved default model, which a chat that does not route sends to, whether or not new chats route (#3866).
+  const defaultModel = defaultChatModel({ provider: settings.ai.provider, models: settings.ai.models });
   const defaultStatus = providers.find((p) => p.id === defaultModel.provider);
   const defaultListed = pickerRows.some((r) => sameChatModel({ provider: r.provider, id: r.id }, defaultModel));
   const firstLocal = localListing.state === 'listed' && localListing.ok ? localListing.models[0] : undefined;
@@ -1033,6 +1035,50 @@ export function SettingsModal() {
         )}
       </select>
     </InlineRow>
+  );
+
+  /**
+   * Automatic routing (#3866): whether new chats route, and the frontier model routing may use. A provider without a
+   * key can't be chosen; one chosen before its key was removed stays named, and routing leaves it out until it has one.
+   */
+  const frontierOption = (id: FrontierProvider) => {
+    const p = providers.find((x) => x.id === id);
+    const model = settings.ai.models[id]?.trim();
+    const label = `${p?.label ?? nameOf(id)} · ${p?.models.find((m) => m.id === model)?.label ?? model}`;
+    return { id, label, ready: !!p?.configured };
+  };
+  const frontierChoices = FRONTIER_PROVIDERS.map(frontierOption);
+  const frontierSaved = settings.ai.frontier ? frontierChoices.find((c) => c.id === settings.ai.frontier) : undefined;
+  const saveRouting = (patch: SettingsPatch) => void update(patch).catch((e: unknown) => toast(`Automatic routing couldn’t be changed: ${errorText(e)}`, 'error'));
+  const routingRows = (
+    <>
+      <div className="settings-row">
+        <SwitchRow
+          id="settings-ai-routing"
+          checked={settings.ai.routing === 'automatic'}
+          onChange={(v) => saveRouting({ ai: { routing: v ? 'automatic' : 'fixed' } })}
+          label="Automatic routing for new chats"
+          hint="Each request goes to the model that suits it: SiteOrigin AI, or a fine-tuned local model, for routine edits, and the frontier model below for whole-site, component and code work, or when a smaller model’s attempt fails, after its changes are undone. Any chat can choose Automatic or one model in its own model menu."
+        />
+      </div>
+      <InlineRow
+        id="settings-frontier-model"
+        controlId="settings-frontier-model-select"
+        label="Frontier model"
+        hint="Automatic routing never sends a request to a paid provider unless one is chosen here. None keeps every request on SiteOrigin AI and your fine-tuned local model, and turns off escalation to a frontier model."
+        error={frontierSaved && !frontierSaved.ready ? `${nameOf(frontierSaved.id)} has no key, so automatic routing won’t use it. Add one below, or choose another.` : null}
+        live
+      >
+        <select id="settings-frontier-model-select" className="select" value={settings.ai.frontier ?? ''} onChange={(e) => saveRouting({ ai: { frontier: isFrontierProvider(e.target.value) ? e.target.value : null } })}>
+          <option value="">None: never escalate automatically</option>
+          {frontierChoices.map((c) => (
+            <option key={c.id} value={c.id} disabled={!c.ready && c.id !== settings.ai.frontier}>
+              {c.ready ? c.label : `${c.label} (no key)`}
+            </option>
+          ))}
+        </select>
+      </InlineRow>
+    </>
   );
 
   /**
@@ -1587,12 +1633,22 @@ export function SettingsModal() {
                     <>
                       {/* Nothing set up yet, there is no model to choose: the providers come first (#3772). The list
                           keeps its place either way, so connecting one leaves its open setup where it is. */}
-                      {!firstVisit && <div className="settings-group">{defaultRow}</div>}
+                      {!firstVisit && (
+                        <div className="settings-group">
+                          {defaultRow}
+                          {routingRows}
+                        </div>
+                      )}
                       <h3 className="settings-group-title" id="settings-providers-title">
                         Providers
                       </h3>
                       {providersList()}
-                      {firstVisit && <div className="settings-group">{defaultRow}</div>}
+                      {firstVisit && (
+                        <div className="settings-group">
+                          {defaultRow}
+                          {routingRows}
+                        </div>
+                      )}
                     </>
                   )}
                 </>

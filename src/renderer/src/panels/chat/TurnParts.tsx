@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Check, ChevronDown, CircleAlert, CircleHelp, CircleStop, Cpu, FileText, Info, TriangleAlert } from 'lucide-react';
 import { type ChatActivity } from '@shared/api';
 import { api, getState, setState, toast, useStore } from '../../store';
-import { fullModelId, turnModelText, type TurnModel } from '@shared/turn-model';
+import { fullModelId, turnModelText, turnTierText, type TurnModel } from '@shared/turn-model';
 import { Spinner } from '../../components/ui';
 import { Tooltip } from '../../components/Tooltip';
 
@@ -54,6 +54,7 @@ export function HandledBy({ recipient }: { recipient: TurnModel }) {
         <span>
           {recipient.unanswered ? 'Sent to ' : 'Handled by '}
           {turnModelText(recipient)}
+          {turnTierText(recipient) ? ` · ${turnTierText(recipient)}` : ''}
         </span>
       </Tooltip>
     </p>

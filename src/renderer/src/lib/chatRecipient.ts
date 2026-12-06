@@ -61,7 +61,8 @@ export function sameRecipient(turn: TurnModel, next: NextRecipient): boolean {
  * The assistant turns whose model is said under them, by message ID. A thread usually stays with one model, which the
  * composer already names for the next message, so it is said only where the thread moves to another model: on its first
  * turn when that is not the composer's model, on a turn that went elsewhere than the one before, and on a turn that never
- * got an answer. Every turn keeps its model in its details.
+ * got an answer. A turn automatic routing sent (#3866) always says its model and tier, since the next may go elsewhere.
+ * Every turn keeps its model in its details.
  */
 export function modelLines(messages: readonly ChatMessage[], next: NextRecipient | null): Set<string> {
   const shown = new Set<string>();
@@ -70,7 +71,7 @@ export function modelLines(messages: readonly ChatMessage[], next: NextRecipient
     const model = turnRecipient(m);
     if (!model) continue;
     const moved = last ? !sameServer(model, last) || model.id !== last.id : !next || !sameRecipient(model, next);
-    if (moved || model.unanswered) shown.add(m.id);
+    if (moved || model.unanswered || model.tier) shown.add(m.id);
     if (!model.unanswered) last = model;
   }
   return shown;
