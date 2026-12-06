@@ -189,6 +189,25 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     expect(await shareProblem()).toBeNull();
   });
 
+  it('scrolls an expanded provider into view and offers no futile Try again for another provider\u2019s key (#3771)', async () => {
+    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'local');
+    // The harness has no stylesheet, so what is asked of the browser is what counts: the opened body, nearest edge.
+    await page.evaluate(
+      "window.scrolled = []; Element.prototype.scrollIntoView = function (o) { window.scrolled.push(this.id + ':' + (typeof o === 'object' ? o.block : o)); };"
+    );
+    const scrolled = () => page.evaluate(() => (globalThis as unknown as { scrolled: string[] }).scrolled);
+    await toggle('openai').click();
+    await expect.poll(scrolled).toContain('settings-provider-openai:nearest');
+
+    await page.locator('#settings-api-key').fill(KEY);
+    await page.evaluate(() => ((globalThis as unknown as { scrolled: string[] }).scrolled = []));
+    await connect();
+    await page.getByRole('button', { name: 'Use it for Anthropic' }).waitFor();
+    await expect.poll(scrolled).toContain('settings-provider-openai:nearest');
+    expect(await page.getByRole('button', { name: 'Try again' }).count()).toBe(0);
+    expect(await asked('ai.connect')).toBe(0);
+  });
+
   it('leaves a default that is set up alone, and changes it only from the Default model menu', async () => {
     await mount([hosted('openai', true), hosted('anthropic', false), local()], 'openai', 'anthropic');
     await page.locator('#settings-api-key').fill(KEY);
