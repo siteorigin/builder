@@ -441,7 +441,7 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
       const pageBuilder = elementor === null ? pageBuilderParts(content, meta('panels_data')) : null;
       // A page's block-editor layouts (#3874): around a Page Builder layout in it, in the text Page Builder leaves.
       // Never on one with footnotes, which its text shows once, under the text that numbers them: read whole, as before.
-      const blockEditor = asPage && blocks && elementor === null && !/\bdata-fn\s*=|<!--\s*wp:footnotes\b/i.test(content) ? (pageBuilder ? pageBuilder.flatMap((p) => ('html' in p ? (gutenbergParts(p.html) ?? [p]) : [p])) : gutenbergParts(content)) : null;
+      const blockEditor = asPage && blocks && elementor === null && !/<sup\b[^<>]*\bdata-fn\s*=|<!--\s*wp:footnotes\b/i.test(content) ? (pageBuilder ? pageBuilder.flatMap((p) => ('html' in p ? (gutenbergParts(p.html) ?? [p]) : [p])) : gutenbergParts(content)) : null;
       if (blockEditor && !pageBuilder) builder = BLOCK_EDITOR;
       const parts: SoPart[] | null = elementor === 'damaged' || elementor === 'empty' ? null : (elementor ?? blockEditor ?? pageBuilder);
       if (!parts) {

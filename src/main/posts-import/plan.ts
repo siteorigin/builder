@@ -22,7 +22,7 @@ import { catalogueComponent } from '@catalogue/index';
 import { pageIds } from '@generator/checks';
 import { linkNotes, type LinkNotes } from './notes';
 import { parentFirstOrder } from '@shared/page-tree';
-import { MAX_PAGE_SECTIONS, MAX_PAGE_WIDGETS, PAGE_LINK_PREFIX, POST_LINK_PREFIX, importedPageId, type KnownPosts, type ParsedSource, type SourceMedia, type SourcePage, type SourcePost, type SourceSeo, type SourceTerm, type SourceWidget } from './source';
+import { PAGE_LINK_PREFIX, POST_LINK_PREFIX, importedPageId, type KnownPosts, type ParsedSource, type SourceMedia, type SourcePage, type SourcePost, type SourceSeo, type SourceTerm, type SourceWidget } from './source';
 import { redirectRecords, redirectSourceProblem, redirectTargetKey } from '@shared/redirects';
 import { RSS_HREF } from '@shared/rss-files';
 import { siteMount } from '@shared/crawler-policy';
@@ -39,6 +39,8 @@ const MAX_ASSIGNED = 50;
 const PRESET_ROUTE = '/blog/';
 /** The longest title a new page takes. */
 const PAGE_TITLE_MAX = 80;
+/** The most text sections an imported page's text fills, each within what one holds: a long read, as a post has room for. */
+const MAX_PAGE_SECTIONS = 8;
 /** The node an imported page's `i`th text section is, so updating the page finds the sections the import made (#2276). */
 const importedTextNodeId = (i: number) => `n_wptext${i + 1}`;
 /** The node an imported page's `i`th gallery is (#2230), so updating the page knows where its text was parted. */
@@ -52,6 +54,8 @@ const IMPORTED_NODE = /^n_wp(text|gallery|so|gb)\d+$/;
 const PAGE_GALLERY_SECTION = 'media.gallery';
 /** The most galleries an imported page's pictures fill, beside its text sections. */
 const MAX_PAGE_GALLERIES = 8;
+/** The most sections an imported page's Page Builder widgets fill (#2154), beside its text sections and galleries. */
+const MAX_PAGE_WIDGETS = 24;
 /**
  * The node an imported page's `i`th Page Builder section is (#2154), or its `i`th block-editor section (#3874): numbered
  * apart, so a page with both finds each one's again when the other's change.
@@ -757,6 +761,15 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   if (pagesIn.length && !textSection) skipped.push(`${pagesIn.length === 1 ? 'A page' : `${pagesIn.length} pages`}: the site’s design has no text section to hold ${pagesIn.length === 1 ? 'its' : 'their'} text.`);
   const sourcePages = textSection ? pagesIn : [];
   const pageIds = new Map<string, string>();
+  /**
+   * Whether page `p`'s block-editor layouts (#3874) come as its text: when, as sections of their own, they would part its
+   * text so that some of it is left out, where read as text it all fits.
+   */
+  const blocksAsText = (p: SourcePage) => {
+    if (!p.widgets?.some((w) => w.blocks)) return false;
+    const cut = (asText: boolean) => planPageText(p, pageIds, entryIds, [], gallerySection ? { media, missing: [], picturesIn, ...gallerySection } : null, false, widgetPlacer(state, p, media, [], picturesIn), headingMax, asText).cut;
+    return cut(false) && !cut(true);
+  };
   // A page imported before, still in the project, is left as it is: links to it go to it where it now is.
   const pagesHere = new Set<string>();
   // The pages an earlier import filled that have an ID of their own (Home), by the ID the import knows them by.
@@ -775,7 +788,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   const homePage = state.pages[state.site.homePageId];
   const front =
     homePage && !homePage.importedFrom && !homePage.id.startsWith('pg_wp') && ![...pageIds.values()].includes(homePage.id) && !Object.keys(homePage.nodes).some((id) => IMPORTED_NODE.test(id))
-      ? sourcePages.find((p) => p.frontPage && !p.draft && !p.unread && !pagesHere.has(p.key) && wordpressId(p) && p.oldPath && onWebsite(mount, p.oldPath) === '/' && !planPageText(p, pageIds, entryIds, [], gallerySection ? { media, missing: [], picturesIn, ...gallerySection } : null, false, widgetPlacer(state, p, media, [], picturesIn)).cut)
+      ? sourcePages.find((p) => p.frontPage && !p.draft && !p.unread && !pagesHere.has(p.key) && wordpressId(p) && p.oldPath && onWebsite(mount, p.oldPath) === '/' && !planPageText(p, pageIds, entryIds, [], gallerySection ? { media, missing: [], picturesIn, ...gallerySection } : null, false, widgetPlacer(state, p, media, [], picturesIn), null, blocksAsText(p)).cut)
       : undefined;
   const intoHome = opts.frontPage === 'home' ? front : undefined;
   if (intoHome) pageIds.set(intoHome.key, homePage!.id);
@@ -799,7 +812,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     // A link to one of its sections would lose its place once they go.
     if (pageLinkUses(state, held.pageId).some((u) => !!u.link.anchor)) return [];
     // Its text cut short would make it a draft, which can't stand where a published page did.
-    if (planPageText(p, pageIds, entryIds, [], gallerySection ? { media, missing: [], picturesIn, ...gallerySection } : null, false, widgetPlacer(state, p, media, [], picturesIn)).cut) return [];
+    if (planPageText(p, pageIds, entryIds, [], gallerySection ? { media, missing: [], picturesIn, ...gallerySection } : null, false, widgetPlacer(state, p, media, [], picturesIn), null, blocksAsText(p)).cut) return [];
     // Known by the imported page and the starter page both: a choice made for one starter page never falls to another.
     return [{ p, id, key: `${id}>${held.pageId}`, starter: state.pages[held.pageId] }];
   });
@@ -916,7 +929,9 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     // A page already here takes the source's text alone, planned as a new page's is, so it parts where that page's
     // galleries would be: its pictures are as the author has them (#2230).
     const here = pagesHere.has(p.key);
-    const planned = planPageText(p, pageIds, entryIds, notes, gallerySection ? { media, missing: here ? [] : missing, picturesIn, ...gallerySection } : null, here, widgetPlacer(state, p, media, here ? [] : missing, picturesIn, here ? state.pages[pageIds.get(p.key)!] : undefined), headingMax);
+    const asText = !here && blocksAsText(p);
+    if (asText) notes.push('Its block editor layouts came as its text: as sections of their own, they would part its text into more sections than a page is given.');
+    const planned = planPageText(p, pageIds, entryIds, notes, gallerySection ? { media, missing: here ? [] : missing, picturesIn, ...gallerySection } : null, here, widgetPlacer(state, p, media, here ? [] : missing, picturesIn, here ? state.pages[pageIds.get(p.key)!] : undefined), headingMax, asText);
     const text = here ? { ...planned, sections: planned.sections.filter((x) => !isGallerySection(x)) } : planned;
     const { linkedPosts, linkedEntries } = entryLinksOf(read);
     if (opts.consume) {
@@ -2301,7 +2316,8 @@ function planPageText(
   gallery: { media: Map<string, SourceMedia>; missing: PostImportPlan['missing']; picturesIn: string; max: number; min: number; captions: number; headingMax: number } | null,
   updating = false,
   place: WidgetPlacer | null = null,
-  headingMax: number | null = null
+  headingMax: number | null = null,
+  blocksAsText = false
 ): { sections: RichText[]; gaps: number[]; cut: boolean; textCut: boolean; sectionsCut: boolean; widgets: PlannedWidget[] } {
   const relinkPages = pageRelinker(pageIds, notes);
   // A page's text links to the imported posts' entries as a post's does (#2278).
@@ -2363,6 +2379,11 @@ function planPageText(
           runs.push({ widgets: [] });
         } else if (kept === 'over') overAgain += w.sections.length;
         else w.fallback.forEach(take);
+        continue;
+      }
+      // A block-editor layout comes as text when its sections would cut the page's text short (see blocksAsText).
+      if (blocksAsText && w.blocks) {
+        w.fallback.forEach(take);
         continue;
       }
       const filled = place ? place.place(w, true) : null;

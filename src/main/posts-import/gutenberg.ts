@@ -13,7 +13,6 @@
 import { decodeEntities } from '@shared/html-entities';
 import type { RichText } from '@shared/types';
 import { MAX_LAYOUT_WIDGETS, attachment, plain, type SectionReader, type SoButton, type SoPart, type SoPicture, type SoSection } from './siteorigin';
-import { MAX_PAGE_SECTIONS, MAX_PAGE_WIDGETS } from './source';
 
 /** What the import notes call the editor a page's layouts come from (see wordpress-source.ts). */
 export const BLOCK_EDITOR = 'block editor';
@@ -345,62 +344,36 @@ function layoutOf(text: string, b: Block): GutenbergLayout | null {
 /**
  * A page's block-editor text as its parts (see SoPart): each layout block a section holds whole as a widget of it,
  * whose HTML is the block's own; the rest as the HTML it was. A group that is no layout of its own is read block by
- * block. Only as many layouts, from the top, as leave the page within the sections it is given (see planPageText): each
- * parts its text, and text past the most sections a page takes would be left out, where read as one it fits. Null when
- * the text holds no such layout.
+ * block. Null when the text holds no such layout.
  */
 export function gutenbergParts(text: string): SoPart[] | null {
   const blocks = parseBlocks(text);
   if (!blocks) return null;
-  // The page's pieces in order: its HTML, and each layout with the HTML it is when it is not one.
-  const pieces: Array<string | { layout: GutenbergLayout; html: string }> = [];
+  const parts: SoPart[] = [];
+  let widgets = 0;
+  const html = (h: string) => {
+    const last = parts[parts.length - 1];
+    if (last && 'html' in last) last.html += h;
+    else parts.push({ html: h });
+  };
   const read = (items: Array<string | Block>) => {
     for (const x of items) {
-      if (typeof x === 'string') pieces.push(x);
-      else {
-        const layout = layoutOf(text, x);
-        if (layout) pieces.push({ layout, html: blockHtml(text, x) });
-        // Its own HTML is its wrappers, around the blocks it holds, each read in turn.
-        else if (x.name === 'group' && !damaged(x)) read(x.inner);
-        else pieces.push(blockHtml(text, x));
+      if (typeof x === 'string') {
+        html(x);
+        continue;
       }
+      const layout = widgets < MAX_LAYOUT_WIDGETS ? layoutOf(text, x) : null;
+      if (layout) {
+        widgets++;
+        parts.push({ widgets: [{ kind: 'gutenberg', layout, html: blockHtml(text, x) }] });
+      }
+      // Its own HTML is its wrappers, around the blocks it holds, each read in turn.
+      else if (x.name === 'group' && !damaged(x)) read(x.inner);
+      else html(blockHtml(text, x));
     }
   };
   read(blocks);
-  const layouts = pieces.filter((p) => typeof p !== 'string').length;
-  /** The parts with the first `n` layouts as sections, and how many runs of text between them those part. */
-  const assemble = (n: number) => {
-    const parts: SoPart[] = [];
-    let taken = 0;
-    let texts = 0;
-    let html = '';
-    const flush = () => {
-      if (!html.trim()) return;
-      parts.push({ html });
-      if (/\S/.test(html.replace(/<!--[\s\S]*?-->|<[^<>]*>/g, ''))) texts++;
-      html = '';
-    };
-    for (const p of pieces) {
-      if (typeof p === 'string') html += p;
-      else if (taken < n) {
-        taken++;
-        flush();
-        parts.push({ widgets: [{ kind: 'gutenberg', layout: p.layout, html: p.html }] });
-      } else html += p.html;
-    }
-    flush();
-    return { parts, texts };
-  };
-  const fits = (n: number) => n <= Math.min(MAX_PAGE_WIDGETS, MAX_LAYOUT_WIDGETS) && assemble(n).texts <= MAX_PAGE_SECTIONS;
-  // Each layout taken parts the text further: the most that fit, found by halves.
-  let lo = 0;
-  let hi = layouts;
-  while (lo < hi) {
-    const mid = Math.ceil((lo + hi) / 2);
-    if (fits(mid)) lo = mid;
-    else hi = mid - 1;
-  }
-  return lo ? assemble(lo).parts : null;
+  return widgets ? parts.filter((p) => !('html' in p) || p.html.trim()) : null;
 }
 
 // ---------------------------------------------------------------------------

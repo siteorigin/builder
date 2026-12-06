@@ -289,15 +289,18 @@ describe('importing block-editor layouts from a WordPress export (#3874)', () =>
     for (const w of ['Coming soon', 'Our breads', 'The oven', 'Stray words', 'Map']) expect(shown).toContain(w);
   });
 
-  it('takes only as many layouts as leave a page within the sections it is given, the rest as its text', async () => {
+  it('brings a page’s layouts as its text when as sections they would leave some of its text out', async () => {
     const s = site();
-    const body = Array.from({ length: 12 }, (_, i) => `${paragraph(`Line ${i + 1}.`)}\n${buttons(button(`Button ${i + 1}`, 'https://shop.example/'))}`).join('\n');
-    const source = await read(wxr([entry('page', 20, 'Long', 'long', body)]), s);
-    const { plan, after } = commit(s, source);
+    const rows = (n: number) => Array.from({ length: n }, (_, i) => `${paragraph(`Line ${i + 1}.`)}\n${buttons(button(`Button ${i + 1}`, 'https://shop.example/'))}`).join('\n');
+    // A few parting the text: sections of their own.
+    const { after: few } = commit(s, await read(wxr([entry('page', 20, 'Short', 'short', rows(3))]), s));
+    expect(sections(few, '/short/').map((x) => x.componentId)).toEqual(['content.text', 'cta.banner', 'content.text', 'cta.banner', 'content.text', 'cta.banner']);
+    // Twelve would part it into more text sections than a page is given: every word comes, as its text.
+    const { plan, after } = commit(s, await read(wxr([entry('page', 20, 'Long', 'long', rows(12))]), s));
     expect(plan.pages[0].draft).toBe(false);
+    expect(plan.pages[0].notes).toContain('Its block editor layouts came as its text: as sections of their own, they would part its text into more sections than a page is given.');
     const shown = sections(after, '/long/');
-    expect(shown.filter((x) => x.componentId === 'content.text').length).toBeLessThanOrEqual(8);
-    expect(shown.some((x) => x.componentId === 'cta.banner')).toBe(true);
+    expect([...new Set(shown.map((x) => x.componentId))]).toEqual(['content.text']);
     const all = words(after, '/long/');
     for (let i = 1; i <= 12; i++) {
       expect(all).toContain(`Line ${i}.`);
@@ -311,6 +314,11 @@ describe('importing block-editor layouts from a WordPress export (#3874)', () =>
     const source = await read(wxr([entry('page', 20, 'Notes', 'notes', body)]), s);
     expect(source.pages![0].widgets).toBeUndefined();
     expect(source.pages![0].builder).toBeUndefined();
+    // A footnote's number alone is enough; the words of one in the text are not.
+    const numbered = await read(wxr([entry('page', 20, 'Notes', 'notes', `${paragraph('Baked<sup data-fn="fn1"><a href="#fn1">1</a></sup>.')}\n${buttons(button('Order', 'https://shop.example/'))}`)]), s);
+    expect(numbered.pages![0].widgets).toBeUndefined();
+    const spoken = await read(wxr([entry('page', 20, 'Notes', 'notes', `${paragraph('Set data-fn= on a sup.')}\n${buttons(button('Order', 'https://shop.example/'))}`)]), s);
+    expect(spoken.pages![0].widgets).toHaveLength(1);
   });
 
   it('numbers block-editor sections apart from Page Builder’s, so updating a page with both finds each again', async () => {
@@ -323,7 +331,7 @@ describe('importing block-editor layouts from a WordPress export (#3874)', () =>
     const { after } = commit(first, await read(wxr([page('Book', 'Call')]), first), 'update');
     const shown = sections(after, '/both/');
     expect(shown.filter((x) => x.componentId === 'hero.centered').map((x) => x.props.heading)).toEqual(['Welcome']);
-    expect(shown.filter((x) => x.componentId === 'content.text').flatMap((x) => text(x.props.body as RichText))).not.toContain('h2:Welcome');
+    expect(JSON.stringify(shown.filter((x) => x.componentId === 'content.text').map((x) => x.props))).not.toContain('Welcome');
     expect(words(after, '/both/')).toContain('Call');
   });
 });

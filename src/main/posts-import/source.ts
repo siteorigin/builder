@@ -24,11 +24,6 @@ export const POST_LINK_PREFIX = 'post:';
 /** A link in a post's or page's text to a page of the same import (#1847): its target is that page's key. */
 export const PAGE_LINK_PREFIX = 'page:';
 
-/** The most text sections an imported page's text fills, each within what one holds: a long read, as a post has room for. */
-export const MAX_PAGE_SECTIONS = 8;
-/** The most sections an imported page's Page Builder widgets fill (#2154), beside its text sections and galleries. */
-export const MAX_PAGE_WIDGETS = 24;
-
 /**
  * The ID of the page made from WordPress page `postId` of site `siteKey` (ParsedSource.siteKey): the same one each time
  * that page is imported, so a later import of the site knows it, and links to it, wherever the page is now.
