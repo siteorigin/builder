@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, protocol, net, safeStorage, session as electronSession, shell, Menu, utilityProcess, webFrameMain } from 'electron';
+import { app, autoUpdater as nativeUpdater, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, protocol, net, safeStorage, session as electronSession, shell, Menu, utilityProcess, webFrameMain } from 'electron';
 import type { BaseWindow, KeyboardEvent, MenuItem, SaveDialogOptions, WebContents } from 'electron';
 import { basename, join, dirname, normalize, relative, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -25,6 +25,7 @@ import { createLeaveGate, type LeaveAnswer } from './leave-gate';
 import { forwardsKey, menuKeyCopy } from './history-keys';
 import { createMenuCommands, type MenuCommand } from './menu-commands';
 import { appMenuTemplate, noticesFile, offersDeveloperItems, viewMenuAiAvailable } from './app-menu';
+import { replaceAppImage, startAfterExit, startAppUpdates, type AppUpdates, type Updater } from './app-updates';
 import type { GuestRole } from '@shared/live/limits';
 import { DEFAULT_SHORTCUTS } from '@shared/shortcuts';
 import { isEditorViewMenuSnapshot, type EditorViewMenuSnapshot, type EditorViewMenuState, type ViewMenuAction } from '@shared/view-menu';
@@ -97,7 +98,7 @@ import { historyChanges, LearningRecorder, readLearningConfig, type HistoryStep 
 import { redact } from '@agent/types';
 import type { Diagnostic } from '@engine/validate';
 import { declareCodeNames } from '@engine/definitions';
-import { svelteCompiler } from './lazy-packages';
+import { electronUpdater, svelteCompiler } from './lazy-packages';
 import { reducedMotionPreview, type ReducedMotionPreview } from './reduced-motion-preview';
 import type { ComponentDefinition } from '@shared/types';
 import { AppClipboard } from './app-clipboard';
@@ -1972,6 +1973,7 @@ const recoveries = new WeakMap<BrowserWindow, EditorRecovery>();
 let windowComing = false;
 
 async function createWindow() {
+  if (installingUpdate) return;
   if ((win && !win.isDestroyed()) || windowComing) return;
   windowComing = true;
   let settings: Awaited<ReturnType<typeof loadSettings>>['settings'];
@@ -1982,6 +1984,8 @@ async function createWindow() {
     // Cleared in the same step the window is created in, so nothing can slip in between.
     windowComing = false;
   }
+  // The installer may have been handed the app while the settings were read.
+  if (installingUpdate) return;
   appearance = settings.appearance;
   win = new BrowserWindow({
     // The editor opens both side panels at this width and wider (#3765, lib/layout dockWaitsAtOpening).
@@ -2034,6 +2038,8 @@ async function createWindow() {
     if (headless) return;
     win?.maximize();
     win?.show();
+    // An update downloaded while there was no window to ask over is asked about now.
+    updates?.remind();
   });
   // An editor page loaded afresh (a navigation of the window's own page that went ahead) starts with the computer's own
   // setting, as its toolbar does (#3491).
@@ -2427,6 +2433,88 @@ function openMenuLink(url: string) {
   if (link) void shell.openExternal(link.href);
 }
 
+/** In-app updates (app-updates.ts), or null in a launch that never updates: a development build or an automated run. */
+let updates: AppUpdates | null = null;
+
+/** A dialog about updating, over the editor window when there is one (macOS may have none). */
+function updateDialog(options: Electron.MessageBoxOptions) {
+  return win && !win.isDestroyed() ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options);
+}
+
+/**
+ * Start checking for updates, in a packaged app a person launched only: anywhere else electron-updater is never even
+ * loaded, so no check reaches the network and nothing is asked.
+ */
+function startUpdates() {
+  if (!onlyInstance) return;
+  const macOS = process.platform === 'darwin';
+  const appImage = process.platform === 'linux' ? process.env.APPIMAGE : undefined;
+  updates = startAppUpdates(
+    { packaged: app.isPackaged, automated },
+    () => electronUpdater().autoUpdater as unknown as Updater,
+    {
+      currentVersion: app.getVersion(),
+      platform: process.platform,
+      native: macOS ? nativeUpdater : null,
+      installAppImage: appImage ? (downloaded) => replaceAppImage(appImage, downloaded) : undefined,
+      quit: () => app.quit(),
+      // Not app.relaunch: on Linux, Electron starts its relauncher unable to gain privileges, so the new AppImage could
+      // not mount itself (fusermount is setuid). With the arguments this launch was given.
+      relaunch: (file) => startAfterExit(file, process.argv.slice(1)),
+      onChange: () => buildMenu(),
+      onProgress: (fraction) => {
+        if (win && !win.isDestroyed()) win.setProgressBar(fraction ?? -1);
+      },
+      log: (message) => (logging ? mainLog.write('update', message) : console.info(message)),
+      prompts: {
+        upToDate: async (version) => {
+          await updateDialog({ type: 'info', icon: aboutPicture(), title: 'Check for Updates', message: 'SiteOrigin Builder is up to date.', detail: `Version ${version} is the newest version.`, buttons: ['OK'] });
+        },
+        downloading: async (version) => {
+          await updateDialog({ type: 'info', icon: aboutPicture(), title: 'Check for Updates', message: `Version ${version} is available.`, detail: 'It is downloading now. Once it is ready, you can restart SiteOrigin Builder to install it.', buttons: ['OK'] });
+        },
+        failed: async (message) => {
+          await updateDialog({ type: 'warning', title: 'Update', message: 'SiteOrigin Builder could not be updated.', detail: message, buttons: ['OK'] });
+        },
+        unsupported: async () => {
+          await updateDialog({ type: 'info', title: 'Check for Updates', message: 'This copy of SiteOrigin Builder cannot update itself.', detail: 'Download the newest version from the SiteOrigin website to update it.', buttons: ['OK'] });
+        },
+        restart: async (version, manual) => {
+          // Unasked for, it waits for an editor window to ask over: macOS keeps running with none, and a question with
+          // no window would hold the whole app until answered.
+          if (!manual && (!win || win.isDestroyed() || !win.isVisible())) return null;
+          const { response } = await updateDialog({
+            type: 'info',
+            icon: aboutPicture(),
+            title: 'Update Ready',
+            message: `Version ${version} is ready to install.`,
+            detail: macOS
+              ? 'Restart SiteOrigin Builder now to install it, or it installs the next time you quit.'
+              : 'Restart SiteOrigin Builder now to install it, or later from Restart to Install Update in the Help menu.',
+            buttons: ['Restart Now', 'Later'],
+            defaultId: 0,
+            cancelId: 1
+          });
+          return response === 0;
+        }
+      }
+    }
+  );
+}
+
+/** A restart into an update the installer could not take: the app goes on running (the project it closed stays closed). */
+function updateInstallFailed() {
+  installingUpdate = false;
+  quitState = 'idle';
+  quitAccepted = false;
+  controller.quitting = false;
+  // macOS closed its windows for the installer: the editor opens again.
+  if (!win || win.isDestroyed()) void createWindow();
+}
+
+/** The installer has been handed the app: no window opens meanwhile (the Dock, a second launch), on any project. */
+let installingUpdate = false;
+
 function buildMenu() {
   // Undo and Redo belong to whatever has focus, which only the editor knows: a text field (a visitor's in
   // Preview, too) keeps its own history and authoring surfaces undo the project. So these are not the
@@ -2463,9 +2551,11 @@ function buildMenu() {
     askAiShortcut,
     aiFeatures: aiFeaturesOn,
     guestRole,
-    view: currentView
+    view: currentView,
+    updates: updates?.state() ?? null
   };
-  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(process.platform, options, { command: chooseCommand, history, view, pastePlain, openLink: openMenuLink, about: showAbout, copyBuildDetails, showLog, openNotices })));
+  const checkForUpdates = () => void updates?.check(true);
+  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(process.platform, options, { command: chooseCommand, history, view, pastePlain, openLink: openMenuLink, about: showAbout, copyBuildDetails, showLog, openNotices, updates: checkForUpdates })));
   hideMenuBar();
 }
 
@@ -2598,6 +2688,8 @@ let markStarted!: () => void;
 const started = new Promise<void>((resolve) => (markStarted = resolve));
 
 app.on('second-instance', () => {
+  // The installer has the app: it starts the new version itself.
+  if (installingUpdate) return;
   // On macOS the app can be running with no window; launching it again opens one, once startup is done.
   if (!win) {
     void started.then(() => {
@@ -2653,6 +2745,7 @@ app.whenReady().then(async () => {
   // The About panel names this app and its version, not the Electron bundle a development build runs in, with the
   // build beside it (macOS shows `version` in brackets after the version).
   app.setAboutPanelOptions({ applicationName: app.name, applicationVersion: app.getVersion(), version: buildLabel(BUILD) });
+  startUpdates();
   buildMenu();
   markStarted();
   startedUp = true;
@@ -2677,6 +2770,7 @@ app.on('window-all-closed', () => {
 // The media worker would be ended with the app anyway; stopping it first settles any import still waiting on it.
 app.on('will-quit', () => {
   perf.stop();
+  updates?.dispose();
   // A sign-in through the browser still waiting for it leaves nothing listening on loopback.
   void controller.hostingSignInCancel();
   pastedImages.removeAll();
@@ -2698,7 +2792,13 @@ app.on('will-quit', () => {
 let quitState: 'idle' | 'asking' | 'closing' | 'done' = 'idle';
 /** Set once a quit goes ahead without asking the editor. */
 let quitAccepted = false;
+/** From a restart's quit going ahead until the installer has been handed the app: any other quit meanwhile waits. */
+let handingOver = false;
 app.on('before-quit', (e) => {
+  if (handingOver) {
+    e.preventDefault();
+    return;
+  }
   if (quitState === 'done' || (quitState === 'idle' && !controller.session && !controller.remote.active && !controller.isClosing && !controller.isCreating && !controller.isDuplicating && !controller.isWarm)) {
     // Learning mode's last records are written first (a project closed just before may have left some), and saved credentials.
     if (quitState === 'idle' && writesLeft()) {
@@ -2712,6 +2812,26 @@ app.on('before-quit', (e) => {
     }
     // Nothing to ask: the app quits now, and a crash meanwhile is not asked about.
     quitAccepted = true;
+    // Restart to Install Update…: with the project closed and every write made, the installer takes the quit over. It
+    // quits the app itself, and that quit passes here.
+    if (updates?.takeInstall()) {
+      e.preventDefault();
+      quitState = 'done';
+      handingOver = true;
+      installingUpdate = true;
+      setImmediate(() => {
+        try {
+          // macOS: the windows go first, as the project already has. Squirrel.Mac then quits at once; left open, it
+          // would close them itself and, if its install failed, try again at a later close of the last window. One
+          // window's going can take another (its helpers) with it.
+          if (process.platform === 'darwin') for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.destroy();
+        } catch (error) {
+          console.warn('A window would not close for the update:', errorText(error));
+        }
+        handingOver = false;
+        updates?.install(updateInstallFailed);
+      });
+    }
     return;
   }
   e.preventDefault();
@@ -2722,6 +2842,8 @@ app.on('before-quit', (e) => {
   void controller.mayLeave().then(async (ok) => {
     if (!ok) {
       quitState = 'idle';
+      // Keep editing: a restart into an update waits for the author to ask again (or installs at the next quit).
+      updates?.cancelInstall();
       return;
     }
     quitState = 'closing';

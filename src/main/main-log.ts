@@ -25,7 +25,7 @@ export interface MainLogOptions {
   now?: () => Date;
 }
 
-export type LogLevel = 'start' | 'build' | 'error' | 'warn' | 'uncaught' | 'trace' | 'web-server' | 'preview';
+export type LogLevel = 'start' | 'build' | 'error' | 'warn' | 'uncaught' | 'trace' | 'web-server' | 'preview' | 'update';
 
 export interface MainLog {
   readonly file: string;
