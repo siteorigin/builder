@@ -489,7 +489,8 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     await card('Badge').locator('.cmp-card').focus();
     await page.keyboard.press('Shift+F10');
     // Each with its key: Enter opens, ⌘C copies (Badge is code, so no Edit with AI outside Developer mode).
-    const items = await page.getByRole('menu').getByRole('menuitem').evaluateAll((els) => els.map((e) => { const c = e.cloneNode(true) as HTMLElement; c.querySelectorAll('.kbd').forEach((k) => k.remove()); return c.textContent!.replace(/\s+/g, ' ').trim(); }));
+    await expect.poll(() => page.getByRole('menu').count()).toBe(1);
+    const items = await page.evaluate<string[]>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((e) => { const c = e.cloneNode(true); c.querySelectorAll('.kbd').forEach((k) => k.remove()); return c.textContent.replace(/\\s+/g, ' ').trim(); })`);
     expect(items).toEqual(['Open in Component Studio', 'Copy']);
     expect(await page.getByRole('menu').locator('.kbd').count()).toBe(2);
     await page.getByRole('menu').getByRole('menuitem', { name: /^Copy/ }).click();
