@@ -144,7 +144,7 @@ import { ComponentThumbs, writeThumb, writeThumbReads, type CaptureFrame, type C
 import { inlinePackFonts, TurnCaptures, writeTurnCapture } from './runtime/ai-turn-captures';
 import type { ComponentThumb } from '@shared/component-thumbs';
 import { generateComponentPreview } from '@generator/preview';
-import { canonicalDir, LOCAL_ENV } from '../runtime/policy';
+import { canonicalDir, LOCAL_ENV, realFileInside } from '../runtime/policy';
 import { unservableLocation, unservableProject } from './project-location';
 import { waitForPreviewPage } from '../runtime/preview-ready';
 import {
@@ -4017,8 +4017,10 @@ export class Controller {
         const tools = toolsLocation(s.dir);
         if (tools.owner === 'project') await fs.rm(tools.modules, { recursive: true, force: true });
         // Vite's cache is always the project's own, and goes too: what it optimized from the old tools is no use to the new.
+        // Only while it really is inside the project (never through a link out of it), and a cache that cannot go stops
+        // nothing: the setup that follows is what matters.
         await stillOwned();
-        await fs.rm(tools.viteCache, { recursive: true, force: true });
+        if (realFileInside(s.dir, tools.viteCache)) await fs.rm(tools.viteCache, { recursive: true, force: true }).catch(() => undefined);
       } catch (e) {
         // Taken over or closed meanwhile: the tools are someone else's now.
         if ((e as Error).message === 'Canceled') return;

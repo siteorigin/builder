@@ -107,7 +107,7 @@ describe('where a project’s tools are', () => {
     for (const spec of ['file:../shared', 'link:../shared', './vendor/lib', '../lib.tgz', '/abs/lib', '~/lib', 'C:\\lib', 'file:vendor/lib-1.0.0.tgz', 'git+file:///work/vendor/lib', 'vendor.tgz', 'lib-1.0.0.tar.gz', 'workspace:*'])
       expect(privateInstall(JSON.stringify({ name: 'site', dependencies: { lib: spec } }), starterLock), spec).toBe('local-packages');
     // Registry, Git and remote packages could be installed anywhere.
-    for (const spec of ['^1.2.3', '~1.2.3', 'latest', 'npm:other@1', 'github:owner/repo', 'https://example.com/lib.tgz'])
+    for (const spec of ['^1.2.3', '~1.2.3', 'owner/repo.tgz', 'latest', 'npm:other@1', 'github:owner/repo', 'https://example.com/lib.tgz'])
       expect(privateInstall(JSON.stringify({ name: 'site', dependencies: { lib: spec } }), starterLock), spec).toBeNull();
     // An override from a folder, at any depth.
     expect(privateInstall(JSON.stringify({ name: 'site', overrides: { parent: { child: 'file:../child' } } }), starterLock)).toBe('local-packages');
@@ -175,6 +175,12 @@ export async function createBuilder(config) { globalThis.__asked = { as: 'build'
       expect(asked()).toMatchObject({ as: 'build', root: project, cacheDir: 'elsewhere/vite-cache' });
       expect(fileURLToPath(asked()!.from).startsWith(tools)).toBe(true);
       // A message that does not say where the tools are is refused, never taken to mean the project's own.
+      posted.splice(0);
+      delete (globalThis as { __asked?: unknown }).__asked;
+      deliver({ data: { type: 'start', dir: project } });
+      await vi.waitFor(() => expect(posted.find((m) => m.type === 'start-failed')).toBeTruthy(), { timeout: 10_000 });
+      expect(posted.find((m) => m.type === 'start-failed')?.message).toMatch(/where the website tools are/);
+      expect(asked()).toBeUndefined();
       posted.splice(0);
       deliver({ data: { type: 'build', dir: project } });
       await vi.waitFor(() => expect(posted.find((m) => m.type === 'built')).toBeTruthy(), { timeout: 10_000 });

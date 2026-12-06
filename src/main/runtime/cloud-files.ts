@@ -116,7 +116,7 @@ export function cloudLookArgs(dir: string, found: string[]): string[] {
   const or = (parts: string[][]) => parts.flatMap((p, i) => (i ? ['-o', ...p] : p));
   // Vite's cache (project-tools.ts) is passed over as it was while it lived in node_modules.
   const viteCache = ['(', '-depth', '2', '-regex', `.*/${escape('.svelte-kit')}/cache`, ')'];
-  const folders = or([['-name', 'node_modules'], viteCache, ...GENERATED_FOLDERS.map((f) => copy(f))]);
+  const folders = or([['-name', 'node_modules'], viteCache, ...[...GENERATED_FOLDERS, '.svelte-kit/cache'].map((f) => copy(f))]);
   const files = or(GENERATED_FILES.map((f) => copy(f, 'file')));
   return ['-E', '-P', dir, '-mindepth', '1', '(', '-type', 'd', '(', ...folders, ')', '-prune', ')', '-o', '(', '-type', 'f', '(', ...files, ')', ')', '-o', '(', '-type', 'f', ...found, ')'];
 }

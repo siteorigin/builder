@@ -140,7 +140,8 @@ const DEPENDENCY_SECTIONS = ['dependencies', 'devDependencies', 'optionalDepende
 const LOCAL_SPEC = /^(file:|link:|git\+file:|workspace:|\.\.?([/\\]|$)|~?[/\\]|[a-z]:[/\\])/i;
 /** A protocol (`npm:`, `https:`, `git+ssh:`), never a Windows drive letter. */
 const PROTOCOL = /^[a-z][a-z0-9+.-]+:/i;
-const localSpec = (spec: string) => LOCAL_SPEC.test(spec) || (!PROTOCOL.test(spec) && /\.(tgz|tar\.gz|tar)$/i.test(spec));
+// A tarball's bare name has no folder in it: `owner/repo.tgz` is a GitHub shorthand.
+const localSpec = (spec: string) => LOCAL_SPEC.test(spec) || (!PROTOCOL.test(spec) && !/[/\\]/.test(spec) && /\.(tgz|tar\.gz|tar)$/i.test(spec));
 
 /** Whether any spec in `value` (a dependency list, or overrides at any depth) is a local one. */
 function hasLocal(value: unknown): boolean {
