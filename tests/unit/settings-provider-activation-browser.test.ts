@@ -189,6 +189,26 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     expect(await shareProblem()).toBeNull();
   });
 
+  it('scrolls an expanded provider into view and offers no futile Try again for another provider\u2019s key (#3771)', async () => {
+    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'local');
+    await page.setViewportSize({ width: 1000, height: 560 });
+    await toggle('openai').click();
+    const inView = (sel: string) =>
+      page.locator(sel).evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const box = el.closest('.modal-body, .settings-body, [class*="scroll"]')?.getBoundingClientRect() ?? { top: 0, bottom: innerHeight };
+        return r.top >= box.top - 1 && r.bottom <= box.bottom + 1;
+      });
+    await expect.poll(() => inView('#settings-key-connect')).toBe(true);
+
+    await page.locator('#settings-api-key').fill(KEY);
+    await connect();
+    await page.getByRole('button', { name: 'Use it for Anthropic' }).waitFor();
+    await expect.poll(() => inView('.settings-key-problem-actions')).toBe(true);
+    expect(await page.getByRole('button', { name: 'Try again' }).count()).toBe(0);
+    expect(await asked('ai.connect')).toBe(0);
+  });
+
   it('leaves a default that is set up alone, and changes it only from the Default model menu', async () => {
     await mount([hosted('openai', true), hosted('anthropic', false), local()], 'openai', 'anthropic');
     await page.locator('#settings-api-key').fill(KEY);

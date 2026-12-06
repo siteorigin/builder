@@ -94,6 +94,11 @@ function CodeEditorRow({ editor, onDefault }: { editor: AppSettings['externalEdi
   );
 }
 
+/** Scrolls one provider's open setup into view once it has rendered, so its key field, note and any recovery action are not left below the fold. */
+function revealProvider(p: ProviderId) {
+  setTimeout(() => document.getElementById(`settings-provider-${p}`)?.scrollIntoView?.({ block: 'nearest' }), 0);
+}
+
 export function SettingsModal() {
   const settings = useStore((s) => s.settings);
   const providers = useStore((s) => s.providers);
@@ -379,6 +384,7 @@ export function SettingsModal() {
     const doubt = keyDoubt(p, submitted);
     if (doubt && !keyDoubt(other, submitted)) {
       setConnectFailures((f) => ({ ...f, [p]: { edits, model: checked, result: { ok: false, reason: 'key', message: doubt }, foreign: other } }));
+      revealProvider(p);
       announce(`This looks like ${withArticle(nameOf(other))} key. Nothing was sent to ${name}.`);
       return;
     }
@@ -404,6 +410,7 @@ export function SettingsModal() {
     if (!outcome.providers && !aiFeaturesOn({ settings: getState().settings })) return;
     if (!outcome.providers) {
       setConnectFailures((f) => ({ ...f, [p]: { edits, model: checked, result: outcome.result } }));
+      revealProvider(p);
       const copy = failureCopy(p, outcome.result, submitted, !!replacing[p]);
       announce(`${copy.title} ${copy.detail}`);
       return;
@@ -1018,6 +1025,7 @@ export function SettingsModal() {
     setShowKey(false);
     setAnnouncement('');
     setViewed(viewed === p ? null : p);
+    if (viewed !== p) revealProvider(p);
   };
   const providerBody = (p: ProviderId) =>
     p === 'local' ? (
@@ -1087,6 +1095,8 @@ export function SettingsModal() {
     : foreign
       ? { cause: 'foreign', title: `This looks like ${withArticle(nameOf(foreign))} key.`, detail: `${label} keys start with ${provider === 'anthropic' ? 'sk-ant-' : 'sk-'}, so nothing was sent to ${label}. Use it for ${nameOf(foreign)}, or paste your ${label} key here.` }
       : failureCopy(provider, failedNow.result, keys[provider].trim(), !!replacing[provider], !!failedNow.unchecked, failedNow.model);
+  // A key of the other provider can't pass here by trying again: Connect is offered again only once the key is edited.
+  const retryable = !connectingNow && !!failure && !foreign;
   const canConnect = unsavedKey && !status?.keysProblem;
   // Another key is being checked or saved: this one waits for it, and says so.
   const lockedElsewhere = keyBusy && !connectingNow;
@@ -1262,10 +1272,10 @@ export function SettingsModal() {
               <span className={connectingNow ? undefined : 'is-hidden'} aria-hidden={!connectingNow || undefined}>
                 <Spinner decorative /> Checking…
               </span>
-              <span className={!connectingNow && failure ? undefined : 'is-hidden'} aria-hidden={!(!connectingNow && failure) || undefined}>
+              <span className={retryable ? undefined : 'is-hidden'} aria-hidden={!retryable || undefined}>
                 Try again
               </span>
-              <span className={!connectingNow && !failure ? undefined : 'is-hidden'} aria-hidden={!(!connectingNow && !failure) || undefined}>
+              <span className={!connectingNow && !retryable ? undefined : 'is-hidden'} aria-hidden={!(!connectingNow && !retryable) || undefined}>
                 Connect
               </span>
               {/* Sized at the filled button's heavier weight, so filling it never widens it either. */}
