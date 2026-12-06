@@ -4494,7 +4494,7 @@ describe('library images in the chat (#12)', () => {
       const home = env.session.state.pages[env.session.state.site.homePageId];
       expect(nudge).toContain('Pictures this request placed have no alt text');
       expect(nudge).toContain(`Home: an image has no alternative text. (page ${home.id}, node ${home.rootIds[0]}, prop image)`);
-      expect(nudge).toContain('Ask the author with request_clarification what each shows');
+      expect(nudge).toContain('Otherwise ask the author with request_clarification what each shows');
       // The first answer is not shown as final while the model is sent back.
       expect(shown).toBe('');
       expect(result?.status).toBe('completed');
@@ -4508,7 +4508,7 @@ describe('library images in the chat (#12)', () => {
       await withLibrary(env);
       const { result } = await env.run('Use the second hero photo in the Home hero');
       expect(env.adapter.requests).toHaveLength(3);
-      expect(lastSaid(env.adapter.requests[2])).toContain('Ask the author with request_clarification what each shows');
+      expect(lastSaid(env.adapter.requests[2])).toContain('Otherwise ask the author with request_clarification what each shows');
       expect(result?.status).toBe('completed');
       expect(result?.canUndo).toBe(true);
       expect(result?.summary).toBe('Set the hero photo; its alt text still needs writing.');
