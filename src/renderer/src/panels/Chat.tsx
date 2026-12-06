@@ -1892,7 +1892,7 @@ export function Chat() {
                       </>
                     )}
                     <p className="chat-byok-note">
-                      Use your own OpenAI or Anthropic key, or a free model that runs on this computer. The provider bills you for an API key, not SiteOrigin. Every change the AI makes can be undone in one click.
+                      Use your own OpenAI or Anthropic key, or a free model that runs on this computer. Hosted providers bill your account for what you use, not SiteOrigin. Every change the AI makes can be undone in one click.
                     </p>
                   </div>
                 )}

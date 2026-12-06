@@ -141,7 +141,7 @@ export function ComponentsPanel() {
   const open = useStore((s) => s.leftTab === 'components');
   const dev = useStore((s) => !!s.settings?.developerMode);
   const aiOn = useStore(aiFeaturesOn);
-  const noProvider = useStore((s) => aiUnconnected(s.providers));
+  const noProvider = useStore((s) => shellRole(s) === null && aiUnconnected(s.providers));
   const askOn = useStore(editWithAiOffered);
   const { saved } = useSavedLibrary(open);
   const [q, setQ] = useState('');

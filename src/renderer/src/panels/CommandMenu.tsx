@@ -266,7 +266,8 @@ export function CommandMenu() {
   const getStartedHidden = useStore((s) => !!s.firstSteps?.hidden);
   // AI features off (#3385): no AI commands, and AI assistant settings is the way back to them.
   const aiOn = useStore(aiFeaturesOn);
-  const noProvider = useStore((s) => aiUnconnected(s.providers));
+  // A guest's AI is the host's, so its own providers say nothing.
+  const noProvider = useStore((s) => shellRole(s) === null && aiUnconnected(s.providers));
   const noAi = noProvider ? ' (no AI provider connected yet)' : '';
   // Where an insert lands follows the selection and what is being edited (see currentOwner).
   const selection = useStore((s) => s.selection);
@@ -406,7 +407,7 @@ export function CommandMenu() {
       );
     }
     return offered;
-  }, [snap, mode, dockOpen, leftTab, dev, remote, oneClick, admitted, role, getStartedHidden, selection, slotTarget, pageId, definitionId, templateId, askKey, keyEdits, covered, aiOn]);
+  }, [snap, mode, dockOpen, leftTab, dev, remote, oneClick, admitted, role, getStartedHidden, selection, slotTarget, pageId, definitionId, templateId, askKey, keyEdits, covered, aiOn, noAi]);
   // What is already on the site comes before what can be added: the sections placed on each page, and a few of the
   // words and destinations the search finds (the full list is in Find and replace).
   const sections = useMemo(() => (snap ? placedSections(snap.state) : []), [snap]);
@@ -659,8 +660,8 @@ export function CommandMenu() {
   const typedText = q.trim();
   const handoff: Cmd[] = typedText && aiOn
     ? [
-        ...(readOnly ? [] : [{ id: 'handoff:edit', label: `Edit with AI: “${typedText}”`, action: 'Put it in the AI chat as a change to make', keywords: '', group: 'AI', icon: <Sparkles />, rank: 5, run: () => void openSeoChat({ mode: 'edit', scope: 'site', text: typedText }) }]),
-        { id: 'handoff:ask', label: `Ask AI: “${typedText}”`, action: 'Put it in the AI chat as a question', keywords: '', group: 'AI', icon: <MessageSquareText />, rank: 5, run: () => void openSeoChat({ mode: 'ask', text: typedText }) }
+        ...(readOnly ? [] : [{ id: 'handoff:edit', label: `Edit with AI: “${typedText}”`, action: `Put it in the AI chat as a change to make${noAi}`, keywords: '', group: 'AI', icon: <Sparkles />, rank: 5, run: () => void openSeoChat({ mode: 'edit', scope: 'site', text: typedText }) }]),
+        { id: 'handoff:ask', label: `Ask AI: “${typedText}”`, action: `Put it in the AI chat as a question${noAi}`, keywords: '', group: 'AI', icon: <MessageSquareText />, rank: 5, run: () => void openSeoChat({ mode: 'ask', text: typedText }) }
       ].filter((c) => !role || (remoteAiOffered(role) && (c.id === 'handoff:ask' || guestCanSend({ mode: 'edit', scope: 'site', text: '' }))))
     : [];
   const ranked = exactPage.length ? exactPage : [...exactName, ...onSite, ...matched.filter((c) => !exactName.includes(c)), ...handoff];

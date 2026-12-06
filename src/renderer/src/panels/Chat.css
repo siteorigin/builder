@@ -609,7 +609,7 @@
   /* The way to work without AI, under the way to connect: a quiet line of its own, never a second button. */
   .chat-unconfigured-info { flex-basis: 100%; display: flex; flex-direction: column; gap: 6px; text-align: left; }
   .chat-examples-label, .chat-byok-note { margin: 0; font-size: 12px; line-height: 16px; color: var(--text-3); }
-  .chat-examples { margin: 0; padding: 0 0 0 16px; font-size: 12px; line-height: 16px; color: var(--text-3); }
+  .chat-examples { overflow-wrap: anywhere; margin: 0; padding: 0 0 0 16px; font-size: 12px; line-height: 16px; color: var(--text-3); }
   .chat-off-choice { flex-basis: 100%; margin: 4px 0 0; font-size: 12px; line-height: 16px; color: var(--text-2); }
   .chat-off-choice .link-btn { font-size: inherit; }
   .connected-model .caret { width: 13px; height: 13px; flex: none; margin-left: -1px; }

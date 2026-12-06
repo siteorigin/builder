@@ -390,7 +390,7 @@ export function NewComponentModal() {
   const nameError = touched && !name.trim() ? 'Enter a name for this component.' : undefined;
   // Build with AI only while AI features are on (#3385).
   const builds = useStore(aiFeaturesOn);
-  const noProvider = useStore((s) => aiUnconnected(s.providers));
+  const noProvider = useStore((s) => shellRole(s) === null && aiUnconnected(s.providers));
   // Opened to build one with the AI, Build with AI is the main action and Start blank the other.
   const aiFirst = builds && own?.kind === 'new-component' && !!own.build;
   const canBuild = builds && !readOnly && !aiBusy && !busy && !running && !waiting && !!(name.trim() || description.trim());

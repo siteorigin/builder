@@ -15,6 +15,8 @@ describe('aiUnconnected', () => {
   });
   it('is false once a hosted provider or a checked local model is connected', () => {
     expect(aiUnconnected([p('openai', true), p('local', false)])).toBe(false);
+    expect(aiUnconnected([p('openai', false), p('anthropic', true)])).toBe(false);
+    expect(aiUnconnected([p('openai', false), p('local', true)])).toBe(false);
     expect(aiUnconnected([p('openai', false), p('local', true, true)])).toBe(false);
   });
 });
