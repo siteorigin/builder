@@ -7,6 +7,7 @@ import { generateHostKeyPair, previewHostLabel, signHostChallenge, toBase64Url, 
 import type { SessionDuration } from '../../src/shared/live/expiry';
 import { PREVIEW_CHUNK_BYTES, type GuestRole } from '../../src/shared/live/limits';
 import { encodeFrame, type Direction, type Frame, type FrameOf } from '../../src/shared/live/messages';
+import { previewChunkCost } from '../../src/shared/live/preview';
 import { PREVIEW_ADMISSION_PATH, roomPreviewOrigin } from '../../src/shared/live/relay-url';
 
 /**
@@ -347,30 +348,31 @@ export function answerPreview(host: HostPeer, requestId: string, response: { sta
 }
 
 /**
- * The host streams a preview response as its proxy does: the head at once, then the body in chunks only as far as the
- * relay's credit lets it, waiting for more credit as the guest reads, then the end. Resolves once the end is sent, with
- * the most credit the host held at any moment.
+ * The host streams a preview response as its proxy does: the head at once, then the body in chunks of at most
+ * `chunkBytes`, each cut to what the relay's credit lets it send and waiting for more credit as the guest reads, then
+ * the end. Resolves once the end is sent, with the most credit the host held at any moment.
  */
 export async function streamPreview(host: HostPeer, request: Frame<'relay-to-host', 'preview:request'>, response: { status?: number; headers?: Array<[string, string]>; body: Uint8Array; chunkBytes?: number }, timeoutMs = 10_000): Promise<{ mostOwed: number }> {
   const { requestId } = request;
   host.send('host-to-relay', { type: 'preview:response-head', requestId, status: response.status ?? 200, headers: response.headers ?? [['content-type', 'application/octet-stream']] });
   const size = response.chunkBytes ?? PREVIEW_CHUNK_BYTES;
-  let credit: number = request.credit;
+  let credit = request.credit;
   let mostOwed = credit;
   let seq = 0;
-  for (let at = 0; at < response.body.length; at += size) {
-    const part = response.body.subarray(at, at + size);
+  for (let at = 0; at < response.body.length; ) {
     const deadline = Date.now() + timeoutMs;
-    while (credit < previewChunkCost(part.byteLength)) {
+    while (credit < previewChunkCost(1)) {
       const more = host.take('preview:credit', (frame) => frame.requestId === requestId);
       if (more) {
         credit += more.bytes;
         mostOwed = Math.max(mostOwed, credit);
-      } else if (Date.now() > deadline) throw new Error(`No credit for chunk ${seq} of ${requestId} within ${timeoutMs} ms`);
-      else await wait(5);
+      } else if (Date.now() > deadline) throw new Error(`No credit for chunk ${seq} of ${requestId} within ${timeoutMs} ms; closed: ${JSON.stringify(host.closeEvent)}`);
+      else await wait(2);
     }
-    credit -= previewChunkCost(part.byteLength);
+    const part = response.body.subarray(at, at + Math.min(size, credit - previewChunkCost(0)));
+    credit -= previewChunkCost(part.length);
     host.send('host-to-relay', { type: 'preview:response-chunk', requestId, seq: seq++, data: toBase64Url(part) });
+    at += part.length;
   }
   host.send('host-to-relay', { type: 'preview:response-end', requestId, totalBytes: response.body.length });
   return { mostOwed };

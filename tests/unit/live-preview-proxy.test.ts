@@ -1,7 +1,7 @@
 import { createServer, type IncomingHttpHeaders, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { PREVIEW_CHUNK_BYTES } from '../../src/shared/live/limits';
+import { PREVIEW_CHUNK_BYTES, PREVIEW_RESPONSE_WINDOW } from '../../src/shared/live/limits';
 import { checkFrame } from '../../src/shared/live/messages';
 import { PreviewStream } from '../../src/shared/live/preview';
 import { FLUSH_MS, loopbackPreview, PreviewProxy, previewRedirect, previewResponseHeaders, SOCKET_HIGH_WATER_BYTES, type PreviewReplyFrame, type PreviewRequestFrame } from '../../src/main/live/preview-proxy';
@@ -146,7 +146,8 @@ async function until(check: () => unknown, what: string, ms = 5000) {
 }
 
 let nextId = 0;
-const request = (target: string, extra: Partial<PreviewRequestFrame> = {}): PreviewRequestFrame => ({ type: 'preview:request', requestId: `r${++nextId}`, guestId: 'g1', method: 'GET', target, headers: [], ...extra });
+/** A request as the relay sends one in a quiet room: with a whole response's window of credit. */
+const request = (target: string, extra: Partial<PreviewRequestFrame> = {}): PreviewRequestFrame => ({ type: 'preview:request', requestId: `r${++nextId}`, guestId: 'g1', method: 'GET', target, headers: [], credit: PREVIEW_RESPONSE_WINDOW, ...extra });
 
 /** A proxy whose frames are collected, each checked as the relay will read it. */
 function harness(opts: { preview?: () => { port: number } | null; buffered?: () => number } = {}) {

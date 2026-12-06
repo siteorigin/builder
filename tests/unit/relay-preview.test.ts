@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { toBase64Url } from '../../src/shared/live/crypto';
-import { MAX_PREVIEW_REQUESTS_IN_FLIGHT, PREVIEW_CHUNK_BYTES } from '../../src/shared/live/limits';
+import { MAX_PREVIEW_REQUESTS_IN_FLIGHT, PREVIEW_CHUNK_BYTES, PREVIEW_RESPONSE_WINDOW } from '../../src/shared/live/limits';
 import { PREVIEW_CACHE_CONTROL, PREVIEW_REQUEST_HEADERS } from '../../src/shared/live/preview';
 import { PREVIEW_ADMISSION_PATH } from '../../src/shared/live/relay-url';
-import { admitGuest, admittedGuest, answerPreview, joinGuest, openRoom, ORIGIN, previewStatus, randomBytes, reconnectHost, redeemTicket, startRelay, wait, type Relay } from './relay-harness';
+import { admitGuest, admittedGuest, answerPreview, joinGuest, openRoom, ORIGIN, previewStatus, randomBytes, reconnectHost, redeemTicket, startRelay, streamPreview, wait, type Relay } from './relay-harness';
 
 /** The preview tunnel: a guest's browser asks the relay, the relay asks the host's socket, the answer streams back. */
 
