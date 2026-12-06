@@ -14,6 +14,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 // The Inspector is bundled from a string below, which Vitest's import graph can't see: these let a change to it pick this test.
 import '../../src/renderer/src/panels/Inspector.tsx?raw';
+import.meta.glob('../../src/renderer/src/panels/inspector/*', { query: '?raw', eager: true });
 import '../../src/renderer/src/panels/PropEditors.tsx?raw';
 import '../../src/renderer/src/panels/PropSchemaEditor.tsx?raw';
 import.meta.glob('../../src/renderer/src/panels/prop-editors/*', { query: '?raw', eager: true });
