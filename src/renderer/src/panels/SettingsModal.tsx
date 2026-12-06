@@ -185,15 +185,19 @@ export function SettingsModal() {
     if (status) setLocalRevision(status.revision);
   }, []);
   const listedFor = useRef<string | undefined>(localURL);
-  // Off, nothing is asked (main would only answer that AI is off), and turning AI back on asks afresh.
+  // With AI features off main answers no question about the server, so nothing is asked, and what was known is dropped:
+  // turned back on, the server is asked afresh rather than showing an answer from before, or the refusal (#3769).
   const aiOnNow = aiFeaturesOn({ settings });
   // Which ask the listing on screen answers: until the newest one does, it may describe an old address, or a server as
   // it was before AI went off.
   const listingAsked = useRef(0);
   const listingAnswered = useRef(0);
   useEffect(() => {
-    if (!localConfigured) return;
-    if (!aiOnNow) return void (listedFor.current = undefined);
+    if (!localConfigured || !aiOnNow) {
+      listedFor.current = undefined;
+      setLocalListing({ state: 'loading' });
+      return;
+    }
     let live = true;
     // A new address is being asked about: what the old one said, answer or failure, no longer describes the saved server.
     if (listedFor.current !== localURL) {
