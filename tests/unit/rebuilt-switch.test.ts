@@ -7,55 +7,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { InstanceNode, OwnerRef, ProjectState } from '@shared/types';
+import type { OwnerRef } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { placementKey, switchBatch, switchProblem, switchRows } from '@engine/rebuilt-switch';
 import { ProjectSession } from '../../src/main/project/session';
-
-const byComponent = (s: ProjectState, componentId: string) => Object.values(s.components).find((d) => d.componentId === componentId)!.id;
-const page = (s: ProjectState, title: string): OwnerRef => ({ kind: 'page', id: Object.values(s.pages).find((p) => p.title === title)!.id });
-const placed = (s: ProjectState, owner: OwnerRef, definitionId: string) => {
-  const tree = owner.kind === 'page' ? s.pages[owner.id] : s.components[owner.id].tree!;
-  return Object.values(tree.nodes).find((n): n is InstanceNode => n.kind === 'instance' && n.definitionId === definitionId)!;
-};
-
-/**
- * The business starter, whose call to action is placed on Home and About, with a design rebuilt from it as Make it my
- * own records one: it has the heading, lead and first button's words, and no eyebrow or second button.
- */
-function project() {
-  const s = createStarterState('business', 'Acme', false);
-  const cta = byComponent(s, 'cta.banner');
-  const r = applyOperations(s, [
-    {
-      type: 'component.upsert',
-      name: 'My call to action',
-      insertAs: 'section',
-      rebuiltFrom: cta,
-      properties: {
-        heading: { type: 'string', label: 'Heading', default: 'Hello' },
-        lead: { type: 'string', label: 'Lead', default: '' },
-        primaryLabel: { type: 'string', label: 'Button', default: 'Go' }
-      },
-      nodes: [
-        { kind: 'element', id: 'root', tag: 'section', children: ['heading', 'lead', 'button'] },
-        { kind: 'text', id: 'heading', tag: 'h2', text: { $prop: 'heading' } },
-        { kind: 'text', id: 'lead', tag: 'p', text: { $prop: 'lead' } },
-        { kind: 'text', id: 'button', tag: 'p', text: { $prop: 'primaryLabel' } }
-      ]
-    } as unknown as EditOperation
-  ]);
-  const mine = r.results[0].definitionId as string;
-  const state = r.state;
-  // Something of its own to lose on Home: an eyebrow the rebuilt design has no place for. About holds only what the
-  // rebuilt design has a place for.
-  placed(state, page(state, 'Home'), cta).props.eyebrow = 'Ready?';
-  const about = placed(state, page(state, 'About'), cta).props;
-  for (const prop of ['eyebrow', 'primaryLink', 'secondaryLabel', 'secondaryLink']) about[prop] = '';
-  return { state, cta, mine };
-}
+import { byComponent, pageOwner as page, placed, rebuiltProject as project } from './fixtures/rebuilt-switch';
 
 describe('switching placements to a rebuilt design (#3479)', () => {
   it('lists every placement of the original with what carries over and what can’t', () => {

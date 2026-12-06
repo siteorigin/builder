@@ -13,10 +13,10 @@ let lib: {
   rebuildOffer: (s: unknown, def: ComponentDefinition) => Offer;
   rebuildSaid: (s: unknown, def: ComponentDefinition | null) => string | null;
   rebuildRequest: (name: string, change: string) => string;
-  rebuildRequestContext: (state: unknown, def: { id: string; name: string }, view: { pageId: string | null; viewport: number }) => ChatContext;
-  sendRebuild: (def: { id: string; name: string }, change: string) => boolean;
+  rebuildRequestContext: (state: unknown, def: { id: string; name: string }, view: { pageId: string | null; viewport: number }, placement?: { owner: { kind: string; id: string }; nodeId: string }) => ChatContext;
+  sendRebuild: (def: { id: string; name: string }, change: string, placement?: { owner: { kind: string; id: string }; nodeId: string }) => boolean;
   rebuildChangeOf: (text: string, name: string) => string;
-  openRebuild: (def: { id: string }, change?: string) => void;
+  openRebuild: (def: { id: string }, change?: string, placement?: { owner: { kind: string; id: string }; nodeId: string }) => void;
   openComparison: (from: string, definitionId: string) => boolean;
 };
 let store: { getState: () => Record<string, unknown>; setState: (p: Record<string, unknown>) => void };
@@ -129,6 +129,27 @@ describe('Make it my own in the editor (#3478)', () => {
     expect(await putBack.putBackRequest('c1', { text: lib.rebuildRequest(hero.name, 'A dark background'), context }, 'Replace?')).toBe(true);
     expect(store.getState().modal).toEqual({ kind: 'rebuild-component', definitionId: hero.id, workspaceKey: 'w1', change: 'A dark background' });
     expect(store.getState().chatDrafts).toBe(draft);
+  });
+
+  it('remembers the placement it was asked from, for Switch placements, through Edit and try again (#3479)', async () => {
+    const hero = theme('hero.centered');
+    const home = state.site.homePageId;
+    const placement = { owner: { kind: 'page', id: home }, nodeId: state.pages[home].rootIds[0] };
+    shown();
+    lib.openRebuild(hero, '', placement);
+    expect(store.getState().modal).toEqual({ kind: 'rebuild-component', definitionId: hero.id, workspaceKey: 'w1', placement });
+    expect(lib.sendRebuild(hero, 'Make it dark', placement)).toBe(true);
+    const sent = (store.getState() as { chatRequest: { text: string; context: ChatContext } }).chatRequest;
+    expect(sent.context.rebuild).toEqual({ definitionId: hero.id, name: hero.name, placement });
+    // Still nothing selected: the run is about the component, never the placement.
+    expect(sent.context.selection).toBeNull();
+    store.setState({ conversation: { id: 'c1', messages: [] }, chatDrafts: {} });
+    const putBack = (await load('../../src/renderer/src/panels/chat/putBack')) as { putBackRequest: (id: string, request: { text: string; context: ChatContext }, confirmBody: string) => Promise<boolean> };
+    expect(await putBack.putBackRequest('c1', sent, 'Replace?')).toBe(true);
+    expect(store.getState().modal).toEqual({ kind: 'rebuild-component', definitionId: hero.id, workspaceKey: 'w1', change: 'Make it dark', placement });
+    // One that isn't a placement (a hand-edited conversation) is left out.
+    expect(await putBack.putBackRequest('c1', { ...sent, context: { ...sent.context, rebuild: { definitionId: hero.id, name: hero.name, placement: { owner: 'home', nodeId: 3 } } } as unknown as ChatContext }, 'Replace?')).toBe(true);
+    expect(store.getState().modal).toEqual({ kind: 'rebuild-component', definitionId: hero.id, workspaceKey: 'w1', change: 'Make it dark' });
   });
 
   it('opens Compare with from the request’s card while both are still here', () => {

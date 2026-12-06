@@ -13,6 +13,7 @@ import { applyOperations } from '@engine/apply';
 import { componentLibrary, type LibraryEntry } from '../../src/renderer/src/lib/component-library';
 import { badgeOf, cardCopy, componentsFilters, componentsView, editedNote, inUse, reachLine, searchText, type ComponentsQuery } from '../../src/renderer/src/lib/components-view';
 import { isVersionOf, versionIndex } from '@shared/component-lineage';
+import { rebuiltProject } from './fixtures/rebuilt-switch';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops);
 const page = (id: string): OwnerRef => ({ kind: 'page', id });
@@ -250,6 +251,21 @@ describe('a Components card’s Copy (#3473)', () => {
     // A loop in a hand-edited project ends.
     t.components.pc_mine.provenance = { forkedFrom: 'pc_again' };
     expect(isVersionOf(t.components, t.components.pc_again, callout.id)).toBe(false);
+  });
+
+  it('recognises a design rebuilt from a theme component by the AI as the author’s version (#3479)', () => {
+    const { state, cta, mine } = rebuiltProject();
+    // Kept by a Make it my own run, which records the AI made it.
+    state.components[mine] = { ...state.components[mine], provenance: { ...state.components[mine].provenance, createdBy: 'ai' } };
+    const lib = componentLibrary(state);
+    const card = lib.find((e) => e.key === `theme:${cta}`)!;
+    const versions = versionIndex(state.components);
+    expect(cardCopy(card, versions)).toEqual({ kind: 'choose', original: { definitionId: cta, name: card.name }, versions: [{ definitionId: mine, name: 'My call to action' }] });
+    expect(editedNote(card, versions)).toBe('Your edited copy: My call to action');
+    // Its placements switched to it, the original still lists it, and still copies either.
+    const switched = structuredClone(state);
+    for (const page of Object.values(switched.pages)) for (const n of Object.values(page.nodes)) if (n.kind === 'instance' && n.definitionId === cta) n.definitionId = mine;
+    expect(cardCopy(componentLibrary(switched).find((e) => e.key === `theme:${cta}`)!, versionIndex(switched.components))).toMatchObject({ kind: 'choose', versions: [{ definitionId: mine }] });
   });
 
   it('copies nothing from the header and footer, or the personal library, and says why', () => {
