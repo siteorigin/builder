@@ -19,6 +19,7 @@ import { zipEntries } from '../../src/main/zip';
 import { readPackFile, registerPackFiles } from '../../src/main/packs/files';
 import { loadInstalledPacks, packPreview } from '../../src/main/packs/installed';
 import { defaultTheme, findTheme, registerPacks } from '@catalogue/index';
+import { defFile } from '@generator/index';
 import { sha } from '../../src/main/project/fsutil';
 import { ROOT, metaOf, restorePacks } from './fixtures/packs';
 
@@ -349,12 +350,7 @@ describe('loading a theme pack release', () => {
     ['a token that refers to a token by number', (d) => edit(d, (m) => ((m.tokens[0] as { value: unknown }).value = { token: 7 })), /malformed at tokens\.0\.value/],
     ['a token value that could leave its rule', (d) => edit(d, (m) => ((m.tokens[0] as { value: unknown }).value = 'red; } body { display: none')), /malformed at tokens\.0\.value/],
     ['a contrast pair without its colours', (d) => edit(d, (m) => (m.contrastPairs = [{} as never])), /malformed at contrastPairs\.0/],
-    ['two components that generate the same files', (d) => edit(d, (m) => {
-      const twin = structuredClone(m.components[3]);
-      const id = m.components[3].componentId!.replace('.', '-');
-      Object.assign(twin, { componentId: id, id: `studio.${id}`, provenance: { ...twin.provenance, componentId: id } });
-      m.components.push(twin);
-    }), /would generate the same files as/],
+    ['a component listed twice', (d) => edit(d, (m) => m.components.push(structuredClone(m.components[3]))), /is listed twice/],
     ['a variant option ID the generator cannot use', (d) => edit(d, (m) => {
       const def = m.components.find((c) => c.variantAxes?.tone)!;
       def.variantAxes!.tone.options['dark mode'] = { label: 'Dark mode' };
@@ -558,6 +554,22 @@ describe('loading a theme pack release', () => {
     await expect(loadPackDir(dir, user(root))).rejects.toThrow(reason);
   });
 
+  it('loads two components whose IDs differ only in punctuation, each with files of its own (#3799)', async () => {
+    const root = tmp();
+    const dir = await release(root);
+    let twin = '';
+    edit(dir, (m) => {
+      const copy = structuredClone(m.components[3]);
+      twin = m.components[3].componentId!.replace('.', '-');
+      Object.assign(copy, { componentId: twin, id: `studio.${twin}`, provenance: { ...copy.provenance, componentId: twin } });
+      m.components.push(copy);
+    });
+    const { pack } = await loadPackDir(dir, user(root));
+    const twins = pack.components.filter((c) => c.componentId!.replace('.', '-') === twin);
+    expect(twins).toHaveLength(2);
+    expect(new Set(twins.map(defFile)).size).toBe(2);
+  });
+
   it('refuses a pack folder that is itself a link', async () => {
     const elsewhere = tmp();
     const dir = await release(elsewhere);
@@ -584,6 +596,31 @@ describe('loading every installed pack', () => {
       ['atelier', 'user']
     ]);
     expect(refused).toEqual([{ dir: broken, reason: expect.stringMatching(/^pack\.json is not valid JSON/) }]);
+  });
+
+  it('loads two installed packs whose component IDs differ only in punctuation (#3799)', async () => {
+    const mine = tmp();
+    // "studio.hero.hero.centered" and "studio-hero.hero.centered" once made the same file.
+    await release(mine, studio('studio', false, (c) => (c.componentId === 'hero.centered' ? { ...c, componentId: 'hero.hero.centered' } : c)));
+    await release(mine, studio('studio-hero'));
+    const { packs, refused } = await loadPacks([user(mine)]);
+    expect(refused).toEqual([]);
+    expect(packs.map((p) => p.pack.id).sort()).toEqual(['studio', 'studio-hero']);
+    const ids = ['studio.hero.hero.centered', 'studio-hero.hero.centered'];
+    const defs = ids.map((id) => packs.flatMap((p) => p.pack.components).find((c) => c.id === id)!);
+    expect(defs.map((d) => d?.id)).toEqual(ids);
+    expect(defFile(defs[0])).not.toBe(defFile(defs[1]));
+  });
+
+  it('still refuses two installed packs with one ID', async () => {
+    const one = tmp();
+    const two = tmp();
+    await release(one, studio('atelier'));
+    await release(two, studio('atelier'));
+    const { packs, refused } = await loadPacks([user(one), user(two)]);
+    expect(packs).toEqual([]);
+    expect(refused).toHaveLength(2);
+    for (const r of refused) expect(r.reason).toMatch(/More than one installed pack has the ID "atelier"/);
   });
 
   it('never lets an installed pack replace one that ships with the app', async () => {
@@ -764,7 +801,6 @@ describe('signed releases (packs/signing.ts) and installing from a file (packs/i
     expect(readFileSync(join(themes, 'studio', 'pack.json'), 'utf8')).toBe(readFileSync(join(dir, 'pack.json'), 'utf8'));
     // An older release than the one installed is refused.
     expect(await installPackFile(file, themes, new Set(), { inUse: (id) => (id === 'studio' ? 'In use.' : null) })).toMatchObject({ ok: false, message: 'In use.' });
-    expect(await installPackFile(file, themes, new Set(), { clashes: (p) => (p.id === 'studio' ? 'Shares a file.' : null) })).toMatchObject({ ok: false, message: 'Shares a file.' });
     expect(await installPackFile(file, themes, new Set(), { installedVersion: () => '9.0.0' })).toMatchObject({ ok: false, message: expect.stringMatching(/newer/) });
     // A damaged release leaves the installed one as it was.
     edit(dir, (m) => void (m.files[Object.keys(m.files)[0]].size += 1));

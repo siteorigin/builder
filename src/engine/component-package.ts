@@ -566,7 +566,7 @@ function relinkSource(source: string, fromFile: string, toFile: string, moved: R
   });
   for (const [from, to] of keys) {
     const k = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    out = out.replace(new RegExp(`\\bso-${k}(__|--)`, 'g'), `so-${to}$1`).replace(new RegExp(`\\bso-shown--${k}(?![a-z0-9]|-(?!phone\\b|tablet\\b|desktop\\b))`, 'g'), `so-shown--${to}`);
+    out = out.replace(new RegExp(`\\bso-${k}(__|--)`, 'g'), `so-${to}$1`).replace(new RegExp(`\\bso-shown--${k}(?![a-z0-9_]|-(?!-(?:phone|tablet|desktop)\\b))`, 'g'), `so-shown--${to}`);
   }
   return out;
 }
