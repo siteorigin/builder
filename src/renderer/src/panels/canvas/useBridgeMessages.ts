@@ -27,7 +27,7 @@ import { pointerPickOnPage } from '../../lib/inspector-focus';
 import { keyboardLeavesPage } from '../../lib/clip-keys';
 import { formSendOf, formsOf, sendSettled, type FormSend, type PracticeResult, type PreviewForm } from '../../lib/form-practice';
 import { isRemoteShell, loadedRevision, shellRole } from '../../lib/remote-session';
-import { canvasPickPanel, doubleClickPanel, rightSideKey } from '../../lib/right-rail';
+import { canvasPickPanel, clickPickPanel, doubleClickPanel, rightSideKey } from '../../lib/right-rail';
 import { contentJumpsOffered, entryTitle, openEntryFrom, sectionOf } from '../../lib/collection-jumps';
 import { codeTextEntry, entryAt } from '../../lib/entry-source';
 import { isReadOnlyCollection } from '../../lib/content';
@@ -512,7 +512,8 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // the right side has changed since the click was made (one held for the page to catch up). Before the blur below,
           // so focus is still the page's and stays with the selection.
           const now = getState();
-          const panel = next && (!held || held.right === rightSideKey(now)) ? canvasPickPanel(now) : null;
+          // A right panel the project opened without in a narrow window comes forward for the first pick (#3765).
+          const panel = next && (!held || held.right === rightSideKey(now)) ? clickPickPanel(now) : null;
           if (panel) setState(panel);
           // A press of the pointer on the page makes the selection the keyboard's target (lib/clip-keys, #1361). Blurred
           // rather than moved, as pagePick does: the window's last input was a key, so a moved focus would draw a ring.
