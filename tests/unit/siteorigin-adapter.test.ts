@@ -141,7 +141,8 @@ describe('a streamed turn', () => {
     ['arguments that are a JSON array', [{ index: 0, id: 'c1', function: { name: 'a', arguments: '[]' } }]],
     ['arguments that are a JSON number', [{ index: 0, id: 'c1', function: { name: 'a', arguments: '3' } }]],
     ['a call with no arguments at all, beside a good one', [{ index: 0, id: 'c1', function: { name: 'a' } }, { index: 1, id: 'c2', function: { name: 'b', arguments: '{"x":1}' } }]],
-    ['arguments of only spaces', [{ index: 0, id: 'c1', function: { name: 'a', arguments: '  ' } }]]
+    ['arguments of only spaces', [{ index: 0, id: 'c1', function: { name: 'a', arguments: '  ' } }]],
+    ['arguments that are JSON true', [{ index: 0, id: 'c1', function: { name: 'a', arguments: 'true' } }]]
   ])('runs no call from a turn with %s', async (_, fragments) => {
     const fetch = vi.fn(async () => sse([delta({ tool_calls: fragments }), delta({}, 'tool_calls')]));
     const events = await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch }));
@@ -296,13 +297,36 @@ describe('the stream’s edges (#3865 review)', () => {
     const events = await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: relabelled }));
     expect(events.some((e) => e.type === 'tool_call' || e.type === 'text')).toBe(false);
     expect(events.at(-1)).toEqual({ type: 'done', stopReason: 'max_tokens', text: '', toolCalls: [], usage: { inputTokens: 3, outputTokens: 4 } });
+    // A refusal or a garbled frame after the finish doesn't undo a finished reply, nor cost its session.
+    const a = auth();
+    const call = delta({ tool_calls: [{ index: 0, id: 'c1', function: { name: 'apply_edit', arguments: '{"id":"x"}' } }] });
+    const after = vi.fn(async () => sse([call, delta({}, 'tool_calls'), frame({ error: { code: 'unauthenticated' } }), 'data: {not json\n\n', 'data: [DONE]\n\n']));
+    expect((await run(new SiteOriginAdapter({ origin: ORIGIN, auth: a, fetch: after }))).at(-1)).toMatchObject({ type: 'done', stopReason: 'tool_use', toolCalls: [{ id: 'c1' }] });
+    expect(a.rejectedTokens).toEqual([]);
+    // Nothing after [DONE] is read, an error included.
+    const done = vi.fn(async () => sse([delta({ content: 'Hi' }), 'data: [DONE]\n\n' + frame({ error: { code: 'internal' } })]));
+    expect((await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: done }))).at(-1)).toMatchObject({ type: 'error', code: 'network', message: expect.stringMatching(/cut off/) });
     // A finish that isn't one of the contract's four, even one every object has, is a reply cut off.
     const odd = vi.fn(async () => sse([delta({ content: 'Hi' }, 'constructor')]));
     expect((await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: odd }))).at(-1)).toMatchObject({ type: 'error', code: 'network', message: expect.stringMatching(/cut off/) });
   });
 
+  it('resends only a 401 that is an authentication refusal, never one the envelope says is something else', async () => {
+    const a = auth();
+    const fetch = vi.fn(async () => json(401, { error: { code: 'quota_exhausted' } }));
+    const events = await run(new SiteOriginAdapter({ origin: ORIGIN, auth: a, fetch }));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(events).toEqual([{ type: 'error', code: 'quota_exhausted', message: expect.stringMatching(/allowance is used up/) }]);
+  });
+
+  it('fails a frame that grows past the limit, however the reads split it', async () => {
+    const huge = 'data: {"choices":[{"delta":{"content":"' + 'x'.repeat(1_000_001);
+    const fetch = vi.fn(async () => sse([delta({ role: 'assistant' }) + huge, '"}}]}\n\n', delta({}, 'stop')]));
+    expect((await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch }))).at(-1)).toMatchObject({ type: 'error', code: 'unknown', message: 'SiteOrigin AI sent a reply that could not be read.' });
+  });
+
   it('reads an unknown error code by its HTTP status, keeping the wait', async () => {
-    const maintenance = vi.fn(async () => json(503, { error: { code: 'maintenance' } }, { 'retry-after': '7' }));
+    const maintenance = vi.fn(async () => json(500, { error: { code: 'maintenance' } }, { 'retry-after': '7' }));
     expect(await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: maintenance }))).toEqual([{ type: 'error', code: 'overloaded', message: 'SiteOrigin AI is busy right now.', retryAfterMs: 7000 }]);
     const limited = vi.fn(async () => json(429, { error: { code: 'too_many_tokens', message: 'too many tokens' } }, { 'retry-after': '3' }));
     expect(await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: limited }))).toEqual([{ type: 'error', code: 'rate_limit', message: 'SiteOrigin AI is rate limiting requests.', retryAfterMs: 3000 }]);
@@ -313,10 +337,10 @@ describe('the stream’s edges (#3865 review)', () => {
     const echoed = `${'x'.repeat(290)} Authorization: Bearer ${token}`;
     const http = vi.fn(async () => json(400, { error: { code: 'bad_request', message: echoed } }));
     const inStream = vi.fn(async () => sse([delta({ content: 'Hi' }), frame({ error: { code: 'internal', message: echoed } })]));
-    for (const fetch of [http, inStream]) {
+    for (const [fetch, code] of [[http, 'invalid_request'], [inStream, 'unknown']] as const) {
       const checks: ServiceCheck[] = [];
       const events = await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch, onCheck: (c) => checks.push(c) }));
-      expect(events.at(-1)).toMatchObject({ type: 'error', code: 'unknown', message: expect.stringMatching(/^SiteOrigin AI could not answer this request/) });
+      expect(events.at(-1)).toMatchObject({ type: 'error', code, message: expect.stringMatching(/^SiteOrigin AI could not answer this request/) });
       expect(JSON.stringify([events, checks])).not.toMatch(/tok-a|xxxx/);
     }
   });
@@ -328,7 +352,7 @@ describe('the stream’s edges (#3865 review)', () => {
         new Response(
           new ReadableStream<Uint8Array>({
             start(c) {
-              c.enqueue(enc.encode(delta({ role: 'assistant' }) + 'data: {"cho'));
+              c.enqueue(enc.encode(delta({ role: 'assistant' }) + delta({ tool_calls: [] }) + 'data: {"cho'));
               init?.signal?.addEventListener('abort', () => c.error(Object.assign(new Error('aborted'), { name: 'AbortError' })));
             }
           }),
@@ -349,7 +373,9 @@ describe('the stream’s edges (#3865 review)', () => {
           new ReadableStream<Uint8Array>({
             start(c) {
               c.enqueue(enc.encode(delta({ content: 'Thinking' })));
-              ping = setInterval(() => c.enqueue(enc.encode(': ping\n\n')), 5);
+              let n = 0;
+              // Comments and complete role-only frames, neither of which is the reply going on.
+              ping = setInterval(() => c.enqueue(enc.encode(n++ % 2 ? ': ping\n\n' : delta({ role: 'assistant' }))), 5);
               init?.signal?.addEventListener('abort', () => {
                 clearInterval(ping);
                 c.error(Object.assign(new Error('aborted'), { name: 'AbortError' }));

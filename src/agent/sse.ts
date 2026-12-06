@@ -25,6 +25,11 @@ export class SseParser {
     }
   }
 
+  /** Characters held for a frame not complete yet. */
+  get pending(): number {
+    return this.buffer.length + this.data.reduce((n, d) => n + d.length, 0);
+  }
+
   flush(): string[] {
     const out: string[] = [];
     if (this.buffer) this.line(this.buffer, out);

@@ -19,6 +19,8 @@ const MAX_LIFETIME_MS = 24 * 60 * 60 * 1000;
 /** How long issuing a session may take. */
 const ISSUE_TIMEOUT_MS = 20_000;
 const TOKEN = /^[\x21-\x7e]{16,4096}$/;
+/** An installation secret, as this app makes them. */
+const SECRET = /^sid_[A-Za-z0-9_-]{43}$/;
 
 export interface SiteOriginSessionDeps {
   origin: string;
@@ -58,6 +60,12 @@ export function createSiteOriginSession(deps: SiteOriginSessionDeps) {
   /** Bumped when AI features turn off: a session issued before then is never kept. */
   let epoch = 0;
 
+  /** Tokens past their expiry are no use to anyone, so a publication needn't look for them. */
+  function prune() {
+    const at = now();
+    for (const [token, expiresAt] of issued) if (expiresAt <= at) issued.delete(token);
+  }
+
   /**
    * The saved secrets, by origin. Rejects when the file is there but can't be read, or isn't what this app writes, so
    * it is never written over: the secret in it is this app's free allowance, and a publication still checks for it.
@@ -67,7 +75,7 @@ export function createSiteOriginSession(deps: SiteOriginSessionDeps) {
     if (text === null) return {};
     const parsed = safeJson(text);
     const all = isRecord(parsed) && isRecord(parsed.installations) ? parsed.installations : null;
-    if (!all || !Object.values(all).every((v) => typeof v === 'string' && TOKEN.test(v))) throw new Error('The file is damaged.');
+    if (!all || !Object.values(all).every((v) => typeof v === 'string' && SECRET.test(v))) throw new Error('The file is damaged.');
     return all as Record<string, string>;
   }
 
@@ -120,6 +128,8 @@ export function createSiteOriginSession(deps: SiteOriginSessionDeps) {
     });
     const text = await res.text().catch(() => {
       if (signal.aborted) throw aborted();
+      // A refusal whose body dropped is still read from its status and Retry-After.
+      if (!res.ok) return '';
       throw new SiteOriginAuthError({ code: 'network', message: timeout.aborted ? 'SiteOrigin AI did not answer in time.' : 'The connection to SiteOrigin AI dropped while a session was being issued.' });
     });
     if (signal.aborted) throw aborted();
@@ -144,6 +154,7 @@ export function createSiteOriginSession(deps: SiteOriginSessionDeps) {
           // Turned off meanwhile, or abandoned: nobody keeps it.
           if (at !== epoch || abort.signal.aborted) throw aborted();
           bearer = b;
+          prune();
           issued.set(b.token, b.expiresAt);
           return b.token;
         });
@@ -189,9 +200,9 @@ export function createSiteOriginSession(deps: SiteOriginSessionDeps) {
      * never makes a session. Rejects when the saved file can't be read, rather than passing as one with none.
      */
     async secrets(): Promise<string[]> {
-      const at = now();
-      for (const [token, expiresAt] of issued) if (expiresAt <= at) issued.delete(token);
-      return [...Object.values(await saved()), ...issued.keys()];
+      const files = Object.values(await saved());
+      prune();
+      return [...files, ...issued.keys()];
     }
   };
 }

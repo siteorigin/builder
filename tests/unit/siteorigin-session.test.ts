@@ -59,12 +59,12 @@ describe('the SiteOrigin AI session (#3865)', () => {
   });
 
   it('keeps one secret per origin, so a test server never learns the production one', async () => {
-    const d = disk(JSON.stringify({ installations: { 'https://ai.siteorigin.com': 'sid_production-secret-000000000000' } }));
+    const d = disk(JSON.stringify({ installations: { 'https://ai.siteorigin.com': 'sid_production-secret-0000000000000000000000000' } }));
     const fetch = vi.fn(async () => issued('tok-local-0000000000'));
     const s = createSiteOriginSession({ origin: ORIGIN, file: FILE, fetch, read: d.read, write: d.write });
     await s.auth.token(signal());
     const saved = JSON.parse(d.store.text!).installations;
-    expect(saved['https://ai.siteorigin.com']).toBe('sid_production-secret-000000000000');
+    expect(saved['https://ai.siteorigin.com']).toBe('sid_production-secret-0000000000000000000000000');
     expect(saved[ORIGIN]).not.toBe(saved['https://ai.siteorigin.com']);
     // The test server is sent its own new secret, and nothing of the production one.
     const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
@@ -171,7 +171,8 @@ describe('the SiteOrigin AI session (#3865)', () => {
   it.each([
     ['truncated JSON', '{"installations":{"https://ai.siteorigin.com":"sid_'],
     ['no installations map', '{"other":1}'],
-    ['a secret that isn’t one', JSON.stringify({ installations: { [ORIGIN]: 42 } })]
+    ['a secret that isn’t one', JSON.stringify({ installations: { [ORIGIN]: 42 } })],
+    ['a string that isn’t a secret this app makes', JSON.stringify({ installations: { 'https://ai.siteorigin.com': 'not-a-device-secret-at-all' } })]
   ])('keeps a damaged session file (%s) as it is, sends nothing, and fails a publication’s leak check', async (_, text) => {
     const d = disk(text);
     const fetch = vi.fn();
@@ -202,6 +203,8 @@ describe('the SiteOrigin AI session (#3865)', () => {
     await expect(first).rejects.toMatchObject({ name: 'AbortError' });
     expect(await second).toBe('tok-only-00000000000');
     expect(write).toHaveBeenCalledTimes(1);
+    // The issuance abandoned by the reset never asked the service.
+    expect(fetch).toHaveBeenCalledTimes(1);
     const secret = JSON.parse(d.store.text!).installations[ORIGIN];
     for (const call of fetch.mock.calls as unknown as Array<[string, RequestInit]>) expect((call[1].headers as Record<string, string>).authorization).toBe(`Device ${secret}`);
   });
@@ -231,6 +234,16 @@ describe('the SiteOrigin AI session (#3865)', () => {
     const unsaved = createSiteOriginSession({ origin: ORIGIN, file: FILE, fetch, read: async () => null, write: async () => Promise.reject(new Error('disk full')) });
     await expect(unsaved.auth.token(signal())).rejects.toMatchObject({ failure: { code: 'auth', message: expect.stringMatching(/could not be saved.*disk full/) } });
     expect(fetch).not.toHaveBeenCalled();
+    // A failed save is tried again by the next request.
+    const d2 = disk();
+    const write = vi.fn().mockRejectedValueOnce(new Error('disk full')).mockImplementation(d2.write);
+    const again = createSiteOriginSession({ origin: ORIGIN, file: FILE, fetch: vi.fn(async () => issued('tok-retry-0000000000')), read: d2.read, write });
+    await expect(again.auth.token(signal())).rejects.toBeInstanceOf(SiteOriginAuthError);
+    expect(await again.auth.token(signal())).toBe('tok-retry-0000000000');
+    // A refusal whose body drops is still read from its status and wait.
+    const limited = new Response(new ReadableStream<Uint8Array>({ start: (c) => c.error(new TypeError('terminated')) }), { status: 429, headers: { 'retry-after': '120' } });
+    const refused = createSiteOriginSession({ origin: ORIGIN, file: FILE, fetch: vi.fn(async () => limited), read: d.read, write: d.write });
+    await expect(refused.auth.token(signal())).rejects.toMatchObject({ failure: { code: 'rate_limit', retryAfterMs: 120_000 } });
   });
 
   it('keeps a renewed token’s predecessor in the leak check until it expires', async () => {

@@ -268,7 +268,7 @@ export class SiteOriginAdapter implements AgentModelAdapter {
       }
       // A refused token is forgotten whether the refusal came as a 401 or inside the stream; only a 401 is sent again.
       if (result.failure.code === 'auth') this.opts.auth.rejected(token);
-      if (result.retryable && attempt === 0 && !signal.aborted) {
+      if (result.retryable && result.failure.code === 'auth' && attempt === 0 && !signal.aborted) {
         // The token itself is never written down: only that one was replaced.
         note?.({ kind: 'resend', reason: 'session renewed' });
         continue;
@@ -328,8 +328,8 @@ export class SiteOriginAdapter implements AgentModelAdapter {
       let finished = false;
       /** The model has started answering: from then on the stream is held to the idle limit, not the first token's. */
       let answering = false;
-      /** Characters read since the last complete frame. */
-      let pending = 0;
+      /** This read brought the reply on: text, a tool call's fragment, its finish, or its usage. */
+      let moved = false;
       /** One payload: the text it adds, or the failure it ends the request with. */
       const take = (payload: string): { failed: Attempt } | { delta: string } => {
         if (payload === '[DONE]') {
@@ -341,20 +341,25 @@ export class SiteOriginAdapter implements AgentModelAdapter {
           choices?: Array<{ delta?: { content?: unknown; tool_calls?: unknown }; finish_reason?: unknown }>;
           usage?: { prompt_tokens?: unknown; completion_tokens?: unknown; prompt_tokens_details?: { cached_tokens?: unknown } | null } | null;
         } | undefined;
-        if (!chunk || typeof chunk !== 'object') return { failed: { kind: 'failed', failure: { code: 'unknown', message: MESSAGES.unusable } } };
-        if (chunk.error !== undefined) return { failed: { kind: 'failed', failure: serviceFailure(null, chunk) } };
+        // After the reply's finish only its usage is read: nothing, not even an error, can add to a finished reply or
+        // change how it ended.
+        const over = finish !== null;
+        if (!chunk || typeof chunk !== 'object') return over ? { delta: '' } : { failed: { kind: 'failed', failure: { code: 'unknown', message: MESSAGES.unusable } } };
+        if (chunk.error !== undefined) return over ? { delta: '' } : { failed: { kind: 'failed', failure: serviceFailure(null, chunk) } };
         const u = chunk.usage;
         if (u && typeof u.prompt_tokens === 'number' && typeof u.completion_tokens === 'number') {
           const cached = u.prompt_tokens_details?.cached_tokens;
           usage = { inputTokens: u.prompt_tokens, outputTokens: u.completion_tokens, ...(typeof cached === 'number' ? { cachedInputTokens: cached } : {}) };
+          moved = true;
         }
-        // After the reply's finish only its usage is read: nothing can add to a finished reply, or change how it ended.
-        const choice = finish === null ? chunk.choices?.[0] : undefined;
+        const choice = over ? undefined : chunk.choices?.[0];
         if (!choice) return { delta: '' };
-        if (choice.delta?.tool_calls !== undefined) calls.push(choice.delta.tool_calls);
+        const fragments = choice.delta?.tool_calls;
+        if (fragments !== undefined) calls.push(fragments);
         if (typeof choice.finish_reason === 'string' && choice.finish_reason) finish = choice.finish_reason;
         const content = typeof choice.delta?.content === 'string' ? choice.delta.content : '';
-        if (content || choice.delta?.tool_calls !== undefined || finish !== null) answering = true;
+        // A role-only frame, or an empty list of calls, isn't the model answering.
+        if (content || (Array.isArray(fragments) && fragments.length) || finish !== null) answering = moved = true;
         return { delta: content };
       };
       for (;;) {
@@ -366,8 +371,8 @@ export class SiteOriginAdapter implements AgentModelAdapter {
         }
         const chunk = read.done ? decoder.decode() : decoder.decode(read.value, { stream: true });
         const payloads = read.done ? [...sse.push(chunk), ...sse.flush()] : sse.push(chunk);
-        pending = payloads.length ? 0 : pending + chunk.length;
-        if (pending > MAX_PENDING_CHARS) return { kind: 'failed', failure: { code: 'unknown', message: MESSAGES.unusable } };
+        if (sse.pending > MAX_PENDING_CHARS || payloads.some((p) => p.length > MAX_PENDING_CHARS)) return { kind: 'failed', failure: { code: 'unknown', message: MESSAGES.unusable } };
+        moved = false;
         for (const p of payloads) {
           const got = take(p);
           if ('failed' in got) return got.failed;
@@ -379,9 +384,9 @@ export class SiteOriginAdapter implements AgentModelAdapter {
           if (finished) break;
         }
         if (read.done || finished) break;
-        // Only a complete frame from a model that has started answering resets the clock: a comment, a frame cut in
-        // two, or a role-only opening frame leaves the first token's deadline running.
-        if (answering && payloads.length) arm(idleMs);
+        // Only a frame that brings the reply on resets the clock: a comment, a frame cut in two, or a role-only frame
+        // leaves the deadline running, the first token's until the model has started answering.
+        if (answering && moved) arm(idleMs);
       }
       if (!finish || !Object.hasOwn(FINISH, finish)) return { kind: 'failed', failure: { code: 'network', message: MESSAGES.cutOff } };
       const stopReason = FINISH[finish];
