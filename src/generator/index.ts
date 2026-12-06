@@ -2122,14 +2122,15 @@ function treeOwners(state: ProjectState): Array<{ owner: OwnerRef; tree: NodeTre
 /**
  * A page shorter than the window still fills it, so the shared footer sits at the foot of the window rather than
  * halfway up it with empty page below (#3768): the page is a column, and <main> takes the room left over. Only while a
- * footer follows <main>: a page without one (hidden on it, none in its language, a holding page) flows as it always
- * has. A taller page flows as before too. On screen only, and with no specificity, so the site's own CSS wins
- * wherever it says otherwise.
+ * footer follows <main>, straight after it or inside the display: contents wrappers a footer in another language (and
+ * the editor's preview) gives it: a page without one (hidden on it, none in its language, a holding page) flows as it
+ * always has. A taller page flows as before too. On screen only, and with no specificity, so the site's own CSS wins
+ * wherever it says otherwise. <main>'s share does nothing while the page is not a column.
  */
 export const LAYOUT_FILL_CSS = `/* A short page with a footer fills the window: the footer sits at its foot. */
 @media screen {
-  :where(body:has(> div > main#main ~ footer)) { display: flex; flex-direction: column; min-block-size: 100vh; min-block-size: 100dvh; }
-  :where(body:has(> div > main#main ~ footer) > div > main#main) { flex: 1 0 auto; }
+  :where(body:has(> div > main#main ~ footer, > div > main#main ~ div > footer, > div > main#main ~ div > div > footer)) { display: flex; flex-direction: column; min-block-size: 100vh; min-block-size: 100dvh; }
+  :where(body > div > main#main) { flex: 1 0 auto; }
 }`;
 
 export function generateSiteCss(state: ProjectState): string {

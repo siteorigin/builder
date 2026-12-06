@@ -20,10 +20,10 @@ let browser: Browser;
 let page: Page;
 
 /** The layout's markup around `main`, with a header and footer of fixed height, and `after` following the footer. */
-async function show(main: string, opts: { footer?: boolean; after?: string } = {}) {
+async function show(main: string, opts: { footer?: boolean; after?: string; wrap?: number } = {}) {
   const siteCss = generateSiteCss(createStarterState('blank', 'Fill', false));
   await page.setContent(`<!doctype html><html><head><style>${baseCss}</style><style>${siteCss}</style><style>header{height:80px;background:#eee}footer{height:120px;background:#123}</style></head><body>
-    <div style="display: contents"><a class="so-skip-link" href="#main">Skip to content</a><header>Header</header><main id="main">${main}</main>${opts.footer === false ? '' : '<footer>Footer</footer>'}${opts.after ?? ''}</div>
+    <div style="display: contents"><a class="so-skip-link" href="#main">Skip to content</a><header>Header</header><main id="main">${main}</main>${opts.footer === false ? '' : '<div style="display: contents">'.repeat(opts.wrap ?? 0) + '<footer>Footer</footer>' + '</div>'.repeat(opts.wrap ?? 0)}${opts.after ?? ''}</div>
   </body></html>`);
 }
 type Box = { top: number; bottom: number; width: number; height: number };
@@ -59,6 +59,14 @@ describe.skipIf(!browserInstalled)('a short page fills the window (#3768)', () =
     expect(main.bottom).toBe(footer.top);
     // Nothing scrolls: the page is exactly the window.
     expect(await scrollHeight()).toBe(H);
+  });
+
+  it('finds the footer inside the wrappers a footer in another language, and the editor’s preview, give it', async () => {
+    for (const wrap of [1, 2]) {
+      await show('', { wrap });
+      expect((await box('footer')).bottom, `${wrap}`).toBe(H);
+      expect((await box('main')).top, `${wrap}`).toBe(80);
+    }
   });
 
   it('lets a page taller than the window flow as before, the footer after its content', async () => {
