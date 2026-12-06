@@ -346,9 +346,10 @@ describe('reading a Duplicator backup saved as a DupArchive (#3707)', () => {
     await expect(read(daf({ noDump: true }))).rejects.toThrow(/is a Duplicator backup without the site’s database\. In Duplicator, make the backup again with its database, then import its \.daf file\.$/);
     const last = perTableDump().at(-1)!.name.slice(0, -'.sql'.length);
     await expect(read(daf({ layout: 'foldered', perTable: true, leaveOut: last }))).rejects.toThrow(/holds only part of the site’s database\. In Duplicator, make a full backup of the site, then import its \.daf file\.$/);
-    // Its description or database encrypted by their own flags, though the archive's header has no password to open them with.
+    // Its description or database flagged encrypted, though the archive's header has no password and its globs are not
+    // an encrypted glob's IV and whole blocks: no archive Duplicator writes.
     for (const encrypted of [(p: string) => p.endsWith('.txt'), (p: string) => p.endsWith('.sql')])
-      await expect(read(daf({ layout: 'hashed' }, { fileFlags: (p) => (encrypted(p) ? 3 : undefined) }))).rejects.toThrow(/is a Duplicator backup that is damaged, so it can’t be read\. Download or copy the backup again, then try again\.$/);
+      await expect(read(daf({ layout: 'hashed' }, { fileFlags: (p) => (encrypted(p) ? 3 : undefined) }))).rejects.toThrow(/can’t be read: the backup is damaged or incomplete, so it was not opened\./);
     await expect(read(daf({ network: { subsites: [] } }))).rejects.toThrow(/is a Duplicator backup of a WordPress multisite network that doesn’t list its sites in a way Import can read\./);
     const unique = (files: Array<{ name: string; data: Buffer }>) => [...new Map(files.map((f) => [f.name, f])).values()];
     const two = join(scratch, 'two-backups.daf');
