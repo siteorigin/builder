@@ -59,6 +59,9 @@ describe('change descriptions', () => {
     expect(labels([cell(0, 'One'), cell(1, 'Two')])).toEqual([expect.stringMatching(/^Changed 2 cells in the .+ of .+ on Home$/)]);
     expect(labels([rename(0)])).toEqual([expect.stringMatching(/^Renamed a column in the .+ of .+ on Home$/)]);
     expect(labels([rename(0), rename(1)])).toEqual([expect.stringMatching(/^Renamed 2 columns in the .+ of .+ on Home$/)]);
+    // A cell edit and a rename stay separate entries, and an ignored `mode` doesn't split cell edits.
+    expect(labels([cell(0, 'One'), rename(0)])).toHaveLength(2);
+    expect(labels([cell(0, 'One'), { ...cell(1, 'Two'), mode: 'append' } as EditOperation])).toEqual([expect.stringMatching(/^Changed 2 cells /)]);
   });
 
   it('names both address changes, the address kept working and the menu links to check when a page becomes Home (#37)', () => {

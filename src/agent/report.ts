@@ -643,7 +643,7 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           }
         };
         // Adding rows and replacing them are told apart.
-        return add(op, `${op.type}:${op.action}:${op.mode ?? ''}:${ownerKey(op.owner)}:${op.nodeId}:${op.prop}`, (_d, n) => `${what(n)} of ${name(op.owner, op.nodeId)} on ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
+        return add(op, `${op.type}:${op.action}:${op.action === 'importRows' ? (op.mode ?? '') : ''}:${ownerKey(op.owner)}:${op.nodeId}:${op.prop}`, (_d, n) => `${what(n)} of ${name(op.owner, op.nodeId)} on ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
       }
       case 'token.set':
         if (op.scheme === 'dark') return plain(op, `${op.value === null ? 'Reset' : 'Changed'} the dark palette's ${quoted(tokenLabel(op.tokenId))}`, styleView(op.tokenId, 'dark'));
