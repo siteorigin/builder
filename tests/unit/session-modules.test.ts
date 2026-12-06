@@ -75,8 +75,8 @@ describe('the modules ProjectSession delegates to', () => {
       expect(via.size, entry).toBeGreaterThan(1);
       expect(via.get(resolve(SESSION)), entry).toBeUndefined();
     }
-    // And follows them all the way: the shared leaf reaches the project's types only through session-types.ts.
-    expect(reached('src/main/project/session-shared.ts').get(resolve('src/shared/types.ts'))).toMatch(/session-types\.ts → src\/shared\/types\.ts$/);
+    // And follows them all the way: the lock file's module reaches the project's types only through another module.
+    expect(reached('src/main/project/project-lock.ts').get(resolve('src/shared/types.ts'))).toMatch(/^src\/main\/project\/project-lock\.ts( → \S+)+ → src\/shared\/types\.ts$/);
     // Even a type named through import('…') counts.
     const named = specifiers(ts.createSourceFile('x.ts', "let s: import('./session').ProjectSession; void import('./session.js'); void import(`./session`);", ts.ScriptTarget.Latest, true));
     expect(named.map((spec) => sourceOf(resolve('src/main/project/x.ts'), spec))).toEqual([resolve(SESSION), resolve(SESSION), resolve(SESSION)]);
@@ -108,9 +108,20 @@ describe('the modules ProjectSession delegates to', () => {
     }
     expect(exported.filter((name) => !delegates.has(name))).toEqual([]);
     // And none of the modules calls one of those functions itself: always through the session, where a spy sees it.
+    // A function of the same name a module imports from outside them (documents.ts's sourcePathOf) is another binding.
     for (const entry of HOSTED_FILES) {
-      const text = readFileSync(entry, 'utf8');
-      expect(exported.filter((name) => new RegExp(`(?<![.\\w])${name}\\s*\\(`).test(text.replace(new RegExp(`function ${name}\\(`, 'g'), '')))).toEqual([]);
+      const source = ts.createSourceFile(entry, readFileSync(entry, 'utf8'), ts.ScriptTarget.Latest, true);
+      // Code only: a comment that says "a copy (#1435)" calls nothing.
+      const text = ts.createPrinter({ removeComments: true }).printFile(source);
+      const imported = new Set<string>();
+      for (const node of source.statements) {
+        if (!ts.isImportDeclaration(node) || !ts.isStringLiteral(node.moduleSpecifier)) continue;
+        // Never one of the session's own modules: a function imported from there would bypass the session.
+        if (HOSTED_FILES.some((f) => resolve(f) === sourceOf(resolve(entry), (node.moduleSpecifier as ts.StringLiteral).text))) continue;
+        const named = node.importClause?.namedBindings;
+        if (named && ts.isNamedImports(named)) for (const el of named.elements) imported.add(el.name.text);
+      }
+      expect(exported.filter((name) => !imported.has(name) && new RegExp(`(?<![.\\w])${name}\\s*\\(`).test(text.replace(new RegExp(`function ${name}\\(`, 'g'), '')))).toEqual([]);
     }
   });
 
