@@ -3,6 +3,7 @@
  * virtually (a few real bytes at chosen offsets, zeros between) and read through a stand-in source, so no test needs a
  * 4 GiB file.
  */
+import { randomBytes } from 'node:crypto';
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,7 +11,8 @@ import { crc32, deflateRawSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { zipEntries } from '../../src/main/zip';
 import { ZipError } from '../../src/main/unzip';
-import { MAX_MEMBERS, openZipArchive, readZipArchive, type ZipArchive, type ZipSource } from '../../src/main/zip-members';
+import { ArchivePasswordWrong, MAX_MEMBERS, openZipArchive, readZipArchive, type ZipArchive, type ZipSource } from '../../src/main/zip-members';
+import { aesZip } from './duplicator-fixture';
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -846,5 +848,146 @@ describe('damage and refusals', () => {
     } finally {
       await archive.close();
     }
+  });
+});
+
+describe('members encrypted with WinZip AES, opened with the archive’s password (#3711)', () => {
+  const PASSWORD = 'Rye-sentinel-pässword✓';
+  const TEXT = Buffer.from('Fresh bread every morning. '.repeat(400));
+  const NOISE = randomBytes(5000);
+  const FILES = [
+    { name: 'dup-installer/archive.txt', data: TEXT },
+    { name: 'wp-content/uploads/noise.bin', data: NOISE },
+    { name: 'wp-content/uploads/empty.txt', data: Buffer.alloc(0) },
+    { name: 'readme.txt', data: Buffer.from('not secret') }
+  ];
+
+  /** A source over `bytes` that hands back at most `most` bytes a read, and keeps where each read started and ended. */
+  function source(bytes: Buffer, most = Infinity) {
+    const src: ZipSource & { reads: Array<[number, number]>; closed: boolean } = {
+      size: bytes.length,
+      reads: [],
+      closed: false,
+      async read(buffer, position) {
+        const n = bytes.copy(buffer, 0, position, Math.min(bytes.length, position + Math.min(buffer.length, most)));
+        src.reads.push([position, position + n]);
+        return n;
+      },
+      async close() {
+        src.closed = true;
+      }
+    };
+    return src;
+  }
+  const read = (archive: ZipArchive, path: string) => archive.readBuffer(archive.get(path)!, { maxBytes: 1024 ** 2 });
+
+  it('reads each member, deflated or stored, in AE-1 and AE-2 and every key strength, a few bytes a read', async () => {
+    for (const aes of [{}, { version: 1 as const }, { bits: 128 as const }, { bits: 192 as const, version: 1 as const }]) {
+      const zip = aesZip(FILES, PASSWORD, { ...aes, plain: (p) => p === 'readme.txt' });
+      // Reads that stop inside a block of the cipher, and inside its salt, verifier and code.
+      const archive = await readZipArchive(source(zip, 7), { password: PASSWORD });
+      try {
+        expect(archive.sealed).toBe(true);
+        expect(archive.get('dup-installer/archive.txt')).toMatchObject({ encrypted: 'aes', aesBits: aes.bits ?? 256, method: 8, size: TEXT.length });
+        expect(archive.get('wp-content/uploads/noise.bin')).toMatchObject({ encrypted: 'aes', method: 0 });
+        for (const f of FILES) {
+          expect(archive.unreadable(archive.get(f.name)!), f.name).toBeNull();
+          expect(await read(archive, f.name), `${f.name} ${JSON.stringify(aes)}`).toEqual(f.data);
+        }
+        expect(await archive.unlocks!(archive.get('dup-installer/archive.txt')!)).toBe(true);
+      } finally {
+        await archive.close();
+      }
+    }
+  });
+
+  it('leaves them unreadable without the password, as it did', async () => {
+    const archive = await readZipArchive(source(aesZip(FILES, PASSWORD)));
+    try {
+      expect(archive.sealed).toBe(false);
+      expect(archive.unlocks).toBeUndefined();
+      expect(archive.unreadable(archive.get('readme.txt')!)).toMatch(/is encrypted/);
+      expect(() => archive.open(archive.get('readme.txt')!)).toThrow(/is encrypted/);
+    } finally {
+      await archive.close();
+    }
+  });
+
+  it('refuses another password by the member’s verifier, reading nothing of what it protects', async () => {
+    const zip = aesZip(FILES, PASSWORD);
+    const src = source(zip);
+    const archive = await readZipArchive(src, { password: 'wrong' });
+    try {
+      const m = archive.get('dup-installer/archive.txt')!;
+      // Its data starts after its local header, name and extra field; its salt and verifier are all that is read of it.
+      const start = m.offset + 30 + Buffer.byteLength(m.path) + 11;
+      src.reads.length = 0;
+      expect(await archive.unlocks!(m)).toBe(false);
+      const said = await read(archive, m.path).catch((e: Error) => e);
+      expect(said).toBeInstanceOf(ArchivePasswordWrong);
+      expect(`${(said as Error).message} ${JSON.stringify(said)}`).not.toContain('wrong');
+      expect(Math.max(...src.reads.map(([, end]) => end))).toBeLessThanOrEqual(start + 16 + 2);
+    } finally {
+      await archive.close();
+    }
+  });
+
+  it('names a member whose authentication code or data was changed as damaged, and reads the rest', async () => {
+    const flip = (at: (stored: Buffer) => number) => (path: string, stored: Buffer) => {
+      if (path !== 'dup-installer/archive.txt' && path !== 'wp-content/uploads/noise.bin') return stored;
+      const out = Buffer.from(stored);
+      out[at(out)] ^= 0x01;
+      return out;
+    };
+    // The last byte of its code, and a byte of what it encrypts: both whole, neither what was protected.
+    for (const damage of [flip((b) => b.length - 1), flip((b) => 16 + 2 + 5)]) {
+      const archive = await readZipArchive(source(aesZip(FILES, PASSWORD, { damage })), { password: PASSWORD });
+      try {
+        for (const path of ['dup-installer/archive.txt', 'wp-content/uploads/noise.bin']) await expect(read(archive, path), path).rejects.toThrow(/in that ZIP file is damaged/);
+        expect(await read(archive, 'readme.txt')).toEqual(FILES[3].data);
+      } finally {
+        await archive.close();
+      }
+    }
+  });
+
+  it('names a member whose local header says other than its directory entry as damaged', async () => {
+    const zip = aesZip(FILES, PASSWORD);
+    const archive = await readZipArchive(source(zip), { password: PASSWORD });
+    const m = archive.get('readme.txt')!;
+    await archive.close();
+    // Its local AES extra field naming another key strength.
+    const changed = Buffer.from(zip);
+    changed[m.offset + 30 + Buffer.byteLength(m.path) + 8] = 1;
+    const again = await readZipArchive(source(changed), { password: PASSWORD });
+    try {
+      await expect(read(again, 'readme.txt')).rejects.toThrow(/in that ZIP file is damaged/);
+      expect(await read(again, 'dup-installer/archive.txt')).toEqual(TEXT);
+    } finally {
+      await again.close();
+    }
+  });
+
+  it('waits for a password check in flight before closing the file', async () => {
+    const zip = aesZip(FILES, PASSWORD);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const src = source(zip);
+    const base = src.read.bind(src);
+    let hold = false;
+    src.read = async (buffer, position) => {
+      if (hold) await held;
+      return base(buffer, position);
+    };
+    const archive = await readZipArchive(src, { password: PASSWORD });
+    hold = true;
+    const checking = archive.unlocks!(archive.get('readme.txt')!);
+    const closing = archive.close();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(src.closed).toBe(false);
+    release();
+    expect(await checking).toBe(true);
+    await closing;
+    expect(src.closed).toBe(true);
   });
 });

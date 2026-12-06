@@ -4,9 +4,10 @@
  */
 import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { DupArchiveLocked, isDupArchive, readDupArchive } from '../../src/main/dup-archive';
+import { DupArchiveLocked, dupArchiveHeader, isDupArchive, readDupArchive } from '../../src/main/dup-archive';
+import { shaCrypt } from '../../src/main/sha-crypt';
 import { ZipError } from '../../src/main/unzip';
-import type { ZipArchive, ZipSource } from '../../src/main/zip-members';
+import { ArchivePasswordWrong, type ZipArchive, type ZipSource } from '../../src/main/zip-members';
 import { dupArchive, type DafOptions } from './duplicator-fixture';
 
 /** A source over `bytes` that counts what is read of it, and whether it was closed. */
@@ -40,6 +41,8 @@ async function open(bytes: Buffer): Promise<ZipArchive> {
 }
 
 const text = (archive: ZipArchive, path: string) => archive.readBuffer(archive.get(path)!, { maxBytes: 1024 ** 2 });
+/** The password a protected archive (#3711) was made with. */
+const PASSWORD = 'Rye-sentinel-pässword✓';
 
 describe('reading a DupArchive', () => {
   it('tells a DupArchive by its start', () => {
@@ -174,18 +177,101 @@ describe('reading a DupArchive', () => {
     for (const hash of ['', 'not-a-hash', '0'.repeat(16)]) await expect(open(dupArchive(FILES, { fileHash: (p) => (p === 'index.php' ? hash : undefined) })), hash).rejects.toThrow(/^That backup is damaged or incomplete/);
   });
 
-  it('refuses an archive protected by a password before indexing it', async () => {
-    for (const o of [{ passwordHash: '$6$rounds=50000$salt$hash' }]) {
-      const src = source(dupArchive(FILES, o));
-      await expect(readDupArchive(src)).rejects.toBeInstanceOf(DupArchiveLocked);
-      expect(src.closed).toBe(true);
-    }
+  it('refuses an archive protected by a password before indexing it, opened without its password', async () => {
+    const src = source(dupArchive(FILES, { password: PASSWORD }));
+    await expect(readDupArchive(src)).rejects.toBeInstanceOf(DupArchiveLocked);
+    expect(src.closed).toBe(true);
+    // Its header alone was read.
+    expect(src.bytesRead).toBeLessThan(64 * 1024 + 1);
     // By its password's hash alone, its flags saying nothing of it.
-    const hashOnly = Buffer.from(dupArchive(FILES, { passwordHash: '$6$rounds=50000$salt$hash' }).toString('latin1').replace('<X>\u0003\u0000</X>', '<X>\u0001\u0000</X>'), 'latin1');
+    const hashOnly = Buffer.from(dupArchive(FILES, { password: PASSWORD }).toString('latin1').replace('<X>\u0003\u0000</X>', '<X>\u0001\u0000</X>'), 'latin1');
     await expect(open(hashOnly)).rejects.toBeInstanceOf(DupArchiveLocked);
-    // Encrypted by its flags alone.
+    // Encrypted by its flags alone, with no hash to tell its password, or with a hash Duplicator never writes: damaged.
     const flagged = Buffer.from(dupArchive(FILES).toString('latin1').replace('<X>\u0001\u0000</X><P></P>', '<X>\u0003\u0000</X><P></P>'), 'latin1');
-    await expect(open(flagged)).rejects.toBeInstanceOf(DupArchiveLocked);
+    for (const o of [{ passwordHash: '$6$rounds=50000$salt$hash' }, { passwordHash: shaCrypt(PASSWORD, 'abcdefghijklmnop', 1000) }, { passwordHash: shaCrypt(PASSWORD, 'abcdefgh', 50000) }]) {
+      await expect(open(dupArchive(FILES, o)), o.passwordHash).rejects.toThrow(/^That backup is damaged or incomplete/);
+      await expect(readDupArchive(source(dupArchive(FILES, o)), { password: PASSWORD })).rejects.toThrow(/^That backup is damaged or incomplete/);
+    }
+    await expect(open(flagged)).rejects.toThrow(/^That backup is damaged or incomplete/);
+    // Import tells which from the header alone.
+    expect(await dupArchiveHeader(dupArchive(FILES, { password: PASSWORD }).subarray(0, 8192))).toBe('locked');
+    expect(await dupArchiveHeader(dupArchive(FILES, { passwordHash: '$6$rounds=50000$salt$hash' }).subarray(0, 8192))).toBe('damaged');
+    expect(await dupArchiveHeader(dupArchive(FILES).subarray(0, 8192))).toBe('readable');
+  });
+
+  it('opens an archive protected by a password with it, glob by glob, compressed or not, in either version of its key (#3711)', async () => {
+    for (const o of [{}, { compress: false }, { version: '5.0.0' }, { version: '5.0.0', compress: false }] as DafOptions[]) {
+      const src = source(dupArchive(FILES, { ...o, password: PASSWORD, globSize: 64 * 1024 }));
+      const archive = await readDupArchive(src, { password: PASSWORD });
+      expect(archive.sealed).toBe(true);
+      for (const f of FILES) expect(await text(archive, f.name), `${f.name} ${JSON.stringify(o)}`).toEqual(f.data);
+      expect(archive.get('wp-content/uploads/2026/03/big.jpg')).toMatchObject({ size: BIG.length, encrypted: 'aes' });
+      await archive.close();
+    }
+    // One with no password is opened as before, whatever password is given.
+    const plain = await readDupArchive(source(dupArchive(FILES)), { password: PASSWORD });
+    expect(plain.sealed).toBe(false);
+    expect(await text(plain, 'index.php')).toEqual(FILES[0].data);
+    await plain.close();
+  });
+
+  it('refuses another password before indexing anything, by its header’s hash alone', async () => {
+    const bytes = dupArchive(FILES, { password: PASSWORD, globSize: 64 * 1024 });
+    for (const wrong of ['wrong', `${PASSWORD} `, PASSWORD.toUpperCase()]) {
+      const src = source(bytes);
+      await expect(readDupArchive(src, { password: wrong })).rejects.toBeInstanceOf(ArchivePasswordWrong);
+      expect(src.closed).toBe(true);
+      expect(src.bytesRead).toBeLessThan(64 * 1024 + 1);
+    }
+    // Where a review found a file, too: the password is checked before any file is looked for.
+    await expect(readDupArchive(source(bytes), { password: 'wrong', locate: true })).rejects.toBeInstanceOf(ArchivePasswordWrong);
+    await expect(readDupArchive(source(bytes), { locate: true })).rejects.toBeInstanceOf(DupArchiveLocked);
+    // Nothing it says carries the password tried.
+    const said = await readDupArchive(source(bytes), { password: 'Sentinel-Wrong-✓' }).catch((e: Error) => `${e.message} ${JSON.stringify(e)}`);
+    expect(said).not.toContain('Sentinel-Wrong');
+  });
+
+  it('finds a file of a protected archive where a review found it, and reads it with the password', async () => {
+    const bytes = dupArchive(FILES, { password: PASSWORD, globSize: 64 * 1024 });
+    const indexed = await readDupArchive(source(bytes), { password: PASSWORD });
+    const big = indexed.get('wp-content/uploads/2026/03/big.jpg')!;
+    await indexed.close();
+    const archive = await readDupArchive(source(bytes), { password: PASSWORD, locate: true });
+    const found = await archive.locate!(big.path, big.offset);
+    expect(await archive.readBuffer(found!, { maxBytes: 1024 ** 2 })).toEqual(BIG);
+    await archive.close();
+  });
+
+  it('names a glob of a protected archive that was changed as damaged, by its hash or its padding, and reads the rest', async () => {
+    // A bit of an uncompressed glob's IV changed: it still decrypts, to a first block that is not what was written.
+    const iv = (path: string, globs: Array<{ stored: Buffer }>) => {
+      if (path !== 'wp-content/uploads/2026/03/big.jpg') return;
+      globs[1].stored = Buffer.from(globs[1].stored);
+      globs[1].stored[3] ^= 0x01;
+    };
+    // Its last block changed: its padding is no longer padding.
+    const tail = (path: string, globs: Array<{ stored: Buffer }>) => {
+      if (path !== 'wp-content/uploads/2026/03/big.jpg') return;
+      const last = globs[globs.length - 1];
+      last.stored = Buffer.from(last.stored);
+      last.stored[last.stored.length - 1] ^= 0xff;
+    };
+    for (const [damage, compress] of [
+      [iv, false],
+      [tail, false],
+      [iv, true],
+      [tail, true]
+    ] as const) {
+      const archive = await readDupArchive(source(dupArchive(FILES, { password: PASSWORD, globSize: 64 * 1024, compress, damage })), { password: PASSWORD });
+      await expect(text(archive, 'wp-content/uploads/2026/03/big.jpg')).rejects.toThrow(/^"wp-content\/uploads\/2026\/03\/big\.jpg" in the backup is damaged/);
+      expect(await text(archive, 'index.php')).toEqual(FILES[0].data);
+      await archive.close();
+    }
+    // A glob that isn't an IV and whole blocks is no glob Duplicator writes.
+    const short = (path: string, globs: Array<{ stored: Buffer }>) => {
+      if (path === 'index.php') globs[0].stored = globs[0].stored.subarray(0, globs[0].stored.length - 1);
+    };
+    await expect(readDupArchive(source(dupArchive(FILES, { password: PASSWORD, compress: false, damage: short })), { password: PASSWORD })).rejects.toThrow(/^That backup is damaged or incomplete/);
   });
 
   it('refuses one that is cut short, has a header that is not one, or a name that can’t be used', async () => {
