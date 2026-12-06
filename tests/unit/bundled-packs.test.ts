@@ -1,0 +1,152 @@
+// A bundled theme is declared once, in BUNDLED_PACKS (#3795): the releases the app loads, the reserved IDs, the
+// committed releases' folders and lock, and `npm run build:packs`' refresh all follow that list. These tests hold the
+// declaration to its rules and prove a third declared pack loads, orders and refreshes like the two that ship today.
+import { afterEach, describe, expect, it } from 'vitest';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { BUNDLED_PACKS, BUNDLED_PACK_IDS, PACK_ID_RE, PACK_MANIFEST, type AuthoredPack, type ThemePack } from '@catalogue/pack';
+import { createPack } from '@catalogue/dsl';
+import { builtinFont } from '@catalogue/builtin-fonts';
+import { findTheme } from '@catalogue/index';
+import { buildPack, writeRelease } from '../../src/main/packs/build';
+import { loadPackDir, loadPacks } from '../../src/main/packs/loader';
+import { bundledPackRoots } from '../../src/main/packs/installed';
+import { LOCKED_RELEASES, LOCK_FILE, STAGING, committedReleaseProblems, lockedReleases, readLock, refreshReleases, removeUnshipped, type StagedRelease } from '../../scripts/packs/locked-releases';
+import { ROOT, metaOf } from './fixtures/packs';
+
+const dirs: string[] = [];
+afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
+const tmp = () => {
+  const d = mkdtempSync(join(tmpdir(), 'so-bundled-packs-'));
+  dirs.push(d);
+  return d;
+};
+
+describe('the bundled pack declaration', () => {
+  it('lists Foundation first, as the default theme, and the development fixtures after every shipped theme', () => {
+    expect(BUNDLED_PACKS[0]).toEqual({ id: 'foundation', devOnly: false });
+    expect(BUNDLED_PACKS.find((p) => p.id === 'foundation-alt')?.devOnly).toBe(true);
+    const firstFixture = BUNDLED_PACKS.findIndex((p) => p.devOnly);
+    expect(BUNDLED_PACKS.slice(firstFixture).every((p) => p.devOnly)).toBe(true);
+    for (const { id } of BUNDLED_PACKS) expect(id).toMatch(PACK_ID_RE);
+    expect(new Set(BUNDLED_PACK_IDS).size).toBe(BUNDLED_PACKS.length);
+    expect(BUNDLED_PACK_IDS).toEqual(BUNDLED_PACKS.map((p) => p.id));
+  });
+
+  it('puts each committed release in the folder of its kind: shipped themes packaged, fixtures never', () => {
+    expect(LOCKED_RELEASES).toEqual(BUNDLED_PACKS.map((p) => ({ ...p, dir: p.devOnly ? 'resources/packs-dev' : 'resources/packs' })));
+    // The lock pins exactly the declared packs.
+    expect(Object.keys(readLock(ROOT).packs).sort()).toEqual([...BUNDLED_PACK_IDS].sort());
+  });
+});
+
+/** A third bundled theme: Foundation's components under another identity, named to sort before Foundation. */
+const THIRD = 'aurora';
+const DECLARED = [
+  { id: 'foundation', devOnly: false },
+  { id: THIRD, devOnly: false },
+  { id: 'foundation-alt', devOnly: true }
+] as const;
+const RELEASES = lockedReleases(DECLARED);
+const IDS = DECLARED.map((p) => p.id);
+
+/** A bundled theme as builder-themes authors it: a committed one as the app loads it, or the third, made from Foundation. */
+function authored(id: string): AuthoredPack {
+  const shipped = findTheme(id);
+  if (shipped) return { ...metaOf(shipped, { fonts: shipped.fonts.map((f) => builtinFont(f.name)) }), components: shipped.components };
+  const foundation = findTheme('foundation')!;
+  // Without Foundation's content, which places sample pictures this release does not carry.
+  const author = createPack(
+    metaOf(foundation, { id, name: 'Aurora', fonts: foundation.fonts.map((f) => builtinFont(f.name)), pageLayouts: undefined, patterns: undefined, siteKits: undefined, collectionLayouts: undefined, defaults: undefined })
+  );
+  return author.define(foundation.components.map((c) => author.adopt(c)));
+}
+
+/**
+ * Stage a release as the build does, without drawing thumbnails: the committed ones' own thumbnails and sample
+ * pictures, and Foundation's thumbnails for the third, whose components are Foundation's.
+ */
+async function stage(theme: AuthoredPack, dir: string): Promise<StagedRelease> {
+  const like = findTheme(theme.id) ?? findTheme('foundation')!;
+  const likeDir = join(ROOT, LOCKED_RELEASES.find((r) => r.id === like.id)!.dir, like.id);
+  const { pack, files } = buildPack(theme);
+  const own = like.id === theme.id;
+  const previewFiles = Object.values(like.previews ?? {}).flatMap((p) => [p.default, ...Object.values(p.variants ?? {}).flatMap((o) => Object.values(o))]);
+  const mediaFiles = own ? (like.media ?? []).map((m) => m.file) : [];
+  const bytes = new Map([...previewFiles, ...mediaFiles].map((f) => [f, readFileSync(join(likeDir, f))]));
+  const staged = join(dir, STAGING, pack.id);
+  const digest = writeRelease(staged, { ...pack, previews: like.previews, ...(own && like.media ? { media: like.media } : {}) }, files, bytes);
+  const loaded = await loadPackDir(staged, { dir, source: 'bundled' });
+  return { pack: loaded.pack, digest, line: pack.id };
+}
+
+const COMMIT = 'a'.repeat(40);
+
+describe('a third bundled pack', () => {
+  it('refreshes into its folder beside the others, pinned by the lock, and loads in the declared order', async () => {
+    const root = tmp();
+    // builder-themes lists its bundled themes in an order of its own: the Builder's declaration orders them.
+    const themes = [authored('foundation-alt'), authored(THIRD), authored('foundation')];
+    const staged = await refreshReleases(root, COMMIT, themes, stage, RELEASES);
+    expect(staged.map((s) => s.pack.id)).toEqual(IDS);
+    // Two shipped releases shared one staging folder: both were put in place, and no staging is left behind.
+    for (const r of RELEASES) expect(existsSync(join(root, r.dir, r.id, PACK_MANIFEST)), r.id).toBe(true);
+    expect(existsSync(join(root, 'resources', 'packs', THIRD))).toBe(true);
+    expect(existsSync(join(root, 'resources', 'packs-dev', THIRD))).toBe(false);
+    for (const folder of ['packs', 'packs-dev']) expect(existsSync(join(root, 'resources', folder, STAGING))).toBe(false);
+    const lock = readLock(root, RELEASES);
+    expect(lock.builderThemesCommit).toBe(COMMIT);
+    expect(Object.keys(lock.packs)).toEqual(IDS);
+    expect(await committedReleaseProblems(root, RELEASES)).toEqual([]);
+    // Without the third declared, the same releases are not what the lock pins.
+    expect(await committedReleaseProblems(root, lockedReleases(BUNDLED_PACKS))).toEqual([`${LOCK_FILE} must pin exactly ${[...BUNDLED_PACK_IDS].sort().join(', ')} (it pins ${[...IDS].sort().join(', ')}).`]);
+
+    // The app loads them in the declared order, not by name, so Foundation stays the default theme.
+    const { packs, refused } = await loadPacks(bundledPackRoots(root), IDS);
+    expect(refused).toEqual([]);
+    expect(packs.map((p) => [p.pack.id, !!p.pack.devOnly])).toEqual(DECLARED.map((p) => [p.id, p.devOnly]));
+    expect(packs.find((p) => !p.pack.devOnly)?.pack.id).toBe('foundation');
+
+    // The sweep keeps every declared release, and takes out an undeclared one and a copy in the wrong folder.
+    mkdirSync(join(root, 'resources', 'packs', 'stray'));
+    mkdirSync(join(root, 'resources', 'packs-dev', THIRD));
+    expect(removeUnshipped(root, RELEASES)).toEqual(['resources/packs/stray', `resources/packs-dev/${THIRD}`]);
+    expect(await committedReleaseProblems(root, RELEASES)).toEqual([]);
+    expect(removeUnshipped(root, RELEASES)).toEqual([]);
+  });
+
+  it('is refused when builder-themes does not bundle exactly the declared packs, or disagrees on a fixture, and nothing is replaced', async () => {
+    const root = tmp();
+    await refreshReleases(root, COMMIT, IDS.map(authored), stage, RELEASES);
+    const lockBefore = readFileSync(join(root, LOCK_FILE), 'utf8');
+    const missing = refreshReleases(root, 'b'.repeat(40), [authored('foundation'), authored('foundation-alt')], stage, RELEASES);
+    await expect(missing).rejects.toThrow(/builder-themes bundles foundation, foundation-alt; this repository locks foundation, aurora, foundation-alt\. Declare each bundled theme in BUNDLED_PACKS/);
+    const fixture = refreshReleases(root, 'b'.repeat(40), [authored('foundation'), { ...authored(THIRD), devOnly: true }, authored('foundation-alt')], stage, RELEASES);
+    await expect(fixture).rejects.toThrow(/builder-themes' aurora must not be a development fixture/);
+    // A release that fails after another has staged leaves the committed ones and the lock as they were.
+    let calls = 0;
+    const failing = (theme: AuthoredPack, dir: string) => (++calls === 2 ? Promise.reject(new Error('drawing failed')) : stage(theme, dir));
+    await expect(refreshReleases(root, 'b'.repeat(40), IDS.map(authored), failing, RELEASES)).rejects.toThrow('drawing failed');
+    expect(readFileSync(join(root, LOCK_FILE), 'utf8')).toBe(lockBefore);
+    for (const folder of ['packs', 'packs-dev']) expect(existsSync(join(root, 'resources', folder, STAGING))).toBe(false);
+    expect(await committedReleaseProblems(root, RELEASES)).toEqual([]);
+  });
+
+  it('keeps its ID from an installed pack, even when its release is missing', async () => {
+    const root = tmp();
+    const userDir = tmp();
+    // The committed releases, and none of the third: an installed pack reuses Foundation's code from them.
+    for (const r of LOCKED_RELEASES) cpSync(join(ROOT, r.dir, r.id), join(root, r.dir, r.id), { recursive: true });
+    // An installed pack of that ID.
+    const theirs = authored(THIRD);
+    const { pack, files } = buildPack({ ...theirs, license: 'MIT' } as AuthoredPack);
+    writeRelease(join(userDir, THIRD), pack as ThemePack, files);
+    const roots = [...bundledPackRoots(root), { dir: userDir, source: 'user' as const }];
+    const { packs, refused } = await loadPacks(roots, IDS);
+    expect(packs.map((p) => p.pack.id)).toEqual(BUNDLED_PACK_IDS);
+    expect(refused).toEqual([{ dir: join(userDir, THIRD), packId: THIRD, reason: expect.stringMatching(/ships with SiteOrigin Builder/) }]);
+    // Not declared, the same pack installs.
+    expect((await loadPacks(roots, BUNDLED_PACK_IDS)).packs.map((p) => p.pack.id)).toEqual([...BUNDLED_PACK_IDS, THIRD]);
+  });
+});

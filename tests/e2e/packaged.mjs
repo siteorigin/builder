@@ -126,8 +126,11 @@ try {
   // The development fixtures stay out of every installer (#2336), and the app starts with its own theme alone.
   assert.ok(existsSync(join(resources, 'resources', 'packs', 'foundation', 'pack.json')), 'the app ships Foundation');
   assert.ok(!existsSync(join(resources, 'resources', 'packs-dev')), 'the app ships no development fixtures');
+  // Every bundled theme the installer carries (BUNDLED_PACKS), Foundation first as the default.
+  const shippedThemes = readdirSync(join(resources, 'resources', 'packs')).filter((name) => !name.startsWith('.'));
   const catalogue = await win.evaluate(() => window.builder.app.catalogue());
-  assert.deepEqual([catalogue.packs.map((p) => p.id), catalogue.refused], [['foundation'], []], 'the packaged app loads its bundled theme and refuses none');
+  assert.equal(catalogue.packs[0]?.id, 'foundation', 'Foundation loads first, as the default theme');
+  assert.deepEqual([[...catalogue.packs.map((p) => p.id)].sort(), catalogue.refused], [shippedThemes.sort(), []], 'the packaged app loads its bundled themes and refuses none');
 
   // Help > Third-Party Notices hands that file to the desktop (recorded, as a test drives the app).
   const before = await desktopCursor(app);

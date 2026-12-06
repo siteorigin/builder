@@ -6,7 +6,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { PACK_MANIFEST, type PackManifest } from '@catalogue/pack';
+import { BUNDLED_PACK_IDS, PACK_MANIFEST, type PackManifest } from '@catalogue/pack';
 import type { ThemePack } from '@catalogue/pack';
 import { defaultTheme, findTheme } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
@@ -56,7 +56,8 @@ describe('the committed theme releases', () => {
     const userData = tmp();
     const catalogue = await loadInstalledPacks(packRoots(root, userData));
     expect(catalogue.refused).toEqual([]);
-    expect(catalogue.packs.map((p) => p.id)).toEqual(['foundation', 'foundation-alt']);
+    // Every pack BUNDLED_PACKS declares, in its order, and nothing else.
+    expect(catalogue.packs.map((p) => p.id)).toEqual(BUNDLED_PACK_IDS);
     const lock = readLock(ROOT);
     for (const pack of catalogue.packs) {
       expect(pack.source).toBe('bundled');
@@ -216,7 +217,8 @@ describe('the committed theme releases', () => {
     );
     const write = (v: unknown) => writeFileSync(join(root, LOCK_FILE), JSON.stringify(v));
     write({ ...lock, packs: { ...lock.packs, signal: lock.packs.foundation } });
-    expect(() => readLock(root)).toThrow(`${LOCK_FILE} must pin exactly foundation, foundation-alt (it pins foundation, foundation-alt, signal).`);
+    const ids = LOCKED_RELEASES.map((r) => r.id).sort();
+    expect(() => readLock(root)).toThrow(`${LOCK_FILE} must pin exactly ${ids.join(', ')} (it pins ${[...ids, 'signal'].sort().join(', ')}).`);
     write({ ...lock, packs: { ...lock.packs, foundation: { ...lock.packs.foundation, digest: 'abc' } } });
     expect(() => readLock(root)).toThrow(`${LOCK_FILE}: foundation needs a version and a SHA-256 digest.`);
     write({ ...lock, packs: { ...lock.packs, foundation: { ...lock.packs.foundation, version: '' } } });
@@ -233,7 +235,7 @@ describe('the committed theme releases', () => {
     expect((await committedReleaseProblems(root)).join('\n')).toMatch(/foundation-alt does not load/);
     const lock = readLock(root);
     writeFileSync(join(root, LOCK_FILE), JSON.stringify({ ...lock, packs: { foundation: lock.packs.foundation } }));
-    expect(await committedReleaseProblems(root)).toEqual([`${LOCK_FILE} must pin exactly foundation, foundation-alt (it pins foundation).`]);
+    expect(await committedReleaseProblems(root)).toEqual([`${LOCK_FILE} must pin exactly ${LOCKED_RELEASES.map((r) => r.id).sort().join(', ')} (it pins foundation).`]);
   });
 
   it('refuse a release missing a thumbnail, even one that loads and matches its lock', async () => {

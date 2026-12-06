@@ -90,9 +90,8 @@ dist/
 # Local workflow verification runs (re-run after linked issues land)
 /.workflows/
 
-# Theme pack releases. Foundation and foundation-alt are built from siteorigin/builder-themes and committed
-# (resources/packs.lock.json pins them); anything else in these folders is a build's leftover.
-/resources/packs/*
-!/resources/packs/foundation/
-/resources/packs-dev/*
-!/resources/packs-dev/foundation-alt/
+# Theme pack releases. The bundled ones (BUNDLED_PACKS in src/catalogue/pack.ts) are built from
+# siteorigin/builder-themes and committed (resources/packs.lock.json pins them); `npm run build:packs` removes a
+# release of any other pack, and its staging folders are never committed.
+/resources/packs/.*
+/resources/packs-dev/.*
