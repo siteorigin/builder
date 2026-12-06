@@ -178,9 +178,9 @@ describe('postToFrame', () => {
 
 describe('inPage', () => {
   // A tooltip left on the editor's chrome gives way to these (#3762): the frame keeps the pointer's moves from the editor.
-  it('is the person working in the page: the pointer over an element, a pick, a double-click, its menu, typing', () => {
+  it('is the person working in the page: the pointer over an element, a pick, a double-click, its menu', () => {
     expect(inPage(message({ type: 'hover', payload: { chain: [{ ctx: 'page', node: 'n1' }] } }))).toBe(true);
-    for (const type of ['select', 'dblclick', 'contextmenu', 'textFocus']) expect(inPage(message({ type, payload: { chain: [] } }))).toBe(true);
+    for (const type of ['select', 'dblclick', 'contextmenu']) expect(inPage(message({ type, payload: { chain: [] } }))).toBe(true);
   });
 
   it('is not the pointer leaving the page, nor a report the page makes on its own', () => {
@@ -188,5 +188,7 @@ describe('inPage', () => {
     expect(inPage(message({ type: 'hover', payload: { chain: [] } }))).toBe(false);
     expect(inPage(message({ type: 'hover', payload: {} }))).toBe(false);
     for (const type of ['rects', 'ready', 'navigated', 'revisionApplied', 'measured']) expect(inPage(message({ type }))).toBe(false);
+    // A page that loads says its text has no focus, whatever the pointer is on in the editor.
+    expect(inPage(message({ type: 'textFocus', payload: { on: false } }))).toBe(false);
   });
 });

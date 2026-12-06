@@ -66,8 +66,6 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
   // The pointer going into a frame (the preview) closes it: the frame keeps the pointer's moves from the window, so the
   // tooltip would never hear it leave the control and stay on screen over the page (#3762).
   window.addEventListener('pointerover', (e) => e.target instanceof HTMLIFrameElement && dismissTooltip(), true);
-  // So does the window losing focus (to the frame, or another app): nothing here is being pointed at or read any more.
-  window.addEventListener('blur', (e) => e.target === window && dismissTooltip(), true);
 }
 
 /**
@@ -102,8 +100,17 @@ const HELD_LAPSE = 10_000;
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('pointerdown', () => ((held = true), (heldAt = performance.now())), true);
   for (const type of ['pointerup', 'pointercancel', 'dragend']) window.addEventListener(type, () => (held = false), true);
-  // The window itself losing focus (not a control in it) ends a press whose release it never heard.
-  window.addEventListener('blur', (e) => e.target === window && (held = false), true);
+  // The window itself losing focus (not a control in it), to the preview's frame or another app, ends a press whose
+  // release it never heard, and closes the tooltip on screen: the person has gone elsewhere (#3762).
+  window.addEventListener(
+    'blur',
+    (e) => {
+      if (e.target !== window) return;
+      held = false;
+      dismissTooltip();
+    },
+    true
+  );
 }
 
 /** Set while the app, not the person, puts focus back on a control (a menu returning to its button). */

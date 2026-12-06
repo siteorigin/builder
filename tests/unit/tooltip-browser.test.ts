@@ -97,7 +97,7 @@ const ENTRY = [
   // A pane beside the controls, scrolled on its own.
   '    h("div", { id: "side", style: { position: "fixed", left: "0", bottom: "0", width: "120px", height: "100px", overflow: "auto" } }, h("div", { style: { height: "1000px" } }, "Side")),',
   // The preview frame: the pointer's moves inside it never reach the window (#3762).
-  '    h("iframe", { id: "frame", srcDoc: "<p>Page</p>", style: { position: "fixed", left: "300px", bottom: "10px", width: "300px", height: "120px", border: "0" } }),',
+  '    h("iframe", { id: "frame", srcDoc: "<p>Page</p>", style: { position: "fixed", left: "700px", bottom: "10px", width: "200px", height: "100px", border: "0" } }),',
   '    menu.node);',
   '}',
   'const root = createRoot(document.getElementById("root"));',
@@ -403,15 +403,18 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     expect(await tip().count()).toBe(0);
   });
 
-  it('closes when the pointer goes straight from the control into a frame, and when the window loses focus', async () => {
+  it('closes when the pointer goes straight from the control into a frame', async () => {
     await hover('alpha');
     await wait(times.delay + 50);
     expect(await tipText()).toBe('Alpha');
     // One move into the frame: the window hears nothing more from the pointer.
     await hover('frame', 1);
+    expect(await tip().count()).toBe(0);
     await wait(times.delay * 3);
     expect(await tip().count()).toBe(0);
-    await rest();
+  });
+
+  it('closes when the window loses focus', async () => {
     // Held by the keyboard's focus, it still gives way when the window loses focus (to the frame, or another app).
     await page.locator('#alpha').focus();
     await page.keyboard.press('Tab');
