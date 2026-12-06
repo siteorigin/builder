@@ -2,7 +2,8 @@
  * The Components tab (#3469), in a real browser with the editor's stylesheets: its four groups, search, each filter
  * (Code only in Developer mode), both empty states, and selecting a card, which selects nothing on the page but lists
  * where it is used, each a way there. Edit with AI on one of the author's own designs opens it in Component Studio with
- * the chat ready for the request (#3471). A live session's guest browses it read-only (#3472).
+ * the chat ready for the request (#3471). A live session's guest browses it read-only (#3472). Copy (#3473): from a
+ * card's button, its menu and ⌘C, with the arrow keys and Enter, and Copy original or Copy your version.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -39,10 +40,17 @@ const ENTRY = [
  * which answers what the test saved.
  */
 const BRIDGE = `
-  const answer = (path) => (path === 'project.savedComponents' ? window.__saved : null);
+  window.__copies = [];
+  // Copy component (#3473) is held as the app holds it, and recorded.
+  const copied = (definitionId) => {
+    window.__copies.push(definitionId);
+    const def = window.__project.components[definitionId];
+    return { ok: true, copy: { kind: 'component', id: 'cp_' + window.__copies.length, projectId: window.__project.manifest.projectId, definitionId, label: def ? def.name : definitionId, role: 'section' } };
+  };
+  const answer = (path, args) => (path === 'project.savedComponents' ? window.__saved : path === 'project.copyComponent' ? copied(args[0]) : null);
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
-    apply: () => { const p = Promise.resolve(answer(path)); const r = () => undefined; r.then = p.then.bind(p); r.catch = p.catch.bind(p); r.finally = p.finally.bind(p); return r; }
+    apply: (_, __, args) => { const p = Promise.resolve(answer(path, args)); const r = () => undefined; r.then = p.then.bind(p); r.catch = p.catch.bind(p); r.finally = p.finally.bind(p); return r; }
   });
   window.builder = any('');
 `;
@@ -321,10 +329,11 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     const code = places('Promo').getByRole('button', { name: 'In the code of Badge', exact: true });
     expect(await code.getAttribute('aria-description')).toBe(guest ? STUDIO : 'Open Badge in Component Studio');
     expect(await code.getAttribute('aria-disabled')).toBe(guest ? 'true' : null);
-    // The selected card's row holds the card, the host's Edit with AI (#3471) and its places, and nothing else to act on.
+    // The selected card's row holds the card, the host's Edit with AI (#3471), Copy and More (#3473), and its places:
+    // nothing else to act on.
     const row = page.locator('.cmp-row', { has: promoCard() });
     expect(await row.locator('.cmp-ai').count()).toBe(guest ? 0 : 1);
-    expect(await row.getByRole('button').count()).toBe((guest ? 1 : 2) + (await places('Promo').getByRole('button').count()));
+    expect(await row.getByRole('button').count()).toBe((guest ? 1 : 4) + (await places('Promo').getByRole('button').count()));
     expect(await places('Promo').getByRole('button').count()).toBe(3);
     if (guest) {
       // Still reached from the keyboard, to hear why.
@@ -374,7 +383,7 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     await filter('All').click();
     // Nothing that makes or changes a definition: not Edit with AI either, though AI is on here (#3471).
     expect(await page.locator('.cmp-ai').count()).toBe(0);
-    expect(await page.locator('.components-panel').getByRole('button', { name: /^(New component|Ask the AI to build one|Copy|Copy component|Edit with AI|Edit .+ with AI…?|Make an editable copy…?|Rename…?|Delete component…?|Duplicate…)$/ }).count()).toBe(0);
+    expect(await page.locator('.components-panel').getByRole('button', { name: /^(New component|Ask the AI to build one|Copy|Copy component|Copy .+|More for .+|Edit with AI|Edit .+ with AI…?|Make an editable copy…?|Rename…?|Delete component…?|Duplicate…)$/ }).count()).toBe(0);
   });
 
   it('tells a guest the site has none of its own, and offers nothing to make one (#3472)', async () => {
@@ -415,5 +424,114 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     await expect.poll(() => themeToggle().getAttribute('aria-pressed')).toBe('true');
     // The toggle keeps focus throughout, never dropping it to the page (where Delete would act on the canvas).
     expect(await page.evaluate('document.activeElement?.textContent')).toBe('In use');
+  });
+
+  const card = (name: string) => page.locator('.cmp-row', { has: page.locator('.cmp-card strong', { hasText: new RegExp(`^${name}$`) }) });
+  const copies = () => page.evaluate<string[]>('window.__copies');
+  const idOf = (name: string) => page.evaluate<string>(`Object.values(window.__project.components).find((d) => d.name === ${JSON.stringify(name)}).id`);
+  const toasts = () => page.evaluate<string[]>('window.store.getState().toasts.map((t) => t.text)');
+
+  it('copies a card’s component from its Copy button, and says what is copied in the header', async () => {
+    await load(withComponents());
+    expect(await page.locator('.cmp-copied').count()).toBe(0);
+    await card('Promo').hover();
+    await card('Promo').getByRole('button', { name: 'Copy Promo' }).click();
+    await expect.poll(copies).toEqual([await idOf('Promo')]);
+    await expect.poll(() => page.locator('.cmp-copied').textContent()).toBe('Copied: Promo');
+    await expect.poll(toasts).toContainEqual(expect.stringMatching(/^Copied Promo\. Paste it on any page/));
+    // The card it was copied from is the one selected, and keeps the keyboard: the arrows go on from it.
+    expect(await card('Promo').locator('.cmp-card').getAttribute('aria-pressed')).toBe('true');
+    expect(await page.evaluate('document.activeElement?.dataset.key')).toBe(`def:${await idOf('Promo')}`);
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(() => card('Hero band').locator('.cmp-card').getAttribute('aria-pressed')).toBe('true');
+    // The list's one tab stop follows the selection.
+    expect(await card('Hero band').locator('.cmp-card').getAttribute('tabindex')).toBe('0');
+    expect(await card('Promo').locator('.cmp-card').getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('moves the selection with the arrow keys, copies the selected card with ⌘C and opens one of the author’s own with Enter', async () => {
+    await load(withComponents());
+    const own = page.getByRole('list', { name: 'Your components', exact: true }).locator('.cmp-card');
+    // The list is one tab stop: the first card, until one is selected.
+    expect(await page.evaluate<number>('[...document.querySelectorAll(".cmp-card")].filter((c) => c.tabIndex === 0).length')).toBe(1);
+    await own.first().focus();
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => card('Hero band').locator('.cmp-card').getAttribute('aria-pressed')).toBe('true');
+    expect(await page.evaluate('document.activeElement?.querySelector("strong")?.textContent')).toBe('Hero band');
+    await page.keyboard.press('ControlOrMeta+c');
+    await expect.poll(copies).toEqual(['pc_ai']);
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => card('Promo').locator('.cmp-card').getAttribute('aria-pressed')).toBe('true');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.evaluate('window.store.getState().definitionMode?.definitionId')).toBe(await idOf('Promo'));
+    // A click opens one too (#3470); the card's menu, from Shift+F10, offers it with Copy.
+    await page.evaluate('window.store.setState({ definitionMode: null })');
+    await card('Hero band').locator('.cmp-card').click();
+    await expect.poll(() => page.evaluate('window.store.getState().definitionMode?.definitionId')).toBe('pc_ai');
+    await page.evaluate('window.store.setState({ definitionMode: null })');
+    await card('Badge').locator('.cmp-card').focus();
+    await page.keyboard.press('Shift+F10');
+    expect((await page.getByRole('menu').getByRole('menuitem').allTextContents()).map((t) => t.replace(/\s+/g, ' ').trim())).toEqual(['Open in Component Studio', 'CopyThen paste it']);
+    await page.getByRole('menu').getByRole('menuitem', { name: /^Copy/ }).click();
+    await expect.poll(copies).toEqual(['pc_ai', await idOf('Badge')]);
+  });
+
+  it.each(['viewer', 'collaborator'] as const)('gives a %s no Copy and no card menu: ⌘C, Enter, a click and the context menu copy and open nothing (#3472)', async (guest) => {
+    await load(withComponents(), { guest, saved: [] });
+    expect(await page.locator('.cmp-acts').count()).toBe(0);
+    const promo = card('Promo').locator('.cmp-card');
+    await promo.focus();
+    await page.keyboard.press('ControlOrMeta+c');
+    // ⌘C selects the card it was pressed on and copies nothing, the page's selection neither.
+    await expect.poll(() => promo.getAttribute('aria-pressed')).toBe('true');
+    await page.keyboard.press('Enter');
+    await promo.click();
+    await page.keyboard.press('Shift+F10');
+    await promo.click({ button: 'right' });
+    expect(await page.getByRole('menu').count()).toBe(0);
+    expect(await copies()).toEqual([]);
+    expect(await page.locator('.cmp-copied').count()).toBe(0);
+    // Component Studio is the host's.
+    expect(await page.evaluate('window.store.getState().definitionMode')).toBeNull();
+    // The arrows still move the selection.
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(() => card('Hero band').locator('.cmp-card').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('copies nothing from the header and footer, and says why, on the button, in the menu and from ⌘C', async () => {
+    await load(withComponents());
+    const header = card('Header');
+    const copy = header.getByRole('button', { name: 'Copy Header' });
+    await header.hover();
+    expect(await copy.getAttribute('aria-disabled')).toBe('true');
+    expect(await copy.getAttribute('aria-description')).toBe('The header and footer are shared by every page that shows them, so they aren’t copied.');
+    await copy.click({ force: true });
+    await header.locator('.cmp-card').focus();
+    await page.keyboard.press('ControlOrMeta+c');
+    await expect.poll(toasts).toContain('The header and footer are shared by every page that shows them, so they aren’t copied.');
+    await header.getByRole('button', { name: 'More for Header' }).click();
+    const item = page.getByRole('menu').getByRole('menuitem', { name: /^Copy/ });
+    expect(await item.getAttribute('aria-disabled')).toBe('true');
+    expect(await item.textContent()).toContain('shared by every page');
+    expect(await copies()).toEqual([]);
+  });
+
+  it('offers Copy original or Copy your version for a theme component the author has a version of', async () => {
+    const s = withComponents();
+    const theme = Object.values(s.components).find((d) => d.owner === 'theme' && d.category !== 'shell')!;
+    s.components.pc_mine = { ...structuredClone(s.components.pc_ai), id: 'pc_mine', name: 'My version', description: '', tags: [], provenance: { forkedFrom: theme.id, createdBy: 'user' } };
+    await load(s);
+    const original = page.locator('.cmp-group[data-group="theme"] .cmp-row', { has: page.locator(`.cmp-card[data-key="def:${theme.id}"]`) });
+    expect(await original.locator('[data-edited]').textContent()).toBe('You have an edited version: My version');
+    await original.hover();
+    await original.getByRole('button', { name: `Copy ${theme.name}` }).click();
+    const menu = page.getByRole('menu');
+    expect((await menu.getByRole('menuitem').allTextContents()).map((t) => t.replace(/\s+/g, ' ').trim())).toEqual([`Copy originalThe theme’s ${theme.name}`.replace(/\s+/g, ' '), 'Copy your versionMy version']);
+    await menu.getByRole('menuitem', { name: /^Copy your version/ }).click();
+    await expect.poll(copies).toEqual(['pc_mine']);
+    await original.locator('.cmp-card').focus();
+    await page.keyboard.press('ControlOrMeta+c');
+    await page.getByRole('menu').getByRole('menuitem', { name: /^Copy original/ }).click();
+    await expect.poll(copies).toEqual(['pc_mine', theme.id]);
   });
 });

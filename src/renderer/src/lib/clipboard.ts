@@ -14,17 +14,19 @@
  * component and the other way round.
  */
 import type { ComponentCopy, ProjectSnapshot } from '@shared/api';
-import type { ElementRef } from '@shared/types';
+import type { ElementRef, ProjectState } from '@shared/types';
 import { api, applyOps, commitOps, getState, setState, shownAt, toast, undoAction, type State } from '../store';
 import { currentOwner, focusInLayers, focusSelectedRow, groupName, insertionPoint, planLayers, type InsertAt, type LayersPlan } from './actions';
 import { markArrival } from './arrival';
 import { isRemoteShell } from './remote-session';
-import { originOf, themeCopyHere, themeCopyRefusal } from '@shared/component-lineage';
+import { isVersionOf, originOf, themeCopyHere, themeCopyRefusal } from '@shared/component-lineage';
+import { catalogueDefinition } from '@engine/install';
 import { insertAt, insertOps, insertRole, insertSelection, listPlace, placementOf, slotRefusal } from './insert-at';
 import { layerRef } from './layer-set';
 import type { InsertSpec } from './insert-search';
 import { refLabel, treeFor } from './model';
 import { newId } from '@shared/ids';
+import { findParent } from '@engine/tree';
 
 /** What Cmd+C last copied: a section or element on a page, or several side by side selected together in Layers.
  *  The open project holds the content itself, taken when it was copied, so editing or deleting the original
@@ -209,7 +211,8 @@ export function copySelection(plan: LayersPlan | null = planLayers()): boolean {
  */
 export function copyComponent(definitionId: string): boolean {
   const snap = getState().snapshot;
-  const def = snap && Object.hasOwn(snap.state.components, definitionId) ? snap.state.components[definitionId] : undefined;
+  // One of the site's theme the project hasn't installed yet counts too (the Components tab lists them, #3473).
+  const def = snap ? (Object.hasOwn(snap.state.components, definitionId) ? snap.state.components[definitionId] : catalogueDefinition(snap.state, definitionId)) : undefined;
   if (!snap?.workspaceKey || !def) return false;
   const opening = snap.workspaceKey;
   const label = def.name;
@@ -347,8 +350,34 @@ export function componentPastePlace(definitionId: string, s: State = getState(),
   const owner = currentOwner(s);
   const state = s.snapshot?.state;
   if (!state || !owner) return { at: null, refusal: null };
-  const at = listPlace(state, insertAt(state, owner, insertRole(state, spec), s.selection, definitionId, s.slotTarget), spec);
+  // A selected placement of the author's own version of it (#3473) takes the original right beside it, in the same
+  // list, whatever the original's role: never inside the version's slot, nor after the section holding it. A slot
+  // picked for Insert keeps its own place.
+  const beside = s.slotTarget ? null : versionBeside(state, owner, s.selection, definitionId);
+  const at = beside ?? listPlace(state, insertAt(state, owner, insertRole(state, spec), s.selection, definitionId, s.slotTarget), spec);
   return { at, refusal: slotRefusal(state, at, spec) };
+}
+
+/** The place just after the placement of the author's own version of `definitionId` the selection is on (see isVersionOf), if it is on one. */
+function versionBeside(state: ProjectState, owner: InsertAt['owner'], sel: ElementRef | null, definitionId: string): InsertAt | null {
+  const at = placementOf(sel);
+  if (!at || sel?.slot !== undefined || at.owner.kind !== owner.kind || at.owner.id !== owner.id) return null;
+  const tree = treeFor(state, at.owner);
+  const placed = tree && Object.hasOwn(tree.nodes, at.nodeId) ? tree.nodes[at.nodeId] : undefined;
+  const def = placed?.kind === 'instance' && Object.hasOwn(state.components, placed.definitionId) ? state.components[placed.definitionId] : undefined;
+  const info = def && isVersionOf(state.components, def, definitionId) ? findParent(tree!, at.nodeId) : null;
+  // A component's design has its one root: beside the root of one edited everywhere is no place, and Insert's own goes.
+  if (!info || (owner.kind === 'component' && info.parentId === null)) return null;
+  return { owner, parentId: info.parentId, ...(info.slot !== undefined ? { slot: info.slot } : {}), index: info.index + 1 };
+}
+
+/**
+ * The theme's original a copy names, as the project it was copied in can place it once it has no such component
+ * installed (#3473): one of its theme's catalogue, which a paste installs in the same change. Undefined for any other.
+ */
+function catalogueSpec(state: ProjectState, copy: ComponentCopy): InsertSpec | undefined {
+  const def = copy.theme && copy.theme.packId === state.site.themeId ? catalogueDefinition(state, copy.definitionId) : undefined;
+  return def?.componentId === copy.theme?.componentId && def?.componentId ? { componentId: def.componentId } : undefined;
 }
 
 /**
@@ -364,12 +393,16 @@ async function pasteComponent(copy: ComponentCopy, pressed: State, opening: stri
   const snap = getState().snapshot;
   if (!snap || snap.workspaceKey !== opening) return;
   if (!sameProject(copy, snap)) return pasteElsewhere(copy, pressed, follow);
-  if (!Object.hasOwn(snap.state.components, copy.definitionId)) return void toast(`Nothing was pasted. ${copy.label} has been deleted from this project since it was copied.`, 'info');
-  const { at, refusal } = componentPastePlace(copy.definitionId, { ...pressed, snapshot: snap });
+  // A theme's original the project has no longer, or never had (copied from the theme's catalogue, #3473), is installed
+  // with its placement, as Insert's tile of it does: never a copy of it of the project's own.
+  const spec: InsertSpec | undefined = Object.hasOwn(snap.state.components, copy.definitionId) ? { definitionId: copy.definitionId } : catalogueSpec(snap.state, copy);
+  // One of another theme than the site uses now is said as such, as in another project (#3480).
+  if (!spec) return void toast(themeCopyRefusal(snap.state, copy) ?? `Nothing was pasted. ${copy.label} has been deleted from this project since it was copied.`, 'info');
+  const { at, refusal } = componentPastePlace(copy.definitionId, { ...pressed, snapshot: snap }, spec);
   if (refusal) return void toast(`${copy.label} can’t go here. ${refusal}`, 'error');
   if (!at) return void toast(`Nothing was pasted. There is no place here for ${copy.label}.`, 'info');
   const named = newId('n');
-  const ops = insertOps(at, { definitionId: copy.definitionId }, insertRole(snap.state, { definitionId: copy.definitionId }), named);
+  const ops = insertOps(at, spec, insertRole(snap.state, spec), named);
   const r = await commitOps(ops, `Paste ${copy.label}`, undefined, snap.revision);
   if (!r?.ok || !r.results?.some((x) => x?.nodeId === named) || !stillWhere(pressed, opening, at.owner)) return;
   const ref: ElementRef = { owner: at.owner, instancePath: [], nodeId: insertSelection(ops, named) };

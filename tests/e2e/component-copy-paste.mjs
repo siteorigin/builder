@@ -4,7 +4,7 @@
 // Changed in B since, the copy lands beside it as "Pricing card 2". One Undo takes back each.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { MOD, createProject, eventually, launch, openInspector, scratch, step } from './harness.mjs';
+import { MOD, createProject, eventually, launch, openInspector, scratch, setDeveloperMode, step } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('component-copy-paste');
 const { app, win, errors } = await launch(WORK);
@@ -106,6 +106,72 @@ await win.locator('.toast', { hasText: 'This project already has a different Pri
 await win.keyboard.press(`${MOD}+z`);
 await eventually(async () => assert.deepEqual(await components(), { 'Pricing card': 1, 'Plan title': 1 }, 'one Undo takes the copy back'));
 assert.equal(JSON.stringify((await snapshot()).state.components[pastedId]), edited);
+
+const rail = (name) => win.getByRole('toolbar', { name: 'Panels' }).getByRole('button', { name, exact: true });
+const card = (name, group) => win.locator(`.cmp-group${group ? `[data-group="${group}"]` : ''} .cmp-row`, { has: win.locator('.cmp-card strong', { hasText: new RegExp(`^${name}$`) }) }).first();
+const placed = async (pageId) => {
+  const p = (await snapshot()).state.pages[pageId];
+  return p.rootIds.map((id) => p.nodes[id].definitionId);
+};
+const projectOwned = async () => Object.values((await snapshot()).state.components).filter((d) => d.owner === 'project').length;
+const openPage = async (title) => {
+  await win.locator('.toolbar-page').click();
+  await win.locator('[role="menu"]').waitFor();
+  await win.locator('[role="menu"] [role^="menuitem"]', { hasText: new RegExp(`^${title}`) }).click();
+  await win.locator('[role="menu"]').waitFor({ state: 'detached' });
+  await eventually(async () => assert.match(await win.locator('.toolbar-page').innerText(), new RegExp(title), `${title} is open`));
+};
+
+step('Components tab: Pricing card is copied from its card and pasted on another page, and one Undo takes it back');
+const [{ pageId: about }] = await apply([{ type: 'page.create', title: 'About' }], 'Add About');
+await rail('Components').click();
+await card('Pricing card', 'own').hover();
+await card('Pricing card', 'own').getByRole('button', { name: 'Copy Pricing card' }).click();
+await win.locator('.toast', { hasText: 'Copied Pricing card' }).waitFor();
+await eventually(async () => assert.equal(await win.locator('.cmp-copied').innerText(), 'Copied: Pricing card', 'the tab says what is copied'));
+await openPage('About');
+const aboutBefore = await placed(about);
+entries = await applied();
+await win.keyboard.press(`${MOD}+v`);
+await eventually(async () => assert.deepEqual(await placed(about), [...aboutBefore, pastedId], 'a placement of the same Pricing card lands on About'), 30000);
+assert.equal(await applied(), entries + 1, 'as one change');
+assert.deepEqual(await components(), { 'Pricing card': 2, 'Plan title': 1 }, 'and no new component');
+await win.keyboard.press(`${MOD}+z`);
+await eventually(async () => assert.deepEqual(await placed(about), aboutBefore, 'one Undo takes it back'));
+
+step('Components tab: the theme’s original of a component with an editable copy is pasted beside that copy, never as another copy');
+// The author's version of the theme's Gallery, placed on About: its card in the theme's group then says so.
+const galleryKey = await card('Gallery', 'theme').locator('.cmp-card').getAttribute('data-key');
+const galleryId = galleryKey.replace(/^(def|theme):/, '');
+// Gallery is code: an editable copy of it needs Developer mode.
+await setDeveloperMode(win, true);
+const [{ definitionId: mine }] = await apply([{ type: 'component.duplicate', definitionId: galleryId, name: 'My gallery' }], 'Make my gallery');
+const [{ nodeId: version }] = await apply([{ type: 'node.insert', owner: { kind: 'page', id: about }, parentId: null, index: 0, definitionId: mine }], 'Place my gallery');
+// A section after it, so the original has to land between the two rather than at the end.
+await apply([{ type: 'node.insert', owner: { kind: 'page', id: about }, parentId: null, componentId: 'layout.section' }], 'Add a section after it');
+const original = card('Gallery', 'theme');
+await eventually(async () => assert.equal(await original.locator('[data-edited]').innerText(), 'You have an edited version: My gallery', 'the theme’s card says the author has a version'));
+await original.hover();
+await original.getByRole('button', { name: 'Copy Gallery' }).click();
+await win.getByRole('menu').getByRole('menuitem', { name: /^Copy original/ }).click();
+await win.locator('.toast', { hasText: 'Copied Gallery' }).waitFor();
+await rail('Layers').click();
+await row('My gallery').click();
+const own = await projectOwned();
+const withVersion = await placed(about);
+entries = await applied();
+await win.keyboard.press(`${MOD}+v`);
+assert.ok(withVersion.length >= 2 && withVersion[0] === mine, 'About has the author’s version first, then a section');
+await eventually(async () => assert.deepEqual(await placed(about), [mine, galleryId, ...withVersion.slice(1)], 'the original lands right after the author’s version, before the section'), 30000);
+const st = (await snapshot()).state;
+assert.equal(st.components[galleryId].owner, 'theme', 'as the theme’s own Gallery');
+assert.equal(st.themeLock.components[galleryId]?.componentId, st.components[galleryId].componentId, 'with its record of the theme');
+assert.equal(await projectOwned(), own, 'and no other copy of it');
+assert.equal(await applied(), entries + 1, 'as one change');
+assert.equal((await snapshot()).state.pages[about].rootIds[0], version, 'the author’s version stays where it was');
+await win.keyboard.press(`${MOD}+z`);
+await eventually(async () => assert.deepEqual(await placed(about), withVersion, 'one Undo takes the original back'));
+assert.equal(await win.locator('.toast.error').count(), 0, 'no error is shown');
 
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');
 await app.close();

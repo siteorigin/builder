@@ -106,7 +106,7 @@ try {
   const heroCard = () => components().locator('.cmp-card', { has: gw.locator('strong', { hasText: /^Split hero$/ }) });
   const heroPlaces = () => components().getByRole('group', { name: 'Where Split hero is used', exact: true });
   /** What makes or changes a component's definition: none of it is a guest's. */
-  const DEFINITION_ACTIONS = /^(New component|Ask the AI to build one|Copy|Copy component|Edit with AI|Edit .+ with AI…|Make an editable copy…?|Rename…?|Delete component…?|Duplicate…)$/;
+  const DEFINITION_ACTIONS = /^(New component|Ask the AI to build one|Copy|Copy component|Copy .+|More for .+|Edit with AI|Edit .+ with AI…|Make an editable copy…?|Rename…?|Delete component…?|Duplicate…)$/;
   const toAbout = async () => {
     if ((await railTab('Pages').getAttribute('aria-pressed')) !== 'true') await railTab('Pages').click();
     await gw.locator('.side-panel-view:not([hidden]) .pages-list [data-page]', { hasText: aboutTitle }).first().click();

@@ -17,12 +17,19 @@ export interface ComponentLineage {
   ai?: true;
 }
 
+/** The ID a definition records it was copied from, when it records one as words (a hand edit can leave anything there). */
+const forkOf = (def: ComponentDefinition): string | undefined => {
+  const from: unknown = def.provenance?.forkedFrom;
+  return typeof from === 'string' && from ? from : undefined;
+};
+
 /** Where a definition came from, read from its provenance; the original a copy was made from is looked up among `components`. */
 export function lineageOf(components: ProjectState['components'], def: ComponentDefinition): ComponentLineage {
   const p = def.provenance;
-  const from = p?.forkedFrom && Object.hasOwn(components, p.forkedFrom) ? components[p.forkedFrom] : undefined;
+  const fork = forkOf(def);
+  const from = fork && Object.hasOwn(components, fork) ? components[fork] : undefined;
   return {
-    ...(p?.forkedFrom ? { copyOf: from ? { id: from.id, name: from.name, owner: from.owner } : { id: p.forkedFrom } } : {}),
+    ...(fork ? { copyOf: from ? { id: from.id, name: from.name, owner: from.owner } : { id: fork } } : {}),
     ...(p?.importedFrom ? { importedFrom: p.importedFrom } : {}),
     ...(p?.createdBy === 'ai' ? { ai: true as const } : {})
   };
@@ -84,3 +91,41 @@ export function themeCopyRefusal(state: ProjectState, copy: ThemeCopy): string |
   if (!copy.theme || state.site.themeId === copy.theme.packId || themeCopyHere(state, copy)) return null;
   return `Nothing was pasted. ${copy.label} comes with the ${copy.theme.packName} theme, which this project doesn’t use.`;
 }
+
+
+/**
+ * Whether `def` is a version of the component `originalId` of the author's own (#3473): a copy of it, or a copy of a
+ * copy, through the components a project has (an editable copy of a theme's code component, #3463, or a design rebuilt
+ * from a theme's, #3478, each recording the one it came from). A step the project no longer has still counts, as the ID
+ * recorded is matched before it is looked up.
+ */
+export function isVersionOf(components: ProjectState['components'], def: ComponentDefinition, originalId: string): boolean {
+  if (def.owner !== 'project' || def.id === originalId) return false;
+  const seen = new Set<string>();
+  for (let from = forkOf(def); from && !seen.has(from); from = Object.hasOwn(components, from) ? forkOf(components[from]) : undefined) {
+    if (from === originalId) return true;
+    seen.add(from);
+  }
+  return false;
+}
+
+/**
+ * The author's own versions of every component that has any (see isVersionOf), by the original's ID, each list by name:
+ * read once for a whole list of cards.
+ */
+export function versionIndex(components: ProjectState['components']): Map<string, ComponentDefinition[]> {
+  const out = new Map<string, ComponentDefinition[]>();
+  for (const def of Object.values(components)) {
+    if (def.owner !== 'project') continue;
+    const seen = new Set<string>([def.id]);
+    for (let from = forkOf(def); from && !seen.has(from); from = Object.hasOwn(components, from) ? forkOf(components[from]) : undefined) {
+      seen.add(from);
+      out.set(from, [...(out.get(from) ?? []), def]);
+    }
+  }
+  for (const list of out.values()) list.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+  return out;
+}
+
+/** The author's own versions of the component `originalId` (see isVersionOf), by name. */
+export const versionsOf = (components: ProjectState['components'], originalId: string): ComponentDefinition[] => versionIndex(components).get(originalId) ?? [];

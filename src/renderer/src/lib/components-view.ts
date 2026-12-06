@@ -3,7 +3,7 @@
  * author's own with their fork families, the header and footer, the theme's components, and the personal library),
  * each card's one badge and reach line, and the search and filters that narrow them.
  */
-import type { ProjectState } from '@shared/types';
+import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { CATEGORY_LABELS } from '@catalogue/index';
 import { matchesWords } from './page-switch';
 import { forkFamilies, type LibraryEntry, type LibraryRow } from './component-library';
@@ -143,4 +143,37 @@ export function componentsView(library: readonly LibraryEntry[], st: ProjectStat
           : here.map((entry) => ({ entry, depth: 0 as const }));
     return { id, label, rows, total: library.filter((e) => groupOf(e) === id).length };
   });
+}
+
+/** One component a card's Copy can copy: its definition ID (a theme's not installed yet included) and its name. */
+export interface CopyTarget {
+  definitionId: string;
+  name: string;
+}
+
+/**
+ * What a card's Copy does (#3473): copies its component, or asks which to copy when the author has a version of their
+ * own of a theme's component (an editable copy, or a design rebuilt from it): the theme's original, or theirs. Or why
+ * it copies nothing: the header and footer are shared by the pages that show them, and a saved component is not on
+ * this site until it is inserted.
+ */
+export type CardCopy = { kind: 'copy'; target: CopyTarget } | { kind: 'choose'; original: CopyTarget; versions: CopyTarget[] } | { kind: 'refused'; reason: string };
+
+export function cardCopy(e: LibraryEntry, versions: ReadonlyMap<string, readonly ComponentDefinition[]>): CardCopy {
+  if (e.source === 'saved') return { kind: 'refused', reason: 'Saved components are copied once they are on this site. Insert it from Insert first.' };
+  if (e.source === 'shell') return { kind: 'refused', reason: 'The header and footer are shared by every page that shows them, so they aren’t copied.' };
+  const target = { definitionId: e.def.id, name: e.name };
+  const own = e.source === 'own' ? [] : (versions.get(e.def.id) ?? []);
+  return own.length ? { kind: 'choose', original: target, versions: own.map((d) => ({ definitionId: d.id, name: d.name })) } : { kind: 'copy', target };
+}
+
+/**
+ * What a theme component's card says when the author has a version of their own of it (#3473): its name when there is
+ * one, how many otherwise. Null for any other card.
+ */
+export function editedNote(e: LibraryEntry, versions: ReadonlyMap<string, readonly ComponentDefinition[]>): string | null {
+  if (e.source !== 'theme' && e.source !== 'catalog') return null;
+  const own = versions.get(e.def.id) ?? [];
+  if (!own.length) return null;
+  return own.length === 1 ? `You have an edited version: ${own[0].name}` : `You have ${own.length} edited versions`;
 }

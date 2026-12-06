@@ -41,6 +41,16 @@ export function themeDefinition(state: ProjectState, id: string): ComponentDefin
   return getTheme(state.site.themeId).components.find((d) => d.id === id);
 }
 
+/**
+ * A component of the site's own theme the project has not installed, by its ID: one the Components tab lists from the
+ * theme's catalogue (#3473), which a copy of it installs where it is pasted. Never a default theme's in place of a
+ * site's theme this app doesn't have, nor one the project has.
+ */
+export function catalogueDefinition(state: ProjectState, id: string): ComponentDefinition | undefined {
+  if (Object.hasOwn(state.components, id)) return undefined;
+  return findTheme(state.site.themeId)?.components.find((d) => d.id === id);
+}
+
 /** The project's definition by its ID, installing it (with what it needs) from the site's theme when only the catalogue has it. */
 export function installedDefinition(state: ProjectState, id: string): ComponentDefinition | undefined {
   if (Object.hasOwn(state.components, id)) return state.components[id];

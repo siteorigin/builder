@@ -11,7 +11,8 @@ import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@engine/apply';
 import { componentLibrary, type LibraryEntry } from '../../src/renderer/src/lib/component-library';
-import { badgeOf, componentsFilters, componentsView, inUse, reachLine, searchText, type ComponentsQuery } from '../../src/renderer/src/lib/components-view';
+import { badgeOf, cardCopy, componentsFilters, componentsView, editedNote, inUse, reachLine, searchText, type ComponentsQuery } from '../../src/renderer/src/lib/components-view';
+import { isVersionOf, versionIndex } from '@shared/component-lineage';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops);
 const page = (id: string): OwnerRef => ({ kind: 'page', id });
@@ -204,5 +205,54 @@ describe('a Components card', () => {
     const needed = structuredClone(s);
     needed.components[Object.keys(needed.components).find((id) => needed.components[id].name === 'Badge')!].dependencies = [Object.keys(needed.components).find((id) => needed.components[id].name === 'Spare')!];
     expect(reachLine(entry(componentLibrary(needed), 'Spare'))).toBe('Needed by code');
+  });
+});
+
+describe('a Components card’s Copy (#3473)', () => {
+  it('copies the component, or for a theme’s the author has a version of, asks which: the original or theirs', () => {
+    const { s, callout, promo } = site();
+    const lib = componentLibrary(s, { saved: SAVED });
+    const versions = versionIndex(s.components);
+    expect(cardCopy(entry(lib, 'Promo'), versions)).toEqual({ kind: 'copy', target: { definitionId: promo, name: 'Promo' } });
+    // My band is the author's copy of the theme's Callout: Callout's card says so and offers both.
+    expect(cardCopy(entry(lib, callout.name), versions)).toEqual({ kind: 'choose', original: { definitionId: callout.id, name: callout.name }, versions: [{ definitionId: 'pc_mine', name: 'My band' }] });
+    expect(editedNote(entry(lib, callout.name), versions)).toBe('You have an edited version: My band');
+    // The author's own copy of their own is no theme version: Promo copies itself, and says nothing of Promo copy.
+    expect(editedNote(entry(lib, 'Promo'), versions)).toBeNull();
+    // A theme component with no version of the author's copies at once, installed or only in the catalogue.
+    const catalog = lib.find((e) => e.source === 'catalog')!;
+    expect(cardCopy(catalog, versions)).toEqual({ kind: 'copy', target: { definitionId: (catalog as { def: { id: string } }).def.id, name: catalog.name } });
+  });
+
+  it('finds a version through a copy of a copy, and of an original the project no longer has installed', () => {
+    const { s, callout } = site();
+    const t = structuredClone(s);
+    t.components.pc_again = { ...structuredClone(t.components.pc_mine), id: 'pc_again', name: 'My band again', provenance: { forkedFrom: 'pc_mine', createdBy: 'user' } };
+    // The original goes from the project (its placements switched to the author's copy): its card is the catalogue's.
+    for (const page of Object.values(t.pages)) for (const [id, n] of Object.entries(page.nodes)) if (n.kind === 'instance' && n.definitionId === callout.id) (page.nodes[id] as { definitionId: string }).definitionId = 'pc_mine';
+    delete t.components[callout.id];
+    expect(isVersionOf(t.components, t.components.pc_again, callout.id)).toBe(true);
+    const lib = componentLibrary(t);
+    const card = lib.find((e) => e.key === `theme:${callout.id}`)!;
+    expect(card.source).toBe('catalog');
+    const versions = versionIndex(t.components);
+    expect(editedNote(card, versions)).toBe('You have 2 edited versions');
+    expect(cardCopy(card, versions)).toMatchObject({ kind: 'choose', versions: [{ name: 'My band' }, { name: 'My band again' }] });
+    // A hop recorded as anything but words (a hand edit) ends the walk rather than throwing.
+    const odd = structuredClone(t);
+    (odd.components.pc_mine.provenance as unknown as { forkedFrom: unknown }).forkedFrom = { toString: null };
+    expect(isVersionOf(odd.components, odd.components.pc_again, callout.id)).toBe(false);
+    expect(() => versionIndex(odd.components)).not.toThrow();
+    // A loop in a hand-edited project ends.
+    t.components.pc_mine.provenance = { forkedFrom: 'pc_again' };
+    expect(isVersionOf(t.components, t.components.pc_again, callout.id)).toBe(false);
+  });
+
+  it('copies nothing from the header and footer, or the personal library, and says why', () => {
+    const { s } = site();
+    const lib = componentLibrary(s, { saved: SAVED });
+    const versions = versionIndex(s.components);
+    expect(cardCopy(lib.find((e) => e.source === 'shell')!, versions)).toEqual({ kind: 'refused', reason: 'The header and footer are shared by every page that shows them, so they aren’t copied.' });
+    expect(cardCopy(entry(lib, 'Zebra band'), versions)).toMatchObject({ kind: 'refused', reason: expect.stringMatching(/Insert it/) });
   });
 });
