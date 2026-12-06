@@ -999,8 +999,9 @@ describe('Chat switches the preview controls (#1405)', () => {
 });
 
 describe('A small model asks for the preview and History controls itself, in any language (#3863)', () => {
+  // A small model's window, under FOCUSED_WINDOW_TOKENS, with room for the step that asks for the tool.
   const small = (adapter: FakeAdapter) => {
-    (adapter as unknown as { capabilities: () => ModelCapabilities }).capabilities = () => ({ toolCalling: 'native', streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 12_288, maxOutputTokens: 4000 }) as ModelCapabilities;
+    (adapter as unknown as { capabilities: () => ModelCapabilities }).capabilities = () => ({ toolCalling: 'native', streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 32_000, maxOutputTokens: 4000 }) as ModelCapabilities;
   };
   const offered = (adapter: FakeAdapter, i: number) => adapter.requests[i].tools.map((t) => t.name);
   const menu = (adapter: FakeAdapter, i: number) => ((adapter.requests[i].tools.find((t) => t.name === 'request_tools')?.parameters.properties as { groups?: { items: { enum: string[] } } } | undefined)?.groups?.items.enum ?? []);
@@ -1045,7 +1046,7 @@ describe('A small model asks for the preview and History controls itself, in any
     const session = await sessionFor();
     const { adapter, run } = runner(session, [() => finish('OK.')]);
     small(adapter);
-    await run('Zeig mir die Seite auf dem Handy.', {}, { guestName: 'Sam', grantId: 'g_1', accept: () => null, check: () => null });
+    await run('Zeig mir die Seite auf dem Handy.', { mode: 'edit', scope: 'site' }, { guestName: 'Sam', grantId: 'g_1', accept: () => null, check: () => null });
     expect(menu(adapter, 0)).not.toContain('preview');
     expect(menu(adapter, 0)).not.toContain('undo_redo');
   });

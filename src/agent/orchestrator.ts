@@ -2865,9 +2865,15 @@ export class Orchestrator extends ConversationStore {
           return;
         }
         current = runTools();
-        // A group the model opened part way through the run (#3863): the request's context names what Undo and Redo would
-        // step now, and carries the component tool's worked calls and shop sections' examples.
-        if (requested.size !== contextGroups) {
+        /**
+         * The model opened tool groups on the step before (#3863): tools it never had come with this step, so its request
+         * is fitted to the window as the first one is, the request's own context making room before anything else goes.
+         */
+        const opened = requested.size !== contextGroups;
+        const firstFit = turns === 1 || opened;
+        // The request's context names what Undo and Redo would step now, and carries the component tool's worked calls
+        // and shop sections' examples.
+        if (opened) {
           contextGroups = requested.size;
           const historyNow = !historyShown && current.tools.some((t) => t.name === 'step_history');
           const [nextExamples, nextBlueprints] = [examplesNow(), blueprintsNow()];
@@ -2886,7 +2892,7 @@ export class Orchestrator extends ConversationStore {
         const fit = (evictAttached = false) => applyContextBudget(items, { system, tools, capabilities: caps, isMutation: (n) => MUTATING_TOOLS.has(n as never) && !NOTE_WRITES.has(n), argumentsOf: decodedArguments, revision: readRevision(), evictAttached });
         let budget = fit();
         // Too long before the first call: slot details go first, wherever they are, as a read shows them again.
-        if (budget.overflow && turns === 1 && caps.contextWindowKnown) {
+        if (budget.overflow && firstFit && caps.contextWindowKnown) {
           slotDetails = false;
           if (glance && ctx) glance = pageGlance(readState(), authority.kind === 'page' ? authority.pageId : ctx.pageId, glanceChars, indent, false);
           requestItem.text = requestMessage();
@@ -2895,7 +2901,7 @@ export class Orchestrator extends ConversationStore {
         // Still too long: the page's sections are a convenience, one read_page away, so fewer of them go (their words
         // first, then sections from the end), then none, before any tool is given up.
         for (const share of [2, 4, 0]) {
-          if (!budget.overflow || turns !== 1 || !caps.contextWindowKnown || !glance || ask || !ctx) break;
+          if (!budget.overflow || !firstFit || !caps.contextWindowKnown || !glance || ask || !ctx) break;
           glanceRoom = share ? Math.floor(glanceChars / share) : 0;
           glance = share ? pageGlance(readState(), authority.kind === 'page' ? authority.pageId : ctx.pageId, glanceRoom, indent, false) : null;
           requestItem.text = requestMessage();
@@ -2903,7 +2909,7 @@ export class Orchestrator extends ConversationStore {
         }
         // So is a layout's: fewer of its sections, then only its owner, read_layout away.
         for (const share of [2, 4, 0]) {
-          if (!budget.overflow || turns !== 1 || !caps.contextWindowKnown || !shownLayout) break;
+          if (!budget.overflow || !firstFit || !caps.contextWindowKnown || !shownLayout) break;
           layoutChars = share ? Math.floor(glanceChars / share) : 0;
           requestItem.text = requestMessage();
           budget = fit();
@@ -2911,14 +2917,14 @@ export class Orchestrator extends ConversationStore {
         // Still too long: the project's diagnostics are one validate_project away, so the list shrinks to half its room
         // (or to how many there are), then goes, before the brief or any tool.
         for (const room of [Math.floor(diagnosticsRoom / 2), 0]) {
-          if (!budget.overflow || turns !== 1 || !caps.contextWindowKnown || diagnosticsRoom <= 0 || !diagnostics()) break;
+          if (!budget.overflow || !firstFit || !caps.contextWindowKnown || diagnosticsRoom <= 0 || !diagnostics()) break;
           diagnosticsRoom = room;
           requestItem.text = requestMessage();
           budget = fit();
         }
         // Still too long: the attached files' text is one read_attached_file away, so less of it is shown, then none.
         for (const share of [4, 0]) {
-          if (!budget.overflow || turns !== 1 || !caps.contextWindowKnown || !requestFiles.length || fileChars <= 0) break;
+          if (!budget.overflow || !firstFit || !caps.contextWindowKnown || !requestFiles.length || fileChars <= 0) break;
           fileChars = share ? Math.floor(attachedFileChars(capabilities.contextWindowTokens) / share) : 0;
           requestItem.text = requestMessage();
           budget = fit();
@@ -2957,8 +2963,9 @@ export class Orchestrator extends ConversationStore {
         // Last, the older parts of files the user attached, which the model can read again (#1925): only once the
         // earlier conversation is summarised as far as it goes, so parts that fit beside it are never given up.
         if (budget.overflow && (turns > 1 || caps.contextWindowKnown)) budget = fit(true);
-        // With only a guessed window the first request goes out regardless: only the server knows its exact count.
-        if (budget.overflow && (turns > 1 || caps.contextWindowKnown)) {
+        // With only a guessed window the first request goes out regardless, as does the first with tools the model asked
+        // for: only the server knows its exact count.
+        if (budget.overflow && (!firstFit || caps.contextWindowKnown)) {
           if (session.runChanged() || !caps.contextWindowKnown) await stopAtLimit("the model's context limit", 'context limit');
           else await failForContext(system, tools, 'context limit');
           return;
@@ -3042,7 +3049,7 @@ export class Orchestrator extends ConversationStore {
           // The same step is asked again without the brief, before anything else gives way, as when the app's own
           // estimate finds it too long. It does not count against the step limit, and nothing it showed is kept.
           // The first request goes again without the project's diagnostics, before the brief or any tool.
-          if (tooLong && turns === 1 && diagnosticsRoom > 0 && diagnostics()) {
+          if (tooLong && firstFit && diagnosticsRoom > 0 && diagnostics()) {
             diagnosticsRoom = 0;
             requestItem.text = requestMessage();
             turns--;
@@ -3071,7 +3078,7 @@ export class Orchestrator extends ConversationStore {
           }
           // The first request's attached files show less of their text (a quarter, then none), the rest one
           // read_attached_file away, and the same step is asked again (#1925).
-          if (tooLong && turns === 1 && requestFiles.length && fileChars > 0) {
+          if (tooLong && firstFit && requestFiles.length && fileChars > 0) {
             const quarter = Math.floor(attachedFileChars(capabilities.contextWindowTokens) / 4);
             fileChars = fileChars > quarter ? quarter : 0;
             requestItem.text = requestMessage();

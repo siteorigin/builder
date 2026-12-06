@@ -10851,7 +10851,8 @@ describe('tools a request asks for in any language (#2342)', () => {
 });
 
 describe('the tools a small model chooses for itself, in any language (#3863)', () => {
-  const SMALL = { contextWindowTokens: 32_000 };
+  // A small model's window (under FOCUSED_WINDOW_TOKENS) with room for a collection's tools beside the business starter's context.
+  const SMALL = { contextWindowTokens: 64_000 };
   const offered = (adapter: FakeAdapter, i = 0) => adapter.requests[i].tools.map((t) => t.name);
   const menu = (adapter: FakeAdapter, i = 0) => ((adapter.requests[i].tools.find((t) => t.name === 'request_tools')?.parameters.properties as { groups: { items: { enum: string[] } } } | undefined)?.groups.items.enum ?? []);
   const resultOf = (adapter: FakeAdapter, callId: string) => JSON.parse((adapter.requests.flatMap((r) => r.items).find((i) => i.kind === 'tool_result' && i.callId === callId) as { content: string }).content);
@@ -10961,7 +10962,7 @@ describe('the tools a small model chooses for itself, in any language (#3863)', 
   it('offers a live-session guest’s request the domains it could be given, never the host’s preview, History, sources or speed', async () => {
     const env = await setup([() => finish('OK.')], { capabilities: SMALL });
     const delegation: RunDelegation = { guestName: 'Sam', grantId: 'g_1', accept: () => null, check: () => null };
-    expect(await env.orch.send('Crée une collection pour nos ateliers.', ctxOf(env.session), undefined, undefined, delegation)).toMatchObject({ ok: true });
+    expect(await env.orch.send('Crée une collection pour nos ateliers.', { ...ctxOf(env.session), mode: 'edit', scope: 'site' }, undefined, undefined, delegation)).toMatchObject({ ok: true });
     while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
     expect(menu(env.adapter)).toEqual(expect.arrayContaining(['collections', 'find_replace']));
     for (const g of ['preview', 'undo_redo', 'data_sources', 'performance', 'api_endpoints', 'open_page', 'import_images']) expect(menu(env.adapter), g).not.toContain(g);
