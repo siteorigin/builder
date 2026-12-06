@@ -26,7 +26,7 @@ const store = (await load('../../src/renderer/src/store')) as Store;
 const actions = (await load('../../src/renderer/src/lib/actions')) as { openComponentStudio: (id: string) => boolean };
 type Subject = { def: ComponentDefinition; installed: boolean };
 const open = (await load('../../src/renderer/src/lib/component-open')) as {
-  openTarget: (st: ProjectState, entry: LibraryEntry, pageId?: string | null) => unknown;
+  openTarget: (st: ProjectState, entry: LibraryEntry, pageId?: string | null, guest?: boolean) => unknown;
   shellPlacement: (st: ProjectState, definitionId: string, preferred?: string | null) => { part: string; nodeId: string } | undefined;
   previewSubject: (st: ProjectState, id: string) => Subject | null;
   previewVariants: (def: ComponentDefinition, variants: Record<string, string> | undefined) => Record<string, string> | undefined;
@@ -68,7 +68,7 @@ function themeParts(st: ProjectState) {
 let s: ReturnType<typeof site>;
 beforeEach(() => {
   s = site();
-  store.setState({ screen: 'editor', leaving: false, snapshot: { state: s.state, revision: 1, workspaceKey: 'w1', readOnly: null } as unknown as ProjectSnapshot, pageId: s.home, mode: 'edit', leftTab: 'components', workspace: null, post: null, selection: null, previewReturn: null, definitionMode: null, templateMode: null, modal: null, componentsPicked: null, componentPreview: null });
+  store.setState({ screen: 'editor', leaving: false, snapshot: { state: s.state, revision: 1, workspaceKey: 'w1', readOnly: null } as unknown as ProjectSnapshot, pageId: s.home, mode: 'edit', leftTab: 'components', workspace: null, post: null, selection: null, previewReturn: null, definitionMode: null, templateMode: null, modal: null, componentsPicked: null, componentsStudio: null, componentPreview: null });
 });
 
 describe('what opening a card does (#3470)', () => {
@@ -94,6 +94,33 @@ describe('what opening a card does (#3470)', () => {
     for (const p of Object.values(hidden.pages)) p.showHeader = false;
     expect(open.shellPlacement(hidden, headerDef, s.home)).toBeUndefined();
     expect(open.openTarget(hidden, entry(hidden, `def:${headerDef}`), s.home)).toEqual({ kind: 'unshown' });
+  });
+});
+
+describe('what opening a card does for a live session’s guest (#3472)', () => {
+  it('goes to the shared header on the host’s pages, and only chooses the rest', () => {
+    const { installed, catalogue } = themeParts(s.state);
+    const header = s.state.site.shell.header;
+    const headerDef = (header.nodes[header.rootIds[0]] as { definitionId: string }).definitionId;
+    expect(open.openTarget(s.state, entry(s.state, `def:${headerDef}`), s.home, true)).toEqual({ kind: 'shell', part: 'header', nodeId: header.rootIds[0] });
+    expect(open.openTarget(s.state, entry(s.state, `def:${s.promo}`), s.home, true)).toEqual({ kind: 'none' });
+    expect(open.openTarget(s.state, entry(s.state, `def:${installed.id}`), s.home, true)).toEqual({ kind: 'none' });
+    expect(open.openTarget(s.state, entry(s.state, `theme:${catalogue.id}`), s.home, true)).toEqual({ kind: 'none' });
+  });
+
+  it('opens neither Component Studio nor a theme component’s preview over the host’s project, and leaves the selection', () => {
+    const { installed } = themeParts(s.state);
+    const sel = { owner: page(s.home), instancePath: [], nodeId: s.state.pages[s.home].rootIds[0] };
+    store.setState({ snapshot: { ...store.getState().snapshot, workspaceKey: 'remote:j1' }, selection: sel });
+    open.openComponentEntry(entry(s.state, `def:${s.promo}`));
+    expect(store.getState().componentsPicked).toEqual({ opening: 'remote:j1', key: `def:${s.promo}` });
+    expect(store.getState().definitionMode).toBeNull();
+    expect(store.getState().componentsStudio).toBeNull();
+    expect(store.getState().selection).toEqual(sel);
+    open.openComponentEntry(entry(s.state, `def:${installed.id}`));
+    expect(store.getState().componentsPicked).toEqual({ opening: 'remote:j1', key: `def:${installed.id}` });
+    expect(store.getState().componentPreview).toBeNull();
+    expect(store.getState().selection).toEqual(sel);
   });
 });
 

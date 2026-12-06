@@ -15,6 +15,7 @@ import { placesOf } from '@engine/tree';
 import { themeDefinition } from '@engine/install';
 import type { InsertSpec } from './insert-search';
 import type { LibraryEntry } from './component-library';
+import { definitionActionsOffered } from './components-view';
 import { getState, setState, toast, type State } from '../store';
 import { goToShellPart, insert, openComponentStudio } from './actions';
 
@@ -49,14 +50,20 @@ export function shellPlacement(st: ProjectState, definitionId: string, preferred
   return first;
 }
 
-/** What opening `entry` does in the project as `st` has it, with `pageId` the page on screen. */
-export function openTarget(st: ProjectState, entry: LibraryEntry, pageId?: string | null): OpenTarget {
+/**
+ * What opening `entry` does in the project as `st` has it, with `pageId` the page on screen. `guest`: a live session's
+ * guest, who browses the host's components read-only (#3472): the shared header and footer are on the host's pages and
+ * go there as for the host, but Component Studio is the host's, and a theme component's preview offers Insert here and
+ * an editable copy, so any other card is only chosen, its places listed beside it.
+ */
+export function openTarget(st: ProjectState, entry: LibraryEntry, pageId?: string | null, guest = false): OpenTarget {
   if (entry.source === 'saved') return { kind: 'none' };
   const def = entry.def;
   if (entry.source === 'shell') {
     const shell = shellPlacement(st, def.id, pageId);
     return shell ? { kind: 'shell', ...shell } : { kind: 'unshown' };
   }
+  if (guest) return { kind: 'none' };
   if (entry.source !== 'catalog' && def.owner === 'project') return { kind: 'studio', definitionId: def.id };
   return { kind: 'theme', id: def.id };
 }
@@ -137,7 +144,7 @@ export function openComponentEntry(entry: LibraryEntry): void {
   const snap = s.snapshot;
   if (!snap) return;
   const picked = { opening: snap.workspaceKey, key: entry.key };
-  const target = openTarget(snap.state, entry, s.definitionMode?.returnPageId ?? s.pageId);
+  const target = openTarget(snap.state, entry, s.definitionMode?.returnPageId ?? s.pageId, !definitionActionsOffered(snap));
   if (target.kind === 'theme') {
     const same = s.componentPreview?.opening === snap.workspaceKey && s.componentPreview.id === target.id;
     setState({ componentsPicked: picked, componentPreview: same ? s.componentPreview : { opening: snap.workspaceKey, id: target.id } });
