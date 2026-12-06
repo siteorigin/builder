@@ -83,6 +83,10 @@ describe('generator stage modules', () => {
     expect(deps.filter((m) => STAGES.slice(STAGES.indexOf(name)).includes(m))).toEqual([]);
   });
 
+  it('primitives imports no other generator module', () => {
+    expect(dependencies(parse(LEAF))).toEqual([]);
+  });
+
   it.each(STAGES)('%s reads no other module while loading', (name) => {
     expect(readWhileLoading(parse(name))).toEqual([]);
   });
@@ -101,7 +105,7 @@ describe('generator stage modules', () => {
   it('index.ts declares only the whole-project orchestration', () => {
     const declared: string[] = [];
     for (const st of parse('index').statements) {
-      if (ts.isFunctionDeclaration(st) || ts.isInterfaceDeclaration(st) || ts.isTypeAliasDeclaration(st) || ts.isClassDeclaration(st)) declared.push(st.name?.text ?? '');
+      if (ts.isFunctionDeclaration(st) || ts.isInterfaceDeclaration(st) || ts.isTypeAliasDeclaration(st) || ts.isClassDeclaration(st) || ts.isEnumDeclaration(st)) declared.push(st.name?.text ?? '');
       else if (ts.isVariableStatement(st)) for (const d of st.declarationList.declarations) declared.push(ts.isIdentifier(d.name) ? d.name.text : '');
     }
     expect(declared.sort()).toEqual(['FileMaker', 'LibraryFile', 'addLibrary', 'generateFiles', 'generateLibrary', 'generateProject', 'libraryFiles']);
@@ -121,7 +125,7 @@ describe('generator stage modules', () => {
       }
     }
     expect(differ).toEqual([]);
-    expect(forwarded).toEqual(expect.arrayContaining(['resolveLink', 'effectiveTokens', 'generateTokensCss', 'nodeClass', 'usesLanguageSelector', 'stateActionWorks', 'defFile', 'js', 'ARTICLE_BODY_CLASS', 'generateLayout', 'generateEntry', 'generateNotFound', 'generateManagedComponent', 'generateSiteHandle', 'entryFile', 'liveRedirects', 'SEARCH_NOINDEX_META']));
+    expect(forwarded).toEqual(expect.arrayContaining(['resolveLink', 'effectiveTokens', 'generateTokensCss', 'nodeClass', 'usesLanguageSelector', 'stateActionWorks', 'defFile', 'js', 'ARTICLE_BODY_CLASS', 'generateLayout', 'generateEntry', 'generateNotFound', 'generateManagedComponent', 'generateSiteHandle', 'entryFile', 'liveRedirects', 'SEARCH_NOINDEX_META', 'generateSitemap', 'generateRobots', 'generateRedirectModule', 'ERROR_PAGE_SVELTE']));
     expect(forwarded.length).toBeGreaterThan(130);
   });
 });

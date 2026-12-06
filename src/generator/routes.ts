@@ -38,14 +38,14 @@ import { isShopifyConnection } from '@shared/shopify/connection';
 import { APPEAR_FILE, siteEntrances } from './appear';
 import { THEME_TOGGLE_FILE, themeBootstrap, themeStorageKey, usesThemeToggle } from './color-scheme';
 import { LANGUAGE_SELECTOR_MARKUP } from './language-selector';
-// static-pages imports this module too: only its functions are used here, at generation time, never while loading.
+// static-pages imports ./index, which re-exports this module: what is read from it here (functions and constants) is read at generation time, never while loading.
 import { HEADER_MENU_SCRIPT, STATIC_HTML_DATA, staticHeaderPageIds } from './static-pages';
 import { siteColors, HEAD_ASSET, HEAD_ASSET_SCRIPT, siteIconLinks, themeColorMeta } from './site-icons';
 import { shellMenus } from '@engine/tree';
 import { menuItems } from '@engine/header-order';
 import { shellLanguage, shellLanguages, shellMarkFor, shownShellRoots } from '@shared/shell-languages';
 import { languageSwitch, type LanguageSwitch } from './language-switcher';
-// checks imports this module too: only its functions are used here, at generation time, never while loading.
+// checks imports ./index, which re-exports this module: what is read from it here is read at generation time, never while loading.
 import { codeImageProp, eagerCodeImage, evaluate, firstSectionImages, shippedCode } from './checks';
 import { webMcpOn } from '@shared/webmcp';
 import { siteGlobalCss } from '@shared/site-code';

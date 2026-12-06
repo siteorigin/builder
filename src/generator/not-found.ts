@@ -17,7 +17,7 @@ import { visitorTextLanguage, type VisitorTextKey } from '@shared/visitor-text';
 import { localizedSiteNames } from '@shared/site-text';
 import { collectionIndexRoutes } from '@shared/archives';
 import { derived } from './cache';
-// checks imports this module too: only its functions are used here, at generation time, never while loading.
+// checks imports ./index, which re-exports this module: what is read from it here is read at generation time, never while loading.
 import { notFoundSectionRoutes } from './checks';
 import { searchPageRoute } from './structured-data';
 import { js, RUNTIME_DIR, HEADER_NOTE, isDraftPage, attrJs, VISITOR_TEXT_FILE, relImport, SEARCH_NOINDEX_META } from './primitives';
