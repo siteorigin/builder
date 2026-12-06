@@ -177,8 +177,8 @@ describe('page macros placing a chosen theme’s sections', () => {
       () => upsert('e5', { slug: 'strict', sections: [{ componentId: 'own.banner' }] }),
       () => finish()
     ], (st) => {
-      const { componentId: _c, ...banner } = structuredClone(findTheme('foundation')!.components.find((c) => c.componentId === 'cta.banner')!);
-      st.components['own.banner'] = { ...banner, id: 'own.banner', owner: 'project', provenance: { createdBy: 'user' } };
+      const banner = structuredClone(findTheme('foundation')!.components.find((c) => c.componentId === 'cta.banner')!);
+      st.components['own.banner'] = { ...banner, id: 'own.banner', componentId: 'own.banner', owner: 'project', provenance: { createdBy: 'user' } };
     });
     const wrong = resultIn(adapter.requests[1]);
     expect(wrong.ok).toBe(false);
@@ -215,22 +215,32 @@ describe('page macros placing a chosen theme’s sections', () => {
           slug: 'repair',
           sections: [
             { componentId: 'hero.split', packId: ALT, props: { heading: 'Alt hero', badge: 'Kept' } },
-            { componentId: 'hero.split', props: { heading: 'Site hero', badge: 'Not this one' } }
+            { componentId: 'hero.split', props: { heading: 'Site hero', badge: 'Not this one' } },
+            { componentId: 'hero.split', packId: ALT, props: { heading: 'Second alt hero', colour: 'red' } }
           ]
         }),
-      () => upsert('r2', { slug: 'repair', repair: true, sections: [{ index: 1, componentId: 'hero.split', props: { heading: 'Site hero' } }] }),
+      () =>
+        upsert('r2', {
+          slug: 'repair',
+          repair: true,
+          sections: [
+            { index: 1, componentId: 'hero.split', props: { heading: 'Site hero' } },
+            { index: 2, componentId: 'hero.split', packId: ALT, props: { heading: 'Second alt hero', badge: 'Its own' } }
+          ]
+        }),
       // Only the other theme's hero is asked for: the site theme's goes, and the other's stays where it is.
       () => upsert('r3', { slug: 'repair', removeOtherSections: true, sections: [{ componentId: 'hero.split', packId: ALT, props: { heading: 'Alone' } }] }),
       () => finish()
     ]);
     const rejected = resultIn(adapter.requests[1]);
     expect(rejected.ok).toBe(false);
-    expect(rejected.error.details.fields.map((f: { field: string }) => f.field)).toEqual(['sections[1].props.badge']);
+    expect(rejected.error.details.fields.map((f: { field: string }) => f.field).sort()).toEqual(['sections[1].props.badge', 'sections[2].props.colour']);
     const repaired = resultIn(adapter.requests[2]);
     expect(repaired.ok).toBe(true);
     expect(repaired.sections.map((x: { componentId: string; packId?: string }) => [x.componentId, x.packId])).toEqual([
       ['hero.split', ALT],
-      ['hero.split', undefined]
+      ['hero.split', undefined],
+      ['hero.split', ALT]
     ]);
     const altId = repaired.sections[0].nodeId;
     expect(resultIn(adapter.requests[3]).ok).toBe(true);

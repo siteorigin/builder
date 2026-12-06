@@ -1672,7 +1672,8 @@ export function upsertToolSchema(state: ProjectState, only?: string, focused = f
     for (const name of Object.keys(d.slots ?? {})) {
       const decl = usableSlot(d, name);
       const fits = typed.filter((b) => !decl || takesComponent(decl, b));
-      if (!fits.length) continue;
+      // A slot no site block fits may still take another theme's, in a full run; one that holds nothing takes none.
+      if (!fits.length && (!foreign || decl?.max === 0)) continue;
       // Only a slot's own limit is written: the call's cap on blocks is checked when it arrives, and every byte here is sent.
       // Another theme's block too, in a full run: the slot's rules are checked against its design when the call arrives.
       if (foreign) blockDefs.otherThemeBlock = foreign.block;
