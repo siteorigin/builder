@@ -1,7 +1,7 @@
 /**
  * Setting up a project's website tools says whether it downloads before it does, using the same check as the New
  * project dialog: offline when the caches hold everything (so it cannot download), straight to a download otherwise.
- * Covers a development build (no shipped tools) and a packaged one (a cache shipped with the app).
+ * Covers a development build (no shipped tools) and a packaged one (the starter's tools shipped installed, #3828).
  */
 import { createRequire } from 'node:module';
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, promises as fsp, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
@@ -1022,43 +1022,239 @@ describe('tools a cloud drive left in the cloud only (macOS)', () => {
   });
 });
 
-describe('a packaged build, with a cache shipped for this platform', () => {
+describe('a packaged build, with the starter’s tools shipped installed (#3828)', () => {
   let resources = '';
+  const store = () => join(env.userData, 'website-tools');
+  const entries = () => (existsSync(join(store(), 'entries')) ? readdirSync(join(store(), 'entries')) : []);
+  const shippedTree = () => join(resources, 'starter-toolchain');
+  const kit = (dir: string) => realpathSync(join(dir, 'node_modules', '@sveltejs', 'kit'));
+  const read = (dir: string) => ({ 'package.json': readFileSync(join(dir, 'package.json'), 'utf8'), 'package-lock.json': readFileSync(join(dir, 'package-lock.json'), 'utf8') });
+  const owner = { mayWrite: async () => true, whileOwner: async (fn: () => Promise<unknown>) => (await fn(), true) };
+  const note = (entry: string) => JSON.parse(readFileSync(join(entry, 'node_modules', '.siteorigin-tools.json'), 'utf8'));
+  /** The author added a package npm installs as it does the rest: a lock other than the shipped starter's. */
+  const zod = { location: 'node_modules/zod', integrity: 'sha512-zod' };
+  const addZod = (dir: string) => {
+    const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+    const lock = JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8'));
+    pkg.dependencies = { ...pkg.dependencies, zod: '4.0.0' };
+    lock.packages[''].dependencies = { ...lock.packages[''].dependencies, zod: '4.0.0' };
+    lock.packages['node_modules/zod'] = { version: '4.0.0', resolved: 'https://registry.npmjs.org/zod/-/zod-4.0.0.tgz', integrity: zod.integrity };
+    writeFileSync(join(dir, 'package.json'), JSON.stringify(pkg, null, 2));
+    writeFileSync(join(dir, 'package-lock.json'), JSON.stringify(lock, null, 2));
+  };
+  /** A project made from the starter as Create makes one: its package files named after it, written with tabs. */
+  const made = (name: string, change?: (dir: string) => void) => {
+    const dir = join(root, name);
+    mkdirSync(dir);
+    for (const f of ['package.json', 'package-lock.json']) copyFileSync(join(starter, f), join(dir, f));
+    change?.(dir);
+    const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+    const lock = JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8'));
+    pkg.name = lock.name = lock.packages[''].name = name;
+    writeFileSync(join(dir, 'package.json'), JSON.stringify(pkg, null, '\t') + '\n');
+    writeFileSync(join(dir, 'package-lock.json'), JSON.stringify(lock, null, '\t') + '\n');
+    return dir;
+  };
+  /**
+   * The tools a packaged app ships (build/starter-toolchain.cjs): the starter's package files (`change`d, for an app
+   * with another starter) installed for this computer, each native binding with its native file, and Vite's command
+   * declared but not linked (`--no-bin-links`).
+   */
+  const ship = (change?: (dir: string) => void, packages = needed) => {
+    const tree = shippedTree();
+    rmSync(tree, { recursive: true, force: true });
+    mkdirSync(tree, { recursive: true });
+    for (const f of ['package.json', 'package-lock.json']) copyFileSync(join(starter, f), join(tree, f));
+    change?.(tree);
+    installer(packages)(tree);
+    const record = JSON.parse(readFileSync(join(tree, 'node_modules', '.package-lock.json'), 'utf8'));
+    for (const [at, entry] of Object.entries(record.packages as Record<string, { os?: unknown; cpu?: unknown; libc?: unknown }>))
+      if ((entry.os || entry.cpu || entry.libc) && !readdirSync(join(tree, at)).some((n) => n.endsWith('.node'))) writeFileSync(join(tree, at, 'binding.node'), 'native code');
+    const vite = join(tree, 'node_modules', 'vite');
+    writeFileSync(join(vite, 'package.json'), JSON.stringify({ name: 'vite', version: record.packages['node_modules/vite'].version, bin: { vite: 'bin/vite.js' } }));
+    mkdirSync(join(vite, 'bin'));
+    writeFileSync(join(vite, 'bin', 'vite.js'), '#!/usr/bin/env node\n');
+    expect(existsSync(join(tree, 'node_modules', '.bin'))).toBe(false);
+    return tree;
+  };
+  /** A launch of the app: the store kept in the app's data folder, the shipped tools looked at anew. */
+  const launch = () => setToolsStore(store());
   beforeEach(() => {
     env.packaged = true;
     resources = join(root, 'Resources');
     mkdirSync(resources);
     symlinkSync(npmDir, join(resources, 'npm'), 'dir');
     Object.defineProperty(process, 'resourcesPath', { value: resources, configurable: true });
+    ship();
+    launch();
   });
   afterEach(() => {
+    setToolsStore(null);
     Object.defineProperty(process, 'resourcesPath', { value: undefined, configurable: true });
   });
 
-  it('counts the shipped cache before Create, and installs offline with the shipped npm from the user cache it seeds', async () => {
-    fill(join(resources, 'npm-cache'));
+  it('counts the shipped tools before Create, and sets a first project up from them with no npm and nothing downloaded', async () => {
+    // A fresh profile: no npm cache, no store.
+    expect(existsSync(userCache())).toBe(false);
     expect(await starterTools(starter)).toBe('local');
-    await install();
-    expect(modes()).toEqual([['--offline']]);
+    const dir = made('harbour-cafe');
+    const lines: string[] = [];
+    const staged = stageDependencies(dir, read(dir));
+    await staged.adopt((l) => lines.push(l), owner);
+    expect(npm.runs).toEqual([]);
+    expect(lines).toContain('Set up the website tools shipped with the app. Nothing was downloaded.');
+    expect(await dependenciesReady(dir)).toBe(true);
+    const [key] = entries();
+    expect(entries()).toHaveLength(1);
+    const entry = join(store(), 'entries', key);
+    expect(toolsLocation(dir)).toMatchObject({ root: entry, placement: 'external' });
+    // The store's own copy, never the app's files, which an update replaces.
+    expect(kit(dir).startsWith(realpathSync(entry))).toBe(true);
+    expect(note(entry)).toMatchObject({ shipped: true });
+    // Vite's command linked as npm links it, for the project's own scripts.
+    const bin = join(entry, 'node_modules', '.bin');
+    if (process.platform === 'win32') expect(existsSync(join(bin, 'vite.cmd'))).toBe(true);
+    else {
+      expect(readlinkSync(join(bin, 'vite'))).toBe(join('..', 'vite', 'bin', 'vite.js'));
+      expect(statSync(join(entry, 'node_modules', 'vite', 'bin', 'vite.js')).mode & 0o111).not.toBe(0);
+    }
+    expect(existsSync(join(shippedTree(), 'node_modules', '.bin'))).toBe(false);
+    // Project health reads the versions the shipped tools have.
+    const { listPackages } = await import('../../src/main/runtime/packages');
+    const lock = JSON.parse(readFileSync(join(starter, 'package-lock.json'), 'utf8'));
+    const listed = await listPackages(dir, readFileSync(join(dir, 'package.json'), 'utf8'));
+    expect(listed.length).toBeGreaterThan(0);
+    for (const p of listed) expect(p.installed).toBe(lock.packages[`node_modules/${p.name}`].version);
+    // Natives are loaded once, for the project whose creation set them up, only on macOS.
+    expect(npm.warmers.length).toBe(process.platform === 'darwin' ? 1 : 0);
+    // A second project, and the next launch, find the entry there.
+    const second = made('river-books');
+    await prepareDependencies(second, () => undefined);
+    launch();
+    expect(await dependenciesReady(dir)).toBe(true);
+    expect(await dependenciesReady(second)).toBe(true);
+    expect(npm.runs).toEqual([]);
+  });
+
+  it('sets a project opened with the starter’s lock up from the shipped tools, and a read-only one without writing into it', async () => {
+    const dir = made('harbour-cafe');
+    expect(await dependenciesReady(dir)).toBe(false);
+    await prepareDependencies(dir, () => undefined);
+    expect(npm.runs).toEqual([]);
+    expect(await dependenciesReady(dir)).toBe(true);
+    // Another profile, read-only: the store's entry is set up for a private copy, and the project gets nothing.
+    env.userData = join(root, 'other-profile');
+    mkdirSync(env.userData);
+    launch();
+    const readOnly = made('river-books');
+    expect(await prepareSharedTools(readOnly, () => undefined)).toBe(true);
+    expect(npm.runs).toEqual([]);
+    expect(readdirSync(readOnly).sort()).toEqual(['package-lock.json', 'package.json']);
+    expect(entries()).toHaveLength(1);
+    expect(note(join(store(), 'entries', entries()[0]))).toMatchObject({ shipped: true });
+  });
+
+  it('installs a lock other than the shipped starter’s with the shipped npm, as before', async () => {
+    const dir = made('harbour-cafe', addZod);
+    npm.install = installer([...needed, zod]);
+    expect(await starterTools(dir)).toBe('download');
+    await prepareDependencies(dir, () => undefined);
+    expect(npm.runs).toHaveLength(1);
     // The system's certificate authorities for Node (a packaged app ignores NODE_EXTRA_CA_CERTS), then the shipped npm.
     expect(npm.runs[0].slice(0, 2)).toEqual(['--use-system-ca', join(resources, 'npm', 'bin', 'npm-cli.js')]);
     expect(npm.runs[0]).toContain(`--cache=${userCache()}`);
-    expect(npm.trace.at(-1)).toMatch(/Nothing was downloaded/);
+    expect(note(join(store(), 'entries', entries()[0])).shipped).toBeUndefined();
+    expect(await dependenciesReady(dir)).toBe(true);
   });
 
-  it('puts back a file the seeded user cache lost before installing offline', async () => {
-    fill(join(resources, 'npm-cache'));
-    await install();
-    const lost = cacachePath(join(userCache(), '_cacache'), needed[0].integrity!);
-    unlinkSync(lost);
-    expect(readFileSync(join(userCache(), '.siteorigin-seeded'), 'utf8')).toBe('1.0.0');
-    const atRun: boolean[] = [];
-    npm.atSpawn = () => atRun.push(existsSync(lost));
-    await install();
-    // Back before npm's check of the lock, and before the install in place that follows it.
-    expect(atRun).toEqual([true, true]);
-    // Set up, then checked and repaired in place: all of it offline.
-    expect(modes()).toEqual([['--offline'], ['--offline'], ['--offline']]);
+  it('leaves shipped tools that are not a whole install for this computer to npm', async () => {
+    const binding = needed.find((p) => p.native)!;
+    let sites = 0;
+    for (const spoil of [
+      // A binding whose native file is gone, its manifest still there.
+      () => rmSync(join(shippedTree(), binding.location, 'binding.node')),
+      // No record of the install (a universal Mac app's).
+      () => rmSync(join(shippedTree(), 'node_modules', '.package-lock.json')),
+      // Not this computer's binding at all.
+      () => rmSync(join(shippedTree(), binding.location), { recursive: true })
+    ]) {
+      ship();
+      spoil();
+      rmSync(store(), { recursive: true, force: true });
+      launch();
+      npm.runs.splice(0);
+      const dir = made(`site-${++sites}`);
+      fill(userCache());
+      expect(await starterTools(starter)).toBe('local');
+      await prepareDependencies(dir, () => undefined);
+      expect(npm.runs).toHaveLength(1);
+      expect(note(join(store(), 'entries', entries()[0])).shipped).toBeUndefined();
+    }
+  });
+
+  it('removes what a copy that failed part way left before npm installs in its place', async () => {
+    vi.spyOn(fsp, 'cp').mockImplementationOnce(async (from, to) => {
+      mkdirSync(join(String(to), 'vite'), { recursive: true });
+      writeFileSync(join(String(to), 'vite', 'part.js'), 'part');
+      throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+    });
+    const atSpawn: boolean[] = [];
+    npm.atSpawn = () => atSpawn.push(existsSync(join(npm.cwds.at(-1)!, 'node_modules', 'vite', 'part.js')));
+    const dir = made('harbour-cafe');
+    await prepareDependencies(dir, () => undefined);
+    expect(atSpawn).toEqual([false]);
+    expect(npm.runs).toHaveLength(1);
+    expect(await dependenciesReady(dir)).toBe(true);
+    expect(note(join(store(), 'entries', entries()[0])).shipped).toBeUndefined();
+  });
+
+  it('stops a copy part way when the new project is discarded, publishes nothing, and sets the next up whole', async () => {
+    let release: () => void = () => undefined;
+    const copying = new Promise<void>((resolve) => (release = resolve));
+    let began: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => (began = resolve));
+    const cp = fsp.cp.bind(fsp);
+    vi.spyOn(fsp, 'cp').mockImplementationOnce(async (...args: Parameters<typeof fsp.cp>) => {
+      began();
+      await copying;
+      return cp(...args);
+    });
+    const dir = made('harbour-cafe');
+    const staged = stageDependencies(dir, read(dir));
+    await started;
+    const discarding = staged.discard();
+    release();
+    await discarding;
+    await vi.waitFor(() => expect(existsSync(join(store(), 'staging')) ? readdirSync(join(store(), 'staging')) : []).toEqual([]));
+    expect(entries()).toEqual([]);
+    expect(npm.runs).toEqual([]);
+    const again = stageDependencies(dir, read(dir));
+    await again.adopt(() => undefined, owner);
+    expect(npm.runs).toEqual([]);
+    expect(await dependenciesReady(dir)).toBe(true);
+    expect(note(join(store(), 'entries', entries()[0]))).toMatchObject({ shipped: true });
+  });
+
+  it('after an update that ships another lock, keeps an existing project on its entry and sets new ones up from the new tools', async () => {
+    const before = made('harbour-cafe');
+    await prepareDependencies(before, () => undefined);
+    const [old] = entries();
+    // The update: the app's tools are those of another starter lock, the old ones gone with the old app.
+    ship(addZod, [...needed, zod]);
+    launch();
+    expect(await dependenciesReady(before)).toBe(true);
+    expect(kit(before).startsWith(realpathSync(join(store(), 'entries', old)))).toBe(true);
+    const { listPackages } = await import('../../src/main/runtime/packages');
+    expect((await listPackages(before, readFileSync(join(before, 'package.json'), 'utf8'))).find((p) => p.name === 'vite')?.installed).toBe(JSON.parse(readFileSync(join(starter, 'package-lock.json'), 'utf8')).packages['node_modules/vite'].version);
+    const after = made('river-books', addZod);
+    const staged = stageDependencies(after, read(after));
+    await staged.adopt(() => undefined, owner);
+    expect(npm.runs).toEqual([]);
+    expect(entries()).toHaveLength(2);
+    const fresh = entries().find((k) => k !== old)!;
+    expect(toolsLocation(after).root).toBe(join(store(), 'entries', fresh));
+    expect(note(join(store(), 'entries', fresh))).toMatchObject({ shipped: true });
+    expect(existsSync(join(after, 'node_modules', 'zod', 'package.json'))).toBe(true);
   });
 });
 

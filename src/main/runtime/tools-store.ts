@@ -40,10 +40,11 @@ export type EntryFiles = Record<string, string>;
 /** What the store asks of the app. */
 export interface ToolsStoreHooks {
   /**
-   * Install the package files already written in `dir` (a folder of the store's own), as a whole install the app
-   * noted, stopping when `signal` aborts. Gives back the native modules it installed, relative to `dir`.
+   * Install the package files already written in `dir` (a folder of the store's own), whose identity has `key`, as a
+   * whole install the app noted, stopping when `signal` aborts. Gives back the native modules it installed, relative
+   * to `dir`.
    */
-  install(dir: string, onLine: (line: string) => void, signal: AbortSignal): Promise<string[]>;
+  install(dir: string, onLine: (line: string) => void, signal: AbortSignal, key: string): Promise<string[]>;
   /** Whether `dir` holds a whole install, the app's, of the lock whose identity has `key`. */
   serves(dir: string, key: string): Promise<boolean>;
   /** Whether a project, or a copy of one, is served by the install in `dir` now (placeTools). */
@@ -164,7 +165,7 @@ export class ToolsStore {
       try {
         await fs.mkdir(stage, { recursive: true });
         for (const [name, text] of Object.entries(files)) await fs.writeFile(join(stage, name), text);
-        const natives = await this.hooks.install(stage, (line) => acquisition.lines.forEach((to) => to(line)), signal);
+        const natives = await this.hooks.install(stage, (line) => acquisition.lines.forEach((to) => to(line)), signal, key);
         if (signal.aborted) throw canceled();
         if (!(await this.hooks.serves(stage, key))) throw new Error('The website tools could not be set up: npm finished without installing every package the project’s lock names.');
         // No project waits on it any more (the last gave up during that check): nothing is published.

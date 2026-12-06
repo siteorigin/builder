@@ -6846,7 +6846,7 @@ function createScenario(name: 'create' | 'createAgain', after: 'launch' | 'creat
       m.span(`${name}.session.localState`, inside('session.create.localState'));
       m.span(`${name}.lock`, inside('create.lock'));
       m.span(`${name}.trust`, inside('create.trust'));
-      // Setting up the website tools: the cache, the checks of what they need, npm, and the marker that they are set up.
+      // Setting up the website tools: the checks of what they need, npm, and the marker that they are set up.
       // The editor opens before they are (#3830): the setup may begin while the photos are encoded, and ends once the
       // project's first preview start has moved them in, after the create call has returned.
       const after = (n: string) => m.need(n, trace.first(n, inProc('main'), startOf(total) ?? Infinity, to));
@@ -6856,9 +6856,9 @@ function createScenario(name: 'create' | 'createAgain', after: 'launch' | 'creat
       // A project whose lock's install the shared store has already (#3826; `createAgain` from the starter) is linked
       // to it with no npm at all, as its `tools.store` spans say: then none of npm's steps are there to measure. One
       // installed in the store has no marker (the project's own install has).
+      // So is one whose entry was installed from the tools shipped with the app (#3828; `shipped` on its span).
       const stored = within('tools.store');
-      if (!stored.length || !stored.every((r) => r.attrs?.installed === false)) {
-        m.span(`${name}.tools.seedCache`, m.need('tools.seedCache', within('tools.seedCache')[0]));
+      if (!stored.length || !stored.every((r) => r.attrs?.installed === false || r.attrs?.shipped === true)) {
         const checks = within('tools.check');
         if (!checks.length) m.need('tools.check', undefined);
         else m.ms(`${name}.tools.check`, checks.reduce((n, r) => n + (r.ms ?? NaN), 0));
