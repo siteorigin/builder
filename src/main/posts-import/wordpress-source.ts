@@ -134,6 +134,8 @@ export interface WordPressSourceOptions {
   consume?: boolean;
   /** Told how far the conversion has got (#3691). */
   progress?: ReportProgress;
+  /** The site was read from a database dump rather than an export (#3701): the review says so. */
+  dump?: boolean;
 }
 
 /**
@@ -143,7 +145,9 @@ export interface WordPressSourceOptions {
  * to it in batches as they are read (POSTS_PER_BATCH at a time, in order), and the source returned holds only those
  * read after the last batch; pages are few, and come in the source returned. `progress` is told how far the read has got.
  */
-export async function wordpressSource(site: WordPressSite, { label, pictures: lookup, pages, emit, known, withPages = false, postTypes, consume = false, progress }: WordPressSourceOptions): Promise<ParsedSource> {
+export async function wordpressSource(site: WordPressSite, { label, pictures: lookup, pages, emit, known, withPages = false, postTypes, consume = false, progress, dump = false }: WordPressSourceOptions): Promise<ParsedSource> {
+  // Why a picture an item names is not there: an export of posts alone lists none; a database lost it.
+  const notIncluded = dump ? 'the database does not hold it.' : 'the export does not include it. Export All content to bring pictures’ details along.';
   let siteOrigin: string | undefined;
   try {
     siteOrigin = site.home ? new URL(site.home).origin : undefined;
@@ -594,7 +598,7 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
   const sharing = (named: Array<{ id: string; url: string }>): { keys: { socialImages?: string[] }; notes: string[] } => {
     const refs = [...new Set(named.flatMap(({ id, url }) => [...(id && attachments.get(id)?.src ? [attachments.get(id)!.src] : []), ...(url ? [url] : [])]))];
     const socialImages = refs.map((ref) => media.key(ref));
-    const notes = !socialImages.length && named.some(({ id }) => id) ? ['Its sharing picture was left out: the export does not include it. Export All content to bring pictures’ details along.'] : [];
+    const notes = !socialImages.length && named.some(({ id }) => id) ? [`Its sharing picture was left out: ${notIncluded}`] : [];
     return { keys: socialImages.length ? { socialImages } : {}, notes };
   };
 
@@ -629,7 +633,7 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
     const login = item.author;
     const { date } = about;
     const notes = [...read.notes, ...search.notes, ...shared.notes];
-    if (thumbId && !thumbUrl) notes.push('Its featured picture was left out: the export does not include it. Export All content to bring pictures’ details along.');
+    if (thumbId && !thumbUrl) notes.push(`Its featured picture was left out: ${notIncluded}`);
     add({
       key,
       ...postIdOf(item),
@@ -715,13 +719,13 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
   }
   if (unpublished.length) out.push(`${unpublished.length} ${unpublished.length === 1 ? 'post' : 'posts'}${namesOf(unpublished)} in the trash or never started.`);
   if (unpublishedPages.length) out.push(`${unpublishedPages.length} ${unpublishedPages.length === 1 ? 'page' : 'pages'}${namesOf(unpublishedPages)} in the trash or never started.`);
-  // Only an export of a site its posts are known by again brings the rest when imported again.
-  const again = siteKey ? 'export' : null;
+  // Only an export (or dump) of a site its posts are known by again brings the rest when imported again.
+  const again = siteKey ? (dump ? 'dump' : 'export') : null;
   if (limit.posts.over) out.push(overLimit(limit.posts.over, ['post', 'posts'], MAX_IMPORT_POSTS, again));
   if (limit.posts.overHere) out.push(overLimit(limit.posts.overHere, ['post', 'posts'], MAX_IMPORT_POSTS, again, true));
   if (limit.pages.over) out.push(overLimit(limit.pages.over, ['page', 'pages'], MAX_IMPORT_PAGES, again));
   if (limit.pages.overHere) out.push(overLimit(limit.pages.overHere, ['page', 'pages'], MAX_IMPORT_PAGES, again, true));
-  return { kind: 'wordpress', label, pictures: lookup.origin, ...(siteOrigin ? { site: siteOrigin } : {}), ...(siteKey ? { siteKey } : {}), ...(categorySlugs.size ? { categorySlugs: Object.fromEntries(categorySlugs) } : {}), posts, ...(withPages ? { pages: sourcePages } : {}), ...(typeList.length ? { postTypes: typeList } : {}), media: media.items, skipped: out };
+  return { kind: 'wordpress', label, pictures: lookup.origin, ...(siteOrigin ? { site: siteOrigin } : {}), ...(siteKey ? { siteKey } : {}), ...(categorySlugs.size ? { categorySlugs: Object.fromEntries(categorySlugs) } : {}), posts, ...(withPages ? { pages: sourcePages } : {}), ...(typeList.length ? { postTypes: typeList } : {}), ...(dump ? { dump: true } : {}), media: media.items, skipped: out };
 }
 
 /**

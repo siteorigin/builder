@@ -226,7 +226,7 @@ export interface PlannedPage {
 export type ExistingPosts = 'skip' | 'update';
 
 export interface PostImportPlan {
-  source: { kind: ParsedSource['kind']; label: string; site?: string; siteKey?: string; postTypes?: ParsedSource['postTypes'] };
+  source: { kind: ParsedSource['kind']; label: string; site?: string; siteKey?: string; dump?: true; postTypes?: ParsedSource['postTypes'] };
   collection: { id: string; name: string; route: string; create: boolean };
   /** The collection's whole set of groupings after the import, when the import changes it. */
   taxonomies: Record<string, CollectionTaxonomy> | null;
@@ -1723,7 +1723,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   const plan: PostImportPlan = {
     ...(front ? { frontPage: { title: clip(front.title || 'Untitled page', PAGE_TITLE_MAX).text, into: !!intoHome, sections: homePage!.rootIds.length } } : {}),
     ...(starterOffers.length ? { starterPages: starterOffers.map((o) => ({ key: o.key, title: clip(o.p.title || 'Untitled page', PAGE_TITLE_MAX).text, route: o.starter.route, starter: o.starter.title, into: replacing.has(o.p.key) })) } : {}),
-    source: { kind: source.kind, label: source.label, ...(source.site ? { site: source.site } : {}), ...(source.siteKey ? { siteKey: source.siteKey } : {}), ...(source.postTypes ? { postTypes: source.postTypes } : {}) },
+    source: { kind: source.kind, label: source.label, ...(source.site ? { site: source.site } : {}), ...(source.siteKey ? { siteKey: source.siteKey } : {}), ...(source.dump ? { dump: true as const } : {}), ...(source.postTypes ? { postTypes: source.postTypes } : {}) },
     collection: { id: collectionId, name, route, create: !existing && withPosts },
     taxonomies: taxChanged ? taxonomies : null,
     ...(fieldOffers.length ? { customFields: { offers: fieldOffers, existing: structuredClone(ownFields) as Record<string, unknown> } } : {}),
@@ -1805,7 +1805,7 @@ function plannedPageHere(state: ProjectState, p: SourcePage, pageId: string, tex
   // The Home page can't be a draft: what the source keeps out of its website (private, protected, cut short) is never
   // put over it, published.
   if (draft && pageId === state.site.homePageId)
-    return { ...base, title: here.title, draft: !!here.draft, sections: [], existing: { ...existing, kept: true }, notes: [`It is the website’s Home page, which can’t be a draft, and ${draftReason ?? 'the export has it as one'}: updating leaves it as it is.`] };
+    return { ...base, title: here.title, draft: !!here.draft, sections: [], existing: { ...existing, kept: true }, notes: [`It is the website’s Home page, which can’t be a draft, and ${draftReason ?? 'the old site has it as one'}: updating leaves it as it is.`] };
   if (!draft) notes.push(...draftPageNotes(text.linked));
   return { ...base, title: title.text, draft, ...(draftReason ? { draftReason } : {}), sections: text.sections, textGaps: text.gaps, ...(seo && Object.keys(seo).length ? { seo } : {}), existing, notes };
 }

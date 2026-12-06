@@ -194,6 +194,19 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     expect(await page.evaluate('window.__calls')).toEqual([['commit', 'r1', 'w1', false, 'update']]);
   });
 
+  it('issue 3701: names a WordPress database dump and its site as the source, and updates from the dump', async () => {
+    const p = preview([post('Autumn'), post('Winter', { existing: true })], { source: 'backup.data', site: 'https://riverside.example', dump: true, searchSettings: 0 });
+    await open(p);
+    expect(await page.getByText('The database dump “backup.data” (https://riverside.example)', { exact: true }).count()).toBe(1);
+    expect(await page.getByTestId('post-import-search-settings').textContent()).toBe('None in the database dump for the new posts');
+    expect(await page.getByLabel('Update them from the database dump').count()).toBe(1);
+    await page.getByTestId('post-import-update').check();
+    expect(await page.getByTestId('post-import-existing-count').textContent()).toContain('1 post is already in the project, so it will be updated from the database dump.');
+    await page.getByTestId('post-import-confirm').click();
+    await page.waitForFunction('window.__modal === null');
+    expect(await page.evaluate('window.__calls')).toEqual([['commit', 'r1', 'w1', false, 'update']]);
+  });
+
   it('issue 1512: counts the old category and tag addresses of the posts it imports, skipping or updating', async () => {
     const p = preview([post('Autumn'), post('Winter', { existing: true })], { redirects: 1 });
     p.archiveRedirects = { kept: 1, pending: 0, lost: [] };

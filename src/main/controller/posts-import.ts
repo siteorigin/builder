@@ -42,6 +42,8 @@ interface PostReviewRead {
    * ZIP file was when Import looked at it, which every read of the review (its first, and each choice after) reads.
    */
   zip?: ZipExport;
+  /** A WordPress database dump rather than an export (#3701). */
+  dump?: true;
   collectionId: string | null;
   postTypes: string[];
   /**
@@ -218,7 +220,7 @@ export class PostsImport {
     if (generation !== this.postReviews) return { ok: false };
     const c = into();
     const records = !target.pages && !!c && collectionKind(c.settings) === 'structured';
-    if (kind.kind === 'other') return { ok: false, message: `${kind.looks} ${kind.instead ?? (records ? 'Import takes a spreadsheet (.csv) or JSON file of records here.' : 'Import takes a WordPress export or a folder of Markdown posts here.')}` };
+    if (kind.kind === 'other') return { ok: false, message: `${kind.looks} ${kind.instead ?? (records ? 'Import takes a spreadsheet (.csv) or JSON file of records here.' : 'Import takes a WordPress export or database dump, or a folder of Markdown posts, here.')}` };
     if (kind.kind === 'records') {
       const what = `“${basename(path)}” looks like ${kind.format === 'json' ? 'a JSON file' : 'a spreadsheet'} of records.`;
       if (!records || !c) return { ok: false, message: `${what} Records are imported into a collection of records: choose Import… in its options in Content.` };
@@ -227,7 +229,7 @@ export class PostsImport {
     }
     // From Pages, a WordPress export's pages become the site's, and its posts (or a Markdown folder's) go into Posts.
     // With `requestId`, its read's progress comes as `posts:readProgress` events, and stopPostRead cancels it (#3691).
-    const r = await this.reviewPostImport(kind.kind, opening, target.pages ? null : target.collectionId, path, requestId, kind.kind === 'wordpress' ? kind.zip : undefined);
+    const r = await this.reviewPostImport(kind.kind, opening, target.pages ? null : target.collectionId, path, requestId, kind.kind === 'wordpress' ? kind.zip : undefined, kind.kind === 'wordpress' && !!kind.dump);
     // Read while the project closed or became read-only: a review that could never be imported is let go of.
     const lost = gone();
     if (lost) {
@@ -242,9 +244,10 @@ export class PostsImport {
    * Read the WordPress export or folder of Markdown posts at `path` in the import reader, and plan the import into
    * collection `collectionId` (null: Posts, made when the project has none), writing nothing. The review replaces any
    * earlier one. `requestId` names the read's progress events and its cancel (#3691). With `zip`, `path` is a ZIP file
-   * holding a WordPress export (that member) and its uploads, read in place (#3702).
+   * holding a WordPress export (that member) and its uploads, read in place (#3702). With `dump`, `path` is a WordPress
+   * database dump, imported as its export would be (#3701).
    */
-  async reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null, path: string, requestId?: string, zip?: ZipExport): Promise<PostImportReviewResult> {
+  async reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null, path: string, requestId?: string, zip?: ZipExport, dump = false): Promise<PostImportReviewResult> {
     const s = this.context.session;
     const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };
     if (!s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return closed;
@@ -259,7 +262,7 @@ export class PostsImport {
     const generation = ++this.postReviews;
     // A read for an earlier review is no one's now: its reader goes at once, not when it finishes.
     this.postRead?.abort.abort();
-    return this.planReview(s, opening, { kind, file: path, collectionId, ...(zip ? { zip } : {}) }, undefined, () => generation === this.postReviews, undefined, false, [], requestId);
+    return this.planReview(s, opening, { kind, file: path, collectionId, ...(zip ? { zip } : {}), ...(kind === 'wordpress' && dump ? { dump: true as const } : {}) }, undefined, () => generation === this.postReviews, undefined, false, [], requestId);
   }
 
   /**
@@ -312,7 +315,7 @@ export class PostsImport {
   private async planReview(
     s: ProjectSession,
     opening: string,
-    { kind, file, collectionId, zip }: Pick<PostReviewRead, 'kind' | 'file' | 'collectionId' | 'zip'>,
+    { kind, file, collectionId, zip, dump }: Pick<PostReviewRead, 'kind' | 'file' | 'collectionId' | 'zip' | 'dump'>,
     postTypes: string[] | undefined,
     wanted: () => boolean,
     /** A review read again: the one it replaces, whose downloaded pictures it keeps, and the addresses to download first. */
@@ -380,7 +383,7 @@ export class PostsImport {
         // Said before the reader starts, so the author can cancel a read that never gets as far as its first report.
         report({ phase: kind === 'wordpress' ? 'file' : 'folder', done: 0 });
         // Every read of a review reads the very ZIP file Import looked at (#3702).
-        const got = await postReader.read(kind, file, pages, knownPosts(s.state, collectionId), withPages, postTypes, { signal, onProgress: report, ...(keeping ? { keeping } : {}), ...(zip ? { zip } : {}) });
+        const got = await postReader.read(kind, file, pages, knownPosts(s.state, collectionId), withPages, postTypes, { signal, onProgress: report, ...(keeping ? { keeping } : {}), ...(zip ? { zip } : {}), ...(dump ? { dump } : {}) });
         if (ownSite) {
           // What the reader says it wrote, taken only as a size and a digest: the file is the one made here.
           const { kept } = got;
@@ -483,7 +486,7 @@ export class PostsImport {
       }
       // Pictures are read later from where the reader found them (the very folder it checked them in, never one moved
       // into its place), each only when it is the very file found.
-      this.setPostImport({ id, session: s, opening, revision, stored, problems, pictures: source.pictures, read: { kind, file, collectionId, ...(zip ? { zip } : {}), postTypes: (source.postTypes ?? []).map((t) => t.type), customFields: (preview.customFields ?? []).map((f) => f.key), chosenFields: customFields }, site, downloads, offer });
+      this.setPostImport({ id, session: s, opening, revision, stored, problems, pictures: source.pictures, read: { kind, file, collectionId, ...(zip ? { zip } : {}), ...(dump ? { dump } : {}), postTypes: (source.postTypes ?? []).map((t) => t.type), customFields: (preview.customFields ?? []).map((f) => f.key), chosenFields: customFields }, site, downloads, offer });
       ownSite = null;
       return { ok: true, preview };
     } finally {

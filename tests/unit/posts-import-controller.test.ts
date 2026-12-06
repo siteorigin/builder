@@ -6,6 +6,7 @@
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PostImportPreview } from '@shared/api';
 import { partOf } from './controller-parts';
@@ -38,6 +39,7 @@ vi.mock('electron', () => ({
 // The import reader, read here rather than in its own process, with what the controller hands it.
 vi.mock('../../src/main/posts-import/process', async () => {
   const { readWordPress } = await import('../../src/main/posts-import/wxr');
+  const { readWordPressDump } = await import('../../src/main/posts-import/wordpress-dump');
   const { readMarkdownFolder } = await import('../../src/main/posts-import/folder');
   const { ReadStopped } = await import('../../src/main/posts-import/client');
   type Options = import('../../src/main/posts-import/client').ReadOptions;
@@ -60,7 +62,10 @@ vi.mock('../../src/main/posts-import/process', async () => {
     if (env.source) return { ...(structuredClone(await env.source()) as object), ...(keeping && 'keep' in keeping ? { kept: { bytes: 1, sha256: '0'.repeat(64) } } : {}) };
     // As the reader's process reads a folder (worker.ts).
     if (kind === 'markdown') return readMarkdownFolder(file, pages, undefined, undefined, known);
-    return structuredClone(await readWordPress(file, pages, undefined, known, withPages, postTypes, undefined, from ?? (keeping && 'keep' in keeping ? keeping : undefined), opts.zip));
+    // A WordPress database dump (#3701), read by its own reader as the reader's process does.
+    const kept = from ?? (keeping && 'keep' in keeping ? keeping : undefined);
+    if (opts.dump) return structuredClone(await readWordPressDump(file, pages, undefined, known, withPages, postTypes, undefined, kept));
+    return structuredClone(await readWordPress(file, pages, undefined, known, withPages, postTypes, undefined, kept, opts.zip));
   };
   return { postReader: { read, stop: () => undefined }, stopPostReads: () => undefined };
 });
@@ -95,6 +100,7 @@ const { AdapterError } = await import('../../src/main/sources/registry');
 const { zipEntries } = await import('../../src/main/zip');
 
 const FIXTURES = join(__dirname, 'fixtures', 'posts-import');
+const { dumpOfExport } = await import('./wordpress-dump-fixture');
 const dirs: string[] = [];
 const controllers: Array<InstanceType<typeof Controller>> = [];
 const temp = (name: string) => {
@@ -263,6 +269,90 @@ describe('a folder’s picture changed after the review (#3692)', { timeout: 60_
     const r = await c.commitPostImport(p.id, c.snapshot()!.workspaceKey, false);
     expect(r).toMatchObject({ ok: true, imported: 3, notes: [{ file: 'snow.jpg', reason: 'it changed after the review.' }] });
     expect(Object.values(c.snapshot()!.state.assets.assets).map((a) => a.originalName)).not.toContain('snow.jpg');
+  });
+});
+
+describe('importing a WordPress database dump (#3701)', { timeout: 60_000 }, () => {
+  /** The review Import gives for the file at `path`, into Posts. */
+  const reviewed = async (c: InstanceType<typeof Controller>, path: string): Promise<PostImportPreview> => {
+    const r = await c.reviewContentImport(c.snapshot()!.workspaceKey, { collectionId: null }, { path });
+    if (!r.ok || r.kind !== 'posts') throw new Error(('message' in r && r.message) || 'no review');
+    return r.preview;
+  };
+  /** What a review says it brings, whatever it was read from. */
+  const brings = (p: PostImportPreview) => ({
+    posts: p.posts.map(({ title, route, draft, pictures, categories, tags, redirectFrom }) => ({ title, route, draft, pictures, categories, tags, redirectFrom })),
+    pages: p.pages.map(({ title, route, draft, oldPath }) => ({ title, route, draft, oldPath })),
+    pictures: p.pictures,
+    missing: p.missing.map((m) => m.ref),
+    collection: p.collection
+  });
+
+  it.each([
+    ['site.sql', false],
+    ['site.sql.gz', true]
+  ] as const)('imports %s as its export is imported, its pictures from the uploads beside it, and updates it when imported again', async (name, gzipped) => {
+    // The same site's export, imported into a project of its own: what the dump must bring.
+    const fromExport = brings(await reviewed(await open(), join(await exportFolder(), 'export.xml')));
+    expect(fromExport.posts).toHaveLength(3);
+
+    const c = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    const dir = await exportFolder();
+    const sql = dumpOfExport(join(dir, 'export.xml'));
+    rmSync(join(dir, 'export.xml'));
+    // Its pictures in a copy of the site's wp-content beside it, or its uploads folder alone.
+    if (gzipped) {
+      mkdirSync(join(dir, 'wp-content'));
+      renameSync(join(dir, 'uploads'), join(dir, 'wp-content', 'uploads'));
+    }
+    const file = join(dir, name);
+    writeFileSync(file, gzipped ? gzipSync(sql) : sql);
+
+    const first = await reviewed(c, file);
+    expect(first).toMatchObject({ kind: 'wordpress', dump: true, source: name, site: 'https://riverside.example', existing: 0, problems: [] });
+    expect(brings(first)).toEqual(fromExport);
+    // A choice made in the review converts the site its first read kept, never reading the dump again, and is still the dump's.
+    const chosen = await c.refreshPostImport(first.id, key(), ['post']);
+    if (!chosen.ok) throw new Error(chosen.message ?? 'no review');
+    expect(chosen.preview).toMatchObject({ kind: 'wordpress', dump: true, source: name });
+    expect(brings(chosen.preview)).toEqual(fromExport);
+    // Every picture found beside it comes in; the one the old site no longer has is said, as for the export.
+    expect(await c.commitPostImport(chosen.preview.id, key(), false)).toMatchObject({ ok: true, imported: 3, importedPages: 1, pictureIssues: [{ kind: 'post', title: 'Summer plans' }] });
+    const assets = Object.values(c.snapshot()!.state.assets.assets).map((a) => a.originalName).sort();
+    expect(assets).toEqual(['loaf.jpg', 'snow.jpg', 'tart.png']);
+    const before = posts(c);
+
+    // The site dumped again later, a post retitled since: every post and page is known by its site and ID, and
+    // updating them changes them in place, never adding more.
+    const later = join(dir, gzipped ? 'later.sql.gz' : 'later.sql');
+    const retitled = sql.replace("'Winter workshop &amp; tasting'", "'Winter workshop, revised'");
+    expect(retitled).not.toBe(sql);
+    writeFileSync(later, gzipped ? gzipSync(retitled) : retitled);
+    const again = await reviewed(c, later);
+    expect(again).toMatchObject({ dump: true, existing: 3, pictures: 0, problems: [], update: { posts: 3, pages: 1, problems: [] } });
+    expect(await c.commitPostImport(again.id, key(), false, 'update')).toMatchObject({ ok: true, imported: 0, updated: 3, importedPages: 0, updatedPages: 1 });
+    const after = posts(c);
+    expect(after.map((e) => e.id).sort()).toEqual(before.map((e) => e.id).sort());
+    const winter = before.find((e) => e.title.startsWith('Winter'))!;
+    expect(after.find((e) => e.id === winter.id)?.title).toBe('Winter workshop, revised');
+    expect(Object.keys(c.snapshot()!.state.assets.assets)).toHaveLength(3);
+    // A dump's choices are made from the site its first read kept, read once (#3699).
+    expect(env.exportReads).toBe(3);
+  });
+
+  it('says when a dump is not of a WordPress site, or holds more than one', async () => {
+    const c = await open();
+    const dir = temp('dumps');
+    const key = c.snapshot()!.workspaceKey;
+    writeFileSync(join(dir, 'shop.sql'), '-- MySQL dump 10.13\nCREATE TABLE `orders` (`id` int);\nINSERT INTO `orders` VALUES (1);\n');
+    expect(await c.reviewContentImport(key, { collectionId: null }, { path: join(dir, 'shop.sql') })).toEqual({ ok: false, message: 'shop.sql is a database dump, but not of a WordPress site: it has no WordPress posts and options tables.' });
+    const site = dumpOfExport(join(FIXTURES, 'wordpress', 'export.xml'));
+    writeFileSync(join(dir, 'two.sql.gz'), gzipSync(site + site.replaceAll('`wp_', '`blog_')));
+    expect(await c.reviewContentImport(key, { collectionId: null }, { path: join(dir, 'two.sql.gz') })).toEqual({
+      ok: false,
+      message: 'two.sql.gz holds more than one WordPress site (“wp_” and “blog_”). Import reads one site at a time: make a dump of the one site’s tables, then import that.'
+    });
   });
 });
 

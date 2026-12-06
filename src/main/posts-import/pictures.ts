@@ -25,7 +25,7 @@ export interface PictureWording {
 /** A folder's wording: the export or the Markdown posts are in it, and pictures can be copied beside them. */
 export const FOLDER_WORDING: PictureWording = {
   place: 'the chosen folder',
-  restore: 'copy it beside the export at the path its address names (a WordPress site’s uploads folder can go there whole), or add it in Assets'
+  restore: 'copy it into the chosen folder at the path its address names (a WordPress site’s uploads folder can go there whole), or add it in Assets'
 };
 
 /** A ZIP file's wording (#3702): the export came in it, and a picture missing from it can be added to it. */

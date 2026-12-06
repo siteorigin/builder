@@ -8,6 +8,7 @@
  */
 import { promises as fs } from 'node:fs';
 import { basename, join } from 'node:path';
+import { createGunzip } from 'node:zlib';
 import { csvSeparator, parseCsv } from '@shared/csv';
 import type { RecordFormat } from '@shared/record-table';
 import { MANIFEST, ZipError, classifyZip, isSystemClutter } from './unzip';
@@ -18,10 +19,11 @@ import { openRegularFile } from './regular-file';
 
 export type ImportKind =
   /**
-   * With `zip`, the file is a ZIP file holding the export (that member) and the site's uploads (#3702), as it was when
-   * it was looked at (`stamp`): the review reads that very file.
+   * A WordPress export (WXR), or with `dump` a WordPress database dump (`.sql`, `.sql.gz`: #3701). With `zip`, the file
+   * is a ZIP file holding the export (that member) and the site's uploads (#3702), as it was when it was looked at
+   * (`stamp`): the review reads that very file.
    */
-  | { kind: 'wordpress'; zip?: ZipExport }
+  | { kind: 'wordpress'; zip?: ZipExport; dump?: true }
   | { kind: 'markdown' }
   | { kind: 'records'; format: RecordFormat }
   /**
@@ -90,7 +92,12 @@ async function binaryKind(path: string, bytes: Buffer): Promise<ImportKind | nul
   // A ZIP file (an empty one, or one of several parts, too): a project, a website, or an Office document are told by
   // the files they list. Nothing in it is extracted.
   if (startsWith(bytes, 0x50, 0x4b) && (startsWith(bytes.subarray(2), 0x03, 0x04) || startsWith(bytes.subarray(2), 0x05, 0x06) || startsWith(bytes.subarray(2), 0x07, 0x08))) return zipKind(path);
-  if (startsWith(bytes, 0x1f, 0x8b)) return { kind: 'other', looks: `${name} is a compressed (gzip) file.`, instead: 'Extract it with your computer’s own tools, then import what it holds.' };
+  if (startsWith(bytes, 0x1f, 0x8b)) {
+    // A gzipped database dump (`.sql.gz`) is read as it is; anything else gzipped is extracted first.
+    const text = decodeHead(await gunzipHead(bytes));
+    const sql = text === null ? null : sqlKind(path, text.trimStart());
+    return sql ?? { kind: 'other', looks: `${name} is a compressed (gzip) file.`, instead: 'Extract it with your computer’s own tools, then import what it holds.' };
+  }
   if (ascii(bytes, 0, '%PDF-')) return { kind: 'other', looks: `${name} looks like a PDF document.`, instead: 'A PDF for visitors to download is added in Assets.' };
   const picture =
     startsWith(bytes, 0x89, 0x50, 0x4e, 0x47) ||
@@ -100,6 +107,32 @@ async function binaryKind(path: string, bytes: Buffer): Promise<ImportKind | nul
     (ascii(bytes, 4, 'ftyp') && /^(?:avif|avis|heic|heix|mif1)$/.test(bytes.subarray(8, 12).toString('latin1')));
   if (picture) return { kind: 'other', looks: `${name} looks like a picture.`, instead: 'Pictures are added in Assets.' };
   return null;
+}
+
+/**
+ * The start of what gzipped `bytes` (the start of a file) hold: at most SNIFF_BYTES of it, however much more the file
+ * would give, so a small file that unpacks to a great deal is never unpacked whole. A damaged or cut-off stream gives
+ * what came out before it.
+ */
+function gunzipHead(bytes: Buffer): Promise<Buffer> {
+  return new Promise((resolve) => {
+    const out: Buffer[] = [];
+    let size = 0;
+    const gunzip = createGunzip();
+    const done = () => {
+      gunzip.removeAllListeners('data');
+      gunzip.destroy();
+      resolve(Buffer.concat(out).subarray(0, SNIFF_BYTES));
+    };
+    gunzip.on('data', (chunk: Buffer) => {
+      out.push(chunk);
+      size += chunk.length;
+      if (size >= SNIFF_BYTES) done();
+    });
+    gunzip.on('end', done);
+    gunzip.on('error', done);
+    gunzip.end(bytes);
+  });
 }
 
 /**
@@ -281,7 +314,13 @@ const WXR_VERSION = /<wp:wxr_version\b/;
 const WXR_NAMESPACE = /\sxmlns:wp\s*=\s*["']https?:\/\/wordpress\.org\/export\//;
 /** A database's dump, by the comment its tool starts it with, or the statement it starts with once its comments end. */
 const SQL_DUMP = /^(?:--|#|\/\*)[^\n]*\b(?:mysql|mariadb|postgresql database|phpmyadmin sql)\s+dump\b/im;
-const SQL_STATEMENT = /^(?:(?:create\s+table|insert\s+into|drop\s+table(?:\s+if\s+exists)?|lock\s+tables|begin\s+transaction)\b|pragma\s+\w|set\s+names\s+['"\w]|set\s+(?:sql_mode|statement_timeout|lock_timeout|client_encoding|standard_conforming_strings)(?:\s*=|\s+to\b))/i;
+const SQL_STATEMENT =
+  /^(?:(?:create\s+table|insert\s+into|drop\s+table(?:\s+if\s+exists)?|lock\s+tables|begin\s+transaction)\b|pragma\s+\w|set\s+names\s+['"\w]|set\s+(?:sql_mode|statement_timeout|lock_timeout|client_encoding|standard_conforming_strings)(?:\s*=|\s+to\b)|set\s+@@?\w+\s*:?=|create\s+(?:database|schema)\s+(?:\/\*[^*\n]*\*\/\s*)?(?:if\s+not\s+exists\s+)?`[^`\n]+`[^\n;]*;[ \t]*(?:\r?\n|$)|use\s+`[^`\n]+`\s*;[ \t]*(?:\r?\n|$))/i;
+/** MySQL's own dumps (mysqldump's, MariaDB's, phpMyAdmin's, Adminer's), by the banner their tool starts them with. */
+const MYSQL_DUMP = /^(?:--|#|\/\*)[^\n]*\b(?:mysql|mariadb|phpmyadmin sql)\s+dump\b|^--\s*adminer\s+\S+\s+(?:mysql|mariadb)\b/im;
+/** PostgreSQL's and SQLite's own dumps, by what they say of themselves or the statements only they start with. */
+const OTHER_SQL_DUMP = /^(?:--|#|\/\*)[^\n]*\b(?:postgresql|sqlite)\b[^\n]*\bdump\b/im;
+const OTHER_SQL_STATEMENT = /^(?:pragma\s+\w|begin\s+transaction\b|set\s+(?:statement_timeout|lock_timeout|client_encoding|standard_conforming_strings)(?:\s*=|\s+to\b))/i;
 /** The text after any comments and blank lines it starts with, as SQL writes them. */
 const afterSqlComments = (text: string) => text.replace(/^(?:\s+|--[^\n]*(?:\n|$)|#[^\n]*(?:\n|$)|\/\*[^]*?\*\/;?)*/, '');
 /**
@@ -312,13 +351,30 @@ function textKind(path: string, bytes: Buffer): ImportKind {
     if (basename(path) === MANIFEST && start.startsWith('{')) return { kind: 'other', looks: `${name} belongs to a SiteOrigin Builder project.`, instead: 'To open the project, choose File › Open Project….' };
     return { kind: 'records', format: 'json' };
   }
-  if (SQL_DUMP.test(start.slice(0, 4096)) || SQL_STATEMENT.test(afterSqlComments(start.slice(0, 16 * 1024)))) return { kind: 'other', looks: `${name} looks like a database dump (SQL).`, instead: `Import can’t read one. ${WORDPRESS_EXPORT}` };
+  const sql = sqlKind(path, start);
+  if (sql) return sql;
   // A post's own settings at its top (YAML, or Hugo's TOML) closed further down, or a Markdown file's name, once its
   // text says nothing else.
   if (FRONT_MATTER.test(start) || /\.mdx?$/i.test(path)) return { kind: 'other', looks: `${name} looks like a single Markdown post.`, instead: 'Markdown posts come in as a folder: choose the folder that holds it.' };
   // A spreadsheet's rows, or text saved as one (its name says so), which the records import reads, or says why it can't.
   if (isSpreadsheet(start) || /\.(?:csv|tsv)$/i.test(path)) return { kind: 'records', format: 'csv' };
   return { kind: 'other', looks: `${name} looks like a file of plain text.` };
+}
+
+/**
+ * What a database dump starting with `start` is to Import, or null when it isn't one: MySQL's (mysqldump's, phpMyAdmin's,
+ * a backup plugin's) is read as a WordPress site's, and the reader says so when it holds none, or more than one, since
+ * its tables may come long after the start. Another database's dump is no WordPress site's.
+ */
+function sqlKind(path: string, start: string): ImportKind | null {
+  const statement = afterSqlComments(start.slice(0, 16 * 1024));
+  const banner = start.slice(0, 4096);
+  if (!SQL_DUMP.test(banner) && !OTHER_SQL_DUMP.test(banner) && !SQL_STATEMENT.test(statement)) return null;
+  // Its own tool's banner says what it is first, whatever a later comment (a database's name) happens to say.
+  if (MYSQL_DUMP.test(banner)) return { kind: 'wordpress', dump: true };
+  if (OTHER_SQL_DUMP.test(banner) || OTHER_SQL_STATEMENT.test(statement))
+    return { kind: 'other', looks: `${quoted(path)} looks like a database dump, but not one of MySQL, which WordPress uses.`, instead: `Import reads a WordPress site’s MySQL dump (.sql or .sql.gz). ${WORDPRESS_EXPORT}` };
+  return { kind: 'wordpress', dump: true };
 }
 
 const WORDPRESS_EXPORT = 'To import a WordPress site, choose Tools → Export in WordPress and import the file it saves.';

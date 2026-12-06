@@ -21,6 +21,8 @@ export interface ReadRequest {
   known?: KnownPosts;
   /** Read a WordPress export's ordinary pages too (#1847): an import into Posts brings them. */
   withPages?: boolean;
+  /** `path` is a WordPress database dump rather than an export (#3701). */
+  dump?: boolean;
   /** The WordPress post types read as posts (#2132); the reader's default without. */
   postTypes?: string[];
   /** A WordPress review's site, kept by its first read or converted again from what it kept (#3699). */
@@ -99,6 +101,8 @@ export interface ReadOptions {
   keeping?: SiteKeeping;
   /** A WordPress export packed in ZIP file `path` with its uploads (#3702). */
   zip?: ZipExport;
+  /** The WordPress site is a database dump rather than an export (#3701). */
+  dump?: boolean;
 }
 
 /** The reader process as the client uses it: Electron's UtilityProcess, or a stand-in in tests. */
@@ -134,7 +138,7 @@ export function createSourceReader(spawn: () => ReaderHandle, opts: { idleMs?: n
     }
   };
   return {
-    read(kind, path, pages, known, withPages, postTypes, { onProgress, signal, keeping, zip } = {}) {
+    read(kind, path, pages, known, withPages, postTypes, { onProgress, signal, keeping, zip, dump } = {}) {
       const name = basename(path);
       return new Promise<WordPressRead>((resolve, reject) => {
         if (signal?.aborted) return reject(new ReadStopped('The import was stopped.'));
@@ -209,7 +213,7 @@ export function createSourceReader(spawn: () => ReaderHandle, opts: { idleMs?: n
         w.on('exit', () => fail(`${name} could not be read: the reader stopped. It may be damaged, or larger than an import can read.`));
         w.on('error', () => fail(`${name} could not be read: the reader stopped.`));
         try {
-          w.postMessage({ id, kind, path, pages, ...(known ? { known } : {}), ...(withPages ? { withPages: true } : {}), ...(postTypes ? { postTypes } : {}), ...(keeping ? { keeping } : {}), ...(zip ? { zip } : {}), ...(opts.onStats ? { stats: true } : {}) });
+          w.postMessage({ id, kind, path, pages, ...(known ? { known } : {}), ...(withPages ? { withPages: true } : {}), ...(postTypes ? { postTypes } : {}), ...(keeping ? { keeping } : {}), ...(zip ? { zip } : {}), ...(dump ? { dump: true } : {}), ...(opts.onStats ? { stats: true } : {}) });
         } catch {
           fail(`${name} could not be read: the reader did not start.`);
         }

@@ -398,7 +398,7 @@ function previewBanner(state: ProjectState, post: PostRef, at: string | null): s
 
 /** True while the button's own label shows whole (the header drops it to an icon when narrow), so a tooltip would repeat it. */
 /** What Import takes into a collection (#3695), as its button and menu item say: articles' formats, or records'. */
-const importHint = (c: Collection | null | undefined) => (collectionKind(c?.settings) === 'structured' ? 'A spreadsheet (.csv) or JSON file, a row for each entry' : 'A WordPress export or a folder of Markdown posts');
+const importHint = (c: Collection | null | undefined) => (collectionKind(c?.settings) === 'structured' ? 'A spreadsheet (.csv) or JSON file, a row for each entry' : 'A WordPress export or database dump, or a folder of Markdown posts');
 
 const labelFits = (el: HTMLElement) => {
   const label = el.querySelector<HTMLElement>('.posts-head-label');

@@ -6,6 +6,7 @@
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { zipDirectory, zipEntries } from '../../src/main/zip';
 import { identifyImport, SNIFF_BYTES } from '../../src/main/import-kind';
@@ -229,14 +230,12 @@ describe('identifyImport (#3695)', () => {
   it('says what anything else looks like', async () => {
     expect(await identifyImport(write('photo.xml', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0])))).toEqual({ kind: 'other', looks: '“photo.xml” looks like a picture.', instead: 'Pictures are added in Assets.' });
     expect(await identifyImport(write('menu.pdf', '%PDF-1.7\n%âãÏÓ\n'))).toMatchObject({ looks: '“menu.pdf” looks like a PDF document.' });
-    expect(await identifyImport(write('dump.sql', '-- MySQL dump 10.13  Distrib 8.0.36\n--\n-- Host: localhost\n'))).toEqual({
-      kind: 'other',
-      looks: '“dump.sql” looks like a database dump (SQL).',
-      instead: 'Import can’t read one. To import a WordPress site, choose Tools → Export in WordPress and import the file it saves.'
-    });
-    expect(await identifyImport(write('wp.sql', 'SET NAMES utf8mb4;\nCREATE TABLE `wp_posts` (\n'))).toMatchObject({ looks: '“wp.sql” looks like a database dump (SQL).' });
-    expect(await identifyImport(write('pg.txt', '/*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;\nSET statement_timeout = 0;\nCREATE TABLE posts (\n'))).toMatchObject({ looks: '“pg.txt” looks like a database dump (SQL).' });
-    expect(await identifyImport(write('sqlite.txt', 'PRAGMA foreign_keys=OFF;\nBEGIN TRANSACTION;\nCREATE TABLE posts (\n'))).toMatchObject({ looks: '“sqlite.txt” looks like a database dump (SQL).' });
+    // A database dump of another database than WordPress's (MySQL) is no WordPress site's (#3701).
+    const otherDatabase = { kind: 'other', instead: 'Import reads a WordPress site’s MySQL dump (.sql or .sql.gz). To import a WordPress site, choose Tools → Export in WordPress and import the file it saves.' };
+    expect(await identifyImport(write('pg.txt', '/*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;\nSET statement_timeout = 0;\nCREATE TABLE posts (\n'))).toEqual({ ...otherDatabase, looks: '“pg.txt” looks like a database dump, but not one of MySQL, which WordPress uses.' });
+    expect(await identifyImport(write('pg.sql', '--\n-- PostgreSQL database dump\n--\n\nCREATE TABLE public.wp_posts (\n'))).toMatchObject({ kind: 'other', looks: '“pg.sql” looks like a database dump, but not one of MySQL, which WordPress uses.' });
+    expect(await identifyImport(write('adminer-pg.sql', '-- Adminer 4.8.1 PostgreSQL 15.4 dump\n\nDROP TABLE IF EXISTS "wp_posts";\n'))).toMatchObject({ kind: 'other', looks: '“adminer-pg.sql” looks like a database dump, but not one of MySQL, which WordPress uses.' });
+    expect(await identifyImport(write('sqlite.txt', 'PRAGMA foreign_keys=OFF;\nBEGIN TRANSACTION;\nCREATE TABLE posts (\n'))).toMatchObject({ kind: 'other', looks: '“sqlite.txt” looks like a database dump, but not one of MySQL, which WordPress uses.' });
     expect(await identifyImport(write('feed.xml', '<?xml version="1.0"?><rss version="2.0"><channel><title>News</title>'))).toMatchObject({ looks: '“feed.xml” looks like a news feed, not a WordPress export.' });
     expect(await identifyImport(write('sitemap.xml', '<?xml version="1.0"?><urlset></urlset>'))).toMatchObject({ looks: '“sitemap.xml” looks like an XML file, but not a WordPress export.' });
     expect(await identifyImport(write('index.html', '<!DOCTYPE html><html><body>Hi</body></html>'))).toEqual({ kind: 'other', looks: '“index.html” looks like a web page (HTML).' });
@@ -260,6 +259,48 @@ describe('identifyImport (#3695)', () => {
     // A link is not followed, as the imports themselves follow none.
     symlinkSync(join(FIXTURES, 'wordpress', 'export.xml'), at('linked.xml'));
     await expect(identifyImport(at('linked.xml'))).rejects.toThrow('it is a link, not a file.');
+  });
+
+  it('knows a MySQL database dump, gzipped or not, whatever it is called, for the reader to find its WordPress site in (#3701)', async () => {
+    const dump = '-- MySQL dump 10.13  Distrib 8.0.36\n--\n-- Host: localhost    Database: wp\n\n/*!40101 SET NAMES utf8mb4 */;\n\nDROP TABLE IF EXISTS `wp_commentmeta`;\n';
+    expect(await identifyImport(write('dump.sql', dump))).toEqual({ kind: 'wordpress', dump: true });
+    // Its tool's banner alone says what it is, before any statement.
+    expect(await identifyImport(write('banner.txt', '-- MySQL dump 10.13  Distrib 8.0.36\n--\n-- Host: localhost\n'))).toEqual({ kind: 'wordpress', dump: true });
+    expect(await identifyImport(write('phpmyadmin.sql', '-- phpMyAdmin SQL Dump\n-- version 5.2.1\n'))).toEqual({ kind: 'wordpress', dump: true });
+    // However its tool starts it: a GTID server's dump without comments, MariaDB's compact dump of named databases, or
+    // a database named like another kind of dump under MariaDB's banner.
+    expect(await identifyImport(write('gtid.sql', 'SET @MYSQLDUMP_TEMP_LOG_BIN = @@SESSION.SQL_LOG_BIN;\nSET @@SESSION.SQL_LOG_BIN= 0;\n'))).toEqual({ kind: 'wordpress', dump: true });
+    expect(await identifyImport(write('compact.sql', '/*M!999999\\- enable the sandbox mode */ \nCREATE DATABASE /*!32312 IF NOT EXISTS*/ `wordpress`;\n\nUSE `wordpress`;\n'))).toEqual({ kind: 'wordpress', dump: true });
+    expect(await identifyImport(write('mariadb.sql', '-- MariaDB dump 10.19  Distrib 10.11.6-MariaDB\n--\n-- Host: localhost    Database: PostgreSQL database dump\n'))).toEqual({ kind: 'wordpress', dump: true });
+    expect(await identifyImport(write('adminer.sql', '-- Adminer 4.8.1 MySQL 8.0.36 dump\n\nSET NAMES utf8;\n'))).toEqual({ kind: 'wordpress', dump: true });
+    // Text that only reads like SQL is not a dump: a spreadsheet whose first column is named like a statement is records.
+    expect(await identifyImport(write('rules.csv', 'Create schema;Title\nAllowed;Example\n'))).toEqual({ kind: 'records', format: 'csv' });
+    expect(await identifyImport(write('use.csv', 'Use `x`;Title\nOne;Two\n'))).toEqual({ kind: 'records', format: 'csv' });
+    expect(await identifyImport(write('notes.txt', 'Create database backups weekly.\nUse the spare drive.\n'))).toMatchObject({ kind: 'other', looks: '“notes.txt” looks like a file of plain text.' });
+    // A gzipped file named as a dump that holds something else is extracted first.
+    expect(await identifyImport(write('fake.sql.gz', gzipSync('Just some words.\n')))).toMatchObject({ kind: 'other', looks: '“fake.sql.gz” is a compressed (gzip) file.' });
+    expect(await identifyImport(write('backup.txt', 'SET NAMES utf8mb4;\nCREATE TABLE `wp_posts` (\n'))).toEqual({ kind: 'wordpress', dump: true });
+    expect(await identifyImport(write('dump.sql.gz', gzipSync(dump)))).toEqual({ kind: 'wordpress', dump: true });
+    // Its tables come long after its start: only that is read, gzipped or not.
+    const long = `${dump}${`INSERT INTO \`wp_commentmeta\` VALUES (1,1,'k','${'v'.repeat(1000)}');\n`.repeat(2000)}`;
+    expect(await identifyImport(write('site.gz', gzipSync(long)))).toEqual({ kind: 'wordpress', dump: true });
+    // Cut off partway, as a download that stopped leaves it: its start still says what it is, and the reader says the rest.
+    expect(await identifyImport(write('cut.sql.gz', gzipSync(long).subarray(0, 4000)))).toEqual({ kind: 'wordpress', dump: true });
+    // Any other file gzipped is extracted first, whatever it unpacks to.
+    expect(await identifyImport(write('notes.gz', gzipSync('Some notes.\n')))).toEqual({ kind: 'other', looks: '“notes.gz” is a compressed (gzip) file.', instead: 'Extract it with your computer’s own tools, then import what it holds.' });
+    expect(await identifyImport(write('damaged.gz', Buffer.from([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3, 0xff, 0xff, 0xff])))).toMatchObject({ kind: 'other', looks: '“damaged.gz” is a compressed (gzip) file.' });
+    expect(await identifyImport(write('pg.sql.gz', gzipSync('-- PostgreSQL database dump\nSET statement_timeout = 0;\n')))).toMatchObject({ kind: 'other', looks: '“pg.sql.gz” looks like a database dump, but not one of MySQL, which WordPress uses.' });
+  });
+
+  it('unpacks no more of a gzipped file than it looks at (#3701)', async () => {
+    // A small file that unpacks to a great deal (1 GB of zeros) is told apart quickly, from its start alone.
+    const zeros = gzipSync(Buffer.alloc(64 * 1024 * 1024), { level: 9 });
+    const bomb = write('bomb.gz', Buffer.concat(Array.from({ length: 16 }, () => zeros)));
+    const before = process.memoryUsage().arrayBuffers;
+    const started = Date.now();
+    expect(await identifyImport(bomb)).toMatchObject({ kind: 'other', looks: '“bomb.gz” is a compressed (gzip) file.' });
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(process.memoryUsage().arrayBuffers - before).toBeLessThan(64 * 1024 * 1024);
   });
 
   it('reads only the start of a file', async () => {

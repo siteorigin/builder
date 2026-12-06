@@ -16,7 +16,7 @@ import type { RichPages } from '@shared/richtext';
 import { openRegularFile } from '../regular-file';
 import { folderLookup } from './pictures';
 import { phpUnserialize } from './siteorigin';
-import { DumpError, readDump, type DumpRow } from './sql-dump';
+import { DumpError, DumpPrefixError, readDump, type DumpRow, type DumpSite } from './sql-dump';
 import { keepSite, keptSite } from './kept-site';
 import type { KnownPosts, ReportProgress, SourcePost } from './source';
 import { postMeta, type PostMeta } from './wordpress-meta';
@@ -222,6 +222,9 @@ export async function readDumpSite(open: () => AsyncIterable<Uint8Array>, { pref
   const kept = new Kept(items, dropped);
   await readDump(open(), { tables: TABLES, ...at, onRow: (row) => kept.row(row) });
   if (kept.changed) throw new DumpError('it changed while it was being read.');
+  // A WordPress site has its options and its posts (#3701): tables of WordPress's shape without them are no site's.
+  if (!kept.options.size) throw new DumpPrefixError('it holds no WordPress posts and options tables.', []);
+  if (!items.size && !dropped.size) throw new DumpError('its WordPress site holds no posts or pages.');
   // Rows stand only once the whole dump has been read: a damaged one fails above, with nothing of it put together.
   return assemble(kept);
 }
@@ -567,9 +570,15 @@ export async function readWordPressDump(file: string, pages: RichPages, emit?: (
   }
   // Stopped while the site kept was read or written: nothing is converted.
   signal?.throwIfAborted();
-  const source = await wordpressSource(site, { label, pictures: folderLookup(root, realRoot), pages, emit, known, withPages, postTypes, consume: true, progress });
+  const source = await wordpressSource(site, { label, pictures: folderLookup(root, realRoot), pages, emit, known, withPages, postTypes, consume: true, progress, dump: true });
   return kept ? { ...source, kept } : source;
 }
+
+/** A prefix shaped like a network site's (`wp_2_`), as sql-dump.ts passes them over. */
+const NUMBERED = /^.+_\d+_$/;
+
+/** A site in a dump as a message names it: its tables' prefix, with their database when the dump names one. */
+const siteLabel = (site: DumpSite) => `“${`${site.schema === null ? '' : `${site.schema}.`}${site.prefix}`.replace(/[\u0000-\u001f\u007f“”]/g, '').slice(0, 64)}”`;
 
 /** The site in dump `file`, read twice from one open file that must not change between its reads. */
 async function readDumpFile(file: string, label: string, progress?: ReportProgress, signal?: AbortSignal): Promise<WordPressSite> {
@@ -578,8 +587,9 @@ async function readDumpFile(file: string, label: string, progress?: ReportProgre
   });
   let site: WordPressSite;
   try {
-    // The file is read twice (readDumpSite): its bytes count twice.
-    const total = stat.size * 2;
+    // The file is read twice (readDumpSite): its bytes count twice, and once more when the first read says which
+    // site to read again.
+    let total = stat.size * 2;
     progress?.({ phase: 'file', done: 0, total });
     let done = 0;
     async function* bytes(): AsyncGenerator<Uint8Array> {
@@ -589,13 +599,25 @@ async function readDumpFile(file: string, label: string, progress?: ReportProgre
         yield chunk;
       }
     }
-    site = await readDumpSite(bytes, { ...(signal ? { signal } : {}) });
+    site = await readDumpSite(bytes, { ...(signal ? { signal } : {}) }).catch((e: unknown) => {
+      // One site alone, whose prefix is shaped like a network site's (`client_2024_`, or one site of a network dumped
+      // on its own), is read as the site it is.
+      const only = e instanceof DumpPrefixError && e.candidates.length === 1 && NUMBERED.test(e.candidates[0].prefix) ? e.candidates[0] : null;
+      if (!only) throw e;
+      // What was read so far stays read, so progress only ever moves on.
+      total = done + stat.size * 2;
+      return readDumpSite(bytes, { prefix: only.prefix, ...(only.schema !== null ? { schema: only.schema } : {}), ...(signal ? { signal } : {}) });
+    });
     // Both reads must have read one file.
     const after = await handle.stat();
     if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs) throw new DumpError('it changed while it was being read.');
     signal?.throwIfAborted();
   } catch (e) {
     if (signal?.aborted && e === signal.reason) throw e;
+    // Not a WordPress site's, or more than one site's (#3701): said plainly, since which to read can't be chosen here.
+    if (e instanceof DumpPrefixError && !e.candidates.length) throw new Error(`${label} is a database dump, but not of a WordPress site: it has no WordPress posts and options tables.`);
+    if (e instanceof DumpPrefixError && e.candidates.length > 1)
+      throw new Error(`${label} holds more than one WordPress site (${e.candidates.slice(0, 3).map(siteLabel).join(e.candidates.length > 2 ? ', ' : ' and ')}${e.candidates.length > 3 ? ' and more' : ''}). Import reads one site at a time: make a dump of the one site’s tables, then import that.`);
     // A dump's own errors say where it went wrong and never what it held; anything else is never quoted, in case it does.
     throw new Error(`${label} is not a WordPress database that can be read: ${e instanceof DumpError ? e.message : 'it is damaged.'}`);
   } finally {

@@ -36,11 +36,11 @@ const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} 
  * What the new posts and pages bring of their SEO plugin's search settings (#1514, #2775): `posts` of `newPosts` and
  * `pages` of `newPages`.
  */
-function searchSettingsSaid(posts: number, pages: number, newPosts: number, newPages: number): string {
+function searchSettingsSaid(posts: number, pages: number, newPosts: number, newPages: number, from = 'the export'): string {
   if (posts && pages) return `${plural(posts, 'post', 'posts')} and ${plural(pages, 'page', 'pages')} bring their own, from an SEO plugin on the old site`;
   if (posts) return `${plural(posts, 'post brings its', 'posts bring their')} own, from an SEO plugin on the old site`;
   if (pages) return `${plural(pages, 'page brings its', 'pages bring their')} own, from an SEO plugin on the old site`;
-  return `None in the export for the new ${newPosts && newPages ? 'posts or pages' : newPosts ? 'posts' : 'pages'}`;
+  return `None in ${from} for the new ${newPosts && newPages ? 'posts or pages' : newPosts ? 'posts' : 'pages'}`;
 }
 type SummaryRow = [string, ReactNode] | false | null | undefined | 0 | '';
 /**
@@ -274,8 +274,8 @@ function lostByReason(lost: PostImportPreview['archiveRedirects']['lost']): Arra
 const LOST_NAMED = 3;
 const listed = (froms: string[]) => (froms.length <= LOST_NAMED + 1 ? froms.join(', ') : `${froms.slice(0, LOST_NAMED).join(', ')} and ${(froms.length - LOST_NAMED).toLocaleString()} more`);
 
-/** "From export.xml (https://riverside.example)" names a file; a folder is named as one. */
-const sourceOf = (p: PostImportPreview) => `${p.kind === 'markdown' ? `The folder “${p.source}”` : p.source}${p.site ? ` (${p.site})` : ''}`;
+/** "From export.xml (https://riverside.example)" names a file; a folder, and a database dump (#3701), are named as one. */
+const sourceOf = (p: PostImportPreview) => `${p.kind === 'markdown' ? `The folder “${p.source}”` : p.dump ? `The database dump “${p.source}”` : p.source}${p.site ? ` (${p.site})` : ''}`;
 
 /**
  * What importing the chosen posts would do, before anything changes: the facts first (where they go, how many are
@@ -824,7 +824,7 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
   const skippedLong = preview.skipped.join(' ').length > 240;
   const missingLabel = `${plural(lostCount, 'picture', 'pictures')} ${blocked ? 'would be' : 'will be'} left out`;
   const unread = already.filter((p) => p.unread).length;
-  const fromSource = preview.kind === 'markdown' ? 'the folder' : 'the export';
+  const fromSource = preview.kind === 'markdown' ? 'the folder' : preview.dump ? 'the database dump' : 'the export';
   const here = `${plural(already.length, 'post is', 'posts are')} already in the project`;
   const leftAs = (k: number) => `left as ${k === 1 ? 'it is' : 'they are'}`;
   // The posts and pages already here go the same way (#2276).
@@ -1386,7 +1386,7 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
           ['From', sourceOf(preview)],
           newTerms.length > 0 && ['New categories and tags', newTerms.join(' · ')],
           // A WordPress site's SEO plugin keeps each post's and page's search title and description: the review says whether they came.
-          preview.kind === 'wordpress' && (n > 0 || newPages.length > 0) && ['Search settings', <span data-testid="post-import-search-settings">{searchSettingsSaid(preview.searchSettings, preview.pageSearchSettings, n, newPages.length)}</span>]
+          preview.kind === 'wordpress' && (n > 0 || newPages.length > 0) && ['Search settings', <span data-testid="post-import-search-settings">{searchSettingsSaid(preview.searchSettings, preview.pageSearchSettings, n, newPages.length, fromSource)}</span>]
           ]
         )}
       >
