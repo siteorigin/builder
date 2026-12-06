@@ -344,6 +344,23 @@ export function headerMenu(state: ProjectState, language?: string): { node: Inst
   return shellMenu(state, 'header', language);
 }
 
+/**
+ * The shared header's placement with a `logo` picture: the logo visitors see at the top of every page, which Site
+ * details' Publisher logo (search metadata) is not (#3777). Found in the header as pages in `language` show it, else as
+ * pages in the site's language do.
+ */
+export function headerLogo(state: ProjectState, language?: string): InstanceNode | null {
+  const shell = state.site.shell.header;
+  const site = siteLanguage(state.site);
+  for (const root of shownShellRoots(shell, language ?? site, site)) {
+    for (const id of subtreeIds(shell, root)) {
+      const n = shell.nodes[id];
+      if (n?.kind === 'instance' && Object.hasOwn(state.components, n.definitionId) && state.components[n.definitionId].properties.logo?.type === 'image') return n;
+    }
+  }
+  return null;
+}
+
 /** How full a menu list is: its links and the most it holds, and its top-level links and the most of those (#1931). */
 export interface MenuRoom {
   count: number;

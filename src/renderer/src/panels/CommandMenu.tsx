@@ -227,7 +227,7 @@ const SITE_DETAILS_ROWS: { field: SiteDetailsField; label: string; keywords: str
   { field: 'favicon', label: 'Favicon', keywords: 'site details browser tab icon', icon: <AppWindow /> },
   { field: 'socialImage', label: 'Social sharing image', keywords: 'site details open graph og image link preview facebook twitter', icon: <ImageIcon /> },
   // Not named Publisher, so typing "Publish" still finds Publish first.
-  { field: 'identity', label: 'Who publishes the site', keywords: 'site details publisher published by organization person business logo profiles contact address telephone email hours schema', icon: <Building2 /> }
+  { field: 'identity', label: 'Who publishes the site', keywords: 'site details publisher published by organization person business logo publisher logo publisher photo search results profiles contact address telephone email hours schema', icon: <Building2 /> }
 ];
 
 /** Site settings' sections, each opened from the menu by its own name and the words people use for it (#1858, #2896). */
