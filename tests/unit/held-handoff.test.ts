@@ -108,6 +108,7 @@ interface StoreModule {
   applyHeld(id: number, opts?: { replace?: boolean; stopRunId?: string }): Promise<void>;
   saveHeldNow(id: number): Promise<void>;
   discardHeld(id: number): void;
+  retryUnfinishedSave(): Promise<{ ok: boolean; finished?: boolean; notes?: string[]; message?: string }>;
   commitDraft(base: ProjectSnapshot | null, commit: () => void, text?: string | null, opts?: { check?: boolean; shown?: string; review?: boolean; refused?: () => void; control?: object; tentative?: boolean }): void;
   commitIfUnchanged(base: ProjectSnapshot, commit: () => unknown, opts?: { checkOnly?: boolean; unsent?: { key: string; label: string; text: string } }): Promise<{ kind: string; message?: string }>;
   holdEdit(base: ProjectSnapshot, operations: EditOperation[], label: string, opts?: { text?: string | null; seq?: number }): { id: number | null } | null;
@@ -150,6 +151,8 @@ beforeAll(async () => {
       project: {
         snapshot: async () => snapshot(),
         reloadFromDisk: () => current!.session.reloadFromDisk(),
+        // As the controller answers it (Controller.retrySave): only for the project still open.
+        retrySave: async (opening: string) => (opening === `${current!.dir}#1` ? current!.session.retrySave() : { ok: false, message: 'The project was closed, so nothing was changed.' }),
         apply: (batch: { operations: EditOperation[]; expectedRevision?: number }, opts?: { label?: string; coalesceKey?: string; opening?: string }) => {
           applyCalls++;
           const meanwhile = beforeApply;
@@ -1363,7 +1366,7 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
     expect(onDisk(dir, home).seo.description).toBe(before);
     // Its journal is on disk, so reopening finishes it: the toast says so, in plain words, and names the folder.
     expect(session.saveFailure).toMatchObject({ kind: 'unfinished', label: 'Change description' });
-    expect(lastError()).toBe('That change is not saved yet: the folder “siteorigin/pages” cannot be written to. Check that you can save files there, then close and reopen the project to finish saving it.');
+    expect(lastError()).toBe('That change is not saved yet: the folder “siteorigin/pages” cannot be written to. Check that you can save files there, then choose Retry in Project health to finish saving it.');
     plain(lastError(), dir);
     // The typed text is kept to copy, never only put back. It is not sent again from here: main refuses every save until
     // the project is reopened, which finishes this one.
@@ -1384,7 +1387,7 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
     const after = store.getState().heldEdits.find((h) => h.text === 'Typed after it')!;
     expect(after).toMatchObject({ phase: 'failed', cause: 'elsewhere', save: 'blocked' });
     expect(heldPrompt(after, false)).toEqual({
-      message: 'Not saved: An earlier save did not finish, so nothing more is saved until the project is closed and reopened. Copy your text before you close it, then make this change again.',
+      message: 'Not saved: An earlier save did not finish, so nothing more is saved until it is finished: choose Retry in Project health, or close and reopen the project. This edit can be saved again once it is.',
       actions: ['copy', 'discard']
     });
     await store.applyHeld(after.id);
@@ -1404,6 +1407,47 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
     } finally {
       await reopened.close();
     }
+  });
+
+  it('finishes the save in place with Retry once the folder can be written, and lets the edit refused meanwhile be saved again (#3840)', async () => {
+    const { session, dir } = await setup([]);
+    const home = session.state.site.homePageId;
+    const about = session.state.site.pageOrder.find((id) => id !== home)!;
+    const base = store.getState().snapshot;
+    const allow = denyAccess(pagesDir(dir), 'write');
+    let held: Held;
+    try {
+      await typeAndCommit(description(home, 'A description I spent ages on'), 'Change description', 'A description I spent ages on', base);
+      [held] = store.getState().heldEdits;
+      expect(held).toMatchObject({ save: 'unfinished' });
+      await typeAndCommit(description(about, 'Typed after it'), 'Change description', 'Typed after it', store.getState().snapshot);
+      // Still unwritable: Retry says why, and keeps both edits as they were, and the save unfinished.
+      const again = await store.retryUnfinishedSave();
+      expect(again).toEqual({ ok: false, message: 'The save still could not be finished: the folder “siteorigin/pages” cannot be written to. Check that you can save files there, then choose Retry again.' });
+      plain(again.message!, dir);
+      expect(session.saveFailure).toMatchObject({ kind: 'unfinished', retryError: again.message });
+      expect(store.getState().heldEdits.map((h) => h.save)).toEqual(['unfinished', 'blocked']);
+    } finally {
+      allow();
+    }
+    // The folder can be written again: Retry finishes the save, as reopening would.
+    const r = await store.retryUnfinishedSave();
+    expect(r).toEqual({ ok: true, finished: true, notes: [expect.stringMatching(/^Finished an interrupted save/)] });
+    expect(session.saveFailure).toBeNull();
+    expect(onDisk(dir, home).seo.description).toBe('A description I spent ages on');
+    // Its toast tells what finishing it found, as reopening does.
+    expect(store.getState().toasts.some((t) => /^Finished an interrupted save/.test(t.text))).toBe(true);
+    // The edit whose save stopped is in the project now, so its row goes. The one refused meanwhile stays, to save again.
+    const rows = store.getState().heldEdits;
+    expect(rows.map((h) => h.text)).toEqual(['Typed after it']);
+    const [after] = rows;
+    expect(after).toMatchObject({ phase: 'failed', save: 'failed' });
+    expect(heldPrompt(after, false).actions).toEqual(['retry', 'copy', 'discard']);
+    // Saving goes on in the same session: the author saves it again from its row.
+    await store.applyHeld(after.id);
+    expect(store.getState().heldEdits).toEqual([]);
+    expect(onDisk(dir, about).seo.description).toBe('Typed after it');
+    expect(session.historyInfo().undoLabel).toBe('Change description');
   });
 
   it('keeps the typed text to try again when nothing of the save was written, and saves it once the folder can be written', async () => {
@@ -1459,7 +1503,7 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
     });
     await typeAndCommit(description(home, 'Typed in the inspector'), 'Change description', 'Typed in the inspector', base);
     rmSync(join(dir, '.siteorigin', 'journal.json'));
-    expect(lastError()).toBe('That change could not be saved: the folder “.siteorigin” cannot be written to. Check that you can save files there, then close and reopen the project, and make the change again.');
+    expect(lastError()).toBe('That change could not be saved: the folder “.siteorigin” cannot be written to. Check that you can save files there, then choose Retry in Project health, and save this change again.');
     plain(lastError(), dir);
     // The save indicator names no change for reopening to finish.
     expect(session.saveFailure).toEqual({ kind: 'unfinished', message: expect.any(String) });
@@ -1503,7 +1547,7 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
     mkdirSync(join(dir, '.siteorigin', 'journal.json'));
     await typeAndCommit(description(home, 'Typed in the inspector'), 'Change description', 'Typed in the inspector', base);
     expect(session.saveFailure?.kind).toBe('unfinished');
-    expect(lastError()).toMatch(/^That change could not be saved: the folder “\.siteorigin” .*close and reopen the project, and make the change again\.$/);
+    expect(lastError()).toMatch(/^That change could not be saved: the folder “\.siteorigin” .*choose Retry in Project health, and save this change again\.$/);
     expect(store.getState().heldEdits[0]).toMatchObject({ phase: 'failed', save: 'blocked', text: 'Typed in the inspector' });
     rmSync(join(dir, '.siteorigin', 'journal.json'), { recursive: true });
   });
@@ -1520,7 +1564,7 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
     };
     await typeAndCommit(description(home, 'Typed in the inspector'), 'Change description', 'Typed in the inspector', base);
     expect(onDisk(dir, home).seo.description).toBe('Typed in the inspector');
-    expect(lastError()).toBe('That change is saved, but saving did not finish: the folder “src/routes” cannot be written to. Check that you can save files there, then close and reopen the project to finish.');
+    expect(lastError()).toBe('That change is saved, but saving did not finish: the folder “src/routes” cannot be written to. Check that you can save files there, then choose Retry in Project health to finish.');
     expect(store.getState().heldEdits).toEqual([]);
     expect(session.saveFailure?.kind).toBe('unfinished');
   });
@@ -1550,7 +1594,7 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
     const { session } = await setup([]);
     const home = session.state.site.homePageId;
     const base = store.getState().snapshot;
-    const message = 'A file was changed outside SiteOrigin Builder while this change was being saved, so the save did not finish. Close and reopen the project to finish it: Project health then shows the file in conflict.';
+    const message = 'A file was changed outside SiteOrigin Builder while this change was being saved, so the save did not finish. Choose Retry in Project health, or close and reopen the project, to finish it: Project health then shows the file in conflict.';
     const restore = bridgeApply(() => Promise.resolve({ ok: false, revision: session.revision, error: { code: 'CONFLICT', message, recoverable: false, details: { save: 'unfinished' } } }));
     try {
       await typeAndCommit(description(home, 'Typed in the inspector'), 'Change description', 'Typed in the inspector', base);

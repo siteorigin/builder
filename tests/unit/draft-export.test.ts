@@ -608,7 +608,7 @@ describe('exporting a project with a draft', () => {
     expect(view.changes[1]).toMatchObject({ base: view.changes[0].seq, fields: { saveFailure: { kind: 'unfinished' } } });
     expect(before.saveFailure).toBeFalsy();
     expect(c.snapshot()?.saveFailure?.kind).toBe('unfinished');
-    const message = 'A save did not finish, so the project’s files may be out of date. Close and reopen the project, then export again.';
+    const message = 'A save did not finish, so the project’s files may be out of date. Choose Retry in Project health to finish it, then export again.';
     expect(await c.buildStaticTo(join(temp('out'), 'site'))).toMatchObject({ ok: false, message });
     expect(await c.exportSourceTo(join(temp('out'), 'handoff'))).toMatchObject({ ok: false, message });
     session.unsettled = false;

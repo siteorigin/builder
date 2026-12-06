@@ -551,7 +551,7 @@ export class ExportCoordinator {
     const missing = s.missingCode()[0];
     if (missing) return { ok: false, message: `${missing.message} Then export.`, warnings: [] };
     // The generated files may still say what the project said before (a page since made a draft, in llms-full.txt).
-    if (s.saveUnfinished) return { ok: false, message: 'A save did not finish, so the project’s files may be out of date. Close and reopen the project, then export again.', warnings: [] };
+    if (s.saveUnfinished) return { ok: false, message: 'A save did not finish, so the project’s files may be out of date. Choose Retry in Project health to finish it, then export again.', warnings: [] };
     // A change that failed to save (#753), perhaps just as the Export button was pressed, would be left out without a word.
     if (s.saveFailure) return { ok: false, message: 'A change could not be saved, so the export would leave it out. Make the change again (Project health says what went wrong), then export.', warnings: [] };
     // An entry's text never decides where a contact form sends (#1127). Edits refuse it; a project written by hand that

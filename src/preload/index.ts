@@ -62,6 +62,7 @@ const api: BuilderApi = {
     feed: invoke('project:feed'),
     resync: invoke('project:resync'),
     reloadFromDisk: invoke('project:reloadFromDisk'),
+    retrySave: invoke('project:retrySave'),
     apply: invoke('project:apply'),
     saveWhileAsking: invoke('project:saveWhileAsking'),
     previewRouteReady: invoke('project:previewRouteReady'),

@@ -1196,6 +1196,7 @@ function registerIpc() {
   handle('project:feed', () => controller.editorFeed(), { anytime: true });
   handle('project:resync', () => controller.resyncEditor());
   handle('project:reloadFromDisk', () => controller.reloadFromDisk());
+  handle('project:retrySave', (opening: unknown) => controller.retrySave(opening));
   handle('project:apply', (batch, opts) => controller.apply(batch, opts));
   handle('project:saveWhileAsking', (batch, opts) => controller.saveWhileAsking(batch, opts));
   handle('project:keepPage', (opening: unknown, frame: unknown) => controller.keepPage(opening, frame));

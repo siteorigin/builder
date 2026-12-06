@@ -581,7 +581,7 @@ export interface ProjectSnapshot {
 /**
  * A save that did not reach the disk. `failed`: nothing of it was written, so the project is as it was before it and
  * the next save that succeeds clears this. `unfinished`: part of it may have been written, so nothing more is saved
- * until the project is closed and reopened, which finishes it.
+ * until Retry in Project health (#3840), or closing and reopening the project, finishes it.
  */
 export interface SaveFailure {
   kind: 'failed' | 'unfinished';
@@ -589,7 +589,17 @@ export interface SaveFailure {
   label?: string;
   /** What went wrong, in the system's words. */
   message: string;
+  /** For an unfinished save: why the last Retry of it did not finish it, in plain words, until one does. */
+  retryError?: string;
 }
+
+/**
+ * What became of Retry on a save that did not finish (#3840). `finished`: the journal of the save that stopped was
+ * finished, so what it saved is in the project now (or held in Project health, where a file changed outside the app
+ * meanwhile); otherwise there was none to finish (or it could not be read and was set aside), and an edit it held is made
+ * again. `notes`: what finishing it found to tell, as reopening the project tells of it.
+ */
+export type RetrySaveResult = { ok: true; finished: boolean; notes: string[] } | { ok: false; message: string };
 
 export interface LocalWorkspaceState {
   pageId?: string;
@@ -2610,6 +2620,11 @@ export interface BuilderApi {
      * an edit refused because its file changed on disk can be checked against what is there.
      */
     reloadFromDisk(): Promise<{ ok: boolean; message?: string }>;
+    /**
+     * Finish a save that did not finish (snapshot.saveFailure `unfinished`) as reopening the project would, without
+     * closing it, so saving goes on (#3840). `opening` is the snapshot's workspaceKey: any other refuses it.
+     */
+    retrySave(opening: string): Promise<RetrySaveResult>;
     /**
      * `opening` is the snapshot's workspaceKey of the project the change was made in: any other refuses it. `steps` saves
      * each operation as a History step of its own, in one save, with one key per operation that joins its step to the

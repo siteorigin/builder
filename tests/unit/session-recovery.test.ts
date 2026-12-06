@@ -1454,12 +1454,12 @@ describe('converting a design’s edited file to a code component (#737)', () =>
     expect((await s.resolveConflict(HERO_FILE, 'convert')).message).toMatch(/Custom code needs Developer mode/);
   });
 
-  it('says to reopen when the save stops after the project’s files are written', async () => {
+  it('says to retry or reopen when the save stops after the project’s files are written', async () => {
     const { s } = await editedHero();
     // History and the revision cannot take their places once the documents and generated files have.
     vi.spyOn(s as unknown as { finishSave: () => Promise<unknown> }, 'finishSave').mockRejectedValueOnce(new Error('disk went away'));
     const r = await s.resolveConflict(HERO_FILE, 'convert', { codeAllowed: true });
-    expect(r).toEqual({ ok: false, message: expect.stringMatching(/could not be finished: disk went away Close and reopen the project/) });
+    expect(r).toEqual({ ok: false, message: expect.stringMatching(/could not be finished: disk went away Choose Retry in Project health, or close and reopen the project/) });
     expect(Object.values(s.state.components).some((d) => d.generatedFrom === HERO)).toBe(true);
   });
 
