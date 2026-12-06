@@ -355,6 +355,41 @@ describe('agent orchestrator', () => {
     expect(result).toMatchObject({ status: 'failed', repair: 'billing', summary: 'The AI request failed: The provider account has no remaining credit or quota. Nothing in the site was changed.' });
   });
 
+  it('offers the request again unchanged when the provider could not take it: offline, overloaded or rate limiting (#3974)', async () => {
+    for (const code of ['network', 'overloaded', 'rate_limit', 'unreachable'] as const) {
+      // The run tries a provider that is away a few times itself before it gives the request back.
+      const down = () => [{ type: 'error' as const, code, message: 'Could not reach the provider.', retryAfterMs: 0 }];
+      const env = await setup([down, down, down, down]);
+      const { result } = await env.run('Rename the site');
+      expect(result, code).toMatchObject({ status: 'failed', resend: true, summary: 'The AI request failed: Could not reach the provider. Nothing in the site was changed.' });
+      expect(result?.repair, code).toBeUndefined();
+    }
+    // A request the provider refused for itself is edited first, never offered again as it was.
+    const refused = await setup([() => [{ type: 'error', code: 'invalid_request', message: 'Bad request' }]]);
+    expect((await refused.run('Rename the site')).result?.resend).toBeUndefined();
+  });
+
+  it('offers the request again after the provider went away mid-run only once its changes are undone (#3974)', async () => {
+    const rename = () => [{ type: 'done' as const, stopReason: 'tool_use' as const, text: '', toolCalls: [{ id: 'k1', name: 'apply_operations', arguments: JSON.stringify({ expectedRevision: 0, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'site.update', name: 'Kept' }] }) }] }];
+    const offline = () => [{ type: 'error' as const, code: 'network' as const, message: 'Could not reach the provider.', retryAfterMs: 0 }];
+    const restored = await setup([rename, offline, offline, offline, offline]);
+    const back = (await restored.run('Rename the site')).result;
+    expect(back).toMatchObject({ status: 'failed', resend: true });
+    expect(back?.summary).toMatch(/restored to how it was before this request/);
+    // Changes that could not be confirmed undone are checked first: the request is not offered again until they are.
+    const stuck = await setup([rename, offline, offline, offline, offline]);
+    stuck.session.abortRun = async () => ({ restored: false });
+    expect((await stuck.run('Rename the site')).result?.resend).toBeUndefined();
+  });
+
+  it('does not offer a request again unchanged once it saved a version a rollback keeps (#3974)', async () => {
+    const offline = () => [{ type: 'error' as const, code: 'network' as const, message: 'Could not reach the provider.', retryAfterMs: 0 }];
+    const env = await setup([() => [call('v', 'save_version', { name: 'Kept', when: 'now' })], offline, offline, offline, offline]);
+    const { result } = await env.run('Save a version called Kept, then rename the site');
+    expect(result).toMatchObject({ status: 'failed', versionsSaved: ['Kept'] });
+    expect(result?.resend).toBeUndefined();
+  });
+
   it('completes a multi-tool run as one history group that can be undone (A02, A09)', async () => {
     const { session, run } = await setup([
       () => [call('c1', 'read_project', {})],
