@@ -7,6 +7,7 @@ import { generateHostKeyPair, previewHostLabel, signHostChallenge, toBase64Url, 
 import type { SessionDuration } from '../../src/shared/live/expiry';
 import { PREVIEW_CHUNK_BYTES, type GuestRole } from '../../src/shared/live/limits';
 import { encodeFrame, type Direction, type Frame, type FrameOf } from '../../src/shared/live/messages';
+import { previewChunkCost } from '../../src/shared/live/preview';
 import { PREVIEW_ADMISSION_PATH, roomPreviewOrigin } from '../../src/shared/live/relay-url';
 
 /**
@@ -284,7 +285,7 @@ export async function openRoom(relay: Relay, options: { duration?: SessionDurati
   const keys = await generateHostKeyPair();
   // Each room comes from its own address unless a test says otherwise, so the creation rate limit only bites when meant to.
   const host = await relay.socket<'relay-to-host', 'host-to-relay'>('/ws/host', { 'cf-connecting-ip': options.ip ?? randomAddress() });
-  host.send('host-to-relay', { type: 'room:create', version: 2, publicKey: keys.publicKey, duration: options.duration ?? '2h', projectName: options.projectName ?? 'Test site' });
+  host.send('host-to-relay', { type: 'room:create', version: 3, publicKey: keys.publicKey, duration: options.duration ?? '2h', projectName: options.projectName ?? 'Test site' });
   const ready = await host.next('room:ready');
   await host.next('room:roster');
   return { host, keys, roomId: ready.roomId, previewOrigin: await previewOrigin(ready.roomId), ready };
@@ -293,7 +294,7 @@ export async function openRoom(relay: Relay, options: { duration?: SessionDurati
 /** Take a room back as its host: host:reconnect, sign the challenge, room:ready back. */
 export async function reconnectHost(relay: Relay, roomId: string, keys: HostKeyPair, headers: Record<string, string> = {}): Promise<{ host: HostPeer; ready: Frame<'relay-to-host', 'room:ready'> }> {
   const host = await relay.socket<'relay-to-host', 'host-to-relay'>(`/s/${roomId}/ws`, headers);
-  host.send('host-to-relay', { type: 'host:reconnect', version: 2, roomId });
+  host.send('host-to-relay', { type: 'host:reconnect', version: 3, roomId });
   const challenge = await host.next('host:challenge');
   host.send('host-to-relay', { type: 'host:proof', roomId, nonce: challenge.nonce, signature: await signHostChallenge(keys.privateKey, challenge) });
   return { host, ready: await host.next('room:ready') };
@@ -308,7 +309,7 @@ export interface JoinedGuest {
 /** Ask to join a room as a guest; resolves once the relay says the guest is waiting. */
 export async function joinGuest(relay: Relay, roomId: string, displayName = 'Ann'): Promise<JoinedGuest> {
   const guest = await relay.socket(`/s/${roomId}/ws`);
-  guest.send('guest-to-relay', { type: 'guest:join', version: 2, displayName });
+  guest.send('guest-to-relay', { type: 'guest:join', version: 3, displayName });
   const status = await guest.next('guest:status');
   if (status.status !== 'pending') throw new Error(`Expected to wait in the room, got ${status.status}`);
   return { guest, guestId: status.guestId, resumeToken: status.resumeToken };
@@ -349,6 +350,52 @@ export function answerPreview(host: HostPeer, requestId: string, response: { sta
   let seq = 0;
   for (let at = 0; at < body.length; at += size) host.send('host-to-relay', { type: 'preview:response-chunk', requestId, seq: seq++, data: toBase64Url(body.subarray(at, at + size)) });
   if (response.end !== false) host.send('host-to-relay', { type: 'preview:response-end', requestId, totalBytes: body.length });
+}
+
+/** A host streaming a preview response: how far it has got, the most credit it held at once, and its outcome. */
+export interface PreviewSender {
+  sent: number;
+  mostOwed: number;
+  done: Promise<void>;
+}
+
+/**
+ * The host streams a preview response as its proxy does: the head at once, then the body in chunks of at most
+ * `chunkBytes`, each cut to what the relay's credit lets it send, taking credit as it arrives and waiting for more when
+ * it has too little, then the end. `done` fails as soon as the relay stops the request or closes the socket, or when no
+ * credit comes for `timeoutMs`.
+ */
+export function streamPreview(host: HostPeer, request: Frame<'relay-to-host', 'preview:request'>, response: { status?: number; headers?: Array<[string, string]>; body: Uint8Array; chunkBytes?: number }, timeoutMs = 10_000): PreviewSender {
+  const { requestId } = request;
+  const sender: PreviewSender = { sent: 0, mostOwed: request.credit, done: Promise.resolve() };
+  let credit = request.credit;
+  const collect = () => {
+    for (let more = host.take('preview:credit', (frame) => frame.requestId === requestId); more; more = host.take('preview:credit', (frame) => frame.requestId === requestId)) credit += more.bytes;
+    sender.mostOwed = Math.max(sender.mostOwed, credit);
+    const stop = host.take('preview:abort', (frame) => frame.requestId === requestId);
+    if (stop) throw new Error(`The relay stopped ${requestId} (${stop.code}) after ${sender.sent} bytes`);
+    if (host.closeEvent) throw new Error(`The host's socket closed after ${sender.sent} bytes: ${JSON.stringify(host.closeEvent)}`);
+  };
+  sender.done = (async () => {
+    host.send('host-to-relay', { type: 'preview:response-head', requestId, status: response.status ?? 200, headers: response.headers ?? [['content-type', 'application/octet-stream']] });
+    const size = response.chunkBytes ?? PREVIEW_CHUNK_BYTES;
+    let seq = 0;
+    while (sender.sent < response.body.length) {
+      collect();
+      for (const deadline = Date.now() + timeoutMs; credit < previewChunkCost(1); collect()) {
+        if (Date.now() > deadline) throw new Error(`No credit for chunk ${seq} of ${requestId} within ${timeoutMs} ms`);
+        await wait(2);
+      }
+      const part = response.body.subarray(sender.sent, sender.sent + Math.min(size, credit - previewChunkCost(0)));
+      credit -= previewChunkCost(part.length);
+      host.send('host-to-relay', { type: 'preview:response-chunk', requestId, seq: seq++, data: toBase64Url(part) });
+      sender.sent += part.length;
+    }
+    host.send('host-to-relay', { type: 'preview:response-end', requestId, totalBytes: response.body.length });
+  })();
+  // Observed by the test whenever it gets to it, but never left to fail unseen.
+  sender.done.catch(() => {});
+  return sender;
 }
 
 /**

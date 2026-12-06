@@ -2,7 +2,7 @@
 
 SiteOrigin Builder's free AI tier is a fine-tuned Qwen 4 35B-A4B that SiteOrigin hosts. It is used without an API key. This document is the contract between the app (`src/agent/siteorigin.ts`, `src/main/siteorigin-session.ts`) and the service. Both sides are built against it, and the app's unit tests (`tests/unit/siteorigin-*.test.ts`) play the service by this contract.
 
-Routing between the local, free and frontier tiers is #3866. The lean prompt profile (#3862) and intelligent tool selection (#3863) read the model's declarations below.
+Routing between the local, free and frontier tiers is #3866. The minimal prompt profile (#3862) and intelligent tool selection (#3863) read the model's declarations below.
 
 ## Origin
 
@@ -20,7 +20,7 @@ Routing between the local, free and frontier tiers is #3866. The lean prompt pro
 | Maximum output | 4,096 tokens |
 | Input | Text only (`vision: false`): pictures from tools are left out |
 | Tool calls | Native, streamed, parallel |
-| Prompt profile | `lean`: a minimal system message, for a model fine-tuned on Builder's work |
+| Prompt profile | `minimal` (the `prompt` capability): the short system message and tool descriptions, for a model fine-tuned on Builder's work |
 | Tool selection | `intelligent`: only the tools relevant to the turn |
 
 ## Sessions

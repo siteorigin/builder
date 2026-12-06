@@ -464,7 +464,8 @@ export class LocalAdapter implements AgentModelAdapter {
       contextWindowTokens: this.window(),
       maxOutputTokens: this.profile.maxOutput,
       contextWindowKnown: localWindow(this.configured, this.reported, this.profile).known,
-      vision: this.vision
+      vision: this.vision,
+      ...(this.profile.prompt === 'minimal' ? { prompt: 'minimal' as const } : {})
     };
   }
 

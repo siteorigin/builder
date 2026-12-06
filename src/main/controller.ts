@@ -14,7 +14,7 @@ import type { AppSettings, ComponentCopy, ThemeOrigin, DamagedProject, NearbyPro
 import { componentCopy, type ComponentCapture } from './app-clipboard';
 import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
 import { createStarterState, markStarterPictures, startersFor, starterProblem, starterTakesSamples } from '@catalogue/starters';
-import { findTheme } from '@catalogue/index';
+import { findTheme, packsGeneration } from '@catalogue/index';
 import { slugify } from '@shared/routes';
 import { sourceHash } from '@engine/apply';
 import type { Diagnostic } from '@engine/validate';
@@ -65,8 +65,10 @@ import type {
   HostingSitesResult,
   HostingStatusResult,
   WebServerBindingResult,
-  WebServerBrowseResult
+  WebServerBrowseResult,
+  HostingProviderId
 } from '@shared/hosting';
+import { HOSTING_PROVIDER_LABELS } from '@shared/hosting';
 import { GENERATED_MANIFEST } from './project/snapshot-inventory';
 import { trustSummary } from './project/trust-summary';
 import { repairVersions, restoreForRepair } from './project/repair';
@@ -123,6 +125,7 @@ import {
   type StagedDependencies
 } from './runtime/manager';
 import { declaredVersion, listPackages, packageFailure, packageRequest, placeOf } from './runtime/packages';
+import { hostToolSpecs, hostToolsFailure, hostToolsLockProblem, hostToolsOf, hostToolsResolvedProblem, missingHostTools } from './runtime/host-tools';
 import { declaredTestScript, runProjectTests, VITEST, withVitestScript } from './runtime/project-tests';
 import { createCodeFile, deleteCodeFile, readCodeFile, renameCodeFile, saveCodeFile } from './project/code-files';
 import { openInEditor } from './external-editor';
@@ -301,6 +304,16 @@ const STALE_PASTE = 'The page changed while the component was being pasted. Past
 
 /** A change to the project's packages asked for in an opening that has since closed (#1480). */
 const PACKAGES_CLOSED = 'The project was closed before its packages could be changed.';
+/** A host's build tools (#3820) asked for in an opening that has since closed, or by a build since called off. */
+const HOST_TOOLS_CLOSED = 'The project was closed before its build tools were added.';
+const HOST_TOOLS_CANCELLED = 'Adding the build tools was called off.';
+
+/** How a host's build tools are added (ensureHostTools). */
+export interface HostToolsOptions {
+  signal?: AbortSignal;
+  onSetup?: () => void;
+  declareOnly?: boolean;
+}
 
 /** Why a package can't be removed: code components still import it, by name. */
 const packageInUse = (name: string, users: string[]): string =>
@@ -1029,7 +1042,7 @@ export class Controller {
   private notesStore: { session: ProjectSession; store: NotesStore } | null = null;
   /** The snapshot guests were last given, and what it was made from (guestSnapshot): a copy of the whole project, let
    *  go as soon as the live session ends and when the project closes (#1039). */
-  private shared: (LiveSnapshotSource & { kept: object; snapshot: LiveProjectSnapshot }) | null = null;
+  private shared: (LiveSnapshotSource & { kept: object; packs: number; snapshot: LiveProjectSnapshot }) | null = null;
   /**
    * Each open project's documents as of its last change that finished, with that change's revision. A save installs
    * its documents before its files have all landed and its revision moves on, so guests are given these instead:
@@ -1179,6 +1192,7 @@ export class Controller {
       shopifyStop: (s) => this.shopify.shopifyStop(s),
       shopifyDemoAllowed: () => this.shopify.shopifyDemoAllowed(),
       toolsUnready: (s) => this.toolsUnready(s),
+      ensureHostTools: (s, provider, opts) => this.ensureHostTools(s, provider, opts),
       checkAssetFiles: (s) => this.checkAssetFiles(s),
       sourcesCopyProblem: (s) => this.sourcesCopyProblem(s),
       aiBusy: () => this.aiBusy(),
@@ -1357,16 +1371,19 @@ export class Controller {
     const source = { state: settled.state, revision: settled.revision, readOnly: !!s.readOnly, aiBusy: this.aiBusy(), runtime: this.runtimeStatus().state };
     // Sample content the author keeps as it is leaves the guests' Project health too, at the same revision.
     const kept = s.samplesKept;
+    // What is worked out from the documents and the themes: the themes loaded again (#3781) change it at the same revision.
+    const packs = packsGeneration();
     const last = this.shared;
-    if (last && last.state === source.state && last.revision === source.revision && last.readOnly === source.readOnly && last.aiBusy === source.aiBusy && last.runtime === source.runtime && last.kept === kept) return last.snapshot;
+    if (last && last.packs === packs && last.state === source.state && last.revision === source.revision && last.readOnly === source.readOnly && last.aiBusy === source.aiBusy && last.runtime === source.runtime && last.kept === kept) return last.snapshot;
+    const same = !!last && last.state === source.state && last.packs === packs;
     // What a copy editor may change is worked out from the same documents the guests are sent, once for each.
-    const copyEditable = last && last.state === source.state ? last.copyEditable : copyEditableProps(source.state);
+    const copyEditable = same ? last.copyEditable : copyEditableProps(source.state);
     // Which of them are as the app bundles them, code and all: guests are sent no code to tell (#2184).
-    const shipped = last && last.state === source.state ? last.shipped : shippedHashes(source.state);
+    const shipped = same ? last.shipped : shippedHashes(source.state);
     // Project health of the documents the guests are sent (#1797), which may be a revision behind this session's own.
-    const diagnostics = last && last.state === source.state && last.kept === kept ? last.diagnostics : s.documentDiagnostics(source.state);
+    const diagnostics = same && last.kept === kept ? last.diagnostics : s.documentDiagnostics(source.state);
     const snapshot = liveSnapshot({ ...source, copyEditable, shipped, diagnostics } satisfies LiveSnapshotSource, [s.dir, homedir()]);
-    this.shared = { ...source, copyEditable, shipped, diagnostics, kept, snapshot };
+    this.shared = { ...source, copyEditable, shipped, diagnostics, kept, packs, snapshot };
     return snapshot;
   }
 
@@ -3094,6 +3111,74 @@ export class Controller {
     await this.startRuntimeChecked(session, early);
   }
 
+  /**
+   * Set the website tools of `session`'s project up for its package files, as the preview does before it starts: never
+   * while it is read-only or no longer this app's, and stopped by a close or takeover (prepareAbort) or by `signal`.
+   * `unservableHere` is what keeps the preview from running in its folder, said in place of a failed setup's error. Not
+   * ok when it did not finish: `error` is npm's when the setup failed, none when it was stopped or not begun. A new
+   * project's install staged beside it (`held.created`, #3830) is moved in (or, when it cannot be, run here) and taken.
+   */
+  private async setUpTools(session: ProjectSession, unservableHere: string | null, signal?: AbortSignal, held?: { created: Controller['createdTools'] }): Promise<{ ok: true } | { ok: false; error?: unknown }> {
+    if (session.readOnly) {
+      this.status({ state: 'error', message: 'The preview is not available while this project is read-only, because its website tools are not set up.' });
+      return { ok: false };
+    }
+    // The lock is read again first: a takeover the heartbeat has not seen yet must not get an install.
+    if (!(await session.stillOwner()) || this.session !== session) return { ok: false };
+    this.status({ state: 'preparing', message: 'Setting up website tools…' });
+    // Without a lock, npm writes one from the trusted package.json: that lock is the install's own, not an edit.
+    const unlocked = existsSync(join(session.dir, 'package-lock.json')) ? null : await readConfig(session.dir);
+    // A new project's install staged beside it is moved in (or, when it cannot be, run here), stopped as any other.
+    const created = held?.created ?? null;
+    if (held) held.created = null;
+    const abort = (this.prepareAbort = created?.abort ?? new AbortController());
+    const settingUp = created ? (created.settled ?? perf.span('create.dependencies')) : null;
+    const stop = () => abort.abort();
+    if (signal?.aborted) stop();
+    else signal?.addEventListener('abort', stop, { once: true });
+    const done = this.changingTools();
+    // A line written for people replaces the last one; npm's own output never does (the preview shows it as written).
+    const line = (l: string) => {
+      if (this.session !== session || abort.signal.aborted || !plainSetupLine(l)) return;
+      this.status({ state: 'preparing', message: l.slice(0, 120) });
+    };
+    const mayWrite = async () => this.session === session && (await session.stillOwner());
+    try {
+      if (created?.staged) await created.staged.adopt(line, { mayWrite, whileOwner: (fn) => session.whileOwner(fn) });
+      else
+        await prepareDependencies(
+          session.dir,
+          line,
+          abort.signal,
+          mayWrite,
+          // Their native modules are loaded once in the background (which runs their code) only while the package
+          // files are the ones trusted: a change while npm ran is looked at below, before anything else runs.
+          async () => isTrusted(session.dir, await configHash(session.dir))
+        );
+    } catch (e) {
+      // Taken over by another app or closed: a restart already queued previews it from a copy instead.
+      if (abort.signal.aborted) return { ok: false };
+      this.status(unservableHere ? { state: 'unavailable', message: unservableHere } : { state: 'error', message: friendlyError((e as Error).message), detail: (e as Error).message });
+      this.broadcast();
+      return { ok: false, error: e };
+    } finally {
+      settingUp?.();
+      if (!abort.signal.aborted) this.toolsLooked.add(session);
+      done();
+      signal?.removeEventListener('abort', stop);
+      if (this.prepareAbort === abort) this.prepareAbort = null;
+    }
+    // Setting the tools up takes a while: the configuration the preview is about to run must still be the one trusted.
+    // A lock npm wrote for a project with none is trusted with it, when nothing else changed from what was trusted.
+    const now = await readConfig(session.dir);
+    if (unlocked && CONFIG_FILES.every((f) => f === 'package-lock.json' || now[f] === unlocked[f]) && (await isTrusted(session.dir, hashConfig(unlocked)))) await trust(session.dir, hashConfig(now));
+    else if (!(await isTrusted(session.dir, hashConfig(now)))) {
+      if (this.session === session) this.status({ state: 'error', message: TRUST_CHANGED });
+      return { ok: false, error: new Error(TRUST_CHANGED) };
+    }
+    return { ok: true };
+  }
+
   /** startRuntimeWork's checks and start, with the server started early for this opening to take over, if any. */
   private async startRuntimeChecked(session: ProjectSession, usable: EarlyRuntime | null) {
     // A new project's tools still being set up as its editor opened are this start's to finish, once (#3830). A start
@@ -3152,61 +3237,7 @@ export class Controller {
     if (this.session !== session) return;
     // Found set up; tools that are not are looked at once the install below has ended, and until then are being set up.
     if (ready) this.toolsLooked.add(session);
-    if (!ready) {
-      if (session.readOnly) {
-        this.status({ state: 'error', message: 'The preview is not available while this project is read-only, because its website tools are not set up.' });
-        return;
-      }
-      // The lock is read again first: a takeover the heartbeat has not seen yet must not get an install.
-      if (!(await session.stillOwner()) || this.session !== session) return;
-      this.status({ state: 'preparing', message: 'Setting up website tools…' });
-      // Without a lock, npm writes one from the trusted package.json: that lock is the install's own, not an edit.
-      const unlocked = existsSync(join(session.dir, 'package-lock.json')) ? null : await readConfig(session.dir);
-      // A new project's install staged beside it is moved in (or, when it cannot be, run here), stopped as any other.
-      const created = held.created;
-      held.created = null;
-      const abort = (this.prepareAbort = created?.abort ?? new AbortController());
-      const settingUp = created ? (created.settled ?? perf.span('create.dependencies')) : null;
-      const done = this.changingTools();
-      // A line written for people replaces the last one; npm's own output never does (the preview shows it as written).
-      const line = (l: string) => {
-        if (this.session !== session || abort.signal.aborted || !plainSetupLine(l)) return;
-        this.status({ state: 'preparing', message: l.slice(0, 120) });
-      };
-      const mayWrite = async () => this.session === session && (await session.stillOwner());
-      try {
-        if (created?.staged) await created.staged.adopt(line, { mayWrite, whileOwner: (fn) => session.whileOwner(fn) });
-        else
-          await prepareDependencies(
-            session.dir,
-            line,
-            abort.signal,
-            mayWrite,
-            // Their native modules are loaded once in the background (which runs their code) only while the package
-            // files are the ones trusted: a change while npm ran is looked at below, before anything else runs.
-            async () => isTrusted(session.dir, await configHash(session.dir))
-          );
-      } catch (e) {
-        // Taken over by another app or closed: a restart already queued previews it from a copy instead.
-        if (abort.signal.aborted) return;
-        this.status(unservableHere ? { state: 'unavailable', message: unservableHere } : { state: 'error', message: friendlyError((e as Error).message), detail: (e as Error).message });
-        this.broadcast();
-        return;
-      } finally {
-        settingUp?.();
-        if (!abort.signal.aborted) this.toolsLooked.add(session);
-        done();
-        if (this.prepareAbort === abort) this.prepareAbort = null;
-      }
-      // Setting the tools up takes a while: the configuration the preview is about to run must still be the one trusted.
-      // A lock npm wrote for a project with none is trusted with it, when nothing else changed from what was trusted.
-      const now = await readConfig(session.dir);
-      if (unlocked && CONFIG_FILES.every((f) => f === 'package-lock.json' || now[f] === unlocked[f]) && (await isTrusted(session.dir, hashConfig(unlocked)))) await trust(session.dir, hashConfig(now));
-      else if (!(await isTrusted(session.dir, hashConfig(now)))) {
-        if (this.session === session) this.status({ state: 'error', message: TRUST_CHANGED });
-        return;
-      }
-    }
+    if (!ready && !(await this.setUpTools(session, unservableHere, undefined, held)).ok) return;
     // Previews an earlier run left behind (it crashed, or the app did not close) are never shown again: cleared while
     // the project is this app's to write, ahead of the last look at the lock below, so nothing waits after it.
     // So is the preview's output folder made, marked never to be synced while it is empty (#3437).
@@ -4324,6 +4355,167 @@ export class Controller {
     // The package files changed; the website tools may not have been set up for them (npm couldn't download Vitest).
     if (gone() || (await dependenciesReady(s.dir).catch(() => false))) return { ok: true, changed: true, message: added };
     return { ok: true, changed: true, message: added, warning: 'Vitest was added, but the website tools couldn’t be set up for it yet: Project health says why.' };
+  }
+
+  /**
+   * Give the project open as `s` the build tools a site with a server needs for `provider` (#3820), before a build for
+   * that host: the packages it lacks in package.json are worked out by npm in a private folder at the versions the
+   * app's starter pins (as changePackageNow works one out, with the preview running on), written with the lock as every
+   * write into the project is, trusted as written, and the website tools set up for them; tools it declares but that
+   * are not set up (a download that failed last time) are set up again. A project that has them, every project made
+   * from today's starter, is left as it is: no npm, no write, no preview restart. `onSetup` is called once, as the
+   * work begins; `signal` calls it off; `declareOnly` (a Git push, built by the host from the package files alone)
+   * adds what package.json lacks and leaves setting the tools up to the preview. Null when the build can go ahead,
+   * else why not.
+   */
+  async ensureHostTools(s: ProjectSession, provider: HostingProviderId, opts: HostToolsOptions = {}): Promise<string | null> {
+    if (!hostToolsOf(provider).length) return null;
+    // Looked at first outside the preview's queue, so a project that has them waits for no preview work. One with no
+    // package.json (or one that can't be read) has nothing to add them to: it is built as it is, and the build says why not.
+    const pkg = await readIfExists(join(s.dir, 'package.json')).catch(() => null);
+    if (pkg === null || (!missingHostTools(pkg, provider).length && (opts.declareOnly || !(await this.hostToolsUnset(s, provider))))) return null;
+    let result: string | null = HOST_TOOLS_CLOSED;
+    await this.enqueue(async () => {
+      result = await this.ensureHostToolsNow(s, provider, opts);
+    });
+    return result;
+  }
+
+  /**
+   * The package files (their config hash) whose host build tools were written into a project, until the website tools
+   * have been set up for them: a setup that failed or stopped part way is set up again by the next build for a host.
+   */
+  private readonly hostToolsPending = new WeakMap<ProjectSession, string>();
+
+  /**
+   * Whether the website tools are not set up for the project's package files, and either the host build tools were
+   * written into them and not yet set up (hostToolsPending), or any of `provider`'s build tools is missing from them.
+   * Tools that are set up are taken as they are, as every build takes them.
+   */
+  private async hostToolsUnset(s: ProjectSession, provider: HostingProviderId): Promise<boolean> {
+    if (await dependenciesReady(s.dir)) {
+      this.hostToolsPending.delete(s);
+      return false;
+    }
+    const pending = this.hostToolsPending.get(s);
+    if (pending !== undefined && pending === (await configHash(s.dir))) return true;
+    const found = await Promise.all(hostToolsOf(provider).map((name) => fs.stat(join(s.dir, 'node_modules', name, 'package.json')).then(() => true, () => false)));
+    return found.includes(false);
+  }
+
+  private async ensureHostToolsNow(s: ProjectSession, provider: HostingProviderId, opts: HostToolsOptions): Promise<string | null> {
+    const { signal } = opts;
+    const host = HOSTING_PROVIDER_LABELS[provider];
+    // Read when said, not narrowed by the look at it below: the project can become read-only while npm runs.
+    const readOnlyReason = (): string => s.readOnly?.reason ?? READ_ONLY;
+    const gone = () => this.session !== s || !!this.closing;
+    const stopped = () => (gone() ? HOST_TOOLS_CLOSED : signal?.aborted ? HOST_TOOLS_CANCELLED : null);
+    const halt = stopped();
+    if (halt) return halt;
+    const before = await readConfig(s.dir);
+    if (before['package.json'] === null) return null;
+    const missing = missingHostTools(before['package.json'], provider);
+    // Being set up by something else (a new project's install, say): the build waits for that as it always has.
+    if (!missing.length && (opts.declareOnly || this.toolsWork.running > 0 || !(await this.hostToolsUnset(s, provider)))) return null;
+    // A read-only project's build runs from a copy, with what it has: one that declares them says the rest as ever.
+    if (s.readOnly) return missing.length ? `This project is read-only, so the build tools for ${host} can’t be added to it, and the site can’t be built for ${host}.` : null;
+    // What npm starts from is what was trusted, byte for byte.
+    if (!(await isTrusted(s.dir, hashConfig(before)))) return TRUST_CHANGED;
+    opts.onSetup?.();
+    let files: PackageFiles | null = null;
+    let npmrc: string | null = null;
+    let specs: string[] = [];
+    if (missing.length) {
+      // Registered before anything is waited for: a close or takeover from here on stops npm, as it stops an install.
+      const abort = new AbortController();
+      this.prepareAbort = abort;
+      const stop = () => abort.abort();
+      if (signal?.aborted) stop();
+      else signal?.addEventListener('abort', stop, { once: true });
+      try {
+        try {
+          specs = hostToolSpecs(missing, await fs.readFile(join(templateFiles(), 'package.json'), 'utf8'));
+          // Read to see it unchanged when the files are written: npm settings that can't be read are never taken for none.
+          npmrc = await readNpmrc(s.dir);
+        } catch (e) {
+          return `The build tools for ${host} couldn’t be added to the project: ${(e as Error).message}`;
+        }
+        const halted = stopped();
+        if (halted) return halted;
+        try {
+          // Worked out from the public registry alone, whatever any npm settings say (but the network ones): the lock is trusted unreviewed.
+          files = await resolvePackageFiles({ 'package.json': before['package.json'], 'package-lock.json': before['package-lock.json'] ?? '', '.npmrc': npmrc }, 'install', ['--save-dev', '--save-exact'], specs, abort.signal, { publicRegistry: true });
+        } catch (e) {
+          return stopped() ?? (abort.signal.aborted ? readOnlyReason() : hostToolsFailure(provider, e));
+        }
+      } finally {
+        signal?.removeEventListener('abort', stop);
+        if (this.prepareAbort === abort) this.prepareAbort = null;
+      }
+      const problem = hostToolsResolvedProblem(before['package.json'], files['package.json'], specs);
+      if (problem) return `The build tools for ${host} weren’t added: ${problem}`;
+      const source = hostToolsLockProblem(provider, before['package-lock.json'] ?? '', files['package-lock.json']);
+      if (source) return source;
+      const halted = stopped();
+      if (halted) return halted;
+    }
+    await this.stopPreview();
+    // The preview starts again unless setting the tools up failed: it would only fail the same way, and says why already.
+    let failed = false;
+    try {
+      if (files) {
+        const resolved = files;
+        let said: string | null = null;
+        let done: (() => void) | null = null;
+        try {
+          const wrote = await this.writeFence(s)(async () => {
+            if (gone()) return void (said = HOST_TOOLS_CLOSED);
+            // Called off while the preview stopped: nothing is written.
+            if (signal?.aborted) return void (said = HOST_TOOLS_CANCELLED);
+            // The website tools are changing from here: a website build copying them meanwhile is called off (toolsWork).
+            done = this.changingTools();
+            // Right before the files are replaced, the build settings and npm settings are still what npm started from.
+            const ready = async () => {
+              const now = await readConfig(s.dir);
+              return !CONFIG_FILES.some((f) => now[f] !== before[f]) && (await readNpmrc(s.dir).catch(() => undefined)) === npmrc;
+            };
+            if (!(await writePackageFiles(s.dir, resolved, before, ready))) return void (said = `The project’s build settings changed while the build tools for ${host} were being worked out, so nothing was changed. Publish again.`);
+            this.toolsLooked.delete(s);
+            // Set up for these files from here on, by this build or, should it stop or fail, by the next.
+            this.hostToolsPending.set(s, hashConfig({ ...before, ...resolved }));
+            try {
+              // Trusted as written, with the rest of the build settings as they were trusted.
+              await trust(s.dir, hashConfig({ ...before, ...resolved }));
+            } catch (e) {
+              said = `The build tools for ${host} were added, but saving the package files as trusted failed (${(e as Error).message}). Restart SiteOrigin Builder to review them.`;
+            }
+          });
+          if (!wrote) said ??= stopped() ?? readOnlyReason();
+        } catch (e) {
+          said = `The project’s package files couldn’t be written: ${friendlyError((e as Error).message)}`;
+        } finally {
+          (done as (() => void) | null)?.();
+        }
+        if (said) return said;
+      }
+      const halted = stopped();
+      if (halted) return halted;
+      // The host builds from the package files: the preview, starting again, sets the tools up here.
+      if (opts.declareOnly) return null;
+      const set = await this.setUpTools(s, null, signal);
+      if (set.ok) {
+        this.hostToolsPending.delete(s);
+        return null;
+      }
+      if ('error' in set && set.error !== undefined && !gone() && !signal?.aborted) {
+        failed = true;
+        return hostToolsFailure(provider, set.error);
+      }
+      return stopped() ?? readOnlyReason();
+    } finally {
+      // Queued behind this work, not waited for: the build goes ahead while the preview starts again.
+      if (!failed && !gone()) void this.startRuntime().catch(() => undefined);
+    }
   }
 
   /** The website tools in the project's folder are being changed until the function returned is called (toolsWork). */
@@ -5643,6 +5835,34 @@ export class Controller {
   /** The theme the open project uses, if a project is open. */
   openThemeId(): string | null {
     return this.session?.state.site.themeId ?? null;
+  }
+
+  /**
+   * Run `fn` while no edit of the open project is being made (ProjectSession.exclusive), or at once when none is open:
+   * a reload of development themes (#3781) looks at the themes the project needs and swaps them in one turn.
+   */
+  whileProjectQuiet<T>(fn: () => Promise<T>): Promise<T> {
+    const session = this.session;
+    return session ? session.exclusive(fn) : fn();
+  }
+
+  /** The themes the open project needs (ProjectSession.themeIdsInUse): none when no project is open. */
+  themeIdsInUse(): string[] {
+    return this.session?.themeIdsInUse() ?? [];
+  }
+
+  /**
+   * The theme packs were loaded again with a development release rebuilt (#3781): the open project's files follow its
+   * theme as it now is (ProjectSession.themesReloaded), and the editor is sent its theme updates worked out afresh.
+   */
+  async themesReloaded(): Promise<void> {
+    const session = this.session;
+    if (!session) return;
+    const made = await session.themesReloaded().catch((e: Error) => {
+      console.warn(`The open project's files were not made again after the themes were reloaded: ${e.message}`);
+      return false;
+    });
+    if (!made && this.session === session) this.broadcast();
   }
 
   /**

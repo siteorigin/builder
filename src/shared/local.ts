@@ -93,6 +93,15 @@ export function localServerKey(baseURL: string): string | null {
   return check.ok ? check.url : null;
 }
 
+/**
+ * Whether the local settings are still a first run's: the default address and options, with no model chosen on it. A
+ * server that doesn't answer there is one nobody has set up yet, not one that stopped (#3769).
+ */
+export function localUntouched(local: LocalProviderSettings): boolean {
+  const d = DEFAULT_LOCAL_SETTINGS;
+  return localServerKey(local.baseURL) === localServerKey(d.baseURL) && local.allowRemote === d.allowRemote && local.toolMode === d.toolMode && local.contextWindow === d.contextWindow && !localModelFor(local);
+}
+
 /** The model chosen for the saved server, or '' to use the first one it lists. */
 export function localModelFor(local: Pick<LocalProviderSettings, 'baseURL' | 'modelsByServer'>): string {
   const key = localServerKey(local.baseURL);

@@ -30,6 +30,14 @@ To add a bundled theme:
 
 The tests hold the committed releases, the lock and the loaded themes to that list, so nothing else names it. Removing a theme is the same in reverse: drop its entry and run `npm run build:packs`, which deletes its release.
 
+To try a change in builder-themes, or a theme you are making there, without a release, build it there and start the Builder with that build output named in `SITEORIGIN_DEV_PACKS`, folders separated as in `PATH` (`;` on Windows):
+
+```sh
+SITEORIGIN_DEV_PACKS="$HOME/Projects/builder-themes/dist/packs:$HOME/Projects/builder-themes/dist/packs-dev" npm run dev
+```
+
+A packaged build reads the variable too. Every release in those folders loads through the app's loader, trusted as the app's own for that launch: it may bring Svelte code of its own and the commercial license without a signature, and one with the ID of a theme `BUNDLED_PACKS` declares takes the shipped release's place, in the order `BUNDLED_PACKS` gives. An installed theme keeps its ID: remove it in App settings → Themes to load a development release of it. After a rebuild, App settings → Themes → **Reload development themes** loads them again without a restart: Insert, New project and the open project's theme styles follow at once (a project open read-only makes its files again once it can be edited), and its placed components offer the rebuilt versions under Update components. While development themes are loaded the status bar and the Welcome screen say so, and a release the loader refuses is listed with its reason on Welcome, in Site styles and in App settings → Themes. Nothing is committed and nothing reaches `resources/` or the lock. Automated launches ignore the variable unless the launcher also passes `SITEORIGIN_ALLOW_DEV_PACKS=1`, and the e2e harness drops both from the environment it inherits. More in [docs/themes.md](docs/themes.md), "Development themes".
+
 What a theme ships beyond its components (page layouts, patterns, site kits, style variations, collection layouts and sample pictures), how themes mix, switch and redesign, and how sold themes are signed and installed from `.sopack` files are described in [docs/themes.md](docs/themes.md).
 
 ## Checks
@@ -145,7 +153,7 @@ The Daintree assistant's `/work-batch` skill (`.daintree/assistant/.claude/skill
 
 Keep each commit to one coherent change, with the checks above passing. Commit messages follow the existing style: a type, an optional scope and a plain summary, such as `feat(renderer): make the media gallery findable` or `fix(agent): retry a rate-limited stream once`, with a few bullets on what changed and why.
 
-Branch from `develop` and open pull requests against it, describing what changed for users and how you tested it, with screenshots for visible changes. For every pull request, CI runs the unit tests the change can affect, on Linux (`.github/workflows/ci.yml` says when that is the whole suite); it runs no type check or e2e, so run `npm run typecheck` and the e2e script that covers your change yourself.
+Branch from `develop` and open pull requests against it, describing what changed for users and how you tested it, with screenshots for visible changes. For every pull request, CI runs the unit tests the change can affect, on Linux (`.github/workflows/ci.yml` says when that is the whole suite); it also runs `npm run typecheck`, but no e2e, so run the e2e script that covers your change yourself.
 
 ## Licence
 

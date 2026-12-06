@@ -52,7 +52,7 @@ import type { VersionsGit } from './versions-git';
 import { HashMemo } from './hash-memo';
 import { projectFilesIn } from './authored-files';
 import type { ActiveRunInfo, Attempt, CommitOptions, Conflict, DroppedRun, GeneratedManifest, HistoryEntry, HistoryFile, Journal, PendingNotes, PersistOptions, ReadOnlyInfo, RunMarker, SessionEvent } from './session-types';
-import { assertKnownRollback, browserGlobalDiagnostics, BUILD_FILES, DiskConflictError, FATAL_CODES, foreignJournal, GuardRefusal, LOCAL_DIR, missingCodeMessage, sameContent, UNSETTLED, writtenByHand } from './session-shared';
+import { assertKnownRollback, browserGlobalDiagnostics, BUILD_FILES, DiskConflictError, FATAL_CODES, foreignJournal, GuardRefusal, historyRevision, LOCAL_DIR, missingCodeMessage, sameContent, UNSETTLED, writtenByHand } from './session-shared';
 import * as savedVersions from './session-saved-versions';
 import { BEFORE_THEME, type CaptureOptions, type ExportedVersion, ORIGINAL_HANDOVER, type SavedVersionsHost, STARTING_VERSION } from './session-saved-versions';
 import * as aiRuns from './session-ai-runs';
@@ -318,6 +318,12 @@ export class ProjectSession extends EventEmitter {
     this.current = frozen(next);
   }
   revision = 0;
+  /**
+   * The revision the project's files last recorded (in state.json, or with History by a save that records History):
+   * what a History write outside such a save records (HistoryFile.revision), so a crash before the revision it is part
+   * of is recorded never reopens at that revision early.
+   */
+  private savedRevision = 0;
   private docs = new Map<string, string>();
   private history: HistoryFile = emptyHistory();
   private generated: GeneratedManifest = { generator: GENERATOR_VERSION, files: {} };
@@ -374,7 +380,7 @@ export class ProjectSession extends EventEmitter {
    */
   settleMs = 3000;
   /** Checks worked out from a state, kept for as long as it is the session's: the state is replaced, never changed. */
-  private derived = new WeakMap<ProjectState, { core?: CoreValidation; diagnostics?: Diagnostic[]; saving?: Diagnostic[]; usages?: Record<string, number>; updates?: ThemeUpdates }>();
+  private derived = new WeakMap<ProjectState, { packs: number; core?: CoreValidation; diagnostics?: Diagnostic[]; saving?: Diagnostic[]; usages?: Record<string, number>; updates?: ThemeUpdates }>();
   /** The parts of validation one state can share with the next: each document checked again only when it changes. */
   private validation = new ValidationCache();
   conflicts: Conflict[] = [];
@@ -683,11 +689,14 @@ export class ProjectSession extends EventEmitter {
     s.state = read.state;
     s.noteAbsentSources(read.state, read.raw);
     s.docs = stateToDocs(s.state);
-    s.history = usableHistory(await readIfExists(s.local('history', 'history.json')).then((t) => (t ? (JSON.parse(t) as HistoryFile) : null)).catch(() => null));
+    const historyFile = await readIfExists(s.local('history', 'history.json')).then((t) => (t ? (JSON.parse(t) as HistoryFile) : null)).catch(() => null);
+    s.history = usableHistory(historyFile);
     await s.versions.load().catch(() => undefined);
     await s.loadSavedCopies();
     const local = await readIfExists(s.local('state.json'));
-    if (local) s.revision = JSON.parse(local).revision ?? 0;
+    // The later of the two records: a save that records History records its revision there instead (HistoryFile.revision).
+    s.revision = Math.max(local ? (JSON.parse(local).revision ?? 0) : s.revision, historyRevision(historyFile));
+    s.savedRevision = s.revision;
     return s;
   }
 
@@ -721,7 +730,8 @@ export class ProjectSession extends EventEmitter {
     s.docs = stateToDocs(s.state);
     reading({ docs: s.docs.size });
     const loading = perf.span('session.open.localState');
-    s.history = usableHistory(await readIfExists(s.local('history', 'history.json')).then((t) => (t ? (JSON.parse(t) as HistoryFile) : null)));
+    const historyFile = await readIfExists(s.local('history', 'history.json')).then((t) => (t ? (JSON.parse(t) as HistoryFile) : null));
+    s.history = usableHistory(historyFile);
     // Before the first sweep, which collects what no saved version names.
     await s.versions.load();
     // The version of a restore the app stopped recording is finished first (#1155): listed, or told of.
@@ -747,7 +757,9 @@ export class ProjectSession extends EventEmitter {
     s.generated = (manifest?.text ? JSON.parse(manifest.text) : null) ?? s.generated;
     if (manifest?.st && statTrusted(manifest.st, manifestAt, s.settleMs)) s.manifestRead = { text: manifest.text, stamp: stampOf(manifest.st) };
     const local = await readIfExists(s.local('state.json'));
-    if (local) s.revision = JSON.parse(local).revision ?? 0;
+    // The later of the two records: a save that records History records its revision there instead (HistoryFile.revision).
+    s.revision = Math.max(local ? (JSON.parse(local).revision ?? 0) : s.revision, historyRevision(historyFile));
+    s.savedRevision = s.revision;
     loading();
     // Validate the final state (after any rollback) before generating anything from it.
     const validating = perf.span('session.open.validate');
@@ -1117,6 +1129,32 @@ export class ProjectSession extends EventEmitter {
       return true;
     });
   }
+
+  /**
+   * The themes were loaded again with a development release rebuilt (#3781): the website's files are made again from the
+   * theme as it is now (its CSS and fonts among them) and the editor is sent the project, with its theme updates worked
+   * out afresh. Nothing of the project's own changes. False when nothing can be written now (open read-only, another
+   * app holds it, a conflict or an unfinished save): the files follow at the next change that can be saved.
+   */
+  themesReloaded(): Promise<boolean> {
+    return this.serialize(async () => {
+      if (await this.writeBlocked()) return false;
+      const changedFiles = await this.publishGenerated(false);
+      this.emit('changed', { revision: this.revision, changedDocs: [], changedFiles, label: 'Reload themes', source: 'system' } satisfies SessionEvent);
+      return true;
+    });
+  }
+
+  /**
+   * The themes the project needs while it is open: its own, and the one an AI run's checkpoint has, which stopping the run
+   * puts back (#3781: a reload of development themes keeps both).
+   */
+  themeIdsInUse(): string[] {
+    const ids = new Set([this.state.site.themeId]);
+    if (this.activeRun) ids.add(this.activeRun.beforeState.site.themeId);
+    return [...ids];
+  }
+
   recordPublished(live: ProjectState): Promise<string | null> {
     return sessionCommands.recordPublished(this.host, live);
   }
@@ -1462,7 +1500,9 @@ export class ProjectSession extends EventEmitter {
         // with the settings it takes (a form's destinations are emptied as it lands). Under a mapping of its axes other
         // than the one it ships with, those are checked.
         const shipped = (c: ComponentDefinition) => c.kind === 'code' && c.source === def.source && (def.owner === 'theme' || (importing && JSON.stringify(c.properties) === JSON.stringify(def.properties)));
-        const shippedAs = (def.owner === 'theme' || importing) && listThemes().flatMap((t) => (t.source !== 'user' ? t.components.filter(shipped) : []));
+        // A development release's code (#3781) is the theme author's, trusted for this launch as the app's own when a
+        // theme places it, never as what a package brings.
+        const shippedAs = (def.owner === 'theme' || importing) && listThemes().flatMap((t) => (t.source !== 'user' && (t.source !== 'dev' || def.owner === 'theme') ? t.components.filter(shipped) : []));
         if (shippedAs && shippedAs.length) {
           if (shippedAs.some((c) => manifestKey(c) === manifestKey(def))) continue;
           const refused = await axesOnly();
@@ -2290,6 +2330,7 @@ type SessionSees = {
   saveConflicts: ProjectSession['saveConflicts'];
   saveCopy: ProjectSession['saveCopy'];
   savedCopies: ProjectSession['savedCopies'];
+  savedRevision: ProjectSession['savedRevision'];
   saveLocalState: ProjectSession['saveLocalState'];
   savingProblems: ProjectSession['savingProblems'];
   scanned: ProjectSession['scanned'];
@@ -2367,7 +2408,10 @@ function emptyHistory(): HistoryFile {
 
 /** Undo steps hold whole documents, so they are only usable in the format they were written in. */
 function usableHistory(file: HistoryFile | null): HistoryFile {
-  return file && file.schemaVersion === SCHEMA_VERSION ? file : emptyHistory();
+  if (!file || file.schemaVersion !== SCHEMA_VERSION) return emptyHistory();
+  // The revision it was written at is the project's (historyRevision), not History's.
+  const { revision: _revision, ...history } = file;
+  return history;
 }
 
 /** Whether two document maps hold the same documents with the same text, `except` one path. */

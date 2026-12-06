@@ -11,6 +11,7 @@ import type { GuestRole } from '../../src/shared/live/limits';
 import type { LiveProjectSnapshot } from '../../src/shared/live/snapshot';
 import { createStarterState } from '../../src/catalogue/starters';
 import { LiveGuestManager, type LiveGuestTimings, type RemotePreviewAccess } from '../../src/main/live/guest';
+import { snapshotChunks } from '../../src/main/live/snapshot-chunks';
 
 const ROOM = 'abcdefghijkmnpqrstuvwxyz';
 const INVITE = `http://relay.localhost:8787/s/${ROOM}`;
@@ -172,7 +173,7 @@ describe('joining', () => {
     await until(() => g.sockets.length, 'the socket');
     expect(g.socket().url).toBe(`ws://relay.localhost:8787/s/${ROOM}/ws`);
     g.socket().open();
-    expect(g.socket().sent[0]).toEqual({ type: 'guest:join', version: 2, displayName: 'Sarah Lee' });
+    expect(g.socket().sent[0]).toEqual({ type: 'guest:join', version: 3, displayName: 'Sarah Lee' });
     g.socket().receive(pending);
     const result = await joined;
     expect(result.ok && result.state.phase).toBe('waiting');
@@ -221,6 +222,182 @@ describe('joining', () => {
       { joinId, revision: 9 },
       { joinId, revision: 9 }
     ]);
+  });
+});
+
+describe('a project too large for one frame, in parts (#3888)', () => {
+  /** About 1.2 MB of JSON, two bytes a character: three parts. */
+  const bigAt = (revision: number) => snapshotAt(revision, { copyEditable: { hero: ['é'.repeat(600 * 1024)] } });
+  const partsOf = (value: LiveProjectSnapshot & { previewRevision?: number }) => snapshotChunks(value, value.revision)!;
+  const asks = (g: ReturnType<typeof guest>) => g.socket().sent.filter((f) => f.type === 'rpc:request' && f.method === 'project.snapshot');
+  const answer = (g: ReturnType<typeof guest>, requestId: unknown, result: unknown) => g.socket().receive({ type: 'rpc:response', requestId, method: 'project.snapshot', ok: true, result });
+  const change = (g: ReturnType<typeof guest>, payload: unknown) => g.socket().receive({ type: 'rpc:event', event: 'project:changed', payload });
+
+  it('opens a project the host answers with in parts, and takes a change sent in parts', async () => {
+    const g = guest();
+    const joined = g.manager.join({ inviteLink: INVITE, displayName: 'Sarah' });
+    await until(() => g.sockets.length, 'the socket');
+    g.socket().open();
+    g.socket().receive(pending);
+    expect((await joined).ok).toBe(true);
+    g.socket().receive(admitted({ previewTicket: 'ticket-0123456789abcdef' }));
+    const ask = g.socket().last('rpc:request')!;
+    const first = partsOf({ ...bigAt(3), previewRevision: 3 });
+    expect(first).toHaveLength(3);
+    for (const part of first.slice(0, -1)) answer(g, ask.requestId, part);
+    await flush();
+    // Nothing is handed over before the last part.
+    expect(g.changed).toHaveLength(0);
+    answer(g, ask.requestId, first.at(-1));
+    await until(() => g.changed.length, 'the project');
+    expect(g.changed[0].snapshot).toEqual(bigAt(3));
+    expect(g.manager.state).toMatchObject({ phase: 'admitted', tooLarge: false });
+
+    const next = partsOf(bigAt(5));
+    for (const part of next.slice(0, -1)) change(g, part);
+    expect(g.changed).toHaveLength(1);
+    change(g, next.at(-1));
+    expect(g.changed.map((c) => c.snapshot.revision)).toEqual([3, 5]);
+    expect(g.changed[1].snapshot).toEqual(bigAt(5));
+    // Put together, it is taken as any change: an older one after it is not.
+    for (const part of partsOf(bigAt(4))) change(g, part);
+    expect(g.changed.map((c) => c.snapshot.revision)).toEqual([3, 5]);
+    expect(asks(g)).toHaveLength(1);
+  });
+
+  it('gives up a change whose parts come out of order, cut short or too late, and asks for the project instead', async () => {
+    const g = guest({ partsMs: 50 });
+    await inRoom(g);
+    const [a, b, c] = partsOf(bigAt(5));
+    // Out of order: asked for at once; the part that was due, arriving later, is passed over.
+    change(g, a);
+    change(g, c);
+    expect(asks(g)).toHaveLength(2);
+    change(g, b);
+    expect(asks(g)).toHaveLength(2);
+    answer(g, asks(g)[1].requestId, snapshotAt(6));
+    await flush();
+    expect(g.changed.map((c) => c.snapshot.revision)).toEqual([3, 6]);
+
+    // Cut short by the relay, for a connection too far behind: the rest of it is passed over too.
+    const later = partsOf(bigAt(7));
+    change(g, later[0]);
+    change(g, { kind: 'missed' });
+    expect(asks(g)).toHaveLength(3);
+    change(g, later[1]);
+    change(g, later[2]);
+    answer(g, asks(g)[2].requestId, snapshotAt(8));
+    await flush();
+    expect(g.changed.map((c) => c.snapshot.revision)).toEqual([3, 6, 8]);
+
+    // A newer change's first part replaces one still arriving.
+    const stale = partsOf(bigAt(9));
+    change(g, stale[0]);
+    for (const part of partsOf(bigAt(10))) change(g, part);
+    expect(g.changed.map((c) => c.snapshot.revision)).toEqual([3, 6, 8, 10]);
+    change(g, stale[1]);
+    expect(asks(g)).toHaveLength(3);
+
+    // Never finished: given up once its time is up, and the project asked for.
+    change(g, partsOf(bigAt(11))[0]);
+    await until(() => asks(g).length === 4, 'the project asked for again');
+    expect(g.changed.map((c) => c.snapshot.revision)).toEqual([3, 6, 8, 10]);
+  });
+
+  it('answers a request whose parts do not add up as unavailable, and asks again', async () => {
+    const g = guest({ busyRetryMs: 10 });
+    const joined = g.manager.join({ inviteLink: INVITE, displayName: 'Sarah' });
+    await until(() => g.sockets.length, 'the socket');
+    g.socket().open();
+    g.socket().receive(pending);
+    await joined;
+    g.socket().receive(admitted({ previewTicket: 'ticket-0123456789abcdef' }));
+    const [a, b, c] = partsOf(bigAt(3));
+    // A part missing: the call is answered, nothing is shown, and the project is asked for again shortly.
+    answer(g, asks(g)[0].requestId, a);
+    answer(g, asks(g)[0].requestId, c);
+    await until(() => asks(g).length === 2, 'the second request');
+    expect(g.changed).toHaveLength(0);
+    // The rest of the first answer, arriving late, is no answer to the second.
+    answer(g, asks(g)[0].requestId, b);
+    // The relay saying the guest is too far behind, in place of a part, answers it too.
+    answer(g, asks(g)[1].requestId, a);
+    g.socket().receive({ type: 'rpc:response', requestId: asks(g)[1].requestId, method: 'project.snapshot', ok: false, error: { code: 'UNAVAILABLE', message: 'Your connection is too far behind. Try again shortly.', recoverable: true } });
+    await until(() => asks(g).length === 3, 'the third request');
+    // Begun with a later part: refused at once.
+    answer(g, asks(g)[2].requestId, b);
+    await until(() => asks(g).length === 4, 'the fourth request');
+    for (const part of partsOf(bigAt(4))) answer(g, asks(g)[3].requestId, part);
+    await until(() => g.changed.length, 'the project');
+    expect(g.changed.map((c) => c.snapshot.revision)).toEqual([4]);
+  });
+
+  it('asks again for a project it could not be sent, and for one whose parts say one thing and hold another', async () => {
+    const g = guest({ busyRetryMs: 10 });
+    await inRoom(g);
+    // The relay held back the whole answer from a connection too far behind: asked again, as no change may follow.
+    change(g, { kind: 'missed' });
+    expect(asks(g)).toHaveLength(2);
+    g.socket().receive({ type: 'rpc:response', requestId: asks(g)[1].requestId, method: 'project.snapshot', ok: false, error: { code: 'UNAVAILABLE', message: 'Your connection is too far behind. Try again shortly.', recoverable: true } });
+    await until(() => asks(g).length === 3, 'the project asked for again');
+    answer(g, asks(g)[2].requestId, snapshotAt(4));
+    await flush();
+    expect(g.changed.map((c) => c.snapshot.revision)).toEqual([3, 4]);
+    // A first part that cannot be read: the project is asked for rather than the rest passed over.
+    const [a, b, c] = partsOf(bigAt(5));
+    change(g, { ...a, data: 'not base64' });
+    expect(asks(g)).toHaveLength(4);
+    change(g, b);
+    change(g, c);
+    answer(g, asks(g)[3].requestId, snapshotAt(5));
+    await flush();
+    // Parts that say revision 7 but hold revision 6: not shown, and asked for.
+    for (const part of snapshotChunks(bigAt(6), 7)!) change(g, part);
+    expect(asks(g)).toHaveLength(5);
+    expect(g.changed.map((c) => c.snapshot.revision)).toEqual([3, 4, 5]);
+  });
+
+  it('lets a change part way through arriving, and a request, go when the host takes the room on a new connection', async () => {
+    const g = guest();
+    const joinId = await inRoom(g);
+    g.socket().receive({ type: 'host:availability', connected: true });
+    expect(asks(g)).toHaveLength(1);
+    const [a, b, c] = partsOf(bigAt(5));
+    change(g, a);
+    // A request the old connection was answering in parts.
+    const fresh = g.manager.snapshot(joinId, true);
+    expect(asks(g)).toHaveLength(2);
+    answer(g, asks(g)[1].requestId, a);
+    // Told again on the same socket: the old connection will send no more of either, and the project is asked for.
+    g.socket().receive({ type: 'host:availability', connected: true });
+    await until(() => asks(g).length === 3, 'the project asked for again');
+    change(g, b);
+    change(g, c);
+    expect(g.changed.map((s) => s.snapshot.revision)).toEqual([3]);
+    answer(g, asks(g)[2].requestId, snapshotAt(6));
+    await fresh;
+    await flush();
+    expect(g.changed.map((s) => s.snapshot.revision)).toEqual([3, 6]);
+  });
+
+  it('lets a change part way through arriving go when the connection drops, and when the session ends', async () => {
+    const g = guest({ partsMs: 60_000 });
+    await inRoom(g);
+    const [a, b, c] = partsOf(bigAt(5));
+    change(g, a);
+    g.socket().drop();
+    await until(() => g.sockets.length === 2, 'the reconnect');
+    // What arrives on the old socket is not this one's.
+    g.sockets[0].receive({ type: 'rpc:event', event: 'project:changed', payload: b });
+    g.socket().open();
+    g.socket().receive(admitted());
+    change(g, b);
+    change(g, c);
+    expect(g.changed.map((s) => s.snapshot.revision)).toEqual([3]);
+    vi.useFakeTimers();
+    change(g, a);
+    g.manager.dispose();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 
@@ -403,7 +580,7 @@ describe('keeping its place', () => {
     expect(g.manager.state).toMatchObject({ phase: 'admitted', reconnecting: true });
     await until(() => g.sockets.length === 2, 'the reconnect');
     g.sockets[1].open();
-    expect(g.sockets[1].sent[0]).toEqual({ type: 'guest:join', version: 2, displayName: 'Sarah Lee', resumeToken: 'resume-token-0123456789abcd' });
+    expect(g.sockets[1].sent[0]).toEqual({ type: 'guest:join', version: 3, displayName: 'Sarah Lee', resumeToken: 'resume-token-0123456789abcd' });
     g.sockets[1].receive(admitted({ previewTicket: 'ticket-after-the-drop-01' }));
     expect(g.manager.state).toMatchObject({ phase: 'admitted', reconnecting: false });
     expect(g.sockets[1].last('rpc:request')).toMatchObject({ method: 'project.snapshot' });

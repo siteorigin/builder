@@ -1,5 +1,6 @@
 /** Provider-independent model contract. Adapters translate to and from provider protocols. */
 import type { ProviderTestResult, TokenUsage } from '@shared/api';
+import type { PromptProfile } from '@shared/local-models';
 
 export interface ModelCapabilities {
   toolCalling: 'native' | 'constrained-json';
@@ -14,11 +15,8 @@ export interface ModelCapabilities {
   sharedSchemas?: boolean;
   /** The model takes a picture beside a tool's result and can see it (#3273): a tool asks for none otherwise. */
   vision?: boolean;
-  /**
-   * The instructions the model was trained for (#3861): `full`, the whole frontier system prompt; `lean`, a minimal
-   * system message for a model fine-tuned on Builder's work (#3862). Unset: `full`.
-   */
-  promptProfile?: PromptProfile;
+  /** `minimal`: the model was fine-tuned for Builder and gets the short system message (PromptProfile, #3862). */
+  prompt?: PromptProfile;
   /**
    * How the tools offered on a turn are chosen (#3861): `all`, every tool the request may use; `intelligent`, only the
    * ones relevant to the turn, for a fine-tuned model that expects a short list (#3863). Unset: `all`.
@@ -26,7 +24,6 @@ export interface ModelCapabilities {
   toolSelection?: ToolSelection;
 }
 
-export type PromptProfile = 'full' | 'lean';
 export type ToolSelection = 'all' | 'intelligent';
 
 /**

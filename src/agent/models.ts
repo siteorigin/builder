@@ -2,9 +2,10 @@ import type { ProviderId } from '@shared/api';
 import { localModelName } from '@shared/local';
 import { localModelProfile } from '@shared/local-models';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
-import type { PromptProfile, ToolSelection } from './types';
+import type { ToolSelection } from './types';
+import type { PromptProfile } from '@shared/local-models';
 
-export { DEFAULT_LOCAL_PROFILE, LOCAL_MODEL_PROFILES, localModelProfile, type LocalModelProfile } from '@shared/local-models';
+export { DEFAULT_LOCAL_PROFILE, LOCAL_MODEL_PROFILES, localModelProfile, type LocalModelProfile, type PromptProfile } from '@shared/local-models';
 
 /** Tested model list. The settings screen also accepts a custom model ID. */
 export const PROVIDER_MODELS: Record<ProviderId, Array<{ id: string; label: string; note?: string; contextWindow: number; maxOutput: number }>> = {
@@ -51,6 +52,6 @@ export function modelSees(provider: ProviderId, id: string): boolean {
  * message and a short list of the tools relevant to each turn; the frontier providers take the whole prompt and every
  * tool. The prompt profile (#3862), tool selection (#3863) and routing between tiers (#3866) read this.
  */
-export function modelProfile(provider: ProviderId): { promptProfile: PromptProfile; toolSelection: ToolSelection } {
-  return provider === 'siteorigin' ? { promptProfile: 'lean', toolSelection: 'intelligent' } : { promptProfile: 'full', toolSelection: 'all' };
+export function modelProfile(provider: ProviderId): { prompt: PromptProfile; toolSelection: ToolSelection } {
+  return provider === 'siteorigin' ? { prompt: 'minimal', toolSelection: 'intelligent' } : { prompt: 'full', toolSelection: 'all' };
 }

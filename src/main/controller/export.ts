@@ -1474,6 +1474,17 @@ export class ExportCoordinator {
     const { job } = opts;
     // Called off (#1413, #1891): looked at between the stages, each of which stops at once or runs a moment at most.
     const calledOff = (): ExportResult | null => (!job?.signal.aborted ? null : opts.review ? { ok: false, message: BUILD_CALLED_OFF, warnings: [] } : this.calledOff(job.signal));
+    // A site with a server built for its host gets that host's build tools first, once (#3820): before the tools are
+    // counted and the source is copied, so the build copies the tools set up for the package files it adds.
+    if (opts.deploy?.mode === 'full') {
+      let added = false;
+      const lacking = await this.context.ensureHostTools(s, opts.deploy.provider, { ...(job ? { signal: job.signal } : {}), onSetup: () => ((added = true), job?.stage({ phase: 'tools' })) });
+      const off = calledOff();
+      if (off) return off;
+      if (lacking) return { ok: false, message: lacking, warnings: [] };
+      // Back to copying the project to build from.
+      if (added) job?.stage({ phase: 'prepare' });
+    }
     // The tools copied below must be the ones set up for the package files this snapshot holds: a change to the
     // project's packages that lands from here on (#1480) calls the build off, as a reinstall does (`changed`).
     const begun = this.context.toolsWork.begun;

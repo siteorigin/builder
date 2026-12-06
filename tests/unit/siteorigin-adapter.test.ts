@@ -54,10 +54,10 @@ async function run(adapter: SiteOriginAdapter, req = request(), signal = new Abo
 }
 
 describe('the SiteOrigin AI tier’s contract (#3865)', () => {
-  it('declares the lean prompt profile and intelligent tool selection, with no vision', () => {
+  it('declares the minimal prompt profile and intelligent tool selection, with no vision', () => {
     const caps = new SiteOriginAdapter({ origin: ORIGIN, auth: auth() }).capabilities();
-    expect(caps).toMatchObject({ toolCalling: 'native', streaming: true, vision: false, promptProfile: 'lean', toolSelection: 'intelligent', contextWindowTokens: SITEORIGIN_AI_MODEL.contextWindow, maxOutputTokens: SITEORIGIN_AI_MODEL.maxOutput, contextWindowKnown: true });
-    expect(modelProfile('openai')).toEqual({ promptProfile: 'full', toolSelection: 'all' });
+    expect(caps).toMatchObject({ toolCalling: 'native', streaming: true, vision: false, prompt: 'minimal', toolSelection: 'intelligent', contextWindowTokens: SITEORIGIN_AI_MODEL.contextWindow, maxOutputTokens: SITEORIGIN_AI_MODEL.maxOutput, contextWindowKnown: true });
+    expect(modelProfile('openai')).toEqual({ prompt: 'full', toolSelection: 'all' });
     expect(modelSees('siteorigin', SITEORIGIN_AI_MODEL.id)).toBe(false);
     expect(modelSees('openai', 'gpt-6.2-sol')).toBe(true);
   });

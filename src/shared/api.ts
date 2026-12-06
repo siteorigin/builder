@@ -1031,7 +1031,7 @@ export type ExportLayoutTarget = { collectionId: string; entryId: string; archiv
  * files, opening its pages in a browser (`done` of `total` finished), putting the folder or ZIP file together, and
  * saving it where it goes. It can be called off until it is saving.
  */
-export type ExportStage = { phase: 'prepare' } | { phase: 'build' } | { phase: 'verify' } | { phase: 'browser'; done: number; total: number } | { phase: 'package' } | { phase: 'save' };
+export type ExportStage = { phase: 'prepare' } | { phase: 'tools' } | { phase: 'build' } | { phase: 'verify' } | { phase: 'browser'; done: number; total: number } | { phase: 'package' } | { phase: 'save' };
 /** An `export:progress` event: a stage of the website export asked for with `id` (BuilderApi.project.exportStatic). */
 export type ExportProgress = ExportStage & { id: string };
 
@@ -2136,6 +2136,8 @@ export interface PackRefusal {
   dir: string;
   packId?: string;
   reason: string;
+  /** Found in a development folder (#3781): rebuilt and reloaded, never reinstalled. */
+  dev?: true;
 }
 
 /** The theme packs loaded at startup, and those refused. */
@@ -2144,6 +2146,11 @@ export interface PackCatalogue {
   refused: PackRefusal[];
   /** Where a person installs packs. */
   userDir: string;
+  /**
+   * The development theme folders this launch named (#3781, main/packs/dev-packs.ts), whose releases are trusted as the
+   * app's own: empty for every other launch. The editor says so while there are any, and offers to reload them.
+   */
+  devDirs: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -2456,8 +2463,11 @@ export interface BuilderApi {
     heldCopy(): Promise<HeldCopy | null>;
     /** The theme packs loaded at startup. The editor registers them before it first renders. */
     catalogue(): Promise<PackCatalogue>;
-    /** A pack's preview image as a data URL, or null when it has none. */
-    packPreview(packId: string, file: string): Promise<string | null>;
+    /**
+     * A pack's preview image as a data URL, or null when it has none. `release` is the digest of the release the asker
+     * has loaded: another one loaded since answers null.
+     */
+    packPreview(packId: string, file: string, release?: string): Promise<string | null>;
     /**
      * My themes: choose a .sopack file and install the theme in it (a newer release replaces the installed one). The
      * themes are loaded again at once, and `packs:changed` brings the new catalogue.
@@ -2465,6 +2475,13 @@ export interface BuilderApi {
     installTheme(): Promise<{ ok: true; id: string; name: string; version: string; signed: boolean; replaced: string | null } | { ok: false; message: string; canceled?: true }>;
     /** Remove an installed theme (never one that ships with the app, nor the open project's). */
     removeTheme(id: string): Promise<{ ok: true } | { ok: false; message: string }>;
+    /**
+     * Load the development theme folders this launch named again (#3781), after a theme author rebuilt a release:
+     * `packs:changed` brings the new catalogue, and the open project follows its theme as it now is. `loaded` and
+     * `refused` count the development releases. Refused, nothing changes: none were named, or a development theme the
+     * open project needs did not load this time.
+     */
+    reloadDevThemes(): Promise<{ ok: true; loaded: number; refused: number } | { ok: false; message: string }>;
     /** The licence keys of bought themes, each shown by its last characters. */
     themeLicenses(): Promise<Array<{ id: string; hint: string; themeId?: string; addedAt: string }>>;
     addThemeLicense(key: string): Promise<{ ok: true } | { ok: false; message: string }>;
