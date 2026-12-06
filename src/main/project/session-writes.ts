@@ -27,7 +27,7 @@ import { isAppCodePath } from '@shared/code-workspace';
 import { isDiscoveryPath } from '@shared/llms';
 import { isRssPath } from '@generator/rss';
 import { HOST_REDIRECTS_FILE, HTACCESS_FILE, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
-import { atomicWrite, eachAtMost, ensureDir, ensureParents, FolderPass, inBatches, type Looked, readBytesIfExists, readIfExists, removeDurable, removeEmptyDirs, safeJoin, safeJoinLooking, sha, type StagedWrite, stageWrites, syncDir, syncStaged, toJson, WRITES_AT_ONCE } from './fsutil';
+import { atomicWrite, eachAtMost, ensureDir, ensureParents, FolderPass, inBatches, type Looked, readBytesIfExists, readIfExists, removeDurable, removeEmptyDirs, safeJoin, safeJoinLooking, sha, stageEach, type StagedWrite, stageWrites, syncDir, syncStaged, toJson, WRITES_AT_ONCE } from './fsutil';
 import { designAt, textOfBytes } from './edited-design';
 import { putRunFile, readRunFile, runFileHash } from './run-files';
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE } from '@shared/endpoint-env';
@@ -37,7 +37,7 @@ import { perf, timed } from '../perf';
 import { absent, handleStamp, lookAt, readFileAt, readTextAt, stampOf, statTrusted } from './stable-read';
 import { foldName } from './snapshot-inventory';
 import type { ActiveRunInfo, CommitOptions, Conflict, GeneratedManifest, HistoryEntry, HistoryFile, Journal, PendingNotes, PersistOptions, ReadOnlyInfo, RunMarker, SessionEvent } from './session-types';
-import { DiskConflictError, GuardRefusal, LOCAL_DIR, LOCK_UNCHECKED, sameContent, SAVED_COPIES, UNSETTLED, withNotesPending } from './session-shared';
+import { DiskConflictError, GuardRefusal, historyText, LOCAL_DIR, LOCK_UNCHECKED, sameContent, SAVED_COPIES, UNSETTLED, withNotesPending } from './session-shared';
 
 /** In the dev cache: hashes of the generated project files the dev variants stand in for. */
 export const CLEAN_HASHES = '.clean-hashes.json';
@@ -158,6 +158,7 @@ export interface WritesHost {
   runMarker: (before: Map<string, string>, docs: Map<string, string>) => Promise<{ marker: RunMarker; written: ActiveRunInfo['written'] }>;
   saveCopy: (path: string, kind: Conflict['kind'], side: SavedCopy['side'], bytes: string | Buffer | null) => Promise<void>;
   savedCopies: SavedCopy[];
+  savedRevision: number;
   seenHash: (abs: string, looked?: Looked) => Promise<string | undefined>;
   readonly seenOnDisk: Map<string, { stamp: string; hash: string }>;
   serialize: <T>(fn: () => Promise<T>, writes?: boolean) => Promise<T>;
@@ -483,10 +484,12 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
       if (journaled) announce();
       await session.finishSave(staged, [
         ...session.blobWrites(blobs),
-        ...(planned ? [{ path: session.local('history', 'history.json'), data: toJson(planned.history) }] : []),
+        // A change that records History records its revision there (HistoryFile.revision): one file and folder fewer to flush.
+        ...(planned ? [{ path: session.local('history', 'history.json'), data: historyText(planned.history, session.revision) }] : []),
         ...(runMarker ? [{ path: session.local('sessions', 'active-run.json'), data: toJson(runMarker) }] : []),
-        { path: session.local('state.json'), data: toJson({ revision: session.revision }) }
+        ...(planned ? [] : [{ path: session.local('state.json'), data: toJson({ revision: session.revision }) }])
       ]);
+      session.savedRevision = session.revision;
       if (!journaled) announce();
     } finally {
       await Promise.all(staged.map((f) => f.discard()));
@@ -996,6 +999,20 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
   // Claimed before they are written: a publication that stops part way (a crash, an AI run being rolled back)
   // leaves files the next one recognises as its own, to replace or remove, never as someone else's.
   if (plan.length) await session.writeManifest(prev, { ...inflight, ...Object.fromEntries(plan.map((f) => [f.path, f.hash])) });
+  // Then each replacement is written and flushed beside its path, all of them together so their flushes overlap,
+  // before any takes its path; their folders are flushed once for all of them (#3841). Each path is checked again
+  // as its own write starts: one that leads out of the project through a link by then stops the publication.
+  const staged = initial || !plan.length ? [] : await stageEach(plan.map((f) => ({ path: () => safeJoin(session.dir, f.path), data: f.content })));
+  const isStaged = (w: StagedWrite | { error: unknown }): w is StagedWrite => !('error' in w);
+  const discardStaged = () => Promise.all(staged.filter(isStaged).map((w) => w.discard()));
+  const codeOf = (e: unknown) => (e as NodeJS.ErrnoException | null)?.code ?? '';
+  // A folder on the way that is a file is someone else's, and one that went is made again (below); anything else that
+  // kept a file from being staged stops the publication before any of them takes its path.
+  const unstaged = staged.find((w) => !isStaged(w) && !['ENOTDIR', 'EEXIST', 'ENOENT'].includes(codeOf(w.error)));
+  if (unstaged) {
+    await discardStaged();
+    throw (unstaged as { error: unknown }).error;
+  }
   if (initial) {
     // A new project's first publication, into the folder it was made in: nothing of anyone's can be in the way and
     // no preview watches it, so its files are written a few at a time, each as durably, into folders made first.
@@ -1007,57 +1024,67 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
       session.landing?.add(f.path);
     }
   }
-  for (const { path, content, hash: h, stamp } of initial ? [] : plan) {
-    // Checked again on its own, just before it is replaced: the pass that found it changed only looked.
-    const abs = safeJoin(session.dir, path);
-    session.seenOnDisk.delete(abs);
-    let theirs = false;
-    /** Saved by someone else since the check above: not a path the next publication would find blocked again. */
-    let raced = false;
-    // Checked again once the new file is ready, just before it takes the path: a file that changed since it was
-    // looked at (saved by an editor meanwhile, say) is decided again on what is there now.
-    const replace = async () => {
-      // And once more as the new file is about to take its path: a folder swapped for a link while it was being
-      // written is refused, never written through.
-      safeJoin(session.dir, path);
-      if (initial) return true;
-      const now = await lookAt(abs);
-      if ((now === 'missing' ? null : now === 'failed' ? UNREADABLE : stampOf(now)) === stamp) return true;
-      const { hash: there } = await session.readHash(abs);
-      if (there === h) return false;
-      // Nothing readable there may still be something: a link to nowhere is someone else's too.
-      if (there === null) {
-        perf.count('files.stats');
-        if (!(await fs.lstat(abs).catch(() => null))) return true;
+  try {
+    for (const [i, { path, content, hash: h, stamp }] of (initial ? [] : plan).entries()) {
+      // Checked again on its own, just before it is replaced: the pass that found it changed only looked.
+      const abs = safeJoin(session.dir, path);
+      session.seenOnDisk.delete(abs);
+      let theirs = false;
+      /** Saved by someone else since the check above: not a path the next publication would find blocked again. */
+      let raced = false;
+      // Checked again once the new file is ready, just before it takes the path: a file that changed since it was
+      // looked at (saved by an editor meanwhile, say) is decided again on what is there now.
+      const replace = async () => {
+        // And once more as the new file is about to take its path: a folder swapped for a link while it was being
+        // written is refused, never written through.
+        safeJoin(session.dir, path);
+        if (initial) return true;
+        const now = await lookAt(abs);
+        if ((now === 'missing' ? null : now === 'failed' ? UNREADABLE : stampOf(now)) === stamp) return true;
+        const { hash: there } = await session.readHash(abs);
+        if (there === h) return false;
+        // Nothing readable there may still be something: a link to nowhere is someone else's too.
+        if (there === null) {
+          perf.count('files.stats');
+          if (!(await fs.lstat(abs).catch(() => null))) return true;
+        }
+        if (there !== null && ours(path, there)) return true;
+        theirs = true;
+        raced = true;
+        return false;
+      };
+      let written = false;
+      // Its folder removed since its new version was staged there: written again from the start, as it always was.
+      const again = (e: unknown) => (codeOf(e) === 'ENOENT' ? atomicWrite(abs, content, { beforeReplace: replace }) : Promise.reject(e));
+      try {
+        const write = staged[i];
+        written = await (isStaged(write) ? write.replace(replace).catch(again) : again(write.error));
+      } catch (e) {
+        // A folder on the way that is now a file: what is in the way is someone else's, never a reason to stop.
+        if (initial || !['ENOTDIR', 'EEXIST'].includes(codeOf(e))) throw e;
+        theirs = true;
       }
-      if (there !== null && ours(path, there)) return true;
-      theirs = true;
-      raced = true;
-      return false;
-    };
-    let written = false;
-    try {
-      written = await atomicWrite(abs, content, { beforeReplace: replace });
-    } catch (e) {
-      // A folder on the way that is now a file: what is in the way is someone else's, never a reason to stop.
-      if (initial || !['ENOTDIR', 'EEXIST'].includes((e as NodeJS.ErrnoException).code ?? '')) throw e;
-      theirs = true;
+      if (written) {
+        changedFiles.push(path);
+        session.landing?.add(path);
+      } else if (theirs) {
+        if (known(path)) {
+          nextFiles[path] = prev[path] ?? inflight[path];
+          edited.add(path);
+        } else delete nextFiles[path];
+        session.conflicts.push({ path, reason: 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.', kind: 'generated' });
+        // Too late for this publication to keep pages from being served as plain HTML for it (above): owed to the next.
+        if (raced && isSourceCode(path) && !pageModules.includes(path) && pageModules.some((m) => !kept.includes(m))) session.lateConflict = true;
+        const variant = safeJoin(devRoot, path);
+        await fs.rm(variant, { force: true });
+        session.seenOnDisk.delete(variant);
+      }
     }
-    if (written) {
-      changedFiles.push(path);
-      session.landing?.add(path);
-    } else if (theirs) {
-      if (known(path)) {
-        nextFiles[path] = prev[path] ?? inflight[path];
-        edited.add(path);
-      } else delete nextFiles[path];
-      session.conflicts.push({ path, reason: 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.', kind: 'generated' });
-      // Too late for this publication to keep pages from being served as plain HTML for it (above): owed to the next.
-      if (raced && isSourceCode(path) && !pageModules.includes(path) && pageModules.some((m) => !kept.includes(m))) session.lateConflict = true;
-      const variant = safeJoin(devRoot, path);
-      await fs.rm(variant, { force: true });
-      session.seenOnDisk.delete(variant);
-    }
+    // Every folder a file was renamed into is flushed once, for all of them, before anything that depends on them: the
+    // manifest below, which stops claiming the versions they replaced.
+    await syncStaged(staged.filter(isStaged));
+  } finally {
+    await discardStaged();
   }
   next('session.publish.finish');
   // The preview does not watch the editor's cache: a project file whose variant alone changed is touched, so the
@@ -1108,6 +1135,17 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
       session.conflicts.push({ path, reason: isRssPath(path) ? OBSOLETE_FEED_REASON : path === VERCEL_CONFIG_FILE ? OBSOLETE_VERCEL_REASON : path === HTACCESS_FILE ? OBSOLETE_HTACCESS_REASON : routesVisitors(path) ? OBSOLETE_REDIRECTS_REASON : store ? OBSOLETE_STORE_REASON : isPageModule(path) ? OBSOLETE_PAGE_MODULE_REASON : OBSOLETE_DISCOVERY_REASON, kind: 'generated', builderMissing: true });
     }
   }
+  // A publication that stopped part way may have renamed files into folders it never flushed; found already right
+  // here, they were not written again. Their folders are flushed before the manifest stops claiming what they replaced.
+  const interrupted = Object.keys(inflight).flatMap((path) => {
+    try {
+      return [dirname(safeJoin(session.dir, path))];
+    } catch {
+      return [];
+    }
+  });
+  // A folder that is gone holds nothing to flush; any other failure stops the publication, so the claims stay.
+  if (interrupted.length) await inBatches([...new Set(interrupted)], (dir) => syncDir(dir).catch((e: unknown) => (['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException)?.code ?? '') ? undefined : Promise.reject(e))));
   await session.writeManifest(nextFiles);
   // The icons count as published only now, once every file and the manifest claiming them are in place.
   if (icons.files) {
@@ -1342,4 +1380,5 @@ export async function saveLocalState(session: WritesHost) {
 
 export async function writeRevision(session: WritesHost, revision: number) {
   await atomicWrite(session.local('state.json'), toJson({ revision }));
+  session.savedRevision = revision;
 }

@@ -52,7 +52,7 @@ import type { VersionsGit } from './versions-git';
 import { HashMemo } from './hash-memo';
 import { projectFilesIn } from './authored-files';
 import type { ActiveRunInfo, Attempt, CommitOptions, Conflict, DroppedRun, GeneratedManifest, HistoryEntry, HistoryFile, Journal, PendingNotes, PersistOptions, ReadOnlyInfo, RunMarker, SessionEvent } from './session-types';
-import { assertKnownRollback, browserGlobalDiagnostics, BUILD_FILES, DiskConflictError, FATAL_CODES, foreignJournal, GuardRefusal, LOCAL_DIR, missingCodeMessage, sameContent, UNSETTLED, writtenByHand } from './session-shared';
+import { assertKnownRollback, browserGlobalDiagnostics, BUILD_FILES, DiskConflictError, FATAL_CODES, foreignJournal, GuardRefusal, historyRevision, LOCAL_DIR, missingCodeMessage, sameContent, UNSETTLED, writtenByHand } from './session-shared';
 import * as savedVersions from './session-saved-versions';
 import { BEFORE_THEME, type CaptureOptions, type ExportedVersion, ORIGINAL_HANDOVER, type SavedVersionsHost, STARTING_VERSION } from './session-saved-versions';
 import * as aiRuns from './session-ai-runs';
@@ -318,6 +318,12 @@ export class ProjectSession extends EventEmitter {
     this.current = frozen(next);
   }
   revision = 0;
+  /**
+   * The revision the project's files last recorded (in state.json, or with History by a save that records History):
+   * what a History write outside such a save records (HistoryFile.revision), so a crash before the revision it is part
+   * of is recorded never reopens at that revision early.
+   */
+  private savedRevision = 0;
   private docs = new Map<string, string>();
   private history: HistoryFile = emptyHistory();
   private generated: GeneratedManifest = { generator: GENERATOR_VERSION, files: {} };
@@ -683,11 +689,14 @@ export class ProjectSession extends EventEmitter {
     s.state = read.state;
     s.noteAbsentSources(read.state, read.raw);
     s.docs = stateToDocs(s.state);
-    s.history = usableHistory(await readIfExists(s.local('history', 'history.json')).then((t) => (t ? (JSON.parse(t) as HistoryFile) : null)).catch(() => null));
+    const historyFile = await readIfExists(s.local('history', 'history.json')).then((t) => (t ? (JSON.parse(t) as HistoryFile) : null)).catch(() => null);
+    s.history = usableHistory(historyFile);
     await s.versions.load().catch(() => undefined);
     await s.loadSavedCopies();
     const local = await readIfExists(s.local('state.json'));
-    if (local) s.revision = JSON.parse(local).revision ?? 0;
+    // The later of the two records: a save that records History records its revision there instead (HistoryFile.revision).
+    s.revision = Math.max(local ? (JSON.parse(local).revision ?? 0) : s.revision, historyRevision(historyFile));
+    s.savedRevision = s.revision;
     return s;
   }
 
@@ -721,7 +730,8 @@ export class ProjectSession extends EventEmitter {
     s.docs = stateToDocs(s.state);
     reading({ docs: s.docs.size });
     const loading = perf.span('session.open.localState');
-    s.history = usableHistory(await readIfExists(s.local('history', 'history.json')).then((t) => (t ? (JSON.parse(t) as HistoryFile) : null)));
+    const historyFile = await readIfExists(s.local('history', 'history.json')).then((t) => (t ? (JSON.parse(t) as HistoryFile) : null));
+    s.history = usableHistory(historyFile);
     // Before the first sweep, which collects what no saved version names.
     await s.versions.load();
     // The version of a restore the app stopped recording is finished first (#1155): listed, or told of.
@@ -747,7 +757,9 @@ export class ProjectSession extends EventEmitter {
     s.generated = (manifest?.text ? JSON.parse(manifest.text) : null) ?? s.generated;
     if (manifest?.st && statTrusted(manifest.st, manifestAt, s.settleMs)) s.manifestRead = { text: manifest.text, stamp: stampOf(manifest.st) };
     const local = await readIfExists(s.local('state.json'));
-    if (local) s.revision = JSON.parse(local).revision ?? 0;
+    // The later of the two records: a save that records History records its revision there instead (HistoryFile.revision).
+    s.revision = Math.max(local ? (JSON.parse(local).revision ?? 0) : s.revision, historyRevision(historyFile));
+    s.savedRevision = s.revision;
     loading();
     // Validate the final state (after any rollback) before generating anything from it.
     const validating = perf.span('session.open.validate');
@@ -2318,6 +2330,7 @@ type SessionSees = {
   saveConflicts: ProjectSession['saveConflicts'];
   saveCopy: ProjectSession['saveCopy'];
   savedCopies: ProjectSession['savedCopies'];
+  savedRevision: ProjectSession['savedRevision'];
   saveLocalState: ProjectSession['saveLocalState'];
   savingProblems: ProjectSession['savingProblems'];
   scanned: ProjectSession['scanned'];
@@ -2395,7 +2408,10 @@ function emptyHistory(): HistoryFile {
 
 /** Undo steps hold whole documents, so they are only usable in the format they were written in. */
 function usableHistory(file: HistoryFile | null): HistoryFile {
-  return file && file.schemaVersion === SCHEMA_VERSION ? file : emptyHistory();
+  if (!file || file.schemaVersion !== SCHEMA_VERSION) return emptyHistory();
+  // The revision it was written at is the project's (historyRevision), not History's.
+  const { revision: _revision, ...history } = file;
+  return history;
 }
 
 /** Whether two document maps hold the same documents with the same text, `except` one path. */
