@@ -2594,6 +2594,23 @@ describe('what a link between imported posts says after its file (#1545)', () =>
     expect(commit(s, source).plan.posts[0].notes).toEqual([]);
   });
 
+  it('links a Markdown file written from a folder above the post, the nearest one first (Eleventy input folder)', async () => {
+    const source = await readMarkdownFolder(
+      mdFolder({
+        'content/blog/secondpost.md': dated('Second', '[a](/blog/firstpost.md) [b](blog/thirdpost.md) [c](/content/blog/firstpost.md) [d](/nowhere.md)'),
+        'content/blog/firstpost.md': dated('First', 'Text.'),
+        'content/blog/thirdpost.md': dated('Third', 'Text.')
+      }),
+      {}
+    );
+    const second = source.posts.find((p) => p.title === 'Second')!;
+    expect(spans(second.body).map((x) => x.link)).toEqual([
+      { type: 'entry', target: 'post:md:content/blog/firstpost.md' },
+      { type: 'entry', target: 'post:md:content/blog/thirdpost.md' },
+      { type: 'entry', target: 'post:md:content/blog/firstpost.md' }
+    ]);
+  });
+
   it('names no more than twenty links of one post, shortened, and counts the rest', async () => {
     const long = 'x'.repeat(300);
     const body = Array.from({ length: 23 }, (_, i) => `[l](./intake.md?${long}#s${i})`).join(' ');
