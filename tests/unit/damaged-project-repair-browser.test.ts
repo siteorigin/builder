@@ -115,7 +115,7 @@ describe.skipIf(!browserInstalled)('the damaged project dialog restores a saved 
     await say(VERSIONS);
     const radios = dialog().getByRole('radio');
     await expect.poll(() => radios.count()).toBe(2);
-    await expect.poll(() => dialog().getByRole('group', { name: 'Restore a saved version' }).innerText()).toMatch(/Before the redesign\s+Nov 20(, 2026)?, 10:30 AM[\s\S]*Starting version\s+Nov 2(, 2026)?, 9:00 AM/);
+    await expect.poll(() => dialog().getByRole('group', { name: 'Restore a saved version' }).innerText()).toMatch(/Before the redesign\s*Nov 20(, 2026)?, 10:30 AM\s*Starting version\s*Nov 2(, 2026)?, 9:00 AM/);
     expect(await radios.nth(0).isChecked()).toBe(true);
     await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toBe('Restore and open');
 
