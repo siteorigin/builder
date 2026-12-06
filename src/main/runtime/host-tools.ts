@@ -98,6 +98,42 @@ export function hostToolsLockProblem(provider: HostingProviderId, before: string
   return null;
 }
 
+/** Whether two lock entries are the same package from the same place. */
+const sameEntry = (a: unknown, b: unknown): boolean => {
+  const x = (a && typeof a === 'object' ? a : {}) as Record<string, unknown>;
+  const y = (b && typeof b === 'object' ? b : {}) as Record<string, unknown>;
+  return x.version === y.version && x.resolved === y.resolved && x.integrity === y.integrity;
+};
+
+/**
+ * The project's lock (`projectLock`) with every package of `referenceLock` (templates/sveltekit-brochure/host-tools: the
+ * starter with every host's tools, resolved together) at a place the project's lock has nothing, for npm to start from
+ * when it adds a host's tools (#3823). npm keeps a locked package that still fits and drops the ones nothing needs, so
+ * the tools come with the same packages under them as the reference has, whenever they are added, rather than
+ * whatever the registry has newest that day (a newer Cloudflare Vite plugin, say, pins a Wrangler of its own, which
+ * would be a second copy with its own workerd). A place under a package the project has at another version is left to
+ * npm. A lock that can't be read, or holds no list of its packages, is returned as it is.
+ */
+export function seededHostToolsLock(projectLock: string, referenceLock: string): string {
+  const project = parsed(projectLock);
+  const reference = parsed(referenceLock);
+  if (!project || !reference || typeof project.lockfileVersion !== 'number' || project.lockfileVersion < 2) return projectLock;
+  const own = project.packages;
+  if (!own || typeof own !== 'object' || Array.isArray(own)) return projectLock;
+  const have = own as Record<string, unknown>;
+  const theirs = entries(reference, 'packages');
+  const seeded: Record<string, unknown> = { ...have };
+  for (const [path, entry] of Object.entries(theirs)) {
+    if (!path || Object.hasOwn(have, path) || !path.startsWith('node_modules/')) continue;
+    // Every package this one sits under, which the project must have as the reference does.
+    const parts = path.split('/node_modules/');
+    const under = parts.slice(1).map((_, i) => parts.slice(0, i + 1).join('/node_modules/'));
+    if (under.some((p) => Object.hasOwn(have, p) && !sameEntry(have[p], theirs[p]))) continue;
+    seeded[path] = entry;
+  }
+  return `${JSON.stringify({ ...project, packages: seeded }, null, '\t')}\n`;
+}
+
 /** What the author is told when `provider`'s build tools could not be added or set up (`e`, from npm). */
 export function hostToolsFailure(provider: HostingProviderId, e: unknown): string {
   const host = HOSTING_PROVIDER_LABELS[provider];

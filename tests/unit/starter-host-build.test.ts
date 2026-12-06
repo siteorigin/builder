@@ -38,6 +38,7 @@ import type { ProjectState } from '@shared/types';
 import type { ShopifyConnection } from '@shared/shopify/connection';
 import { locateServerBuild, unservedBuiltFile } from '../../src/main/hosting/server-build';
 import { serverArtifact } from '../../src/main/hosting/publish';
+import { seededHostToolsLock } from '../../src/main/runtime/host-tools';
 import { entryConfig, loadNetlifyBootstrap, netlifyPayload } from '../../src/main/hosting/netlify-build';
 import { readZipEntries } from '../../src/main/unzip';
 import { askSocket, freePort, hostEnv, listeningPort, loaderSocket, PASSENGER_LOADER, startNode, whenReady } from './fixtures/passenger-loader';
@@ -251,7 +252,10 @@ beforeAll(async () => {
   const { code, out } = await run([npmCli, 'ci', '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', '--loglevel=error'], site, projectEnv(), 540_000);
   expect(code, out).toBe(0);
   for (const name of Object.keys(HOST_TOOL_PINS)) expect(existsSync(join(site, 'node_modules', name)), name).toBe(false);
-  // Then every host's build tools, as SiteOrigin Builder adds them before the site's first build for that host (#3820).
+  // Then every host's build tools, as SiteOrigin Builder adds them before the site's first build for that host (#3820):
+  // npm starts from the project's lock seeded with the reference's packages.
+  const reference = readFileSync(join(STARTER, '../host-tools/package-lock.json'), 'utf8');
+  writeFileSync(join(site, 'package-lock.json'), seededHostToolsLock(readFileSync(join(site, 'package-lock.json'), 'utf8'), reference));
   const specs = Object.entries(HOST_TOOL_PINS).map(([name, version]) => `${name}@${version}`);
   const added = await run([npmCli, 'install', '--save-dev', '--save-exact', '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', '--loglevel=error', ...specs], site, projectEnv(), 540_000);
   expect(added.code, added.out).toBe(0);

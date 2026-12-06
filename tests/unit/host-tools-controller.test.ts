@@ -124,6 +124,8 @@ const { HOST_TOOL_PINS } = await import('@shared/starter-packages');
 
 const starter = join(__dirname, '../../templates/sveltekit-brochure/files');
 const pinned = HOST_TOOL_PINS;
+const reference = readFileSync(join(__dirname, '../../templates/sveltekit-brochure/host-tools/package-lock.json'), 'utf8');
+const { seededHostToolsLock } = await import('../../src/main/runtime/host-tools');
 const dirs: string[] = [];
 const controllers: InstanceType<typeof Controller>[] = [];
 
@@ -204,8 +206,12 @@ describe('adding a host’s build tools before its first build (#3820)', () => {
     expect(setups).toBe(1);
     expect(npm.runs).toHaveLength(1);
     // From the public registry alone (resolvePackageFiles keeps only the network settings of the project's .npmrc).
-    expect(npm.runs[0]).toEqual({ command: 'install', options: ['--save-dev', '--save-exact'], spec: [`@sveltejs/adapter-cloudflare@${pinned['@sveltejs/adapter-cloudflare']}`, `wrangler@${pinned.wrangler}`], files: { 'package.json': before.pkg, 'package-lock.json': before.lock, '.npmrc': null }, publicRegistry: true });
-    const expected = addAll({ 'package.json': before.pkg, 'package-lock.json': before.lock }, npm.runs[0].spec);
+    // npm starts from the project's lock seeded with the reference's packages, so the tools come with the ones tested with them (#3823).
+    const seeded = seededHostToolsLock(before.lock, reference);
+    expect(seeded).not.toBe(before.lock);
+    expect(JSON.parse(seeded).packages['node_modules/@cloudflare/vite-plugin']).toEqual(JSON.parse(reference).packages['node_modules/@cloudflare/vite-plugin']);
+    expect(npm.runs[0]).toEqual({ command: 'install', options: ['--save-dev', '--save-exact'], spec: [`@sveltejs/adapter-cloudflare@${pinned['@sveltejs/adapter-cloudflare']}`, `wrangler@${pinned.wrangler}`], files: { 'package.json': before.pkg, 'package-lock.json': seeded, '.npmrc': null }, publicRegistry: true });
+    const expected = addAll({ 'package.json': before.pkg, 'package-lock.json': seeded }, npm.runs[0].spec);
     expect(read('package.json')).toBe(expected['package.json']);
     expect(read('package-lock.json')).toBe(expected['package-lock.json']);
     // Set up for the new files before the build goes on: the adapter is there for it to copy.

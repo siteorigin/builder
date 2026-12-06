@@ -179,6 +179,31 @@ describe('the deployment target', () => {
     expect(Object.keys(pkg.devDependencies).sort()).toEqual([...STARTER_PACKAGES].sort());
     expect(Object.keys(lock.packages[''].devDependencies).sort()).toEqual([...STARTER_PACKAGES].sort());
   });
+
+  it('resolves every host’s tools with the starter’s own in the reference lock their first build starts npm from (#3823)', () => {
+    const read = (f: string) => JSON.parse(readFileSync(join(process.cwd(), 'templates/sveltekit-brochure', f), 'utf8'));
+    const starter = read('files/package.json');
+    const starterLock = read('files/package-lock.json');
+    const pkg = read('host-tools/package.json');
+    const lock = read('host-tools/package-lock.json');
+    // The starter's tools at the starter's versions, and each host's at its pin, in both files.
+    const wanted = { ...starter.devDependencies, ...HOST_TOOL_PINS };
+    expect(pkg.devDependencies).toEqual(wanted);
+    expect(lock.packages[''].devDependencies).toEqual(wanted);
+    for (const [name, version] of Object.entries(HOST_TOOL_PINS)) expect(lock.packages[`node_modules/${name}`], name).toMatchObject({ version });
+    // The starter's packages are the reference's, wherever they sit: a refresh of one is a refresh of both.
+    for (const [path, entry] of Object.entries(starterLock.packages as Record<string, unknown>)) if (path) expect(lock.packages[path], path).toEqual(entry);
+    // Everything comes from the public registry, with the checksum npm verifies it against.
+    for (const [path, entry] of Object.entries(lock.packages as Record<string, { resolved?: string; integrity?: string }>)) {
+      if (!path) continue;
+      expect(entry.resolved, path).toMatch(/^https:\/\/registry\.npmjs\.org\//);
+      expect(entry.integrity, path).toBeTruthy();
+    }
+    // Cloudflare's Vite plugin uses the project's own Wrangler, never a second copy with its own workerd.
+    expect(lock.packages['node_modules/@cloudflare/vite-plugin'].dependencies.wrangler).toBe(HOST_TOOL_PINS.wrangler);
+    const copies = Object.keys(lock.packages).filter((p) => /node_modules\/(wrangler|workerd|miniflare)$/.test(p));
+    expect(copies.sort()).toEqual(['node_modules/miniflare', 'node_modules/workerd', 'node_modules/wrangler']);
+  });
 });
 
 describe('a build that stops at an endpoint', () => {

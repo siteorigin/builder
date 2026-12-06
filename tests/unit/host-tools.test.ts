@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { hostToolSpecs, hostToolsFailure, hostToolsLockProblem, hostToolsOf, hostToolsResolvedProblem, missingHostTools } from '../../src/main/runtime/host-tools';
+import { hostToolSpecs, hostToolsFailure, hostToolsLockProblem, hostToolsOf, hostToolsResolvedProblem, missingHostTools, seededHostToolsLock } from '../../src/main/runtime/host-tools';
 import { HOST_TOOL_PINS } from '../../src/shared/starter-packages';
 
 /** The starter's package.json, as a new project has it. */
@@ -55,6 +55,32 @@ describe('a host’s build tools (#3820)', () => {
     expect(() => hostToolSpecs(['wrangler'], { wrangler: '^4.0.0' })).toThrow(/no version of wrangler/);
     for (const bad of ['4.0.0-..', '04.1.0', '4.1', '4.1.0-']) expect(() => hostToolSpecs(['wrangler'], { wrangler: bad }), bad).toThrow(/no version of wrangler/);
     expect(hostToolSpecs(['wrangler'], { wrangler: '4.169.0-beta.1+build.5' })).toEqual(['wrangler@4.169.0-beta.1+build.5']);
+  });
+
+  it('seeds the project’s lock with the reference’s packages where it has none, leaving its own and what sits under them (#3823)', () => {
+    const starterLock = readFileSync(join(__dirname, '../../templates/sveltekit-brochure/files/package-lock.json'), 'utf8');
+    const reference = readFileSync(join(__dirname, '../../templates/sveltekit-brochure/host-tools/package-lock.json'), 'utf8');
+    const ref = JSON.parse(reference).packages as Record<string, unknown>;
+    const seeded = JSON.parse(seededHostToolsLock(starterLock, reference));
+    // A new project's lock gains every package of the reference, and keeps its own root and name.
+    expect(seeded.packages).toEqual({ ...ref, '': JSON.parse(starterLock).packages[''] });
+    expect(seeded.name).toBe(JSON.parse(starterLock).name);
+    // The author's own version of a package stays, and nothing of the reference's goes under it.
+    const mine = JSON.parse(starterLock);
+    mine.packages['node_modules/@cloudflare/vite-plugin'] = { version: '0.1.0', resolved: 'https://registry.npmjs.org/@cloudflare/vite-plugin/-/vite-plugin-0.1.0.tgz', integrity: 'sha512-mine' };
+    const nested = Object.keys(ref).find((p) => p.startsWith('node_modules/') && p.includes('/node_modules/', 'node_modules/'.length));
+    const kept = JSON.parse(seededHostToolsLock(JSON.stringify(mine), reference)).packages;
+    expect(kept['node_modules/@cloudflare/vite-plugin']).toEqual(mine.packages['node_modules/@cloudflare/vite-plugin']);
+    expect(kept['node_modules/wrangler']).toEqual(ref['node_modules/wrangler']);
+    if (nested) {
+      const parent = nested.slice(0, nested.lastIndexOf('/node_modules/'));
+      const other = JSON.parse(starterLock);
+      other.packages[parent] = { version: '0.0.1', resolved: 'https://registry.npmjs.org/x/-/x-0.0.1.tgz', integrity: 'sha512-other' };
+      expect(JSON.parse(seededHostToolsLock(JSON.stringify(other), reference)).packages[nested]).toBeUndefined();
+    }
+    // What can't be read, or holds no list of its packages, is left as it is.
+    for (const lock of ['', 'not json', JSON.stringify({ lockfileVersion: 1, dependencies: {} })]) expect(seededHostToolsLock(lock, reference)).toBe(lock);
+    expect(seededHostToolsLock(starterLock, 'not json')).toBe(starterLock);
   });
 
   it('takes npm’s files only when they add what was asked, where asked, and change nothing the project had', () => {
