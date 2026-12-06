@@ -51,14 +51,24 @@ function specifiers(source: ts.SourceFile): string[] {
 }
 
 /** Every source file `entry` names, followed all the way, with how each is reached. */
+/** The source files each file names, worked out once however many walks pass through it. */
+const named = new Map<string, Array<string | null>>();
+function namedBy(file: string): Array<string | null> {
+  let found = named.get(file);
+  if (!found) {
+    const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    found = specifiers(source).map((spec) => sourceOf(file, spec));
+    named.set(file, found);
+  }
+  return found;
+}
+
 function reached(entry: string): Map<string, string> {
   const via = new Map<string, string>([[resolve(entry), entry]]);
   const queue = [resolve(entry)];
   while (queue.length) {
     const file = queue.pop()!;
-    const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
-    for (const spec of specifiers(source)) {
-      const next = sourceOf(file, spec);
+    for (const next of namedBy(file)) {
       if (!next || via.has(next)) continue;
       via.set(next, `${via.get(file)} → ${relative(process.cwd(), next).split(sep).join('/')}`);
       queue.push(next);
