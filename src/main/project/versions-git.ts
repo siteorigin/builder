@@ -12,7 +12,7 @@
  */
 import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { GitError, VERSIONS_BRANCH, VERSIONS_GITDIR, type CallOptions, type CommitInput, type FileInput, type GitRepository, type Identity, type Oid } from '../git/protocol';
+import { GitError, SAVED_EMAIL, VERSIONS_BRANCH, VERSIONS_GITDIR, type CallOptions, type CommitInput, type FileInput, type GitRepository, type Identity, type Oid } from '../git/protocol';
 import { snapshotPlace } from './snapshot-inventory';
 import { perf } from '../perf';
 import { eachAtMost } from './fsutil';
@@ -33,7 +33,7 @@ export function useVersionsGit(p: VersionsGit | null): void {
 export const versionsGit = (): VersionsGit | null => provider;
 
 /** Who makes every commit: the app, never the person or the computer. */
-export const APP_AUTHOR = { name: 'SiteOrigin Builder', email: 'versions@siteorigin.invalid' } as const;
+export const APP_AUTHOR = { name: 'SiteOrigin Builder', email: SAVED_EMAIL } as const;
 
 /**
  * Whether a project file of a version is kept out of Git, as a private object of the list's store: an external source's

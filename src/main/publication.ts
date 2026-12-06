@@ -32,7 +32,7 @@ import { defFile, publishedState, webMcpFormFile } from '@generator/index';
 import { runsOnNode } from '@shared/deploy-target';
 import { holdsSecret } from './sources/sync';
 import { withoutCodeMarkers } from './codecheck';
-import { GIT_LIMITS, GitError, PUBLISH_BRANCH, PUBLISH_EMAIL, type GitRepository, type Identity, type Oid } from './git/protocol';
+import { BUILDS_ON, GIT_LIMITS, GitError, PUBLISH_BRANCH, PUBLISH_EMAIL, type GitRepository, type Identity, type Oid } from './git/protocol';
 import { developerOnly, snapshotPlace } from './project/snapshot-inventory';
 import { CUSTOM_SOURCE_RE, isCanonicalPath, MANIFEST_FILE, stateToDocs } from './project/documents';
 import { readIfExists, sha } from './project/fsutil';
@@ -727,12 +727,17 @@ export type PublicationStatus = { ok: true; prepared: Oid | null; changed: boole
  * never reach the host with whatever they held. The branch still moves only from `last`; a tree the same as `after`'s
  * moves it back to `after`, which the host already holds.
  *
+ * `after.adopted` (#3896): `after` is the host's own history, which the author chose to publish over, not a publication.
+ * The new one is always a commit of its own, naming that commit as what it builds on (BUILDS_ON), even with the same
+ * files, so the publication branch never points at the host's commit itself.
+ *
  * `author`, when given, is who the new commit names as its author (#2662): the person publishing. Its committer is the
  * app's publication marker all the same, which a push checks. An author changed alone makes no new commit.
  */
-export async function commitPublication(repo: GitRepository, files: readonly PublicationFile[], last: { commit: Oid; tree: Oid } | null, opts: { message?: string; now?: number; signal?: AbortSignal; after?: { commit: Oid; tree: Oid } | null; author?: { name: string; email: string } } = {}): Promise<CommittedPublication> {
+export async function commitPublication(repo: GitRepository, files: readonly PublicationFile[], last: { commit: Oid; tree: Oid } | null, opts: { message?: string; now?: number; signal?: AbortSignal; after?: { commit: Oid; tree: Oid; adopted?: boolean } | null; author?: { name: string; email: string } } = {}): Promise<CommittedPublication> {
   const call = opts.signal ? { signal: opts.signal } : {};
   const base = opts.after === undefined ? last : opts.after;
+  const adopted = !!opts.after?.adopted;
   const unchanged = async (tree: Oid): Promise<CommittedPublication> => {
     if (base!.commit !== last?.commit) {
       await repo.advanceRef(PUBLISH_BRANCH, base!.commit, last?.commit ?? null, call);
@@ -742,7 +747,7 @@ export async function commitPublication(repo: GitRepository, files: readonly Pub
     if (at !== last!.commit) throw new GitError('conflict', 'The publication branch moved while this one was being prepared.', at);
     return { commit: last!.commit, tree, changed: false };
   };
-  if (base?.tree === treeOid(files)) return unchanged(base.tree);
+  if (!adopted && base?.tree === treeOid(files)) return unchanged(base.tree);
   await repo.init(call);
   for (const f of files) {
     // Checked before it is written, so bytes other than those searched are never stored.
@@ -756,10 +761,11 @@ export async function commitPublication(repo: GitRepository, files: readonly Pub
   );
   // The tree as the repository named it: a name worked out here that differs (a name Git spells another way) only
   // costs a status that says the site changed.
-  if (tree === base?.tree) return unchanged(tree);
+  if (!adopted && tree === base?.tree) return unchanged(tree);
   const who = publicationIdentity(opts.now);
   const author = opts.author ? { ...who, name: opts.author.name, email: opts.author.email } : who;
-  const commit = await repo.writeCommit({ tree, parents: base ? [base.commit] : [], author, committer: who, message: opts.message ?? 'Publish the website' }, call);
+  const message = opts.message ?? 'Publish the website';
+  const commit = await repo.writeCommit({ tree, parents: base ? [base.commit] : [], author, committer: who, message: adopted ? `${message}\n\n${BUILDS_ON}: ${base!.commit}\n` : message }, call);
   try {
     await repo.advanceRef(PUBLISH_BRANCH, commit, last?.commit ?? null, call);
   } catch (e) {

@@ -31,6 +31,22 @@ export const PUBLISH_BRANCH = 'refs/heads/siteorigin-publish';
  */
 export const PUBLISH_EMAIL = 'publish@siteorigin.invalid';
 
+/** Who commits every saved version (versions-git.ts), and no publication. */
+export const SAVED_EMAIL = 'versions@siteorigin.invalid';
+
+/**
+ * The trailer of a publication made over a host's own history at the author's word (#3896): it names the one commit
+ * of the host's it follows, which the author was shown and chose to build on. Only that commit's history may be other
+ * than publications in a publication's history; whatever a push sends must still be publications all the same.
+ */
+export const BUILDS_ON = 'Builds-on';
+
+/** The commit the publication's message `message` names as the host's history it builds on (BUILDS_ON), or null. */
+export function buildsOn(message: string): Oid | null {
+  const m = /(?:^|\n)Builds-on: ([0-9a-f]{40})\s*$/.exec(message);
+  return m ? m[1] : null;
+}
+
 /**
  * Who made a commit and when: `timestamp` in seconds since 1970, `timezoneOffset` in minutes as JavaScript's
  * `Date.getTimezoneOffset` gives it (west of UTC is positive). Always given explicitly, so the repository never takes a
@@ -220,9 +236,11 @@ export type GitOp =
   | { op: 'listCommits'; root: string; ref: string; limit: number }
   | { op: 'resolveRef'; root: string; ref: string }
   | { op: 'advanceRef'; root: string; ref: string; next: Oid; expected: Oid | null }
-  | { op: 'push'; root: string; target: RemoteTarget; commit: Oid; secrets: string[] }
+  | { op: 'push'; root: string; target: RemoteTarget; commit: Oid; secrets: string[]; over?: Oid }
   | { op: 'remoteTip'; target: RemoteTarget }
   | { op: 'compareRemote'; root: string; target: RemoteTarget }
+  | { op: 'pullRemote'; root: string; target: RemoteTarget; local: Oid; tip: Oid }
+  | { op: 'adoptRemote'; root: string; target: RemoteTarget; tip: Oid }
   | { op: 'remoteHead'; target: RemoteRepository };
 
 export type GitRequest = ({ id: number } & GitOp) | { id: number; op: 'cancel'; target: number };
@@ -272,13 +290,21 @@ export interface RemoteHead {
 /**
  * Where the host's branch stands against the publication's history here (#2289), as a push would find it: `absent`
  * (the host has no such branch: a push makes it), `current` (it is at the publication last prepared), `behind` (it is
- * at an earlier publication of this project: a push moves it forward), or `diverged` (it holds history of its own,
- * which a push never overwrites). `tip` is the host's commit, `local` the publication branch's here (null: none yet).
+ * at an earlier publication of this project: a push moves it forward), `ahead` (#3896: it holds publications made
+ * elsewhere after the last one here, one after another, which a pull brings here), or `diverged` (it holds history of
+ * its own, which a push never overwrites unless the author chooses to build on it). `tip` is the host's commit, `local`
+ * the publication branch's here (null: none yet).
  */
 export interface RemoteComparison {
-  relation: 'absent' | 'current' | 'behind' | 'diverged';
+  relation: 'absent' | 'current' | 'behind' | 'ahead' | 'diverged';
   tip: Oid | null;
   local: Oid | null;
+}
+
+/** A commit of the host's brought into the versions repository (#3896): the commit, and its tree. */
+export interface HostCommit {
+  commit: Oid;
+  tree: Oid;
 }
 
 /** What a push did: the commit the host's branch was at before (null: it had none), and whether anything was sent. */

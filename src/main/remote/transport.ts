@@ -9,7 +9,7 @@
  * commit, none, or no answer) leaves it unknown, since the host may still be taking it; pushing again settles it for
  * good, because a push the host already has sends nothing.
  */
-import { approveEndpoint, GitError, OID_RE, type CallOptions, type Oid, type PushReply, type RemoteComparison, type RemoteHead, type RemoteTarget } from '../git/protocol';
+import { approveEndpoint, GitError, OID_RE, type CallOptions, type HostCommit, type Oid, type PushReply, type RemoteComparison, type RemoteHead, type RemoteTarget } from '../git/protocol';
 import { DEFAULT_PUBLISH_BRANCH, publishBranchRef, publishRefOk } from '@shared/git-publish';
 import type { DeploymentReceipt } from './binding';
 import type { RemoteCredential } from './credentials';
@@ -27,6 +27,11 @@ export interface PushRequest {
   credentials: (endpoint: string) => Promise<RemoteCredential | null>;
   /** The user's saved secrets and keys: none may be in what is sent, in this publication or an earlier one. */
   secrets?: readonly string[];
+  /**
+   * The host's commit a publication made over its own history is pushed over (#3896), as the author was shown it: the
+   * push goes only while the host's branch is there. Left out for every other push.
+   */
+  over?: Oid;
   signal?: AbortSignal;
 }
 
@@ -49,18 +54,32 @@ export interface RemotePushTransport {
   compare(root: string, request: Omit<PushRequest, 'commit'>): Promise<RemoteComparison>;
   /** What the repository holds, as connecting needs it to choose a branch (#2662): whether it is empty, and the branch its HEAD names. */
   head(request: Omit<PushRequest, 'commit' | 'ref'>): Promise<RemoteHead>;
+  /**
+   * Bring the publications the host's branch holds after `local`, the publication branch's commit here, into the
+   * versions repository of the project at `root` (#3896), only while the host is at `tip`: moves no branch.
+   */
+  pull(root: string, request: Omit<PushRequest, 'commit' | 'over'> & { local: Oid; tip: Oid }): Promise<HostCommit>;
+  /** Bring the host's branch, at `tip`, into the versions repository, for a publication to be made over it (#3896): moves no branch. */
+  adopt(root: string, request: Omit<PushRequest, 'commit' | 'over'> & { tip: Oid }): Promise<HostCommit>;
 }
 
 /** What the transport needs of the push worker's client. */
 export interface RemoteGit {
-  push(root: string, target: RemoteTarget, commit: Oid, secrets: readonly string[], opts?: CallOptions): Promise<PushReply>;
+  push(root: string, target: RemoteTarget, commit: Oid, secrets: readonly string[], opts?: CallOptions & { over?: Oid }): Promise<PushReply>;
   remoteTip(target: RemoteTarget, opts?: CallOptions): Promise<Oid | null>;
   compareRemote(root: string, target: RemoteTarget, opts?: CallOptions): Promise<RemoteComparison>;
   remoteHead(target: Omit<RemoteTarget, 'ref'>, opts?: CallOptions): Promise<RemoteHead>;
+  pullRemote(root: string, target: RemoteTarget, local: Oid, tip: Oid, opts?: CallOptions): Promise<HostCommit>;
+  adoptRemote(root: string, target: RemoteTarget, tip: Oid, opts?: CallOptions): Promise<HostCommit>;
 }
 
 /** How long settling a lost reply may take: a look at the host's branches, not an upload. */
 const LOOKUP_MS = 60_000;
+/**
+ * How long a look at the host's branch may take once it has gone on without this project (#3896): its whole history
+ * is read to tell publications made elsewhere from history of its own.
+ */
+const FETCH_MS = 5 * 60_000;
 
 /** The request's target, checked, with the credential the callback gives for the approved address. */
 async function targetOf(request: Omit<PushRequest, 'commit'>): Promise<RemoteTarget> {
@@ -71,15 +90,17 @@ async function targetOf(request: Omit<PushRequest, 'commit'>): Promise<RemoteTar
   return { url, ref: request.ref, auth: credential ? { username: credential.username, password: credential.token } : null };
 }
 
-export function httpsGitTransport(git: RemoteGit, opts: { lookupMs?: number } = {}): RemotePushTransport {
+export function httpsGitTransport(git: RemoteGit, opts: { lookupMs?: number; fetchMs?: number } = {}): RemotePushTransport {
   const lookupMs = opts.lookupMs ?? LOOKUP_MS;
+  const fetchMs = opts.fetchMs ?? FETCH_MS;
   return {
     async push(root, request) {
       if (typeof request.commit !== 'string' || !OID_RE.test(request.commit)) throw new GitError('invalid', 'A push needs the commit to send.');
       const target = await targetOf(request);
       const call = request.signal ? { signal: request.signal } : {};
       try {
-        const r = await git.push(root, target, request.commit, request.secrets ?? [], call);
+        if (request.over !== undefined && (typeof request.over !== 'string' || !OID_RE.test(request.over))) throw new GitError('invalid', 'A push over the host’s branch needs the commit it was checked at.');
+        const r = await git.push(root, target, request.commit, request.secrets ?? [], { ...call, ...(request.over !== undefined ? { over: request.over } : {}) });
         return { commit: request.commit, uploaded: r.uploaded, reconciled: false, receipt: null };
       } catch (e) {
         // Stopped by the caller, before or while it looks, it stays unknown: the next push settles it.
@@ -95,8 +116,17 @@ export function httpsGitTransport(git: RemoteGit, opts: { lookupMs?: number } = 
     },
     async compare(root, request) {
       const target = await targetOf(request);
-      // A look, not an upload: one that hangs is given up rather than holding the publications queued behind it.
-      return git.compareRemote(root, target, { timeoutMs: lookupMs, ...(request.signal ? { signal: request.signal } : {}) });
+      // A look, not an upload: one that hangs is given up rather than holding the publications queued behind it. One
+      // that reads the branch's history (#3896) is given longer.
+      return git.compareRemote(root, target, { timeoutMs: fetchMs, ...(request.signal ? { signal: request.signal } : {}) });
+    },
+    async pull(root, request) {
+      const target = await targetOf(request);
+      return git.pullRemote(root, target, request.local, request.tip, { timeoutMs: fetchMs, ...(request.signal ? { signal: request.signal } : {}) });
+    },
+    async adopt(root, request) {
+      const target = await targetOf(request);
+      return git.adoptRemote(root, target, request.tip, { timeoutMs: fetchMs, ...(request.signal ? { signal: request.signal } : {}) });
     },
     async head(request) {
       const { url, auth } = await targetOf({ ...request, ref: publishBranchRef(DEFAULT_PUBLISH_BRANCH) });

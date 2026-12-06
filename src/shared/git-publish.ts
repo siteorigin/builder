@@ -132,12 +132,14 @@ export type GitSetPublicationAuthorResult = { ok: true; author: GitPublicationAu
 
 /**
  * What the host's branch holds, against this project's publications: `absent` (no such branch yet: publishing makes it),
- * `current` (the publication last prepared), `behind` (an earlier publication: publishing moves it forward), or
- * `diverged` (history of its own, which publishing never overwrites).
+ * `current` (the publication last prepared), `behind` (an earlier publication: publishing moves it forward), `ahead`
+ * (#3896: publications made elsewhere after the last one here, which a pull brings here and publishing builds on), or
+ * `diverged` (history of its own, which publishing leaves as it is unless the author chooses to publish over it).
  */
-export type GitRemoteRelation = 'absent' | 'current' | 'behind' | 'diverged';
+export type GitRemoteRelation = 'absent' | 'current' | 'behind' | 'ahead' | 'diverged';
 
-export type GitRemoteCheckResult = { ok: true; relation: GitRemoteRelation; tip: string | null } | GitRemoteFailure;
+/** `tip`: the host's commit; `local`: the publication's here (null: none yet), which a pull moves from. */
+export type GitRemoteCheckResult = { ok: true; relation: GitRemoteRelation; tip: string | null; local: string | null } | GitRemoteFailure;
 
 export interface GitRemotePublishRequest {
   /** The connection the author was shown (GitRemote.bindingId): one changed since publishes nothing. */
@@ -149,7 +151,28 @@ export interface GitRemotePublishRequest {
    * tools in its package files first, so the host's build of what is pushed has them. Left out, nothing is added.
    */
   host?: 'vercel' | 'netlify' | 'cloudflare';
+  /**
+   * The host's commit the author chose to publish over (#3896), as a check or a refused publish showed it (`diverged`):
+   * the publication then builds on the host's own history, which stays in the branch's history, and replaces its files.
+   * Only while the host's branch is still there; any other commit is a `conflict` to check again.
+   */
+  over?: string;
 }
+
+/**
+ * Bring the publications the host's branch holds after the last one here into the project (#3896, `ahead`): from the
+ * publication `local` the author was shown to the host's `tip`, both as the check said. Sends nothing to the host, and
+ * changes nothing of the website: the next publish builds on what was brought in.
+ */
+export interface GitRemotePullRequest {
+  bindingId: string;
+  opening: string;
+  local: string;
+  tip: string;
+}
+
+/** What a pull did: the publication here is now the host's commit `commit`. */
+export type GitRemotePullResult = { ok: true; commit: string } | GitRemoteFailure;
 
 /**
  * What publishing did: the publication prepared from the website as it is and pushed to the branch. `uploaded` is false

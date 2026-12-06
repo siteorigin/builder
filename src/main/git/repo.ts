@@ -189,6 +189,12 @@ export interface Repo {
   resolveRef(ref: string): Promise<Oid | null>;
   advanceRef(ref: string, next: Oid, expected: Oid | null, token?: CancelToken): Promise<void>;
   /**
+   * Add objects of a host's history (#3896), each as the host made it, byte for byte, under the name its content hashes
+   * to: one whose content is not its name is refused, and every object of the import with it. Moves no branch. Says
+   * how many it added.
+   */
+  importObjects(objects: AsyncIterable<ImportedObject>, token?: CancelToken): Promise<number>;
+  /**
    * What a push reads the repository through (remote.ts): the repository checked to be there and the app's, its folder,
    * the bundled Git's view of its files (confined to it, never through a link), and the commit `ref` points at now.
    */
@@ -199,6 +205,13 @@ export interface Repo {
    * version being saved) and large ones stay loose.
    */
   compact(): Promise<CompactResult>;
+}
+
+/** An object of a host's history to import (importObjects): its name, its type, and its content. */
+export interface ImportedObject {
+  oid: Oid;
+  type: 'commit' | 'tree' | 'blob';
+  object: Uint8Array;
 }
 
 /** The repository of the project at `root` (absolute). Opening it reads and writes nothing. */
@@ -1110,6 +1123,24 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
       io(async () => {
         checkRef(ref);
         return { gitdir, files: gfs.promises, tip: await readRef(ref) };
+      }),
+
+    importObjects: (objects, token = NEVER) =>
+      writing(async () => {
+        let added = 0;
+        let total = 0;
+        for await (const o of objects) {
+          check(token);
+          checkOid(o.oid);
+          if (o.type !== 'commit' && o.type !== 'tree' && o.type !== 'blob') throw new GitError('invalid', 'Only commits, folders and files are brought in from a host.');
+          total += o.object.byteLength;
+          if (o.object.byteLength > limits.maxBlobBytes || total > limits.maxTotalBytes) throw new GitError('too-large', 'The host’s history is too large to bring into the versions repository.');
+          const oid = await git.writeObject({ fs: gfs, gitdir, type: o.type, object: o.object, format: 'content' });
+          if (oid !== o.oid) throw new GitError('corrupt', 'The host sent an object that is not what it is named, so nothing of its history was kept.');
+          added++;
+        }
+        check(token);
+        return added;
       }),
 
     advanceRef: (ref, next, expected, token = NEVER) =>

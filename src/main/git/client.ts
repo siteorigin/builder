@@ -9,7 +9,7 @@
  * next one starts, so two never write at once. A request lost with a worker while it was moving a branch is
  * `outcome-unknown`, never retried: the branch may have moved.
  */
-import { GIT_LIMITS, GitError, inlineBytes, type CallOptions, type GitErrorCode, type GitOp, type GitReply, type GitRepository, type GitRequest, type Oid, type PushReply, type RemoteComparison, type RemoteHead, type RemoteRepository, type RemoteTarget } from './protocol';
+import { GIT_LIMITS, GitError, inlineBytes, type CallOptions, type GitErrorCode, type GitOp, type GitReply, type GitRepository, type GitRequest, type HostCommit, type Oid, type PushReply, type RemoteComparison, type RemoteHead, type RemoteRepository, type RemoteTarget } from './protocol';
 
 /** The worker process as the client uses it: Electron's UtilityProcess, or a stand-in in tests. */
 export interface GitWorkerHandle {
@@ -44,13 +44,17 @@ export interface GitClient {
    * (#1157): see remote.ts. `secrets` are the user's saved secrets and keys, none of which may be in what is sent.
    * Lost with the worker once it was sent to it, the push is `outcome-unknown`.
    */
-  push(root: string, target: RemoteTarget, commit: Oid, secrets: readonly string[], opts?: CallOptions): Promise<PushReply>;
+  push(root: string, target: RemoteTarget, commit: Oid, secrets: readonly string[], opts?: CallOptions & { over?: Oid }): Promise<PushReply>;
   /** The commit the host's branch is at, or null when it has none. */
   remoteTip(target: RemoteTarget, opts?: CallOptions): Promise<Oid | null>;
   /** Where the host's branch stands against the publication's history of the project at `root` (#2289): see remote.ts. */
   compareRemote(root: string, target: RemoteTarget, opts?: CallOptions): Promise<RemoteComparison>;
   /** What the repository at a host holds, as connecting needs it to choose a branch (#2662): see remote.ts. */
   remoteHead(target: RemoteRepository, opts?: CallOptions): Promise<RemoteHead>;
+  /** Bring the host's publications after `local` into the repository of the project at `root` (#3896): see remote.ts. */
+  pullRemote(root: string, target: RemoteTarget, local: Oid, tip: Oid, opts?: CallOptions): Promise<HostCommit>;
+  /** Bring the host's branch at `tip` into the repository, to publish over it at the author's word (#3896): see remote.ts. */
+  adoptRemote(root: string, target: RemoteTarget, tip: Oid, opts?: CallOptions): Promise<HostCommit>;
   /** Stop the worker for good (the app is quitting): every request waiting or in progress is refused. */
   stop(): void;
 }
@@ -278,10 +282,15 @@ export function createGitClient(spawn: () => GitWorkerHandle, opts: GitClientOpt
       };
     },
     version: (call) => submit({ op: 'version' }, call) as Promise<string>,
-    push: (root, target, commit, secrets, call) => submit({ op: 'push', root, target, commit, secrets: [...secrets] }, call) as Promise<PushReply>,
+    push: (root, target, commit, secrets, call) => {
+      const { over, ...rest } = call ?? {};
+      return submit({ op: 'push', root, target, commit, secrets: [...secrets], ...(over !== undefined ? { over } : {}) }, rest) as Promise<PushReply>;
+    },
     remoteTip: (target, call) => submit({ op: 'remoteTip', target }, call) as Promise<Oid | null>,
     compareRemote: (root, target, call) => submit({ op: 'compareRemote', root, target }, call) as Promise<RemoteComparison>,
     remoteHead: (target, call) => submit({ op: 'remoteHead', target }, call) as Promise<RemoteHead>,
+    pullRemote: (root, target, local, tip, call) => submit({ op: 'pullRemote', root, target, local, tip }, call) as Promise<HostCommit>,
+    adoptRemote: (root, target, tip, call) => submit({ op: 'adoptRemote', root, target, tip }, call) as Promise<HostCommit>,
     stop() {
       if (stopped) return;
       stopped = true;

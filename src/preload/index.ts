@@ -194,6 +194,7 @@ const api: BuilderApi = {
     gitRemoteDisconnect: invoke('project:gitRemoteDisconnect'),
     gitRemoteCheck: invoke('project:gitRemoteCheck'),
     gitRemotePublish: invoke('project:gitRemotePublish'),
+    gitRemotePull: invoke('project:gitRemotePull'),
     gitRemoteCancel: invoke('project:gitRemoteCancel'),
     gitPublicationAuthor: invoke('project:gitPublicationAuthor'),
     gitSetPublicationAuthor: invoke('project:gitSetPublicationAuthor'),
