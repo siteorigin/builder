@@ -6,7 +6,7 @@ import { clickTargetIn } from '../../lib/model';
 import type { ElementRef } from '@shared/types';
 import { refKey, sameRef } from '@shared/types';
 import { aiActivity, api, commitDraft, getOverlay, getState, setOverlay, setState, toast, type Rect } from '../../store';
-import { PROTOCOL, acceptMessage, staleFor, viewAfter, type BridgeMessage, type FrameView } from '../../lib/bridge';
+import { PROTOCOL, acceptMessage, frameShowsOrigin, staleFor, viewAfter, type BridgeMessage, type FrameView } from '../../lib/bridge';
 import { bindDescOf, chainOf, descOrNull, selectedTextsOf, emptyAreaOf, rectList, sameRects, slotBoxes, spacingOf, type FrameEmptyArea, type FrameSpacing, type SlotBox } from '../../lib/payload';
 import { blocksFromDom, richDom } from '../../lib/richtext';
 import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
@@ -277,11 +277,12 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // Each document gets its own way for a style shown before its save (lib/style-preview).
           stylePort.current?.close();
           stylePort.current = null;
-          if (!studio && frameRef.current?.contentWindow && origin) {
+          const target = frameRef.current?.contentWindow;
+          if (!studio && target && origin && frameShowsOrigin(frameRef.current, origin)) {
             // A port's messages pass straight between the editor and the frame, where a window message between them
             // waits for the main process, which a save keeps busy.
             const channel = new MessageChannel();
-            frameRef.current.contentWindow.postMessage({ protocolVersion: PROTOCOL, sessionId: session, navigationId: '', revision: 0, type: 'stylePort', payload: {} }, origin, [channel.port2]);
+            target.postMessage({ protocolVersion: PROTOCOL, sessionId: session, navigationId: '', revision: 0, type: 'stylePort', payload: {} }, origin, [channel.port2]);
             stylePort.current = channel.port1;
           }
           // A new page load knows nothing of the last one's forms or sends.

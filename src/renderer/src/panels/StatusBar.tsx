@@ -143,7 +143,7 @@ export function StatusBar() {
   const previewHadFocus = useRef(false);
   const problemsRef = useRef<HTMLButtonElement>(null);
   const previewActionable = useStore((s) => !s.openingPage && ['broken', 'stopped', 'unavailable'].includes(runtimeInfo(s.runtime, s.previewIssue, s.frameReady).phase));
-  // While the canvas outlines the project's first page, that outline is the opening's one sign: the preview's line waits.
+  // While the canvas outlines the project's first page, the preview's line says it is starting, then its page opening.
   const openingPage = useStore((s) => s.openingPage);
   // The page as it last rendered stands in for it instead (#1766): it has no sign of its own, so the line says so.
   const keptPageShown = useStore((s) => s.keptPageShown);
@@ -158,8 +158,7 @@ export function StatusBar() {
   // Problems = document errors plus file conflicts and a failed save, so this never says "No problems" while the toolbar
   // shows either.
   // The project's diagnostics already list each conflict (code CONFLICT); count each one once.
-  // The project's first page on its way: a start, never a pause; said here only while the canvas is out of sight
-  // (the SEO view or the post writer over it), since the outline on it says so otherwise.
+  // The project's first page on its way: a start, never a pause, and the page opening once the preview is running (#3767).
   const info = runtimeInfo(runtime, pageIssue, frameReady);
   // With the page as it last rendered in its place, the preview is starting until the page takes over (#1766).
   const { dot, label, broken, phase } = openingPage ? { ...info, dot: 'busy', label: info.phase === 'opening' && !keptPageShown ? 'Opening page' : 'Starting preview', phase: 'starting' as const } : info;
@@ -202,7 +201,7 @@ export function StatusBar() {
   const actionable = phase === 'broken' || phase === 'stopped' || phase === 'unavailable';
   return (
     <footer className="status-bar">
-      {openingPage && !covered && !keptPageShown ? null : actionable ? (
+      {actionable ? (
         <Tooltip side="top" state="Open Project health">
           <button className={`row preview-status${broken ? ' error' : ''}`} onClick={openHealth} onFocus={() => (previewHadFocus.current = true)} onBlur={() => (previewHadFocus.current = false)}>
             {broken ? <CircleAlert aria-hidden="true" /> : <span className={`status-dot ${dot}`} aria-hidden="true" />}

@@ -1,0 +1,415 @@
+import type { PaletteScheme } from '@shared/color-scheme';
+import { type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult, type AiEvent, type ChatMessage, type ChatMode, type Conversation, type InspectLayoutOptions, type ProviderId, type RunStatus, type RestoreVersionResult, type TokenUsage, type VersionReview, type VersionsInfo } from '@shared/api';
+import { type EditOperation, type ToolError, type ToolErrorCode } from '@shared/ops';
+import type { CollectionWriteGrant } from '@shared/collection-grant';
+import type { SourceConnectGrant, SourceRemoveGrant, SourceWriteGrant } from '@shared/sources';
+import { type SourceToolHost } from './source-tools';
+import type { EndpointToolHost } from './endpoint-tools';
+import { type ShopifyToolHost } from './shopify-tools';
+import type { AssetRecord, ElementRef, ProjectState } from '@shared/types';
+import { type LiveNote, type NoteChange } from '@shared/live/notes';
+import type { PerformanceStatus } from '@shared/performance';
+import type { ComponentPreviewResult, ComponentPreviewStep } from '@shared/component-preview';
+import type { PreviewControlResult, PreviewControlSettings } from '@shared/preview-control';
+import { type TurnHistory } from '@shared/turns';
+import { type Diagnostic } from '@engine/validate';
+import type { AgentModelAdapter } from './types';
+import type { BriefWriteGrant } from '@shared/brief';
+import type { TaskWriteGrant } from '@shared/tasks';
+import type { ShopifyWriteGrant } from '@shared/shopify-setup';
+import { type ReviewEditionManifest, type ReviewEditionResult, type ReviewWidth } from '@shared/review-edition';
+import { type RemoteImageRequest } from './tools';
+import { type WebPageHost } from './web-page-tool';
+import type { MotionAt, MotionCheckResult } from '@shared/motion-check';
+import { type FormRoutingGrant } from '@engine/form-routing';
+import { type ChatRecord, type ChatRecorder } from './learning';
+import type { WebsitePageResult } from '@shared/website-design';
+import { type Recipient } from '@shared/turn-model';
+
+/**
+ * Budgets for one run. They are sized for building a whole multi-page site in one request; a run that
+ * reaches one with valid work keeps that work and ends partial (see stopAtLimit) so the user can say "continue".
+ */
+
+const GENERIC_FAILURE = 'This step did not work.';
+
+/** The summary of a run that stopped on a repeated failure: it points to the steps only when a step says more than the fallback. */
+export function repeatedFailureSummary(detail: string | undefined): string {
+  return detail && detail !== GENERIC_FAILURE
+    ? 'Stopped because the same step failed twice. The details are in the steps.'
+    : 'Stopped because the same step failed twice.';
+}
+
+/** What the author reads for a failed step with no wording of its own: the model's message speaks to the model (#1975). */
+export function plainFailure(code: ToolErrorCode): string {
+  switch (code) {
+    case 'STALE_REVISION':
+      return 'The site changed in the meantime, so this was not applied.';
+    case 'SAVE_FAILED':
+      return 'The change could not be saved to the project folder.';
+    case 'CANCELLED':
+      return 'This was canceled.';
+    default:
+      return GENERIC_FAILURE;
+  }
+}
+
+export const LIMITS = {
+  modelTurns: 50,
+  toolCalls: 100,
+  repairPasses: 2,
+  activeMs: 10 * 60_000,
+  /** A model on the user's own computer can spend minutes reading each long prompt before it answers. */
+  localActiveMs: 30 * 60_000,
+  /**
+   * The least time the application's own preview check of a run stopped at a budget gets, whatever is left of the
+   * run's time: the model is done, but what it kept is still checked in the preview before it is kept.
+   */
+  finalCheckMs: 60_000,
+  repeatedFailures: 2,
+  /** How many times a question may ask again for a read it already has before it is told to answer (#2858). */
+  repeatedReads: 2,
+  providerRetries: 3,
+  truncationRetries: 2
+};
+
+/** How many places in components that are not reusable yet the result card names; the rest are counted. */
+export const REUSABILITY_CHECKS = 5;
+
+/**
+ * What the author typed as their answer to a question, or null when they chose what it offered (the model's words, or a
+ * picture's name), or the app itself asked it. A stored question that cannot be read has none.
+ */
+export const typedAnswer = (q: NonNullable<ChatMessage['questions']>[number] | null | undefined): string | null =>
+  q && typeof q.answered === 'string' && Array.isArray(q.choices) && !q.choices.includes(q.answered) && !q.answeredAssetId && !q.formRouting && !q.own ? q.answered : null;
+
+/** Tools that ask the user a question and wait for the answer. */
+export const QUESTION_TOOLS = new Set(['request_clarification', 'request_wider_scope']);
+/**
+ * Reads of the project, the catalogue, images and the live preview: none changes anything or asks the author, so the
+ * ones a response asks for one after another run together (#976), each still reported in its turn.
+ */
+export const OVERLAPPING_TOOLS = new Set(['read_attached_file', 'read_project', 'read_page', 'read_layout', 'read_component', 'read_source', 'inspect_element', 'search_components', 'search_assets', 'search_site_content', 'list_collection_entries', 'read_collection_entry', 'audit_seo', 'audit_performance', 'locate_field', 'inspect_layout']);
+/** A message that only asks to carry on with the previous request, as the Continue button sends it. */
+export const CONTINUE = /^\s*(please )?(continue|carry on|keep going|go on|resume|finish( it| the rest| up)?)( please)?[\s.!]*$/i;
+
+
+export type RunUsage = TokenUsage & { turns: Array<TokenUsage | null> };
+
+/**
+ * A run's tokens with one more answered model turn's: the totals, and the turn in order, null when the provider did not
+ * report it, so each keeps its place. A cache figure is counted once any turn reports one; the turns that did not say
+ * add nothing to it.
+ */
+export function addUsage(run: RunUsage, turn: TokenUsage | null | undefined): RunUsage {
+  if (!turn) return { ...run, turns: [...run.turns, null] };
+  const sum = (k: 'cachedInputTokens' | 'cacheWriteTokens') => (run[k] === undefined && turn[k] === undefined ? {} : { [k]: (run[k] ?? 0) + (turn[k] ?? 0) });
+  return { inputTokens: run.inputTokens + turn.inputTokens, outputTokens: run.outputTokens + turn.outputTokens, ...sum('cachedInputTokens'), ...sum('cacheWriteTokens'), turns: [...run.turns, { ...turn }] };
+}
+
+/** Wait, but wake as soon as the run is stopped. */
+export function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const done = () => {
+      clearTimeout(t);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const t = setTimeout(done, ms);
+    signal.addEventListener('abort', done, { once: true });
+  });
+}
+
+/** How a code component reaches the site's endpoints, as the strict code check allows it (#2830). */
+const CALLED_FROM_CODE =
+  "A code component calls one from the browser with fetch and its fixed address written in place through resolve, which adds the sub-path the site may be published under: import { resolve } from '$app/paths', then fetch(resolve('/api/interest'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data), redirect: 'error' }) inside an event handler, onMount or $effect. A GET that sends values passes them in the query, encoded where it is written: fetch(resolve('/api/shopify/product') + '?' + new URLSearchParams({ handle }), { redirect: 'error' }), or `?handle=${encodeURIComponent(handle)}` after the written path. The code check refuses any other request, an address held in a variable or with its path built at run time, a query value not encoded in place, and options without redirect: 'error'. A form that sends to one says so, as <form method=\"post\" action={resolve('/api/interest')} data-project-endpoint onsubmit={send}>, whose send calls e.preventDefault() and then fetch before awaiting anything else (or the browser posts the form as well, and a live test misses the send): the editor's preview answers a form's sends with a practice reply, and sends a real one to the endpoint only when the author tests that form live.";
+
+/**
+ * What a run with the endpoint tools is told of the site's own API endpoints (#1974): `writes`, whether it may change
+ * them; `node`, whether the site is built as a Node.js server, which runs them for visitors.
+ */
+export function endpointGuidance(writes: boolean, node: boolean): string {
+  const deploy = node ? 'The site is set to Site with server, which runs them for visitors once published or exported as a Node.js server.' : 'The site is set to Static site: Publish to web publishes a site whose endpoint answers each request differently with a server by itself, but exporting it as a Node.js server needs Site with server (deployTarget "node"), or the export stops.';
+  if (!writes) return `The site's own server code under /api/ (src/routes/api/**/+server.ts or .js) can be listed and read (list_endpoints, read_endpoint). ${CALLED_FROM_CODE} ${deploy}`;
+  return `The site's own server code under /api/ (src/routes/api/**/+server.ts or .js): list_endpoints, read_endpoint, create_endpoint, update_endpoint, delete_endpoint (only when the author asks to remove one), declare_endpoint_variables, test_endpoint. Once their names are declared, read each variable by a named import of its own name, as import { CRM_KEY } from "$app/env/private" (there is no env object there); a public variable (its name starts with PUBLIC_, its value sent to every visitor's browser, never a secret) is read the same way from "$app/env/public", by a component too; never write a secret into code: the author types values in Site settings > Deployment and API endpoints > API endpoints. The author allows each save, deletion and test request in the app's words. ${CALLED_FROM_CODE} ${deploy}`;
+}
+
+export interface RunSession {
+  dir: string;
+  state: ProjectState;
+  revision: number;
+  /** Set while the project is open for inspection only: chat is readable and nothing is stored. */
+  readOnly?: { reason: string; canUnlock?: boolean } | null;
+  local(...parts: string[]): string;
+  beginRun(runId: string): Promise<string | null>;
+  /**
+   * `guest`: the live-session guest the run was for (#769), named on its History step, and their admission. `stillWanted`: asked last
+   * before the run is decided; false throws a cancellation with the run still open, for it to be rolled back.
+   */
+  completeRun(label: string, guest?: { name: string; grant: string }, stillWanted?: () => boolean, notes?: NoteChange[]): Promise<boolean>;
+  /** `kept`: project files the run wrote besides its documents (#1974) that changed outside it since, left as they are. */
+  abortRun(): Promise<{ restored: boolean; conflict?: string; kept?: string[] }>;
+  /** Keep a source the run wrote or tried to write in the recovery folder; its project-relative path, or null. */
+  keepSourceDraft(runId: string, definitionId: string, source: string, kind: 'rejected' | 'applied'): Promise<string | null>;
+  /** Let go of the kept sources of patches that landed, once the run that made them is kept. */
+  discardAppliedDrafts(runId: string, paths: string[]): Promise<void>;
+  runChanged(): boolean;
+  /** The project the active run's checkpoint holds: where it started, with what the author saved during it (#2838). */
+  runStartState?(): ProjectState | null;
+  /** The text each part of a code component's code shows, by part (main/codecheck.ts codePartTexts); null when it cannot be read. */
+  codePartTexts?(source: string): Promise<Record<string, { paths: string[]; keep: string[]; perItem: string[]; parts: string[] }> | null>;
+  /** `collectionWrite`: the post tool's grant for this one batch, never the model's (see shared/collection-grant). */
+  /**
+   * `formRouting`: the grant `grantFormRouting` gave, once the user allowed a batch that changes where a form sends
+   * (engine/form-routing). `guard`: asked as the batch's turn comes and just before it is saved, with the project as it
+   * would leave it (CommitOptions).
+   */
+  apply(
+    batch: { operations: EditOperation[]; expectedRevision?: number },
+    opts: { label: string; source: 'ai'; runId: string; history: boolean; idempotencyKey?: string; collectionWrite?: CollectionWriteGrant; sourceWrite?: SourceWriteGrant; sourceConnect?: SourceConnectGrant; sourceRemove?: SourceRemoveGrant; briefWrite?: BriefWriteGrant; taskWrite?: TaskWriteGrant; shopifyWrite?: ShopifyWriteGrant; formRouting?: FormRoutingGrant; guard?: (next: ProjectState | null) => ToolError | null }
+  ): Promise<{ ok: boolean; revision: number; results?: unknown[]; error?: ToolError }>;
+  /** The main process's single-use grant for a form routing review the user allowed when the app asked; null when it no longer holds. */
+  grantFormRouting(reviewId: string): FormRoutingGrant | null;
+  diagnostics(): Diagnostic[];
+  undoGroup(runId: string): Promise<{ ok: boolean; error?: { message: string }; kept?: string[] }>;
+  /**
+   * Undo or redo `steps` History entries for the run, which the author asked for (#1405): the toolbar's step, the
+   * author's own. Only a run that has changed nothing can, once; the run goes on from where the step leaves the project (#2012).
+   */
+  stepHistoryForRun?(runId: string, direction: 'undo' | 'redo', steps: number): Promise<{ ok: boolean; revision: number; label?: string; error?: ToolError }>;
+  /** Save a named version for the run, which the author asked for (#1406): only while the run has changed nothing. */
+  saveVersionForRun?(runId: string, name: string, stopped?: () => boolean): Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }>;
+  /**
+   * completeRun, then save each of `names` as a version of the site as the run left it, in the same turn of the queue
+   * (#1947): only once the run is committed (`committed`). `stopped`: stopped after the commit, a version not saved yet is not.
+   */
+  completeRunWithVersions?(label: string, names: string[], stillWanted?: () => boolean, stopped?: () => boolean, notes?: NoteChange[]): Promise<{ committed: boolean; versions: Array<{ name: string; ok: boolean; message?: string; id?: string; missing?: string[] }> }>;
+  /** The project's saved versions, newest first (#1947). */
+  versionsInfo?(): VersionsInfo;
+  /** What restoring saved version `id` would change in the project now (#1947). Changes nothing. */
+  reviewVersion?(id: string): Promise<{ ok: boolean; message?: string; review?: VersionReview }>;
+  /**
+   * Restore saved version `id` for the run, which the author confirmed (#1947), as History does: only while the run has
+   * changed nothing and the project is at `revision`, where the run started; once it has, the run holds nothing.
+   */
+  restoreVersionForRun?(runId: string, id: string, revision: number, reviewed: { files: string[]; replaced: string[]; others?: string[] }, stopped?: () => boolean): Promise<RestoreVersionResult>;
+  /** `undoLabel` and `redoLabel`: what Undo and Redo would step now, as History names it. */
+  historyInfo(): TurnHistory & { undoLabel?: string; redoLabel?: string };
+}
+
+/**
+ * The author's personal component library (#1970), as the main process lets a request on the project open now reach
+ * it: listed for the project as `state` has it, a project component saved, and a saved component inserted at `place`
+ * on `revision` as one of run `runId`'s own changes (`signal`: aborted when the run is stopped, which also closes the
+ * question about code), asking the author first about any code it brings. A refused insert says why: `gone` (the list
+ * is out of date), `stale` (the project moved on) or `rejected` (the place or the package was refused).
+ */
+export interface AgentLibrary {
+  list(state: ProjectState): Promise<SavedComponent[]>;
+  save(definitionId: string, stillWanted: () => boolean): Promise<SaveToLibraryResult>;
+  insert(runId: string, id: string, digest: string, place: SavedInsertPlace, revision: number, signal: AbortSignal): Promise<SavedInsertResult & { stale?: boolean; rejected?: boolean; ops?: EditOperation[]; results?: unknown[] }>;
+}
+
+/**
+ * The families the app ships (#2284), as the main process lets a request on the project open now add one: its files and
+ * licence land as one of run `runId`'s own changes, as the font picker adds them (`signal`: aborted when the run is
+ * stopped). The answer names the family as the project has it, which may be the name the author gave matching files.
+ */
+export interface AgentFontLibrary {
+  add(runId: string, id: string, signal: AbortSignal): Promise<{ ok: boolean; family?: string; stack?: string; message?: string; ops?: EditOperation[] }>;
+}
+
+/**
+ * The asset library, as the main process lets a request on the project open now add a picture from the web to it (#3272):
+ * `problem` says why an address is never asked for, before the author is asked about it; `add` downloads and imports one
+ * as one of run `runId`'s own changes (`signal`: aborted when the run is stopped). `message` is a reason, as "it is …".
+ */
+export interface AgentImages {
+  problem(url: string): string | null;
+  add(runId: string, image: RemoteImageRequest, signal: AbortSignal): Promise<{ ok: true; asset: AssetRecord; existing: boolean; ops: EditOperation[] } | { ok: false; message: string }>;
+}
+
+export interface OrchestratorDeps {
+  /** Starts a timing span (src/main/perf.ts) while timing marks are on; absent otherwise. */
+  perfSpan?: (name: string) => () => void;
+  session(): RunSession | null;
+  /**
+   * `signal` ends anything the factory asks a server while preparing, such as reading a local model's window. `repair`
+   * says where an error that stops the request before it starts is fixed. `auto`: Settings named no local model, so
+   * `model` is the one the server offered first. `want`: the model the conversation chose (#3393), sent to instead of the
+   * default model in Settings; without one (a guest's request, a code fix) the default is used.
+   */
+  adapter(signal?: AbortSignal, want?: Recipient | null): Promise<{ adapter: AgentModelAdapter; model: string; provider: ProviderId; auto?: boolean; /** Local only: the server it sends to (`localServerKey`). */ localServer?: string } | { error: string; repair?: 'settings' | 'key' }>;
+  emit(e: AiEvent): void;
+  compileAll(): Promise<Diagnostic[]>;
+  /** `targets`: measure only these elements of the page and what is inside them; `focus`: list only the findings on these elements (validate_project narrowed to them). */
+  inspectLayout(pageId: string, width: number, opts?: InspectLayoutOptions): Promise<unknown>;
+  /** Change the editor window's preview controls (set_preview, #1405), ended with `signal`; without it the tool is not offered. */
+  controlPreview?(settings: PreviewControlSettings, signal?: AbortSignal): Promise<PreviewControlResult>;
+  /** Problems with the project's files on disk (image files missing from the project folder), looked for again, for validate_project. */
+  fileDiagnostics?(): Promise<Diagnostic[]>;
+  /** What the last website export measured of each page's first visit (#1488), for audit_performance; without it the tool says nothing is measured. */
+  performance?(): PerformanceStatus | null;
+  /** Show and measure a component in isolated previews (see inspect_component); without it the tool says it cannot run. */
+  inspectComponent?(steps: ComponentPreviewStep[], signal?: AbortSignal, scheme?: PaletteScheme): Promise<ComponentPreviewResult[]>;
+  /**
+   * Load a page of the preview with motion welcome and with reduced motion, and say whether the content of the
+   * placements `targets` shows in each once its motion settles (#3512), ended with `signal`. Without it, a run that
+   * changes a code component's source makes no such check.
+   */
+  checkMotion?(at: MotionAt, signal: AbortSignal): Promise<MotionCheckResult>;
+  /**
+   * Open a public website's page in a hidden window and read its design, with a picture of it when `picture` is set
+   * (inspect_website, #3273), ended with `signal`. Without it the tool is never offered.
+   */
+  inspectWebsite?(url: string, opts: { signal?: AbortSignal; picture: boolean }): Promise<WebsitePageResult>;
+  /**
+   * The open project's external sources as the source tools read, test, connect and sync them (#680, #1964), ended
+   * with `signal`; a sync lands as a change of run `runId`. Without it the tools say they cannot run.
+   */
+  sources?(signal: AbortSignal, runId: string): SourceToolHost;
+  /**
+   * The site's own API endpoints as the endpoint tools read, write and test them (#1974), for run `runId` in `session`
+   * (the project it started in), ended with `signal`: null when that project is no longer open. Without it the tools
+   * are never offered.
+   */
+  endpoints?(session: RunSession, runId: string, signal: AbortSignal): EndpointToolHost | null;
+  /**
+   * The site's Shopify store as the Shopify tools connect, read and install it (#3222), for run `runId` in `session`,
+   * ended with `signal`: null when that project is no longer open. Without it the tools are never offered.
+   */
+  shopify?(session: RunSession, runId: string, signal: AbortSignal): ShopifyToolHost | null;
+  /** One run's reads of the web pages its author names (#3270), ended with `signal`; without it the tool is never offered. */
+  webPages?(signal: AbortSignal): WebPageHost;
+  onBusyChange(busy: boolean): void;
+  /** Whether code components may be created or edited (Developer mode). */
+  codeEnabled?(): Promise<boolean>;
+  /** The personal component library for the project open now (#1970), or null; without it no request reaches the library. */
+  library?(): AgentLibrary | null;
+  /** The font library's shipped families for the project open now (#2284), or null; without it no request adds one. */
+  fontLibrary?(): AgentFontLibrary | null;
+  /** The asset library of the project open now (#3272), or null; without it no request imports an image. */
+  images?(): AgentImages | null;
+  /** Timing spans for the benchmark (scripts/perf, the main process's `perf`); absent or off, they cost nothing. */
+  perf?: AgentPerf;
+  /** Learning mode's recorder (#1566), asked as each request is admitted: null or absent while it is off. */
+  learning?: () => ChatRecorder | null;
+  /** The open project's client review editions, newest first (#1984); without it and captureReviewEdition, neither review tool is offered. */
+  reviewEditions?(): Promise<ReviewEditionManifest[]>;
+  /**
+   * Capture a client review edition for run `runId` (#1984), once the run's changes are kept and while it still holds
+   * the app: the export checks apply, except the one that waits for the AI to finish. `signal` (the run's Stop) stops it.
+   */
+  captureReviewEdition?(runId: string, request: { routes: string[]; widths: ReviewWidth[] }, signal: AbortSignal): Promise<ReviewEditionResult>;
+  /**
+   * The open project's pinned notes (#2000): read as they are now (null when they cannot be), and a note checked
+   * against the project for the host, not kept (a run's notes are kept with its History step). Without it, no note
+   * tool is offered.
+   */
+  notes?: { list(): Promise<LiveNote[] | null>; make(draft: { pageId: string; target: ElementRef | null; text: string }): LiveNote | string };
+}
+
+/** The little of the main process's timing marks a run uses: a span, ended once with what was learned meanwhile. */
+export interface AgentPerf {
+  readonly on: boolean;
+  span(name: string, attrs?: Record<string, string | number | boolean | null>): (more?: Record<string, string | number | boolean | null>) => void;
+}
+
+export const NO_SPAN = () => {};
+
+/**
+ * A request the host's AI runs for a live-session collaborator (#769), on the host's computer with the host's provider.
+ * Only the host's main process makes one. The run is held to what that collaborator could do by hand: it is an edit of
+ * the page, selection or whole site it sent, or a question about the page or selection, which changes nothing (#1806),
+ * with no code, no external sources and no project brief, and every batch an edit makes is checked as a collaborator's
+ * edit would be (shared/live/capabilities.ts, engine/guest-edits.ts). It hears only that guest's earlier requests in
+ * the conversation, never the host's own, and its turn and History step name the guest.
+ */
+export interface RunDelegation {
+  /** The guest's name, as the host let it in: shown on its turn and its History step. */
+  guestName: string;
+  /** The admission the request came under: the conversation it hears is that admission's own turns. */
+  grantId: string;
+  /**
+   * Asked once, synchronously, as the run is about to be installed: null takes it (the run is the guest's from here),
+   * and a message refuses the request with nothing added to the conversation.
+   */
+  accept(runId: string): string | null;
+  /** Asked before each of the run's batches lands and as it is saved: a message stops that batch. Null while allowed. */
+  check(): string | null;
+}
+
+/** A History step's label for a request run for a guest. */
+export const guestRunLabel = (label: string, guestName: string) => label.replace(/^AI\b/, `AI for ${guestName}`);
+
+export interface ActiveRun {
+  id: string;
+  /** The collaborator the run is for (RunDelegation), or null for the author's own. */
+  delegation: RunDelegation | null;
+  /** ask: a read-only question, which never holds the project; edit: a request that may change it. */
+  mode: ChatMode;
+  abort: AbortController;
+  status: RunStatus;
+  /** The question waiting for an answer; an answer or Stop takes it, so it is settled exactly once. */
+  pendingQuestion: PendingQuestion | null;
+  /** What the author saved while the question just answered waited (PendingQuestion.edits), for its answer to say. */
+  authorEdits: AuthorSave[];
+  message: ChatMessage;
+  /**
+   * The conversation the run was filed in, as its events name it. Emptied when its project closes: a run may still
+   * be ending then, and nothing it sends may show in the next opening's thread, not even the same one read again.
+   */
+  conversationId: string;
+  /** The model has answered at least once: until then, the turn has not been handled by the model it names. */
+  reached: boolean;
+  /** The model the composer named for this message; a run that would go to another one sends nothing. */
+  recipient: Recipient | null;
+  /** Where the run's turn is saved when it ends, however it ends: taken when it was admitted (see RunTranscript). */
+  transcript: RunTranscript;
+  /**
+   * Learning mode's record of the run's steps (#1566), filed under the conversation the run was admitted in (which
+   * stays its own after the project closes and `conversationId` is emptied), each naming the run and any guest it is
+   * for. Null while learning mode is off.
+   */
+  learn: ((record: ChatRecord) => void) | null;
+  /** Capturing the client review edition it asked for (#1984), its changes already kept: Stop then stops only the capture. */
+  capturing?: boolean;
+}
+
+interface PendingQuestion {
+  id: string;
+  resolve: (answer: string) => void;
+  /**
+   * The author's held edits can be saved while it waits (#1281): a question the model asked. Never the app's own about
+   * where forms send, whose grant is for the project as the author is shown it, which a save would move on.
+   */
+  saveable: boolean;
+  /** Saves admitted while it waits that have not finished: its answer goes to the model once they have. */
+  saving: Set<Promise<void>>;
+  /** The edits saved while it waited. */
+  edits: AuthorSave[];
+}
+
+/** An edit the author saved while a run waited for their answer (#1281), as Orchestrator.admitSave is told of it. */
+export interface AuthorSave {
+  /** What it changed, in the author's words, for the model. */
+  summary: string;
+  operations: EditOperation[];
+  /** The project just before and just after it was saved. */
+  before: ProjectState;
+  after: ProjectState;
+}
+
+/**
+ * The transcript a request was admitted into: the project opening, session and folder it was sent in, and the
+ * conversation object holding its messages. The run saves there and nowhere else, whichever thread is open by then.
+ */
+export interface RunTranscript {
+  opening: object;
+  session: RunSession;
+  dir: string;
+  conv: Conversation;
+  deleted: Set<string>;
+  names: Map<string, string>;
+}

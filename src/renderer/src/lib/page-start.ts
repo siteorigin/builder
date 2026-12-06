@@ -38,3 +38,21 @@ export function chatFocusStep(
   if (!view.configured && !view.asking && !view.boxForced) return 'show-box';
   return view.box ? 'focus' : 'wait';
 }
+
+/**
+ * Whether the box Write with AI forced open (no provider connected) goes away again: the chat is hidden, the author
+ * moved to another page, project or view, or the draft that was there was cleared. A request still waiting for the box
+ * keeps it, and a box that never held text stays for the author to type in.
+ */
+export function draftFirstResets(s: {
+  forced: boolean;
+  pending: boolean;
+  origin: string | null;
+  here: string;
+  chatShown: boolean;
+  hadText: boolean;
+  hasText: boolean;
+}): boolean {
+  if (!s.forced || s.pending) return false;
+  return !s.chatShown || (s.origin !== null && s.origin !== s.here) || (s.hadText && !s.hasText);
+}

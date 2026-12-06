@@ -1,0 +1,116 @@
+/**
+ * A WordPress site as WordPress keeps it (#3696), whatever it was read from: a WXR export (wxr.ts) or, later, a database
+ * dump. Values are as WordPress stores them (titles and content as written, slugs still percent-encoded), so one
+ * conversion (wordpress-source.ts) turns any of them into the import's posts and pages the same way. Nothing here is
+ * XML, SQL or any other format's own.
+ */
+import type { PostMeta } from './wordpress-meta';
+
+/** A term an item is filed under: its taxonomy (`category`, `post_tag`, `portfolio_type`), slug and name. */
+export interface WordPressItemTerm {
+  /** Empty when the source names none. */
+  taxonomy: string;
+  slug: string;
+  /** As WordPress keeps it, which may hold entities or markup. */
+  name: string;
+}
+
+/**
+ * One of the site's posts (`wp_posts` row): a post, a page, an attachment, a menu item, a revision or a custom type's
+ * item, in the site's order. IDs, type, status, slug, parent, author and permalink are trimmed; the rest is as written.
+ */
+export interface WordPressItem {
+  /** Its ID on the site; empty when the source gives none. */
+  id: string;
+  type: string;
+  status: string;
+  /** It has a password. */
+  password: boolean;
+  /** When it was published, in the site's time (`2019-03-01 10:00:00`), and in UTC: as written, possibly unreadable. */
+  date: string;
+  dateGmt: string;
+  /** The date a feed gives it (`Fri, 01 Mar 2019 10:00:00 +0000`), read only when the other two can't be. */
+  feedDate?: string;
+  modified: string;
+  modifiedGmt: string;
+  /** As WordPress keeps it, percent-encoded. */
+  slug: string;
+  /** The ID of the item it is inside, or attached to; empty or `0` for none. */
+  parent: string;
+  /** WordPress's `menu_order`: NaN when the source's can't be read as a number. */
+  menuOrder: number;
+  title: string;
+  content: string;
+  excerpt: string;
+  /** Its author's login. */
+  author: string;
+  /** Its address on the old site, when the source knows it; empty otherwise. */
+  link: string;
+  /** What it is filed under, in the source's order. */
+  terms: readonly WordPressItemTerm[];
+  meta: PostMeta;
+  /** An attachment's file, by its address on the old site. */
+  attachmentUrl?: string;
+  /** An attachment's file type (`image/jpeg`), when the source says. */
+  mimeType?: string;
+}
+
+/** A term the site defines: a category, a tag, or a term of another taxonomy (menus' `nav_menu` among them). */
+export interface WordPressTerm {
+  /** Its term ID. */
+  id: string;
+  taxonomy: string;
+  /** As WordPress keeps it, percent-encoded. */
+  slug: string;
+  name: string;
+}
+
+export interface WordPressAuthor {
+  login: string;
+  /** The name the site shows for them. */
+  name: string;
+}
+
+/**
+ * A navigation menu (#3706): its `nav_menu` term, and the theme locations it fills. Its entries are the site's
+ * `nav_menu_item` items filed under that term. Only a reader that knows the locations (a database's theme mods) fills it.
+ */
+export interface WordPressMenu {
+  term: WordPressTerm;
+  locations: string[];
+}
+
+export interface WordPressSite {
+  /** Where WordPress itself is installed (`siteurl`), when the source says. */
+  url?: string;
+  /** The site's own address (`home`): what its posts' addresses are on. Empty when the source gives none. */
+  home: string;
+  /** What the site's posts' IDs belong to, when its address is one: wordpressSiteKey of `home` when left out. */
+  siteKey?: string;
+  /** Its name (`blogname`), as WordPress keeps it. */
+  name: string;
+  /** Its language (`en-US`); empty when the source doesn't say. */
+  language: string;
+  /** Every item, in the site's order. A conversion may consume them (wordpressSource's `consume`). */
+  items: WordPressItem[];
+  terms: WordPressTerm[];
+  authors: WordPressAuthor[];
+  /** Site options a reader keeps from its allowlist (#3689), by name. Carried, not imported yet. */
+  options?: ReadonlyMap<string, string>;
+  /** Carried, not imported yet. */
+  menus?: WordPressMenu[];
+}
+
+/**
+ * The site key of a WordPress site at `home`: its http(s) address with its installation's path, which its posts' IDs
+ * belong to. A site installed under a path is a site of its own: two installations on one host never share post IDs.
+ */
+export function wordpressSiteKey(home: string): string | undefined {
+  try {
+    const url = home ? new URL(home) : undefined;
+    if (url && /^https?:$/.test(url.protocol)) return `${url.origin}${url.pathname.replace(/\/+$/, '')}`.slice(0, 400);
+  } catch {
+    // No address the site's posts can be known by.
+  }
+  return undefined;
+}

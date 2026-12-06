@@ -58,6 +58,18 @@ export async function containedFile(realRoot: string, base: string, segments: st
   }
 }
 
+/** The size of a regular file at `base`/`segments` inside `realRoot` that is over `maxBytes`, else null: what `containedFile` refuses for its size. */
+export async function oversizeFile(realRoot: string, base: string, segments: string[], maxBytes: number): Promise<number | null> {
+  const path = join(base, ...segments);
+  try {
+    const st = await fs.lstat(path);
+    if (!st.isFile() || st.size <= maxBytes) return null;
+    return isInsideRoot(realRoot, await fs.realpath(path)) ? st.size : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * A file's bytes, read only when it is a regular file inside `realRoot`, opened without following a link, and the
  * very file the folder holds at that path (so one swapped for a link meanwhile is refused). With `stamp`, only the
