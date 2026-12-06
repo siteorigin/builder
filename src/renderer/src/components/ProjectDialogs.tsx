@@ -3,6 +3,7 @@ import { Check, CircleAlert, CloudDownload, CloudOff, Copy, CopyCheck, FileArchi
 import type { Downloading, DuplicateProjectResult, ProgressEvent, ProjectTrustSummary, TrustRequest, Unpacking, WebsiteTools } from '@shared/api';
 import { trustSummaryText } from '@shared/trust-summary';
 import { MAX_COPY_NAME, projectDisplayName, projectFolderName } from '@shared/project-name';
+import type { StyleVariation } from '@catalogue/content';
 import { defaultTheme, getTheme, listThemes } from '@catalogue/index';
 import { startersFor, starterTakesSamples, type StarterId, type StarterOption } from '@catalogue/starter-options';
 import { showcaseHome, showcasePages } from '@catalogue/showcase';
@@ -944,7 +945,9 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
   // The theme's style variations; the kit's own until one is chosen.
   const [variation, setVariation] = useState<string>('');
   // The style the previews draw: the chosen one, else the starting point's own.
-  const shownVariation = starter === 'showcase' ? undefined : variation || theme.siteKits?.find((k) => k.id === starter)?.variation || undefined;
+  const chosenVariation = theme.styleVariations?.some((v) => v.id === variation) ? variation : '';
+  const shownFor = (id: StarterId) => (id === 'showcase' ? undefined : chosenVariation || theme.siteKits?.find((k) => k.id === id)?.variation || undefined);
+  const shownVariation = shownFor(starter);
   const [images, setImages] = useState(true);
   const [progress, setProgress] = useState<ProgressEvent | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -1394,7 +1397,7 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
                   tabIndex={on ? 0 : -1}
                   onClick={() => setStarter(s.id)}
                 >
-                  <StarterArt starter={s.id} siteName={name} themeId={theme.id} variation={s.id === 'showcase' ? undefined : shownVariation} />
+                  <StarterArt starter={s.id} siteName={name} themeId={theme.id} variation={shownFor(s.id)} />
                   <span className="copy">
                     <span className="title-row">
                       <span className="mark" aria-hidden="true">
@@ -1413,12 +1416,27 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
           {/* The same height for either starter, so choosing one never moves the buttons under the pointer. */}
           <div className="np-option">
             {(theme.styleVariations?.length ?? 0) > 0 && starter !== 'showcase' && (
-              <div className="np-variation" role="radiogroup" aria-label="Style">
+              <div
+                className="np-variation"
+                role="radiogroup"
+                aria-label="Style"
+                onKeyDown={(e) => {
+                  const ids = ['', ...theme.styleVariations!.map((v) => v.id)];
+                  const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+                  if (!step) return;
+                  e.preventDefault();
+                  const next = ids[(ids.indexOf(chosenVariation) + step + ids.length) % ids.length];
+                  setVariation(next);
+                  const radios = e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]');
+                  radios[ids.indexOf(next)]?.focus();
+                }}
+              >
                 <span className="field-label">Style</span>
-                {[{ id: '', name: theme.siteKits?.find((k) => k.id === starter)?.variation ? 'Starting point’s own' : `${theme.name} default`, tokens: {} as Record<string, never> }, ...theme.styleVariations!].map((v) => {
-                  const own = v.id === '' ? theme.styleVariations!.find((x) => x.id === theme.siteKits?.find((k) => k.id === starter)?.variation) : v;
+                {[{ id: '', name: theme.siteKits?.find((k) => k.id === starter)?.variation ? 'Starting point’s own' : `${theme.name} default` }, ...theme.styleVariations!].map((v) => {
+                  const own = v.id === '' ? theme.styleVariations!.find((x) => x.id === theme.siteKits?.find((k) => k.id === starter)?.variation) : (v as StyleVariation);
+                  const on = chosenVariation === v.id;
                   return (
-                    <button key={v.id} type="button" role="radio" aria-checked={variation === v.id} className="np-style" data-on={variation === v.id ? '' : undefined} onClick={() => setVariation(v.id)}>
+                    <button key={v.id} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} className="np-style" data-on={on ? '' : undefined} onClick={() => setVariation(v.id)}>
                       <span className="np-swatches" aria-hidden="true">
                         {variationSwatches(theme.tokens, own).map((c, k) => (
                           <i key={k} style={{ background: c }} />

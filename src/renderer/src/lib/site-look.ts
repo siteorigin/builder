@@ -1,7 +1,14 @@
-import type { CSSProperties } from 'react';
 import type { StyleVariation } from '@catalogue/content';
 
 type Tokens = readonly { id: string; value: unknown }[];
+
+/** A token's value with the variation over the theme, following `{ token }` references a few steps. */
+function resolve(tokens: Tokens, variation: { tokens: Record<string, unknown> } | undefined, id: string, depth = 0): string | undefined {
+  const v = variation && Object.hasOwn(variation.tokens, id) ? variation.tokens[id] : tokens.find((t) => t.id === id)?.value;
+  if (typeof v === 'string') return v;
+  const ref = v && typeof v === 'object' ? (v as { token?: unknown }).token : undefined;
+  return typeof ref === 'string' && depth < 4 ? resolve(tokens, variation, ref, depth + 1) : undefined;
+}
 
 /**
  * The site's own colours and type as CSS variables for the New Project sketch: the theme's tokens, with a style
@@ -9,8 +16,7 @@ type Tokens = readonly { id: string; value: unknown }[];
  */
 export function siteLookVars(tokens: Tokens, variation?: Pick<StyleVariation, 'tokens'>): CSSProperties {
   const read = (id: string) => {
-    const v = variation && Object.hasOwn(variation.tokens, id) ? variation.tokens[id] : tokens.find((t) => t.id === id)?.value;
-    return typeof v === 'string' ? v : undefined;
+    return resolve(tokens, variation, id);
   };
   const vars: Record<string, string | undefined> = {
     '--site-display': read('font.display'),
@@ -28,8 +34,7 @@ export function siteLookVars(tokens: Tokens, variation?: Pick<StyleVariation, 't
 /** The three swatches a style shows in its picker: surface, ink and accent. */
 export function variationSwatches(tokens: Tokens, variation?: Pick<StyleVariation, 'tokens'>): string[] {
   const read = (id: string) => {
-    const v = variation && Object.hasOwn(variation.tokens, id) ? variation.tokens[id] : tokens.find((t) => t.id === id)?.value;
-    return typeof v === 'string' ? v : undefined;
+    return resolve(tokens, variation, id);
   };
-  return [read('color.background'), read('color.text'), read('color.brand') ?? read('color.accent')].filter((c): c is string => !!c);
+  return [read('color.background'), read('color.text'), read('color.accent') ?? read('color.brand')].filter((c): c is string => !!c);
 }

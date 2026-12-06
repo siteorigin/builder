@@ -17,5 +17,9 @@ describe('New Project style look', () => {
   it('lays a variation over the theme tokens', () => {
     expect(siteLookVars(tokens, night)).toMatchObject({ '--site-bg': '#000000', '--site-text': '#111111', '--site-display': 'serif' });
     expect(variationSwatches(tokens, night)).toEqual(['#000000', '#111111', '#00ff00']);
+    expect(variationSwatches(tokens, { tokens: { 'color.accent': '#ff0000' } })[2]).toBe('#ff0000');
+  });
+  it('follows token references', () => {
+    expect(variationSwatches(tokens, { tokens: { 'color.background': { token: 'color.text' } } })[0]).toBe('#111111');
   });
 });
