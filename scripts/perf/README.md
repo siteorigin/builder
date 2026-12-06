@@ -919,12 +919,16 @@ check of the website tools settled, which Create waits for), `websiteTools` (tha
 whole creation in the main process) and its phases `files` (the template copied), `images` (the sample photos
 imported), `session` (the documents written, `session.writeDocs`, and the first publication, `publish`, with its
 `publish.icons` and `publish.write`, and `generate`, its two generator runs; `session.localState`), `lock`, `trust`,
-`dependencies` (`tools.seedCache`, `tools.check`, every check of what the tools need, `tools.npm`, every npm run, and
-`tools.marker`), `makeWay` (the open project closing, if any), `attach` and `startRuntime` (spans); `editorShown`, the
-preview's start as in `open`, and `canvasReady` (the headline), with `fromDialog` (New project pressed to the same).
-Counts, over the whole creation: file writes (all, the images', the publication's), durable writes and fsyncs, files
-read and hashed, sample images imported, npm runs, the npm dependency trees worked out (`idealTrees`, and in the
-dialog's check `dialogIdealTrees`) and checks of the tools; the longest main-process stall. Run them on `small` alone:
+`makeWay` (the open project closing, if any) and `attach`; then, after the create call has returned (the editor opens
+before the website tools are set up, #3830), `dependencies` (from the install starting beside the project while the
+photos are encoded to its tools moved in: `tools.seedCache`, `tools.check`, every check of what the tools need,
+`tools.npm`, every npm run, and `tools.marker`) and `startRuntime` (the new project's first preview start, which sets
+the tools up) (spans); `editorShown` (Create pressed to the editor on screen: what the author waits for before editing),
+the preview's start as in `open`, and `canvasReady` (Create pressed to the home page ready in the canvas), with
+`fromDialog` (New project pressed to the same). Counts, over the whole creation: file writes (all, the images', the
+publication's), durable writes and fsyncs, files read and hashed, sample images imported; over the tools' setup: npm
+runs, the npm dependency trees worked out (`idealTrees`, and in the dialog's check `dialogIdealTrees`) and checks of the
+tools; the longest main-process stall. Run them on `small` alone:
 the project made is the same whatever the fixture.
 
 **`drag`** (after `open`): with the home hero selected by a click on it and the page at its top, press its chip's grip and
