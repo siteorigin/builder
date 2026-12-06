@@ -909,7 +909,7 @@ describe('changes to a collection, its layouts and its entries (#1963)', () => {
       }
     });
     const { changes } = run(state, [
-      () => [file('as_a', 'latin', 'Outfit Variable', 'normal'), file('as_b', 'latin-ext', 'Outfit Variable', 'normal'), file('as_c', 'latin', 'Outfit Variable Italic', 'italic'), file('as_d', 'latin-ext', 'Outfit Variable Italic', 'italic')]
+      () => [file('as_b', 'latin-ext', 'Outfit Variable', 'normal'), file('as_a', 'latin', 'Outfit Variable', 'normal'), file('as_c', 'latin', 'Outfit Variable Italic', 'italic'), file('as_d', 'latin-ext', 'Outfit Variable Italic', 'italic')]
     ]);
     expect(changes.map((c) => c.label)).toEqual([
       'Added the font “Outfit Variable” to the library (Latin and Latin Extended)',
