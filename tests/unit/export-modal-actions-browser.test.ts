@@ -5072,7 +5072,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await open({ setup: 'window.__binding = null; window.__connected = [];' });
     // A short window, where the list hangs below the dialog's fold.
     await page.setViewportSize({ width: 1100, height: 640 });
-    await destinationSelect(page).waitFor();
+    await destinationSelect(page).scrollIntoViewIfNeeded();
     const scrolled = () => page.evaluate<number>(`document.querySelector('[role="dialog"] .modal-body').scrollTop`);
     const before = await scrolled();
     await destinationSelect(page).click();
@@ -5086,6 +5086,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         return { name: document.getElementById(el.getAttribute('aria-labelledby')).textContent, inside: r.top >= 0 && r.bottom <= innerHeight && r.top >= list.top && r.bottom <= list.bottom, top: el.contains(hit) };
       })`);
     await expect.poll(seen).toEqual(['Cloudflare Recommended', 'Netlify', 'Vercel', 'Web server', 'Git repository'].map((name) => ({ name, inside: true, top: true })));
+    // In the body, out of the dialog's scrolling, and still the list its select controls.
+    expect(await page.evaluate(`(() => { const list = document.querySelector('[data-testid="publish-destination-list"]'); return [list.parentElement === document.body, document.querySelector('[data-testid="publish-destination"] [role="combobox"]').getAttribute('aria-controls') === list.id]; })()`)).toEqual([true, true]);
     // The dialog stayed where it was: its select is still in view, under the list's edge or over it.
     expect(await scrolled()).toBe(before);
     const button = (await destinationSelect(page).boundingBox())!;
@@ -5105,17 +5107,30 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await destinationSelect(page).focus();
     await page.keyboard.press('Home');
     await expect.poll(() => destinationSelect(page).getAttribute('aria-expanded')).toBe('true');
-    await page.keyboard.press('End');
+    // The active option's name, whether it is in full view inside the list, whether the list scrolls within itself and
+    // sits inside the window, and whether Git is in full view.
     const fit = () =>
-      page.evaluate<number[]>(`(() => {
+      page.evaluate<[string, boolean, boolean, boolean, boolean]>(`(() => {
         const list = document.querySelector('[data-testid="publish-destination-list"]');
         const l = list.getBoundingClientRect();
-        const git = document.getElementById(document.querySelector('[data-testid="publish-destination"] [role="combobox"]').getAttribute('aria-activedescendant')).getBoundingClientRect();
-        return [Number(list.scrollHeight > list.clientHeight), Number(l.top >= 0 && l.bottom <= innerHeight), Number(git.top >= l.top && git.bottom <= l.bottom)];
+        const shows = (el) => { const r = el.getBoundingClientRect(); return r.top >= l.top && r.bottom <= l.bottom; };
+        const active = document.getElementById(document.querySelector('[data-testid="publish-destination"] [role="combobox"]').getAttribute('aria-activedescendant'));
+        const git = [...list.querySelectorAll('[role="option"]')].at(-1);
+        return [document.getElementById(active.getAttribute('aria-labelledby')).textContent, shows(active), list.scrollHeight > list.clientHeight, l.top >= 8 && l.bottom <= innerHeight - 8 && l.left >= 8 && l.right <= innerWidth - 8, shows(git)];
       })()`);
-    await expect.poll(fit).toEqual([1, 1, 1]);
+    await expect.poll(fit).toEqual(['Cloudflare Recommended', true, true, true, false]);
+    await page.keyboard.press('End');
+    await expect.poll(fit).toEqual(['Git repository', true, true, true, true]);
+    await page.keyboard.press('Home');
+    await expect.poll(fit).toEqual(['Cloudflare Recommended', true, true, true, false]);
     expect(await scrolled()).toBe(held);
-    await page.keyboard.press('Escape');
+    // Open as the window changes, it stays inside it.
+    await page.setViewportSize({ width: 1100, height: 260 });
+    await expect.poll(async () => (await fit()).slice(2, 4)).toEqual([true, true]);
+    // The dialog scrolled until the select is out of sight closes it.
+    await page.evaluate(`(() => { const body = document.querySelector('[role="dialog"] .modal-body'); body.scrollTop = body.scrollHeight; })()`);
+    await expect.poll(() => destinationSelect(page).getAttribute('aria-expanded')).toBe('false');
+    expect(await page.getByTestId('publish-destination-list').isHidden()).toBe(true);
   });
 
   it('recommends Cloudflare to someone with no host yet, and says each free plan with links to it and to a free account (#2663)', async () => {
