@@ -4100,8 +4100,10 @@ export class Controller {
    */
   async ensureHostTools(s: ProjectSession, provider: HostingProviderId, opts: { signal?: AbortSignal; onSetup?: () => void } = {}): Promise<string | null> {
     if (!hostToolsOf(provider).length) return null;
-    // Looked at first outside the preview's queue, so a project that has them waits for no preview work.
-    if (!missingHostTools(await readIfExists(join(s.dir, 'package.json')).catch(() => null), provider).length && !(await this.hostToolsUnset(s, provider))) return null;
+    // Looked at first outside the preview's queue, so a project that has them waits for no preview work. One with no
+    // package.json (or one that can't be read) has nothing to add them to: it is built as it is, and the build says why not.
+    const pkg = await readIfExists(join(s.dir, 'package.json')).catch(() => null);
+    if (pkg === null || (!missingHostTools(pkg, provider).length && !(await this.hostToolsUnset(s, provider)))) return null;
     let result: string | null = HOST_TOOLS_CLOSED;
     await this.enqueue(async () => {
       result = await this.ensureHostToolsNow(s, provider, opts);
@@ -4109,8 +4111,13 @@ export class Controller {
     return result;
   }
 
-  /** Whether any of `provider`'s build tools is missing from the project's own website tools. */
+  /**
+   * Whether the website tools are not set up for the project's package files, and any of `provider`'s build tools is
+   * missing from them: the download after its package files were written failed, say. Tools that are set up are taken
+   * as they are, as every build takes them.
+   */
   private async hostToolsUnset(s: ProjectSession, provider: HostingProviderId): Promise<boolean> {
+    if (await dependenciesReady(s.dir)) return false;
     const found = await Promise.all(hostToolsOf(provider).map((name) => fs.stat(join(s.dir, 'node_modules', name, 'package.json')).then(() => true, () => false)));
     return found.includes(false);
   }
@@ -4123,12 +4130,12 @@ export class Controller {
     const halt = stopped();
     if (halt) return halt;
     const before = await readConfig(s.dir);
+    if (before['package.json'] === null) return null;
     const missing = missingHostTools(before['package.json'], provider);
     // Being set up by something else (a new project's install, say): the build waits for that as it always has.
     if (!missing.length && (this.toolsWork.running > 0 || !(await this.hostToolsUnset(s, provider)))) return null;
     // A read-only project's build runs from a copy, with what it has: one that declares them says the rest as ever.
     if (s.readOnly) return missing.length ? `This project is read-only, so the build tools for ${host} can’t be added to it, and the site can’t be built for ${host}.` : null;
-    if (before['package.json'] === null) return `The project has no package.json, so the build tools for ${host} can’t be added to it.`;
     // What npm starts from is what was trusted, byte for byte.
     if (!(await isTrusted(s.dir, hashConfig(before)))) return TRUST_CHANGED;
     opts.onSetup?.();

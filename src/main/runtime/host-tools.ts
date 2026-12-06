@@ -59,5 +59,5 @@ export function hostToolsFailure(provider: HostingProviderId, e: unknown): strin
   const code = (e as { code?: unknown } | null)?.code;
   if (typeof code === 'string' && NETWORK_CODES.includes(code)) return `The build tools for ${host} couldn’t be downloaded (${code}). Check the internet connection, then publish again.`;
   const detail = ((e as Error | null)?.message ?? String(e)).replace(/^Installing dependencies failed \(exit [^)]*\)\.\s*/, '').trim();
-  return `The build tools for ${host} couldn’t be added to the project${detail ? `: ${detail}` : '.'} Publish again to retry.`;
+  return `The build tools for ${host} couldn’t be added to the project${detail ? `: ${/[.!?]$/.test(detail) ? detail : `${detail}.`}` : '.'} Publish again to retry.`;
 }

@@ -1905,6 +1905,38 @@ describe('publishing a full site (#2522, #2524)', () => {
     expect(host.deploys).toEqual([]);
   });
 
+  it('adds the host’s build tools before the first full build, said as their own stage, and stops before the build when they can’t be added (#3820)', async () => {
+    const { c, host, builder, progress } = await boundAt('vercel');
+    const asked: Array<{ provider: string; signal: boolean }> = [];
+    let answer: string | null = null;
+    vi.spyOn(c, 'ensureHostTools').mockImplementation(async (_s, provider, opts) => {
+      asked.push({ provider, signal: !!opts?.signal });
+      opts?.onSetup?.();
+      return answer;
+    });
+    const stagesOf = (id: string) => progress.filter((p) => p.id === id).map((p) => p.stage).filter((st, i, all) => st !== all[i - 1]);
+    answer = 'The build tools for Vercel couldn’t be downloaded (ENOTFOUND). Check the internet connection, then publish again.';
+    expect(await publish(c, 'offline')).toMatchObject({ ok: false, code: 'build-failed', message: answer });
+    expect(asked).toEqual([{ provider: 'vercel', signal: true }]);
+    expect(stagesOf('offline')).toEqual(['prepare', 'tools']);
+    expect(builder.calls).toEqual([]);
+    expect(host.servers).toEqual([]);
+    // Publishing again retries: once they are there, the build goes on from copying the project.
+    answer = null;
+    const r = await publish(c, 'again');
+    if (!r.ok) throw new Error(r.message);
+    expect(stagesOf('again').slice(0, 4)).toEqual(['prepare', 'tools', 'prepare', 'build']);
+    expect(builder.calls).toEqual([{ provider: 'vercel', projectDir: expect.any(String) }]);
+  });
+
+  it('asks for no host’s build tools for a static site', async () => {
+    const { c } = await bound();
+    const spy = vi.spyOn(c, 'ensureHostTools');
+    const r = await publish(c, 'static');
+    if (!r.ok) throw new Error(r.message);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
   for (const provider of ['netlify', 'vercel', 'cloudflare'] as const) {
     it(`builds the server site with ${provider}’s adapter, checks it, hands over its assets, server code and configuration with their digests, checks it live, and keeps its receipt`, async () => {
       const { c, dir, host, builder, live, progress, sent, binding } = await boundAt(provider);
