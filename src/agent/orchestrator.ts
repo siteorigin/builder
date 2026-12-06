@@ -1739,7 +1739,7 @@ export class Orchestrator extends ConversationStore {
       // A component the run left showing the same fixed content everywhere still works, so it is said, not refused.
       const reuse = freshReusability(diags);
       // A picture the run placed without alt text is said, never refused (#3967): the author may set it later.
-      const blankAlt = introducedMissingAlt(startDiagnostics, diags);
+      const blankAlt = introducedMissingAlt(startDiagnostics, diags, startState, session.state);
       return [
         ...inspections.checks(session.state),
         ...unchecked,
@@ -3524,7 +3524,7 @@ export class Orchestrator extends ConversationStore {
             }
             // Pictures the run placed without alt text (#3967) are sent back once, while the model can ask the author what
             // they show: it cannot see them. What it still leaves blank is listed on the result, never refused.
-            const blankAlt = !unfinished.length && !altNudged && roomToFix() && current.tools.some((t) => t.name === 'request_clarification') ? introducedMissingAlt(startDiagnostics, diags) : [];
+            const blankAlt = !unfinished.length && !altNudged && roomToFix() && current.tools.some((t) => t.name === 'request_clarification') ? introducedMissingAlt(startDiagnostics, diags, startState, session.state) : [];
             if (blankAlt.length) {
               altNudged = true;
               finalText = '';

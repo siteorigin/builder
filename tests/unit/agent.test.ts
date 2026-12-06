@@ -4516,6 +4516,21 @@ describe('library images in the chat (#12)', () => {
       expect(issues(result)).toEqual(['Home: an image has no alternative text. Add a few words saying what it shows.']);
     });
 
+    it('asks about a blank photo put in place of another blank one', async () => {
+      const env = await setup([() => setHero(env, 'e1', ''), () => finish('Set the hero photo.'), () => finish('Set the hero photo; its alt text still needs writing.')]);
+      await withLibrary(env);
+      const home = env.session.state.pages[env.session.state.site.homePageId];
+      const was = await env.session.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: home.id }, nodeId: home.rootIds[0], prop: 'image', value: { assetId: third.id, alt: '' } }] }, { label: 'Photo', source: 'user' });
+      expect(was.ok).toBe(true);
+      expect(env.session.diagnostics().filter((d) => d.code === 'ALT_MISSING' && d.nodeId === home.rootIds[0])).toHaveLength(1);
+      const { result } = await env.run('Use the second hero photo in the Home hero');
+      // The same field, still blank, but another picture: the author picked it and was never asked.
+      expect(env.adapter.requests).toHaveLength(3);
+      expect(lastSaid(env.adapter.requests[2])).toContain('Pictures this request placed have no alt text');
+      expect(heroImage(env.session.state)?.assetId).toBe(second.id);
+      expect(issues(result)).toEqual(['Home: an image has no alternative text. Add a few words saying what it shows.']);
+    });
+
     it('leaves alone a photo that was already blank, and one placed with words', async () => {
       const env = await setup([() => setHero(env, 'e1', 'An oak kitchen'), () => finish('Set the hero photo.')]);
       await withLibrary(env);
@@ -4525,6 +4540,7 @@ describe('library images in the chat (#12)', () => {
       expect(imaged).toBeDefined();
       const blank = await env.session.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: about.id }, nodeId: imaged!.id, prop: 'image', value: { assetId: third.id, alt: '' } }] }, { label: 'Photo', source: 'user' });
       expect(blank.ok).toBe(true);
+      expect(env.session.diagnostics().filter((d) => d.code === 'ALT_MISSING' && d.nodeId === imaged!.id)).toHaveLength(1);
       const { result } = await env.run('Use the second hero photo in the Home hero');
       expect(env.adapter.requests).toHaveLength(2);
       expect(result?.status).toBe('completed');
