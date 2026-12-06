@@ -22,13 +22,13 @@ describe.each(RELEASES)("%s", (file) => {
       /margin-block:\s*calc\(var\(--so-space-md\) \* -1\) var\(--so-space-lg\)/,
     );
     expect(source).toMatch(
-      /\.faq__item\[open\] > \.faq__answer \{\s*margin-block-start:\s*5px;/,
+      /:where\(\.faq__item\[open\]\) > \.faq__answer \{\s*margin-block-start:\s*5px;/,
     );
   });
 
   it("shortens the open summary's bottom padding by the same distance", () => {
     expect(source).toMatch(
-      /\.faq__item\[open\] > \.faq__summary \{\s*padding-block-end: max\(0px, calc\(var\(--so-space-lg\) - var\(--so-space-md\) - 5px\)\);/,
+      /:where\(\.faq__item\[open\]\) > \.faq__summary \{\s*padding-block-end: max\(0px, calc\(var\(--so-space-lg\) - var\(--so-space-md\) - 5px\)\);/,
     );
   });
 });

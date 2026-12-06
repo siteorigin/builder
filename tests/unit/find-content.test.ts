@@ -1060,7 +1060,10 @@ describe('the release’s own sections (#1341)', () => {
         if (!link) continue;
         const tag = tagAt(source, m.index);
         const appearance = /\sappearance=(?:"([^"]*)"|\{\s*(?:[\w.!]+\s*\?\s*'([^']*)'\s*:\s*'([^']*)'|'([^']*)')\s*\})/.exec(tag);
-        const shown = appearance ? appearance.slice(1).filter((a) => a !== undefined) : [];
+        // Or a value the section derives as one of two (`const secondaryAppearance = $derived(… ? 'secondary' : 'primary')`).
+        const named = /\sappearance=\{\s*(\w+)\s*\}/.exec(tag)?.[1];
+        const derived = named ? new RegExp(`const ${named} = \\$derived\\([^;]*\\?\\s*'([^']*)'\\s*:\\s*'([^']*)'\\s*\\);`).exec(source) : null;
+        const shown = appearance ? appearance.slice(1).filter((a) => a !== undefined) : derived ? derived.slice(1) : [];
         const binds = field ? new RegExp(`\\slink=\\{\\s*\\w+\\.${link}\\s*\\}`).test(tag) : new RegExp(`\\slink=\\{\\s*${link}\\s*\\}`).test(tag) || (link === 'link' && /\s\{\s*link\s*\}/.test(tag));
         expect({
           section: def.componentId,

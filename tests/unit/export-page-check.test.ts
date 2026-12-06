@@ -414,7 +414,7 @@ describe('what a website export measures of its pages (#1488)', () => {
   it('names the project’s code component that writes a picture’s sizes, and says nothing of the sizes a theme’s section writes', async () => {
     const source = `<script>\n\timport SoImage from '../runtime/Image.svelte';\n\tlet { class: className = '' } = $props();\n</script>\n\n<section class={className}><SoImage image={null} sizes="300px" /></section>\n`;
     const picture = (url: string, sizes: string, slotWidth: number) => ({ url, renderedWidth: 900, renderedHeight: 600, neededWidth: 900, fileWidth: 320, slotWidth, sizes, copyWidths: [320, 960, 1440], inView: false });
-    const pictured = { ...sample, resources: sample.resources.slice(0, 1), images: [picture('/assets/own-320.jpg', '300px', 300), picture('/assets/hero-320.jpg', '(min-width: 1024px) 59vw, 100vw', 300)] };
+    const pictured = { ...sample, resources: sample.resources.slice(0, 1), images: [picture('/assets/own-320.jpg', '300px', 300), picture('/assets/hero-320.jpg', '(min-width: 1024px) 54vw, 100vw', 300)] };
     const { c } = await siteWithLoop(async (url) => (new URL(url).pathname === '/' ? { status: 'working', sample: pictured } : { status: 'working' }), { source });
     expect((await c.buildStaticTo(join(temp('out'), 'site'))).ok).toBe(true);
     const home = c.snapshot()!.performance!.report.pages[0];
@@ -564,7 +564,7 @@ describe('who wrote a picture’s sizes, as the export’s performance report sa
     const s = placed();
     const home = writersAt(s, '/');
     // The Business starter’s split hero and gallery, Foundation’s sections, on the same page as the project’s code.
-    expect(home('(min-width: 1024px) 59vw, 100vw')).toEqual([]);
+    expect(home('(min-width: 1024px) 54vw, 100vw')).toEqual([]);
     expect(home('(min-width: 1024px) 400px, (min-width: 768px) 50vw, 100vw')).toEqual([]);
     // Only a whole value is the component’s, not one its own sizes contains.
     expect(home('50vw')).toEqual([]);
@@ -576,8 +576,8 @@ describe('who wrote a picture’s sizes, as the export’s performance report sa
 
   it('names nobody for a value the website’s own markup could have written too', () => {
     // A copy of a theme section’s code that keeps its sizes: the picture may be the theme section’s.
-    const copy = placed([{ name: 'Hero copy', source: helper('SoImage', '<SoImage {image} sizes="(min-width: 1024px) 59vw, 100vw" />'), route: '/' }]);
-    expect(writersAt(copy, '/')('(min-width: 1024px) 59vw, 100vw')).toEqual([]);
+    const copy = placed([{ name: 'Hero copy', source: helper('SoImage', '<SoImage {image} sizes="(min-width: 1024px) 54vw, 100vw" />'), route: '/' }]);
+    expect(writersAt(copy, '/')('(min-width: 1024px) 54vw, 100vw')).toEqual([]);
     // A library picture straight on a page, whose sizes the helper writes as 100vw: the Badge’s may be that picture’s.
     let s = placed();
     const owner = { kind: 'page' as const, id: s.site.pageOrder.find((p) => s.pages[p].route === '/about/')! };

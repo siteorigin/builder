@@ -647,7 +647,8 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
       const href = await page.locator('.so-header__sub a', { hasText: 'Our team' }).getAttribute('href');
       const [followed] = await Promise.all([page.waitForRequest((r) => r.isNavigationRequest()), page.mouse.click(team.x + 12, team.y + team.height / 2)]);
       expect(followed.url()).toBe(`${ORIGIN}${href}`);
-    });
+      // A desktop with a mouse and no touch screen: the bridge across the gap serves a pointer that can hover.
+    }, false);
   }, 60_000);
 
   it('lists every submenu open in the phone menu when the browser runs no scripts (#2256)', async () => {
