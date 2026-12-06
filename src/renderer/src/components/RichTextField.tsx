@@ -15,6 +15,7 @@ import { LinkRelControls } from './LinkRelControls';
 import { LinkCountControls } from './LinkCountControls';
 import { getState, markDraft, useStore, type PendingEdit } from '../store';
 import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
+import { isLinkedFileKind } from '@shared/document-files';
 import './RichTextField.css';
 
 type Command = 'bold' | 'italic' | 'link' | BlockKind | 'ul' | 'ol' | 'add' | 'remove' | 'up' | 'down';
@@ -499,7 +500,9 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
   const destination = (target: string): LinkValue | null => {
     const live = getState().snapshot?.state;
     // An entry's page or a term's archive by its address too, as the page reads its links back (#2278).
-    return typedLink(target, pages) ?? (live ? linkFromTarget(target, pages, false, undefined, collectionIndexRoutes(live), linkRoutes(live)) : null);
+    const to = typedLink(target, pages) ?? (live ? linkFromTarget(target, pages, false, undefined, collectionIndexRoutes(live), linkRoutes(live)) : null);
+    // A download only of a file the library has now (#3876): a token for another is no destination.
+    return to?.type === 'document' && !(live && Object.hasOwn(live.assets.assets, to.target) && isLinkedFileKind(live.assets.assets[to.target].kind)) ? null : to;
   };
   const applyLink = () => {
     if (!link || stale(link)) return;

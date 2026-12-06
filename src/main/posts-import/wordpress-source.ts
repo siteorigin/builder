@@ -411,8 +411,10 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
       const uploadsHere = url.protocol === 'relative:' ? url.host === 'site' : !!siteOrigin && url.protocol === 'http:' && new URL(siteOrigin).protocol === 'https:' && url.host === new URL(siteOrigin).host;
       if ((onSite || uploadsHere) && (url.protocol !== 'relative:' || url.host === 'site') && isUploadsFile(url)) {
         if (url.protocol === 'relative:') return { type: 'document', target: media.fileKey(`${url.pathname}${url.search}`), ...(newTab ? { newTab: true } : {}) };
-        const own = new URL(`${url.pathname}${url.search}`, siteOrigin).href;
-        return { type: 'document', target: media.fileKey(own, own), ...(newTab ? { newTab: true } : {}) };
+        // Its own address with only the scheme changed, a `#page=3` and all: the download leaves the fragment out.
+        const own = new URL(url.href);
+        if (uploadsHere) own.protocol = 'https:';
+        return { type: 'document', target: media.fileKey(own.href, own.href), ...(newTab ? { newTab: true } : {}) };
       }
       // What the post said about another site (a sponsored link) stays with it; a link to this site says nothing.
       if (!onSite) return /^https?:$/.test(url.protocol) ? linkFromTarget(url.href, pages, newTab, rel) : null;

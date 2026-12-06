@@ -248,12 +248,15 @@ const PLAYER_FORMATS = new Set(['mp3', 'm4a', 'ogg', 'oga', 'wav', 'wma', 'flac'
 function playerSources(srcs: string[]): string[] {
   const out = new Set<string>();
   for (const raw of srcs) {
-    const src = raw.trim().replace(/[?&]_=\d+$/, '');
+    const src = playerSource(raw);
     if (src) out.add(src);
     if (out.size >= MAX_PLAYER_FILES) break;
   }
   return [...out];
 }
+
+/** A player's file as its address names it, WordPress's `?_=1` aside. */
+const playerSource = (raw: string) => raw.trim().replace(/[?&]_=\d+$/, '');
 
 /** The most files one player is read as: a browser plays the first it can, so a long list names nothing more. */
 const MAX_PLAYER_FILES = 8;
@@ -495,7 +498,11 @@ function parseHtml(html: string, report: HtmlReport, scan?: PostScan, post = fal
     if (dropping) {
       if (tag === dropping.tag && !VOID.has(tag) && !selfClosing) dropping.depth++;
       // A player's sources, and the link it offers a browser that plays none of them.
-      else if (player && player.srcs.length < MAX_PLAYER_FILES * 2 && (tag === 'source' || tag === 'a') && (attrs.src ?? attrs.href)) player.srcs.push((attrs.src ?? attrs.href)!);
+      else if (player && (tag === 'source' || tag === 'a') && (attrs.src ?? attrs.href)) {
+        // Each file once as it comes, so repeats of one never crowd out another.
+        const src = playerSource((attrs.src ?? attrs.href)!);
+        if (src && player.srcs.length < MAX_PLAYER_FILES && !player.srcs.includes(src)) player.srcs.push(src);
+      }
       continue;
     }
     if (!closing && !dropping && !RAW.has(tag) && Object.keys(attrs).some((a) => a.startsWith('on'))) report.scripts++;
@@ -516,7 +523,7 @@ function parseHtml(html: string, report: HtmlReport, scan?: PostScan, post = fal
       if (players && (tag === 'audio' || tag === 'video')) {
         const el: HElement = { tag: 'span', attrs: {}, children: [] };
         add(el);
-        player = { el, srcs: attrs.src ? [attrs.src] : [] };
+        player = { el, srcs: attrs.src && playerSource(attrs.src) ? [playerSource(attrs.src)] : [] };
         if (selfClosing) endPlayer();
         else dropping = { tag, depth: 1 };
         continue;

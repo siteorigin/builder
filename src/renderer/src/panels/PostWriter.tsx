@@ -1066,6 +1066,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       else if (link.type === 'document') {
         if (isLinkedFile(state.assets.assets[link.target])) href = `${DOCUMENT_LINK_PREFIX}${link.target}`;
         else dest = 'That file is not in the library.';
+        // A download's clicks are counted as a web address's are.
+        count = d.count;
+        if (countProblem(count)) return;
       } else {
         // The site's RSS feed stays at its address on this site (#3139).
         href = link.type === 'storefront' ? `${STOREFRONT_LINK_PREFIX}${link.target}` : link.type === 'feed' ? t : /^https?:/i.test(t) || t.startsWith('mailto:') || t.startsWith('tel:') ? t : `https://${t}`;
@@ -1085,7 +1088,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     // The words chosen left the text while the dialog was open (it was changed somewhere else).
     if (d.range && !root.current?.contains(d.range.startContainer)) return setDialog({ ...d, error: { [hasWords(d.range) || d.editing ? 'dest' : 'text']: 'The text changed while this was open. Cancel, then choose the words again.' } });
     // A link that opened a new tab still does, to a page, a post or a web address: an email or a call opens its app.
-    const newTab = d.newTab && !/^(mailto|tel):/i.test(href);
+    const newTab = d.newTab && !/^(mailto|tel):/i.test(href) && !href.startsWith(DOCUMENT_LINK_PREFIX);
     afterDialog(d.range, () => {
       if (words) {
         const a = document.createElement('a');
@@ -2679,9 +2682,11 @@ function LinkDialog({ dialog, state, self, home, onChange, onApply, onCancel, on
   // A kind with nothing to choose (no other entry, no index on the website) has no link to apply.
   const nothing = (dialog.to === 'post' && !posts.length) || (dialog.to === 'index' && !indexes.length);
   const mailOrPhone = dialog.to === 'url' && /^(mailto|tel):/i.test(dialog.url.trim());
-  // Only a web address is counted: an address the site has a page for (its RSS feed, the store) is not, as applying says.
+  // Only a web address or a download is counted: an address the site has a page for (its RSS feed, the store) is not, as applying says.
   const typed = dialog.to === 'url' && dialog.url.trim() ? linkFromTarget(/^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#]\S*)?$/i.test(dialog.url.trim()) ? `https://${dialog.url.trim()}` : dialog.url.trim(), state.pages, false, undefined, {}, linkRoutes(state)) : null;
-  const counts = !dialog.url.trim() || typed?.type === 'url';
+  const counts = !dialog.url.trim() || typed?.type === 'url' || typed?.type === 'document';
+  // A download is saved by the browser, never opened in a tab.
+  const download = typed?.type === 'document';
   // A failed Apply puts focus on the field that says what is wrong.
   const tried = useRef(0);
   const apply = () => {
@@ -2818,7 +2823,7 @@ function LinkDialog({ dialog, state, self, home, onChange, onApply, onCancel, on
           </Field>
         )}
         {/* An email or a call opens its own app, and goes to no site to say anything about. */}
-        {!nothing && !mailOrPhone && <SwitchRow checked={dialog.newTab} onChange={(newTab) => set({ newTab })} label="Open in a new tab" />}
+        {!nothing && !mailOrPhone && !download && <SwitchRow checked={dialog.newTab} onChange={(newTab) => set({ newTab })} label="Open in a new tab" />}
         {dialog.to === 'url' && !mailOrPhone && <LinkRelControls value={dialog.rel} onChange={(rel) => set({ rel })} />}
         {dialog.to === 'url' && !mailOrPhone && counts && <LinkCountControls value={dialog.count} live site={state.site} words={dialog.text} onChange={(count) => set({ count })} />}
       </div>

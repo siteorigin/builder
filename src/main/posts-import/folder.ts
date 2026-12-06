@@ -591,11 +591,12 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     };
     const link = (href: string, newTab: boolean, rel: string[] = []): LinkValue | null => {
       const t = href.trim();
-      // A link to a collection's index or an entry by its ID names one of the project it was written for, not this one.
+      // A link to a collection's index, an entry or a library file by its ID names one of the project it was written for,
+      // not this one.
       if (!t || /^[a-z][a-z0-9+.-]*:/i.test(t) || t.startsWith('#') || t.startsWith('//')) {
         const link = linkFromTarget(t.startsWith('//') ? `https:${t}` : t, pages, newTab, rel);
         if (!link && t.startsWith('#')) return lost(t);
-        return link?.type === 'collection' || link?.type === 'entry' ? null : link;
+        return link?.type === 'collection' || link?.type === 'entry' || link?.type === 'document' ? null : link;
       }
       const { path, query, section } = splitHref(t);
       const toPost = (post: string) => postLink(post, t, query, section, newTab, links);

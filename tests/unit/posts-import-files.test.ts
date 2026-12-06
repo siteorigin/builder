@@ -18,6 +18,7 @@ import { linkFromTarget, spanRuns } from '@shared/richtext';
 import { linkRoutes } from '@shared/archives';
 import { resolveLink } from '../../src/generator/index';
 import { readWordPress } from '../../src/main/posts-import/wxr';
+import { readMarkdownFolder } from '../../src/main/posts-import/folder';
 import { emptyReport, htmlToRichText } from '../../src/main/posts-import/html';
 import { planOperations, planPostImport } from '../../src/main/posts-import/plan';
 import { postImportPreview } from '../../src/main/posts-import/preview';
@@ -106,20 +107,33 @@ describe('reading the files a WordPress post links to (#3876)', () => {
 
 describe('which links are to the site’s own uploads (#3876)', () => {
   it('reads an old http:// link to the site as its https:// one, and a file named with a # by its escaped address', async () => {
-    const path = exportWith(`<p><a href="http://riverside.example/wp-content/uploads/2024/05/menu.pdf">menu</a> <a href="${UP}/menu%23winter.pdf">winter</a></p>`, { 'menu.pdf': PDF, 'menu#winter.pdf': PDF });
+    const path = exportWith(`<p><a href="http://riverside.example/wp-content/uploads/2024/05/menu.pdf">menu</a> <a href="${UP}/menu%23winter.pdf">winter</a> <a href="${UP}/guide.pdf#page=3">page 3</a></p>`, { 'menu.pdf': PDF, 'menu#winter.pdf': PDF });
     const source = await readWordPress(path, {});
     const uploads = realpathSync(join(path, '..', 'uploads', '2024', '05'));
     expect(source.media.map((m) => [m.path, m.fallback, m.problem])).toEqual([
       [join(uploads, 'menu.pdf'), `${UP}/menu.pdf`, undefined],
-      [join(uploads, 'menu#winter.pdf'), `${UP}/menu%23winter.pdf`, undefined]
+      [join(uploads, 'menu#winter.pdf'), `${UP}/menu%23winter.pdf`, undefined],
+      // One not beside the export keeps the page it opened at, should its link go to the old site.
+      [undefined, `${UP}/guide.pdf#page=3`, expect.any(String)]
     ]);
-    expect(links(source.posts[0].body).map(([, l]) => l.type)).toEqual(['document', 'document']);
+    expect(source.media[2].download).toBe(`${UP}/guide.pdf`);
+    expect(links(source.posts[0].body).map(([, l]) => l.type)).toEqual(['document', 'document', 'document']);
   });
 
   it('never takes another host named without a scheme for the site, when the export names no address', async () => {
     const source = await readWordPress(exportWith('<p><a href="//cdn.example/wp-content/uploads/spec.pdf">spec</a> <a href="/wp-content/uploads/2024/05/menu.pdf">menu</a></p>', { 'menu.pdf': PDF }, null), {});
     expect(source.media.map((m) => m.ref)).toEqual(['/wp-content/uploads/2024/05/menu.pdf']);
     expect(links(source.posts[0].body).map(([text, l]) => [text, l.type])).not.toContainEqual(['spec', 'document']);
+  });
+});
+
+describe('a Markdown folder’s links to library files (#3876)', () => {
+  it('keeps only the words of a link to a file of the project the post was written for', async () => {
+    const dir = mkdtempSync(join(scratch, 'md-'));
+    writeFileSync(join(dir, 'a.md'), '---\ntitle: A\ndate: 2024-04-04\n---\nGet [the guide](document:a_guide) or [the site](https://example.com).');
+    const source = await readMarkdownFolder(dir, {});
+    expect(links(source.posts[0].body)).toEqual([['the site', { type: 'url', target: 'https://example.com' }]]);
+    expect(JSON.stringify(source.posts[0].body)).toContain('the guide');
   });
 });
 
