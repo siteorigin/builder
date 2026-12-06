@@ -150,12 +150,14 @@ export function previewOk(v: unknown): v is HostingPreview {
     /^[0-9a-f]{64}$/.test(v.digest) &&
     Number.isSafeInteger(v.revision) &&
     (v.revision as number) >= 0 &&
-    isTime(v.createdAt)
+    isTime(v.createdAt) &&
+    typeof v.day === 'string' &&
+    /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(v.day)
   );
 }
 
 /** Only the fields a preview has. */
-const plainPreview = (p: HostingPreview): HostingPreview => ({ deployId: p.deployId, url: p.url, digest: p.digest, revision: p.revision, createdAt: p.createdAt });
+const plainPreview = (p: HostingPreview): HostingPreview => ({ deployId: p.deployId, url: p.url, digest: p.digest, revision: p.revision, createdAt: p.createdAt, day: p.day });
 
 /** Only the fields a check has: what it expected, and what is still to ask (#3340) as it can be kept. */
 const plainSmoke = (s: HostingSmoke): HostingSmoke => {

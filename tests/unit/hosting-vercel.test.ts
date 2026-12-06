@@ -45,6 +45,8 @@ interface FakeDeployment {
   aliasAssigned: boolean;
   /** Removed (#3882): Vercel finds it no more. */
   deleted?: true;
+  /** Domains given it by hand at Vercel, in place of those its target gives it. */
+  aliases?: string[];
 }
 
 /**
@@ -138,7 +140,7 @@ function fakeVercel() {
     // A preview (#3882) is made for no target.
     target: (d.body.target as string | undefined) ?? null,
     aliasAssigned: d.aliasAssigned,
-    alias: d.aliasAssigned ? (projects[d.teamId ?? '']!.find((p) => p.id === d.projectId)?.targets as { production?: { alias?: string[] } } | undefined)?.production?.alias ?? [`${d.name}.vercel.app`] : [],
+    alias: d.aliases ?? (d.aliasAssigned ? (projects[d.teamId ?? '']!.find((p) => p.id === d.projectId)?.targets as { production?: { alias?: string[] } } | undefined)?.production?.alias ?? [`${d.name}.vercel.app`] : []),
     aliasError: net.finish === 'ALIAS_ERROR' && d.readyState === 'READY' ? { code: 'domain_not_verified', message: 'The domain books.example is not verified' } : null,
     errorMessage: d.readyState === 'ERROR' ? 'The deployment could not be prepared' : null
   });
@@ -146,7 +148,8 @@ function fakeVercel() {
     if (BUILD.has(d.readyState) && ++d.polls > net.buildPolls) {
       d.readyState = net.finish === 'ERROR' ? 'ERROR' : 'READY';
       d.polls = 0;
-    } else if (d.readyState === 'READY' && !d.aliasAssigned && net.finish === 'READY' && ++d.polls > net.aliasPolls) d.aliasAssigned = true;
+      // Only a deployment made for production (#3882) is given the project's domains.
+    } else if (d.readyState === 'READY' && !d.aliasAssigned && d.body.target === 'production' && net.finish === 'READY' && ++d.polls > net.aliasPolls) d.aliasAssigned = true;
   };
   function handle(req: Req): { status: number; json?: unknown; headers?: Record<string, string> } {
     if (req.auth !== `Bearer ${TOKEN}`) return { status: 403, json: { error: { code: 'forbidden', message: 'Not authorized', invalidToken: true } } };
@@ -1563,13 +1566,16 @@ describe('Vercel: previews (#3882)', () => {
   it('says a preview Vercel made for the live site is live, never a preview', async () => {
     const net = fakeVercel();
     liveAt(net, 'dpl_live');
+    // Vercel's own answer says production, though the request named no target.
     net.intercept = (req) => {
-      if (req.method === 'POST' && req.path === '/v13/deployments') (req.json as Record<string, unknown>).target = 'production';
+      const d = net.deployments.get('dpl_1');
+      if (req.method === 'GET' && req.path === '/v13/deployments/dpl_1' && d) d.body = { ...d.body, target: 'production' };
       return undefined;
     };
     const e = await rejection(adapterFor(net).deployFiles(TOKEN, request(filesOf(SITE).files, { preview: true })));
     expect(e.code).toBe('failed');
     expect(e.live).toBe(true);
+    expect(net.requests.find((r) => r.method === 'POST' && r.path === '/v13/deployments')!.json).not.toHaveProperty('target');
   });
 
   it('removes a preview of the project, once, and never one made for the live site, another project’s, or what is live', async () => {
@@ -1591,6 +1597,10 @@ describe('Vercel: previews (#3882)', () => {
     // Another project's.
     await a.deployFiles(TOKEN, request(filesOf(SITE).files, { preview: true }));
     expect((await rejection(a.discardPreview!(TOKEN, { ...target, siteId: 'prj_draft' }, 'dpl_3'))).code).toBe('failed');
+    // Given one of the live site's domains by hand at Vercel.
+    net.deployments.get('dpl_3')!.aliases = ['books.example'];
+    expect((await rejection(a.discardPreview!(TOKEN, target, 'dpl_3'))).code).toBe('failed');
+    net.deployments.get('dpl_3')!.aliases = undefined;
     // What the project serves, promoted at Vercel since.
     liveAt(net, 'dpl_3');
     expect((await rejection(a.discardPreview!(TOKEN, target, 'dpl_3'))).code).toBe('failed');

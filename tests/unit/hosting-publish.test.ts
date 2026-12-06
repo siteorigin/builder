@@ -4815,7 +4815,10 @@ describe('a preview before the live site (#3882)', () => {
     writeFileSync(join(dir, 'static/opening-hours.txt'), 'Monday to Saturday, 9 to 5.\n');
     const made = await preview(c, binding.id);
     if (!made.ok || !('preview' in made)) throw new Error(JSON.stringify(made));
-    expect(made).toMatchObject({ ok: true, previewSaved: true, preview: { deployId: 'dpl_2', url: 'https://dpl_2--preview.example/', digest: expect.stringMatching(/^[0-9a-f]{64}$/), createdAt: expect.any(String) } });
+    expect(made).toMatchObject({ ok: true, previewSaved: true, preview: { deployId: 'dpl_2', url: 'https://dpl_2--preview.example/', digest: expect.stringMatching(/^[0-9a-f]{64}$/), createdAt: expect.any(String), day: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) } });
+    // Built for the day it is kept with, which a publish to the live site isn't pinned to.
+    expect(env.asked.at(-1)).toMatchObject({ buildDay: made.preview.day });
+    expect(env.asked.at(-2)).not.toHaveProperty('buildDay');
     expect(made.preview.digest).not.toBe(live.receipt.digest);
     expect(host.deploys.map((d) => !!d.preview)).toEqual([false, true]);
     // What the host serves, and what the project says went live, are as they were.
@@ -4830,7 +4833,7 @@ describe('a preview before the live site (#3882)', () => {
     if (!made.ok || !('preview' in made)) throw new Error(JSON.stringify(made));
     // A preview no longer kept is refused before anything is built.
     const builds = env.builds;
-    expect(await promote(c, binding.id, 'dpl_other')).toMatchObject({ ok: false, code: 'not-found', message: expect.stringContaining('replaced or discarded') });
+    expect(await promote(c, binding.id, 'dpl_other')).toMatchObject({ ok: false, code: 'failed', message: expect.stringContaining('replaced or discarded') });
     expect(env.builds).toBe(builds);
 
     // Changed since: nothing goes live, and the preview stays to publish again or replace.
@@ -4842,8 +4845,13 @@ describe('a preview before the live site (#3882)', () => {
 
     // The same again: published live, recorded as the receipt, and the preview let go in the same write.
     rmSync(join(dir, 'static/opening-hours.txt'));
+    // Built for the preview's own day, whatever day it is published live on.
+    const before = JSON.parse(readFileSync(join(dir, DEPLOY_STATE_FILE), 'utf8'));
+    before.bindings.static.preview.day = '2026-01-15';
+    writeFileSync(join(dir, DEPLOY_STATE_FILE), JSON.stringify(before));
     const went = await promote(c, binding.id, made.preview.deployId, 'pr3');
     if (!went.ok || 'preview' in went) throw new Error(JSON.stringify(went));
+    expect(env.asked.at(-1)).toMatchObject({ buildDay: '2026-01-15' });
     expect(went.receipt).toMatchObject({ deployId: 'dpl_2', digest: made.preview.digest });
     expect(host.deploys.map((d) => !!d.preview)).toEqual([true, false]);
     expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: went.receipt } });
@@ -4862,6 +4870,23 @@ describe('a preview before the live site (#3882)', () => {
     expect(kept(dir).preview).toBeUndefined();
   });
 
+  it('lets the preview go once Check what’s live finds the publish of it live, after its answer was lost', async () => {
+    const { c, dir, host, binding } = await previewing();
+    const made = await preview(c, binding.id);
+    if (!made.ok || !('preview' in made)) throw new Error(JSON.stringify(made));
+    host.afterLive = async (deployId) => {
+      throw Object.assign(new HostingError('outcome-unknown', 'The connection dropped.'), { deployId });
+    };
+    expect(await promote(c, binding.id, made.preview.deployId)).toMatchObject({ ok: false, code: 'outcome-unknown' });
+    host.afterLive = null;
+    // Not known to be live: still offered.
+    expect(kept(dir).preview).toEqual(made.preview);
+    const checked = await c.hostingCheckLive(binding.id);
+    expect(checked).toMatchObject({ ok: true, status: 'recorded', binding: { receipt: { deployId: 'dpl_2' } } });
+    expect(kept(dir).preview).toBeUndefined();
+    expect((checked as { binding: { preview?: unknown } }).binding.preview).toBeUndefined();
+  });
+
   it('replaces the preview before with a new one, and discards the one before at the host', async () => {
     const { c, dir, host, binding } = await previewing();
     const first = await preview(c, binding.id, 'pv1');
@@ -4870,6 +4895,15 @@ describe('a preview before the live site (#3882)', () => {
     expect(kept(dir).preview).toEqual(second.preview);
     expect(host.discarded).toEqual([first.preview.deployId]);
     expect([...host.previews.keys()]).toEqual([second.preview.deployId]);
+    // One the host won't remove is said, and stays there; the new one is kept all the same.
+    host.duringDiscard = async () => {
+      throw new HostingError('failed', 'The host could not remove it.');
+    };
+    const third = await preview(c, binding.id, 'pv3');
+    if (!third.ok || !('preview' in third)) throw new Error(JSON.stringify(third));
+    expect(third.warnings.join(' ')).toContain('earlier preview is still at Netlify');
+    expect([...host.previews.keys()]).toEqual([second.preview.deployId, third.preview.deployId]);
+    expect(kept(dir).preview).toEqual(third.preview);
   });
 
   it('discards the preview at the host, then no longer keeps it; one replaced meanwhile is left alone', async () => {
@@ -4894,14 +4928,45 @@ describe('a preview before the live site (#3882)', () => {
     expect(await c.hostingDiscardPreview({ bindingId: binding.id, deployId: 42 })).toMatchObject({ ok: false, code: 'invalid' });
   });
 
-  it('is never made of a Password protected website, nor with Publish anyway or a live site replaced', async () => {
+  it('is never made of a Password protected website', async () => {
     const { c, host, binding } = await previewing({ password: 'open sesame' });
     const builds = env.builds;
-    expect(await preview(c, binding.id)).toMatchObject({ ok: false, message: expect.stringContaining('Password protected') });
-    expect(await c.hostingPublish({ bindingId: binding.id, mode: 'static', id: 'pv2', force: true, intent: { kind: 'preview' } })).toMatchObject({ ok: false, code: 'invalid' });
+    // With the host's own protection confirmed, as a publish to the live site would go ahead.
+    expect(await c.hostingPublish({ bindingId: binding.id, mode: 'static', id: 'pv1', hostProtected: true, intent: { kind: 'preview' } })).toMatchObject({ ok: false, code: 'unsupported-target', message: expect.stringContaining('can’t be published as a preview') });
+    expect(env.builds).toBe(builds);
+    expect(host.deploys).toEqual([]);
+  });
+
+  it('is never asked for with Publish anyway, a live site replaced or an intent it doesn’t know', async () => {
+    const { c, host, binding } = await previewing();
+    const builds = env.builds;
+    for (const extra of [{ force: true }, { replaceLive: 'dpl_theirs' }, { replaceSite: true }])
+      expect(await c.hostingPublish({ bindingId: binding.id, mode: 'static', id: 'pv', ...extra, intent: { kind: 'preview' } }), JSON.stringify(extra)).toMatchObject({ ok: false, code: 'invalid' });
     expect(await c.hostingPublish({ bindingId: binding.id, mode: 'static', id: 'pv3', intent: { kind: 'later' } } as never)).toMatchObject({ ok: false, code: 'invalid' });
     expect(env.builds).toBe(builds);
     expect(host.deploys).toEqual([]);
+  });
+
+  it('is made though the live site serves a deployment this project didn’t put there, which it leaves alone', async () => {
+    const { c, host, binding } = await previewing();
+    const live = await publish(c, 'p1');
+    if (!live.ok) throw new Error(live.message);
+    const theirs = host.deployElsewhere(binding.siteId);
+    const made = await preview(c, binding.id);
+    expect(made).toMatchObject({ ok: true, preview: { deployId: expect.any(String) } });
+    expect([...host.live.values()].map((l) => l.deployId)).toEqual([theirs]);
+    // Published live, the guard asks first, as any publish to the live site does.
+    if (!made.ok || !('preview' in made)) throw new Error('no preview');
+    expect(await promote(c, binding.id, made.preview.deployId)).toMatchObject({ ok: false, code: 'live-changed' });
+  });
+
+  it('is never asked for of a site with a server', async () => {
+    const { c, host } = await bound({ node: true });
+    const now = await c.hostingBinding();
+    if (!now.ok || !now.binding) throw new Error('not bound');
+    expect(await c.hostingPublish({ bindingId: now.binding.id, mode: 'full', id: 'pv', intent: { kind: 'preview' } })).toMatchObject({ ok: false });
+    expect(host.deploys).toEqual([]);
+    expect(host.servers).toEqual([]);
   });
 
   it('is never made at a host that makes none', async () => {

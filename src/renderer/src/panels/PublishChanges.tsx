@@ -185,7 +185,7 @@ export function PublishControls({ keys, unpublished, unpublishedNote, compact }:
  */
 function PublishAnnouncer({ quiet }: { /** The Publish dialog is open and says the run itself. */ quiet: boolean }) {
   const run = useStore(shownRun);
-  const said = run?.busy ? hostingStageText(run.finalizing && run.progress?.stage !== 'smoke' ? { stage: 'finalize' } : run.progress, run.host, run.stopping).title : '';
+  const said = run?.busy ? hostingStageText(run.finalizing && run.progress?.stage !== 'smoke' ? { stage: 'finalize' } : run.progress, run.host, run.stopping, !!run.preview).title : '';
   const outcome = run && !run.busy ? run.outcome : null;
   const status = quiet ? '' : outcome?.kind === 'live' && !outcome.unverified ? (outcome.upToDate ? `The live site on ${outcome.host} is already up to date.` : `Your changes are live on ${outcome.host}.`) : outcome?.kind === 'cancelled' || outcome?.kind === 'replace' || outcome?.kind === 'trust' || outcome?.kind === 'existing-site' ? outcome.message : said;
   const alert = quiet ? '' : outcome?.kind === 'live' && outcome.unverified ? `Published to ${outcome.host}, but a check found a problem. ${outcome.unverified}` : outcome?.kind === 'failed' ? outcome.message : '';
@@ -312,7 +312,7 @@ function PublishPopover({ id, trigger, triggers, opener, openedByKey }: { id: st
   const review = useMemo(() => (busy || !project ? [] : worthChecking(publishStopsNow(getState(), provider))), [busy, project, kept, syncs, provider]); // eslint-disable-line react-hooks/exhaustive-deps
   const target = status?.hostTarget;
   if (!run && !target) return null;
-  const said = run?.busy ? hostingStageText(run.finalizing && run.progress?.stage !== 'smoke' ? { stage: 'finalize' } : run.progress, run.host, run.stopping) : null;
+  const said = run?.busy ? hostingStageText(run.finalizing && run.progress?.stage !== 'smoke' ? { stage: 'finalize' } : run.progress, run.host, run.stopping, !!run.preview) : null;
   const outcome = run && !run.busy ? run.outcome : null;
   const details = () => {
     keepOutcome(opening, outcome, run?.provider ?? null);

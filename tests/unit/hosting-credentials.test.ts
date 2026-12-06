@@ -793,7 +793,7 @@ describe('the project’s deployment target', () => {
   it('keeps a static site’s preview with its target, as the app writes one, and refuses one it would not (#3882)', async () => {
     const dir = temp('project');
     const owner = { projectId: 'prj_books', dir };
-    const preview = { deployId: 'dpl_preview', url: 'https://dpl-preview--bookshop.netlify.app/', digest: 'b'.repeat(64), revision: 3, createdAt: '2026-12-01T09:00:00.000Z' };
+    const preview = { deployId: 'dpl_preview', url: 'https://dpl-preview--bookshop.netlify.app/', digest: 'b'.repeat(64), revision: 3, createdAt: '2026-12-01T09:00:00.000Z', day: '2026-12-01' };
     const withPreview: HostingBinding = { ...binding, preview };
     await writeDeployBinding(dir, owner, withPreview);
     expect(await readDeployBinding(dir, owner, 'static')).toEqual(withPreview);
@@ -807,7 +807,11 @@ describe('the project’s deployment target', () => {
     for (const bad of [
       { ...binding, preview: { ...preview, url: 'http://dpl-preview--bookshop.netlify.app/' } },
       { ...binding, preview: { ...preview, digest: 'nope' } },
+      { ...binding, preview: { ...preview, digest: 'g'.repeat(64) } },
       { ...binding, preview: { ...preview, revision: -1 } },
+      { ...binding, preview: { ...preview, revision: 1.5 } },
+      { ...binding, preview: { ...preview, day: '2026-13-01' } },
+      { ...binding, preview: { ...preview, day: undefined } },
       { ...binding, preview: { ...preview, createdAt: 'yesterday' } },
       { ...binding, preview: { ...preview, deployId: '' } },
       { ...binding, preview: null },

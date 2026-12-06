@@ -50,6 +50,8 @@ export interface FakeProject {
   subdomain: string;
   /** Whether the project serves its files without its Worker once the account's requests run out: Cloudflare's default. */
   failOpen?: boolean;
+  /** The branch whose deployments are the live site: `main` unless a test says otherwise (#3882). */
+  productionBranch?: string;
 }
 
 /** One moment of a Pages custom domain, as Cloudflare reports it. */
@@ -245,7 +247,7 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
       name: p.name,
       subdomain: p.subdomain,
       domains: [p.subdomain, `www.${p.name}.example`],
-      production_branch: 'main',
+      production_branch: p.productionBranch ?? 'main',
       source: null,
       created_on: '2026-11-01T00:00:00Z',
       deployment_configs: { preview: { fail_open: true }, production: { fail_open: p.failOpen ?? true } },
@@ -256,7 +258,7 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
   /** Pages deployments made, so one removed (#3882) never lends its ID to the next. */
   let pagesMade = 0;
   /** Sent on a branch other than the production branch (#3882): a preview, at its own address only. */
-  const isPreview = (d: { branch?: string }) => d.branch !== undefined && d.branch !== 'main';
+  const isPreview = (d: { branch?: string; project?: string }) => d.branch !== undefined && d.branch !== ([...cf.projects.values()].flat().find((p) => p.name === d.project)?.productionBranch ?? 'main');
   const deployment = (id: string, stage: number) => ({
     id,
     url: `https://${id.slice(0, 8)}.preview.pages.dev`,

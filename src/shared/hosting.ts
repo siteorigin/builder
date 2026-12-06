@@ -829,6 +829,11 @@ export interface HostingPreview {
   revision: number;
   /** When the host confirmed it (ISO 8601). */
   createdAt: string;
+  /**
+   * The day it was built for (YYYY-MM-DD, the building computer's calendar), which dated lists of entries are built as
+   * of: publishing it live builds for the same day, so the website goes live as it was previewed.
+   */
+  day: string;
 }
 
 /** What a preview's request asks for (#3882): a preview of the website (`preview`), or one preview published live (`promote`). */

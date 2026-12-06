@@ -11,6 +11,7 @@ import { HOSTING_PROVIDER_LABELS, type HostingBinding, type HostingProductionUrl
 import { checkPublicUrl, hostPublicUrl, publicUrl, publicUrlStanding, publicUrlUnset, siteMount } from '@shared/public-url';
 import { api, applyOps, getState, keepPublicUrl, useStore } from '../store';
 import { contentMode } from '../lib/content-mode';
+import type { PublishPress } from './PublishPanel';
 
 /** What the host said of the target's address: the address, or none, with why when it didn't say. */
 interface Answer {
@@ -32,6 +33,8 @@ function answerOf(r: HostingProductionUrlResult | null): Answer {
 /** Why the author is asked for the address: what the host said of it, for the target asked about. */
 interface Ask extends Answer {
   key: string;
+  /** How Publish was pressed for the publish that asked: answered, that publish goes on the same way (#3882). */
+  press?: PublishPress;
 }
 
 /** A publish asked for from the ask form once it is answered: its target, and the Public URL it goes with unset. */
@@ -39,6 +42,8 @@ export interface PublishResume {
   key: string;
   /** The saved Public URL the author chose to publish as it is, though it counts as none; null when one was saved. */
   without: string | null;
+  /** How Publish was pressed for the publish that asked (a preview, say): never how another was pressed since. */
+  press?: PublishPress;
 }
 
 /** What one publish was asked with, taken as it was asked for: nothing of it carries to the next. */
@@ -48,6 +53,8 @@ export interface PublishAsked {
   /** The saved Public URL, when it had been shown against the target's address; else null. */
   seen: string | null;
   without: string | null;
+  /** How Publish was pressed for it, kept with the question it may ask. */
+  press?: PublishPress;
 }
 
 export interface PublicAddress {
@@ -65,7 +72,7 @@ export interface PublicAddress {
   /** The address the Public URL was set to here, to say so. */
   told: string | null;
   /** What a publish is asked with, taken as Publish is pressed (`without`: from the ask form). */
-  asked(without: string | null): PublishAsked;
+  asked(without: string | null, press?: PublishPress): PublishAsked;
   /**
    * Asked once a publish's edits are saved, before anything is built: the Public URL to build with ("" for none), or
    * null to stop there. `stopped` says the publish was called off meanwhile, so nothing is changed for it.
@@ -151,7 +158,7 @@ export function usePublicAddress(opening: string | undefined, binding: HostingBi
     [opening]
   );
 
-  const asked = useCallback((without: string | null): PublishAsked => ({ key: current.current, seen: answered.current && answered.current === current.current ? (getState().snapshot?.state.site.baseUrl ?? '') : null, without }), []);
+  const asked = useCallback((without: string | null, press?: PublishPress): PublishAsked => ({ key: current.current, seen: answered.current && answered.current === current.current ? (getState().snapshot?.state.site.baseUrl ?? '') : null, without, ...(press ? { press } : {}) }), []);
 
   const prepare = useCallback(
     async ({ key: asking, seen, without }: PublishAsked, stopped: () => boolean) => {
@@ -180,7 +187,7 @@ export function usePublicAddress(opening: string | undefined, binding: HostingBi
         return answer.url && publicUrlStanding(latest, answer.url) === 'other' && !(kept?.url === latest && kept.live === answer.url) ? null : latest;
       }
       if (contentMode(now) || !answer.url) {
-        setAsk({ key: at, ...answer });
+        setAsk({ key: at, ...answer, ...(asked.press ? { press: asked.press } : {}) });
         return null;
       }
       return (await save(answer.url)) ? answer.url : null;
@@ -226,7 +233,7 @@ function AskPublicUrl({ address, ask, saved, editable, disabled, onPublish }: { 
   const then = async (url: string, without: string | null) => {
     setSaving(true);
     try {
-      if (await address.save(url)) onPublish({ key: ask.key, without });
+      if (await address.save(url)) onPublish({ key: ask.key, without, ...(ask.press ? { press: ask.press } : {}) });
     } finally {
       setSaving(false);
     }
@@ -244,7 +251,7 @@ function AskPublicUrl({ address, ask, saved, editable, disabled, onPublish }: { 
     // A placeholder saved would be built into every page: it is taken out first, where it can be.
     if (saved && settable) return void then('', '');
     address.dismiss();
-    onPublish({ key: ask.key, without: saved });
+    onPublish({ key: ask.key, without: saved, ...(ask.press ? { press: ask.press } : {}) });
   };
   const why = contentOn ? 'Content mode is on, so the Public URL can’t be set here.' : ask.url ? `${address.host} serves the website at ${ask.url}.` : ask.message ? `SiteOrigin Builder couldn’t read it from ${address.host}. ${ask.message}` : `${address.host} has no address for this site yet.`;
   return (

@@ -1235,7 +1235,8 @@ export function ExportModal() {
   // Once the host has it (its finalize stage, or a Cancel publish answered too late), it is being recorded.
   // A full site's check at the host (its smoke stage) says itself: the host has it then too.
   // So does a rollback (#3880) while the host is asked to put the earlier deployment back.
-  const publishSaid = hosting.busy ? hostingStageText(hosting.finalizing && hosting.progress?.stage !== 'smoke' && hosting.progress?.stage !== 'rollback' ? { stage: 'finalize' } : hosting.progress, hosting.host, hosting.stopping) : null;
+  const previewing = useStore((s) => !!s.hostingRun?.busy && !!s.hostingRun.preview);
+  const publishSaid = hosting.busy ? hostingStageText(hosting.finalizing && hosting.progress?.stage !== 'smoke' && hosting.progress?.stage !== 'rollback' ? { stage: 'finalize' } : hosting.progress, hosting.host, hosting.stopping, previewing) : null;
   // Back to the options from a result's sample contact details: their review opens there, with its choices.
   // Opened by Publish changes at the sample details still to review (#2650): their review opens there, with its choices.
   const [contactsFirst, setContactsFirst] = useState(() => focusAsked.current === 'samples');
@@ -1367,8 +1368,6 @@ export function ExportModal() {
       : pagesGateOffer && tab === 'files' && !forPages
         ? 'Password protected is on, but the website’s files check no password unless they are exported for Cloudflare Pages: anywhere else, only the host’s own protection checks one.'
         : holdingStatus(state?.site);
-  // How the last Publish was pressed: a publish resumed from the Public URL asked for goes the same way.
-  const lastPress = useRef<PublishPress>({});
   /**
    * Publish: over the deployment the author confirmed replacing (`replaceLive`, #2656), with `force` Publish anyway,
    * sent even when the host already serves the website as it builds (#2651), or with `replaceSite` over the website
@@ -1396,13 +1395,13 @@ export function ExportModal() {
     publishSettle.current = true;
     const asked = mode;
     const bindingId = hosting.binding.id;
+    // How Publish was pressed: a publish resumed from the Public URL it asked for goes the way that one was pressed, a
+    // preview or a preview published live (#3882) included, whatever was pressed since.
+    const how: PublishPress = resume ? (resume.press ?? {}) : { ...(replaceLive ? { replaceLive } : {}), ...(force ? { force: true } : {}), ...(replaceSite ? { replaceSite } : {}), ...(intent ? { intent } : {}) };
     // What the author has seen of the Public URL as they ask (#2641).
-    const urlAsked = publicAddress.asked(resume?.without ?? null);
+    const urlAsked = publicAddress.asked(resume?.without ?? null, how);
     // The author has just confirmed that address as the Public URL: it is what they saw, whatever the host names first.
     if (confirmed) urlAsked.seen = confirmed.url;
-    // A preview, or a preview published live (#3882), is that again when it resumes, as each of these is.
-    const how: PublishPress = resume ? lastPress.current : { ...(replaceLive ? { replaceLive } : {}), ...(force ? { force: true } : {}), ...(replaceSite ? { replaceSite } : {}), ...(intent ? { intent } : {}) };
-    lastPress.current = how;
     void hosting.publish({
       ...(hostPassword ? { hostProtected: true } : {}),
       // The deployment live at the site that the author confirmed replacing (#2656), Publish anyway (#2651), or the

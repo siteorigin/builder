@@ -100,7 +100,6 @@ import {
   type DnsManager,
   type HostingFailure,
   type HostingProviderId,
-  type HostingPublishIntent,
   type HostingPublishOutcome,
   type HostingPublishRequest,
   type HostingPublishResult,
@@ -169,6 +168,9 @@ const PREVIEW_DISCARD_MS = 30_000;
 /** A Password protected website as a preview (#3882): none is made. */
 const PREVIEW_PROTECTED = 'A Password protected website can’t be published as a preview, so nothing was published. Publish it to the live site, or turn Password protected off in Site settings › Visibility to publish a preview.';
 /** A preview to publish live (#3882) that the target no longer has. */
+/** Today on this computer's calendar (YYYY-MM-DD), as the starter's vite.config.js says the day a website is built. */
+const calendarDay = (now = new Date()) => `${String(now.getFullYear()).padStart(4, '0')}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
 const PREVIEW_GONE = 'That preview was replaced or discarded, so nothing was published. Publish a new preview, or publish to the live site.';
 /** A preview whose upload stopped before the host said whether it made it (#3882). */
 const PREVIEW_UNKNOWN = 'Publishing the preview stopped before the host said whether it made it, so there’s no preview to share yet. Publish the preview again; the live site was left as it was.';
@@ -371,7 +373,7 @@ export class HostingPublishing {
    * whether Check what's live has looked since. Check records it when the target serves that deployment; no publish
    * starts there until it has looked, and one after goes over that deployment without asking.
    */
-  private hostingUnknown = new Map<string, { owner: DeployOwner; deployId: string | null; revision: number; before: string | null; live: ProjectState; checked: boolean; mode: HostingPublishMode }>();
+  private hostingUnknown = new Map<string, { owner: DeployOwner; deployId: string | null; revision: number; before: string | null; live: ProjectState; checked: boolean; mode: HostingPublishMode; /** The preview it published live (#3882): let go once Check what's live records it. */ promoted?: string }>();
 
   /**
    * A rollback whose outcome was unknown (#3880), by the site it was asked of: the deployment it was to put back live,
@@ -1981,8 +1983,8 @@ export class HostingPublishing {
    * stages are sent as `hosting:progress` events carrying it, and hostingCancel(id) calls it off until it is being
    * recorded.
    */
-  hostingPublish(request: HostingPublishRequest & { intent: HostingPublishIntent }): Promise<HostingPublishOutcome>;
-  hostingPublish(request: unknown): Promise<HostingPublishResult>;
+  hostingPublish(request: HostingPublishRequest & { intent?: undefined }): Promise<HostingPublishResult>;
+  hostingPublish(request: unknown): Promise<HostingPublishOutcome>;
   hostingPublish(request: unknown): Promise<HostingPublishOutcome> {
     const logged: { log?: WebServerLog } = {};
     const publish = async () => {
@@ -2094,7 +2096,11 @@ export class HostingPublishing {
       if (preview && passwordProtected(s.state.site)) return fail('unsupported-target', PREVIEW_PROTECTED);
       // Published live, a preview is the target's own, as it was kept: never one replaced or discarded since.
       const promoted = promote && binding.preview?.deployId === promote ? binding.preview : null;
-      if (promote && !promoted) return fail('not-found', PREVIEW_GONE);
+      // Said as a failure of its own: the target is still there (not-found would have it looked for again).
+      if (promote && !promoted) return fail('failed', PREVIEW_GONE);
+      // The day a preview is built for, and so the day it is built for again when published live: dated lists of
+      // entries go live as they were previewed, whichever day that is.
+      const buildDay = preview ? calendarDay() : promoted?.day;
       // A target chosen for the other way of publishing is never published to this way: the author chooses one again.
       if (binding.mode !== mode) return fail('unsupported-target', `The site this project publishes to was chosen for a ${binding.mode === 'full' ? 'site with a server' : 'static site'}. Choose a site for the ${mode === 'full' ? 'site with a server' : 'static site'}, then publish again.`);
       // A web server's Node.js app (#3343): never one whose server was found since to run no Node.js apps, nor one the
@@ -2297,7 +2303,7 @@ export class HostingPublishing {
           // Confirmed by the host: from here on it is kept, whatever is asked of it since.
           run.finalizing = true;
           say('finalize');
-          const made: HostingPreview = { deployId: p.outcome.deployId, url: p.outcome.url, digest: p.digest, revision, createdAt: new Date().toISOString() };
+          const made: HostingPreview = { deployId: p.outcome.deployId, url: p.outcome.url, digest: p.digest, revision, createdAt: new Date().toISOString(), day: buildDay! };
           const kept = await this.recordHostingPreview(s, owner, sameTarget, made);
           if (!kept.saved) warn('The host has the preview, but the project could not keep it, so it can’t be published live or discarded from here. Publish the preview again.');
           // The preview it replaced is no longer offered here: it is removed at the host too, as far as the host lets it.
@@ -2363,7 +2369,7 @@ export class HostingPublishing {
             const now = await readDeployBinding(s.dir, owner, bound.mode).catch(() => null);
             if (!sameTarget(now)) return { ok: false, code: 'not-bound', message: 'The site this project publishes to changed while it was built, so nothing was uploaded. Publish again.' };
             // The preview being published live is still the target's (#3882): never one replaced or discarded meanwhile.
-            if (promote && now?.preview?.deployId !== promote) return { ok: false, code: 'not-found', message: PREVIEW_GONE };
+            if (promote && now?.preview?.deployId !== promote) return { ok: false, code: 'failed', message: PREVIEW_GONE };
             // Its server found since to run no Node.js apps (#3343): nothing is sent to it.
             if (now?.app?.nodeUnavailable) return { ok: false, code: 'unsupported-target', message: webServerNodeUnavailableMessage(now.app.nodeUnavailable, now.app.minNode) };
             // Still serving what it served before the build: one published or rolled back meanwhile is asked about.
@@ -2413,7 +2419,7 @@ export class HostingPublishing {
           else {
             // Kept until Check what's live finds it, or a publish goes over it: the host may have it (#2656). A web
             // server's upload picks up from its own record in the folder instead, so it is simply published again.
-            if (d.code === 'outcome-unknown' && !web) this.hostingUnknown.set(`${owner.projectId}:${HostingPublishing.targetKey(bound)}`, { owner, deployId: d.deployId ?? null, revision, before: seen.observed, live, checked: false, mode: bound.mode });
+            if (d.code === 'outcome-unknown' && !web) this.hostingUnknown.set(`${owner.projectId}:${HostingPublishing.targetKey(bound)}`, { owner, deployId: d.deployId ?? null, revision, before: seen.observed, live, checked: false, mode: bound.mode, ...(promote ? { promoted: promote } : {}) });
             // A web server's failure once the files were in place (a Node.js app not asked to restart, #3339) is said as its
             // own: the new version is there, so nothing says the live site hasn't changed.
             outcome.result = fail(web && d.mayBeLive ? 'outcome-unknown' : d.code, web && d.code === 'outcome-unknown' ? WEB_SERVER_OUTCOME_UNKNOWN : d.message, { warnings, ...(web?.backup ? { backup: web.backup } : {}), ...(d.permission ? { permission: d.permission } : {}) });
@@ -2561,7 +2567,8 @@ export class HostingPublishing {
         return refused instanceof HostingPermissionRequired ? { ...HostingPublishing.permissionFailure(refused.need, said), warnings: [] } : fail(refused.code, said);
       }
       // What the target serves now, against what this project last put there (#2656), before anything is built.
-      const first = await liveGuard();
+      // Not for a preview (#3882): it changes nothing the live site serves, and could not replace it if asked.
+      const first = preview ? null : await liveGuard();
       if (first) return 'live' in first ? { ...first, siteName: redact(first.siteName), message: redact(first.message), warnings: [] } : fail(first.code, first.message);
       if (signal.aborted || this.context.session !== s) return stopped();
       // The website offers every copy of the images just added, as the website export does (#979).
@@ -2569,7 +2576,7 @@ export class HostingPublishing {
       if (signal.aborted || this.context.session !== s) return stopped();
       // The version of what is sent, captured as it is staged and listed once the host has it.
       const held: Array<() => void> = [];
-      const built = await this.exports.withStaging((staging) => this.exports.buildFromStaging(s, staging, '', 'folder', published, { job, ...(preview ? {} : { held }), deploy: { mode, provider: bound.provider, server, handoff: deploy, publicUrl, hostProtected, ...(checked !== undefined ? { checked } : {}) } })).finally(() => held.forEach((release) => release()));
+      const built = await this.exports.withStaging((staging) => this.exports.buildFromStaging(s, staging, '', 'folder', published, { job, ...(preview ? {} : { held }), deploy: { mode, provider: bound.provider, server, handoff: deploy, publicUrl, hostProtected, ...(checked !== undefined ? { checked } : {}), ...(buildDay ? { buildDay } : {}) } })).finally(() => held.forEach((release) => release()));
       if (outcome.result) return outcome.result;
       if (signal.aborted) return stopped();
       if (built.message === HOSTING_WANTS_FULL || built.message === HOSTING_WANTS_STATIC) return fail('unsupported-target', built.message);
@@ -2803,7 +2810,7 @@ export class HostingPublishing {
       // One behind the check built for Cloudflare (#2619) is checked there too, for its lock page.
       const receipt: HostingReceipt = { url, revision: unknown.revision, publishedAt: live.deployedAt ?? new Date().toISOString(), deployId: live.deployId, kind: bound.kind, mode: bound.mode, forms, ...(behindHost ? { hostProtected: true as const } : {}), ...(behindHost || bound.mode === 'full' || passwordProtected(unknown.live.site) ? { smoke: { status: 'interrupted' as const, checks: [] } } : {}) };
       const same = (b: HostingBinding | null) => !!b && b.id === bound.id && b.provider === bound.provider && b.accountId === bound.accountId && b.kind === bound.kind && b.siteId === bound.siteId && b.mode === bound.mode;
-      if (!(await this.recordHostingReceipt(s, owner, same, receipt))) return { ok: false, code: s.readOnly ? 'read-only' : 'failed', message: `The publish is live on ${label}, but the project could not record it. Publishing again will ask before replacing it.` };
+      if (!(await this.recordHostingReceipt(s, owner, same, receipt, unknown.promoted ?? null))) return { ok: false, code: s.readOnly ? 'read-only' : 'failed', message: `The publish is live on ${label}, but the project could not record it. Publishing again will ask before replacing it.` };
       this.hostingUnknown.delete(`${owner.projectId}:${HostingPublishing.targetKey(bound)}`);
       // The toolbar's live status reads the receipt just kept (#2649).
       await this.exports.refreshPublishing(s);

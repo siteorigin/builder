@@ -759,7 +759,12 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         if (str(got.projectId) !== target.siteId) throw new HostingError('failed', 'Vercel says that deployment is another project’s, so it wasn’t removed.');
         if (d.target === 'production') throw new HostingError('failed', 'Vercel made that deployment for the live site, so it wasn’t removed.');
         const project = await api(token, withScope(`/v9/projects/${encodeURIComponent(target.siteId)}`, scope), signal);
-        if (isRecord(project) && isRecord(project.targets) && isRecord(project.targets.production) && project.targets.production.id === deployId) throw new HostingError('failed', 'Vercel serves that deployment as the live site now, so it wasn’t removed.');
+        const production = isRecord(project) && isRecord(project.targets) && isRecord(project.targets.production) ? project.targets.production : null;
+        if (!production) throw new HostingError('failed', MESSAGES.unreadable);
+        // What the live site serves, or one given one of its domains by hand at Vercel since, is never removed.
+        const domains = (v: unknown) => new Set((Array.isArray(v) ? v : []).filter((d): d is string => typeof d === 'string').map((d) => d.toLowerCase()));
+        const live = domains(production.alias);
+        if (production.id === deployId || [...domains(d.alias)].some((a) => live.has(a))) throw new HostingError('failed', 'Vercel serves that deployment as the live site now, so it wasn’t removed.');
         try {
           await api(token, path, signal, { method: 'DELETE', attempts: 2 });
         } catch (e) {

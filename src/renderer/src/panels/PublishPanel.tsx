@@ -421,7 +421,7 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
     if (!said) return;
     // The receipt kept with the target, or a target that changed meanwhile, read again: what the next publish goes to.
     // A preview (#3882) is kept with the target too.
-    if (said.kind === 'live' || said.kind === 'preview' || (said.kind === 'failed' && (said.code === 'not-bound' || said.code === 'not-found'))) void refresh();
+    if (said.kind === 'live' || said.kind === 'preview' || (said.kind === 'failed' && said.code === 'not-bound')) void refresh();
   }, [ended, refresh]);
 
   const setTarget = useCallback(
@@ -590,7 +590,8 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
         if (live.current !== at) return;
         if (r.ok) {
           if (r.binding?.mode === 'static' && r.binding.id === id) setBindings((now) => ({ ...now, static: r.binding }));
-          setOutcome((o) => (o?.kind === 'preview' ? null : o));
+          // What was said of it goes with it: its result, and a question about publishing it live.
+          setOutcome((o) => (o?.kind === 'preview' || (o?.kind === 'replace' && o.intent?.kind === 'promote' && o.intent.deployId === deployId) ? null : o));
           forgetHostingOutcome();
         } else setOutcome({ kind: 'failed', code: r.code, message: r.message, warnings: [], bindingId: id, mode, report: nextReport() });
         void refresh();
@@ -949,7 +950,8 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   // Where the site at this target stands, as the toolbar says it (#2649): only while it is the one Publish changes goes to.
   const siteNow = hostTarget && binding && hostTarget.bindingId === binding.id ? (hostTarget.state === 'live' && hostTarget.checkFailed ? 'check-failed' : hostTarget.state) : null;
   // While it publishes, the card says how far along it is, under its own head, in place of where it stands.
-  const stageSaid = hosting.busy ? hostingStageText(hosting.finalizing && hosting.progress?.stage !== 'smoke' && hosting.progress?.stage !== 'rollback' ? { stage: 'finalize' } : hosting.progress, hosting.host || label, hosting.stopping) : null;
+  const previewing = useStore((s) => !!s.hostingRun?.busy && !!s.hostingRun.preview);
+  const stageSaid = hosting.busy ? hostingStageText(hosting.finalizing && hosting.progress?.stage !== 'smoke' && hosting.progress?.stage !== 'rollback' ? { stage: 'finalize' } : hosting.progress, hosting.host || label, hosting.stopping, previewing) : null;
   // Where the site stands, before when it was last published (said whole, beside it).
   const receiptPrefix = live?.bindingId === binding?.id ? '' : siteNow === 'changes' ? 'You have edits that aren’t live yet. ' : siteNow === 'live' ? 'Up to date. ' : '';
   const targetState = !binding
@@ -1152,12 +1154,23 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                   {previewTitle(outcome.host)}
                 </strong>
                 {!outcome.previewSaved && (
-                  <span className="export-note-line warn" data-testid="publish-preview-unsaved">
-                    <TriangleAlert aria-hidden />
-                    <span>
-                      The preview is at <bdi dir="ltr">{outcome.preview.url}</bdi>, but the project couldn’t keep it, so it can’t be published live from here. Publish a new preview.
+                  <>
+                    <span className="export-note-line warn" data-testid="publish-preview-unsaved">
+                      <TriangleAlert aria-hidden />
+                      <span id={`${targetId}-preview-unsaved`}>
+                        The preview is at <bdi dir="ltr">{outcome.preview.url}</bdi>, but the project couldn’t keep it, so it can’t be published live from here. Publish a new preview.
+                      </span>
                     </span>
-                  </span>
+                    {/* Not kept, so the card below doesn't offer it: its address is here to open or copy. */}
+                    <span className="publish-receipt-actions">
+                      <button type="button" className="btn" aria-describedby={`${targetId}-preview-unsaved`} onClick={() => void api.app.openExternal(outcome.preview.url)}>
+                        <ExternalLink size={13} aria-hidden /> Open preview
+                      </button>
+                      <button type="button" className="btn" aria-describedby={`${targetId}-preview-unsaved`} onClick={() => void navigator.clipboard.writeText(outcome.preview.url).catch(() => undefined)}>
+                        <Copy size={13} aria-hidden /> Copy address
+                      </button>
+                    </span>
+                  </>
                 )}
                 {outcome.laterEdits && (
                   <span className="export-note-line warn" data-testid="publish-later-edits">
@@ -1328,6 +1341,12 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                 <ReceiptNotes notes={live.notes} disabled={locked} onLeave={hosting.keep} />
               </Disclosure>
             )}
+            {/* A preview's notes (#3882), an earlier preview the host still has among them. */}
+            {outcome.kind === 'preview' && outcome.notes.length > 0 && (
+              <Disclosure className="publish-more" summary={outcome.notes.length === 1 ? '1 note about this preview' : `${outcome.notes.length} notes about this preview`} testId="publish-preview-notes">
+                <ReceiptNotes notes={outcome.notes} disabled={locked} onLeave={hosting.keep} />
+              </Disclosure>
+            )}
           </div>
         </div>
       )}
@@ -1411,6 +1430,8 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               binding={binding}
               host={label}
               disabled={publishOff || hosting.busy || hosting.checking || !!pendingTarget}
+              // Discarding builds nothing: only what holds the target, never a setting the next publish needs first.
+              discardDisabled={locked || domains.readOnly || hosting.busy || hosting.checking || !!pendingTarget || hosting.held}
               protectedSite={!!siteSettings && passwordProtected(siteSettings)}
               discarding={hosting.discarding}
               onPreview={() => onPublish({ intent: { kind: 'preview' } })}

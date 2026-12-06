@@ -19,6 +19,7 @@ export function PublishPreview({
   binding,
   host,
   disabled,
+  discardDisabled,
   protectedSite,
   discarding,
   onPreview,
@@ -30,6 +31,8 @@ export function PublishPreview({
   host: string;
   /** Publishing can't start now (another under way, the target changing, a setting to settle first). */
   disabled: boolean;
+  /** Discarding can't start now (the target changing, another publish under way). */
+  discardDisabled: boolean;
   /** Password protected: no preview is made of it. */
   protectedSite: boolean;
   discarding: boolean;
@@ -51,6 +54,7 @@ export function PublishPreview({
   };
   const off = disabled || discarding;
   const newOff = off || protectedSite;
+  const discardOff = discardDisabled || discarding;
   const said = copied && preview && copied.url === preview.url ? copied : null;
   return (
     <div className="publish-preview" data-testid="publish-preview">
@@ -81,7 +85,7 @@ export function PublishPreview({
             <button type="button" className="btn" data-testid="publish-preview-again" aria-disabled={newOff || undefined} onClick={() => !newOff && onPreview()}>
               New preview
             </button>
-            <button type="button" className="btn" data-testid="publish-preview-discard" aria-disabled={off || undefined} onClick={() => !off && onDiscard(preview.deployId)}>
+            <button type="button" className="btn" data-testid="publish-preview-discard" aria-disabled={discardOff || undefined} onClick={() => !discardOff && onDiscard(preview.deployId)}>
               {discarding ? 'Discarding…' : 'Discard preview'}
             </button>
             <span className="faint publish-receipt-copied" role="status">

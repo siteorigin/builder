@@ -2029,6 +2029,8 @@ describe('Netlify: previews (#3882)', () => {
     // What the site publishes is never removed.
     const e = await failing(a.discardPreview!(TOKEN, target, 'dpl_1'));
     expect(e.code).toBe('failed');
+    // Refused before Netlify is asked to remove it.
+    expect(net.requests.filter((r) => r.method === 'DELETE').map((r) => r.path)).toEqual(['/sites/site_1/deploys/dpl_2']);
     expect(net.deploys.has('dpl_1')).toBe(true);
     expect(await a.liveDeployment(TOKEN, target)).toMatchObject({ deployId: 'dpl_1' });
   });

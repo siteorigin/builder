@@ -409,7 +409,7 @@ export const keptRefusal = (opening: string | undefined): { provider: HostingPro
   kept && kept.opening === opening && kept.provider && kept.provider !== 'web-server' && kept.outcome.kind === 'failed' && kept.outcome.code === 'auth-rejected' ? { provider: kept.provider, report: kept.outcome.report, ...(kept.outcome.mode ? { mode: kept.outcome.mode } : {}) } : null;
 
 /** What the banner says a publish is doing: the stage the main process last said, or that it is being called off. */
-export function hostingStageText(progress: Pick<HostingProgress, 'stage' | 'done' | 'total'> | null, host: string, stopping: boolean): { title: string; hint: string; count?: string } {
+export function hostingStageText(progress: Pick<HostingProgress, 'stage' | 'done' | 'total'> | null, host: string, stopping: boolean, /** A preview (#3882), which never goes live. */ preview = false): { title: string; hint: string; count?: string } {
   if (progress?.stage === 'finalize') return { title: 'Recording the new version…', hint: `${host} has it. It can no longer be canceled.` };
   // A full site, live at the host, asked for as a visitor would (#2524): it can no longer be called off either.
   if (progress?.stage === 'smoke') return { title: 'Checking the live website…', hint: `${host} has it, so it can no longer be canceled. A few of its pages and endpoints are opened as a visitor would.` };
@@ -430,7 +430,7 @@ export function hostingStageText(progress: Pick<HostingProgress, 'stage' | 'done
     case 'restart':
       return { title: 'Restarting the app…', hint: 'Nothing is built or sent: the app is asked to restart, then checked once it runs the new version.' };
     case 'upload':
-      return { title: 'Uploading files…', hint: 'It goes live once the host has every file and confirms it.', ...(progress.total !== undefined ? { count: `${progress.done ?? 0} of ${progress.total} ${progress.total === 1 ? 'file' : 'files'} sent` } : {}) };
+      return { title: 'Uploading files…', hint: preview ? 'The preview gets an address of its own once the host has every file. The live site stays as it is.' : 'It goes live once the host has every file and confirms it.', ...(progress.total !== undefined ? { count: `${progress.done ?? 0} of ${progress.total} ${progress.total === 1 ? 'file' : 'files'} sent` } : {}) };
     default:
       return { title: 'Preparing your website…', hint: 'Copying the project and its images to build from. This can take a few minutes for a large site.' };
   }

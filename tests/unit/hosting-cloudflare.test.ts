@@ -1148,6 +1148,14 @@ describe('a Cloudflare Pages preview (#3882)', () => {
     expect(cf.requests.filter(isCreate)).toHaveLength(0);
   });
 
+  it('is never made in a project whose live site is deployed from the preview’s own branch', async () => {
+    const { cf, adapter } = setup();
+    cf.projects.set(ACCOUNT, [{ name: 'bookshop', subdomain: 'bookshop-4xk.pages.dev', productionBranch: PAGES_PREVIEW_BRANCH }]);
+    expect((await failure(deploy(adapter, website(), { preview: true }).run)).code).toBe('unsupported-target');
+    expect(cf.requests.filter(isCreate)).toHaveLength(0);
+    expect(cf.deployments).toEqual([]);
+  });
+
   it('is removed by its ID, once, and the live site’s deployment never is', async () => {
     const { cf, adapter } = setup();
     const live = await deploy(adapter, website()).run;
@@ -1160,6 +1168,8 @@ describe('a Cloudflare Pages preview (#3882)', () => {
     await adapter.discardPreview!(TOKEN, target, made.deployId);
     expect(cf.requests.filter((r) => r.method === 'DELETE')).toHaveLength(1);
     expect((await failure(adapter.discardPreview!(TOKEN, target, live.deployId))).code).toBe('failed');
+    // Refused before Cloudflare is asked to remove it.
+    expect(cf.requests.filter((r) => r.method === 'DELETE')).toHaveLength(1);
     expect(cf.deployments.map((d) => d.id)).toEqual([live.deployId]);
   });
 
