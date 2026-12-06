@@ -648,7 +648,7 @@ describe('a picture over what an import takes (#3651)', { timeout: 60_000 }, () 
     const c = await open();
     const preview = await review(c, join(await big(68), 'export.xml'));
     expect(preview.missing).toMatchObject([{ ref: MISSING, problem: 'it is 68 MB, and an import takes pictures up to 25 MB: make it smaller, then add it in Assets' }]);
-    expect(preview.missing[0]).not.toHaveProperty('download');
+    expect(preview.downloads?.offered ?? 0).toBe(0);
     expect(preview.posts.find((p) => p.title === 'Summer plans')!.notes.join(' ')).toContain('it is 68 MB');
     expect(JSON.stringify(preview)).not.toContain('not in the chosen folder');
   });
@@ -656,7 +656,7 @@ describe('a picture over what an import takes (#3651)', { timeout: 60_000 }, () 
   it('sends a JPEG that Assets takes straight there', async () => {
     const c = await open();
     const preview = await review(c, join(await big(30), 'export.xml'));
-    expect(preview.missing).toMatchObject([{ problem: 'it is 30 MB, and an import takes pictures up to 25 MB: add it in Assets, which makes a web-sized copy' }]);
+    expect(preview.missing).toMatchObject([{ problem: 'it is 30 MB, and an import takes pictures up to 25 MB: add it in Assets' }]);
   });
 
   it('still uses a smaller copy of it that is there', async () => {
