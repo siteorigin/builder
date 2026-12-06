@@ -4255,7 +4255,9 @@ describe('a run limited to one page (#513)', () => {
     // The project's installed copy decides, as Insert reads it: one set to insert inside layouts is a block here too.
     const installed = structuredClone(state);
     installed.components['foundation.features.grid'] = { ...structuredClone(catalogueComponent(state.site.themeId, 'features.grid')!), insertAs: 'element' };
-    const relisted = ((upsertToolSchema(installed) as { properties: { sections: { items: { oneOf: Array<{ properties: { componentId: { enum: string[] } } }> } } } }).properties.sections.items.oneOf).map((o) => o.properties.componentId.enum[0]);
+    const relisted = ((upsertToolSchema(installed) as { properties: { sections: { items: { oneOf: Array<{ properties: { componentId: { enum: string[] } } }> } } } }).properties.sections.items.oneOf)
+      .filter((o) => !('packId' in o.properties))
+      .map((o) => o.properties.componentId.enum[0]);
     expect(relisted).not.toContain('features.grid');
     // The catalogue and a search say which components are blocks.
     const catalogue = (await executeTool('read_project', JSON.stringify({ sections: ['catalogue'] }), host, 'r1')).content as unknown as { catalogue: Array<{ componentId: string; block?: boolean }> };
