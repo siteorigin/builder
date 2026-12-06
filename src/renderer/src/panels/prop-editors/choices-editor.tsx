@@ -16,15 +16,15 @@ const isChoiceRow = (o: unknown): o is ChoiceOption => !!o && typeof o === 'obje
 
 const choiceRows = (value: unknown) => (Array.isArray(value) ? value : []).filter(isChoiceRow);
 
+/** How a choice change ended: saved, refused, or refused because the choice was renamed meanwhile (to `changedTo`). */
+type ChoiceDone = boolean | { changedTo: string };
+
 /**
  * A choice's label, edited as a draft: committed on Enter or on leaving it, put back on Escape. A rename says the
  * label it was typed over, so one changed meanwhile (by the AI, or in the file outside the app) is not overwritten.
  * A refused label is not lost either: it stays in the field, unsaved, until the author presses Enter to use it
  * anyway or Escape to keep what the project holds.
  */
-/** How a choice change ended: saved, refused, or refused because the choice was renamed meanwhile (to `changedTo`). */
-type ChoiceDone = boolean | { changedTo: string };
-
 function ChoiceLabel({ choice, index, describedBy, onRename, clash, onClash, onKept }: { choice: ChoiceOption; index: number; describedBy?: string; onRename: (label: string, from: string[]) => Promise<ChoiceDone>; clash?: (label: string) => boolean; onClash?: (label: string | null) => void; onKept?: (on: boolean) => void }) {
   const [draft, setDraft] = useState(choice.label);
   const saved = useRef(choice.label);

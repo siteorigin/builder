@@ -49,12 +49,6 @@ function iconStep(tiles: HTMLElement[], from: HTMLElement, key: string): HTMLEle
   return best;
 }
 
-/**
- * The icon control: a field showing the current icon, which opens a popover over the Inspector (so the fields under it
- * stay where they are) with a search box and every icon drawn as it will look, grouped by what it is for. Search
- * matches names and what icons mean ("email" finds Mail). The icons are one tab stop: arrow keys move, Enter or a
- * click chooses, Escape closes; a press or focus anywhere else puts it away.
- */
 /** The project's SVGs the icon picker offers (#2112), by name. */
 function useSvgIcons(): SvgIconOption[] {
   const assets = useStore((s) => s.snapshot?.state.assets.assets);
@@ -62,6 +56,12 @@ function useSvgIcons(): SvgIconOption[] {
   return useMemo(() => (assets ? svgIconOptions(assets, missing) : []), [assets, missing]);
 }
 
+/**
+ * The icon control: a field showing the current icon, which opens a popover over the Inspector (so the fields under it
+ * stay where they are) with a search box and every icon drawn as it will look, grouped by what it is for. Search
+ * matches names and what icons mean ("email" finds Mail). The icons are one tab stop: arrow keys move, Enter or a
+ * click chooses, Escape closes; a press or focus anywhere else puts it away.
+ */
 export function IconPicker({ value, onChange, label = 'Icon', id, describedBy }: { value: string; onChange: (v: string) => void; label?: string; id?: string; describedBy?: string }) {
   const [open, setOpen] = useState(false);
   const svgs = useSvgIcons();

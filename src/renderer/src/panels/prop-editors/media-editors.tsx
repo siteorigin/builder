@@ -179,11 +179,6 @@ export function SectionPicker({ state, pageId, value, onPick, label, top, shared
 }
 
 /**
- * Link editor: what kind of destination, then the destination itself. `label` names the field it belongs to
- * ("Primary button"), so each control has a name that still makes sense out of context. Choosing a section that
- * has no ID yet passes the edit that gives it one, to be saved with the link.
- */
-/**
  * A link's document: one from the library, or one imported here, which the link then goes to. An import that
  * finishes after the link moved on (another selection, an undo, another project) changes nothing.
  */

@@ -30,6 +30,11 @@ const hasAny = (o: object | undefined): boolean => {
 };
 
 /**
+ * Link editor: what kind of destination, then the destination itself. `label` names the field it belongs to
+ * ("Primary button"), so each control has a name that still makes sense out of context. Choosing a section that
+ * has no ID yet passes the edit that gives it one, to be saved with the link.
+ */
+/**
  * A link's kind and destination. `everywhere` is for a link in a component's design, which shows on every page that
  * places it: it offers no section "on this page", since one page's section is not on the others. Any link can go to a
  * collection entry with a page of its own (#2764).
