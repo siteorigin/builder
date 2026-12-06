@@ -32,6 +32,7 @@ import { normalizePlacedProp, normalizeProp, normalizeScalar } from '@engine/val
 import { compactPropsSchema, IMAGE_SCHEMA, REQUIRED_IMAGE_SCHEMA, type JsonSchema } from './propschema';
 import type { ToolHost, ToolOutcome } from './tools';
 import { applyFailure, replayed, stamp, toolError, type ResultOutcome, type ToolResult } from './result';
+import { liveSamplePrices, parsePricePath, pricePathProblem, samplePricesOf } from '@shared/sample-prices';
 import { PLACEMENT_ARGS, PLACEMENT_LIST, PLACEMENT_LIST_SCHEMA, placementFields, placementOps } from './placement-fields';
 
 const MAX_SECTIONS = 16;
@@ -70,7 +71,9 @@ export const SECTION_ARGS = z.object({
   props: z.record(z.string(), z.unknown()).optional(),
   slots: z.record(z.string(), z.array(BLOCK_ARGS).max(MAX_BLOCKS)).optional().describe(SLOTS_DESCRIPTION),
   /** Its anchor, entrance and form tool, from the call's placements: kept with the section, so a draft holds them for a repair. */
-  placement: z.object(PLACEMENT_ARGS).optional()
+  placement: z.object(PLACEMENT_ARGS).optional(),
+  /** The prices in its props the call made up, from the call's samplePrices ("plans[0].price"): kept with it, as placement is. */
+  samplePrices: z.array(z.string()).optional()
 });
 export type SectionInput = Omit<z.infer<typeof SECTION_ARGS>, 'index'>;
 
@@ -95,6 +98,14 @@ const SLUG_CHARS = 1500;
 export const STRUCTURED_DATA_DESCRIPTION =
   'What the page is for search engines, built in (no custom code): Service (serviceType, areaServed), Product (price, currency, availability, offerUrl) or Event (startDate, endDate, venue, address, and optional ticket offer price, currency, availability, offerUrl); type WebPage clears it. Only facts the author gave or the page shows, never invented. "" clears a fact.';
 
+/** The most prices one call can name as made up, and the longest place it can name one by. */
+const MAX_SAMPLE_PRICES = 60;
+const SAMPLE_PRICE_PATH_CHARS = 200;
+
+/** Prices made up as placeholders (#3961): named so Project health asks the author for the real ones. */
+export const SAMPLE_PRICES_DESCRIPTION =
+  'Each price in these sections that you made up because the user gave none, by its place, such as "sections[2].props.plans[0].price" (a list item by its position as sent). Project health shows each as a sample price for the author to replace. Never list a price the user gave: a price sent again without being listed is taken as real.';
+
 export const UPSERT_ARGS = z.object({
   slug: z.string().min(1).max(SLUG_CHARS).describe('Page path such as "services" or "/about/team/". "home" or "/" is the home page.'),
   title: z.string().min(1).max(80).optional().describe('Page title. Defaults to one made from the slug for a new page.'),
@@ -117,6 +128,7 @@ export const UPSERT_ARGS = z.object({
   removeOtherSections: z.boolean().optional(),
   sections: z.array(SECTION_ARGS).min(1).max(MAX_SECTIONS).optional(),
   placements: PLACEMENT_LIST.max(MAX_SECTIONS).optional(),
+  samplePrices: z.array(z.string().max(SAMPLE_PRICE_PATH_CHARS)).max(MAX_SAMPLE_PRICES).optional().describe(SAMPLE_PRICES_DESCRIPTION),
   repair: z.boolean().optional().describe('After an error: sections holds only the failed sections, each with its index.')
 }).strict();
 export type UpsertArgs = z.infer<typeof UPSERT_ARGS>;
@@ -1007,6 +1019,24 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     if (bad.length) return fieldError(bad, 'Nothing was applied.');
     rawArgs = { ...rest, ...(rest.sections ? { sections: sent } : {}) };
   }
+  // The prices each section made up go with it from here too, by its index, as places within its props.
+  if (rawArgs.samplePrices) {
+    const { samplePrices, ...rest } = rawArgs;
+    const sent = [...(rest.sections ?? [])];
+    const bad: FieldIssue[] = [];
+    samplePrices.forEach((place, k) => {
+      const m = /^\s*sections\[(\d+)\]\.props\.(.+)$/.exec(place);
+      const index = m ? Number(m[1]) : -1;
+      const i = !m ? -1 : rest.repair ? sent.findLastIndex((s) => s.index === index) : index < sent.length ? index : -1;
+      if (i < 0) {
+        bad.push({ field: `samplePrices[${k}]`, message: !m ? 'name a price by its place, such as "sections[2].props.plans[0].price"' : rest.repair ? `no section sent with this repair has index ${index}` : `sections has ${sent.length ? `indexes 0 to ${sent.length - 1}` : 'no sections'}` });
+        return;
+      }
+      sent[i] = { ...sent[i], samplePrices: [...(sent[i].samplePrices ?? []), m![2].trim()] };
+    });
+    if (bad.length) return fieldError(bad, 'Nothing was applied.');
+    rawArgs = { ...rest, ...(rest.sections ? { sections: sent } : {}) };
+  }
   /** Where a section's placement fields are named in an error: in this call's placements, or else as its draft holds them. */
   const placementAt = (i: number) => (sentAt.has(i) ? `placements[${sentAt.get(i)}].` : `sections[${i}].placement.`);
 
@@ -1028,7 +1058,11 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       if (index === undefined) issues.push({ field: `sections[${n}].index`, message: 'required with repair' });
       else if (index >= merged.length) issues.push({ field: `sections[${n}].index`, message: `the draft has sections 0 to ${merged.length - 1}` });
       // Its placement fields not sent again stay as the draft held them, as the sections not repaired keep theirs.
-      else merged[index] = merged[index].placement ? { ...section, placement: { ...merged[index].placement, ...section.placement } } : section;
+      else {
+        // The prices it made up, when not named again, stay as the draft named them.
+        const prices = section.samplePrices ?? merged[index].samplePrices;
+        merged[index] = { ...(merged[index].placement ? { ...section, placement: { ...merged[index].placement, ...section.placement } } : section), ...(prices ? { samplePrices: prices } : {}) };
+      }
     });
     if (issues.length) return fieldError(issues, 'Nothing was applied.');
     const { repair: _r, sections: _s, ...meta } = rawArgs;
@@ -1106,6 +1140,8 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     node?: InstanceNode;
     /** The componentId it was sent with, and the other theme it named, if any. */
     sent: { componentId: string; packId?: string };
+    /** The prices in its props the call made up, as places within them ("plans[0].price"). */
+    samplePrices?: string[];
   };
   const place = (s: SectionInput | BlockInput, r: Resolved, path: string, node: InstanceNode | undefined): Placement => {
     // The options of the definition the placement writes to: an existing fork of a catalogue component may differ.
@@ -1120,7 +1156,14 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     };
     const { props, deferred } = checkProps(placed, s.props ?? {}, scratch, `${path}.props`, issues, node?.props, itemIds);
     // A new placement's node ID is chosen here, so the blocks of a new section can go into it in the same batch.
-    return { def: r.def, ref: r.ref, props, deferred, variants, path, nodeId: node?.id ?? newId('n'), node, sent: { componentId: s.componentId, ...('packId' in r.ref && r.ref.packId ? { packId: r.ref.packId } : {}) } };
+    // The prices it made up are prices it sends, as text in a text field of the design it writes to.
+    const named = 'samplePrices' in s ? (s as SectionInput).samplePrices : undefined;
+    const prices = named?.length ? [...new Set(named)] : undefined;
+    for (const place of prices ?? []) {
+      const problem = pricePathProblem(placed, s.props ?? {}, place);
+      if (problem) issues.push({ field: `${path}.samplePrices`, message: `"${place}": ${problem}` });
+    }
+    return { def: r.def, ref: r.ref, props, deferred, variants, path, nodeId: node?.id ?? newId('n'), node, sent: { componentId: s.componentId, ...('packId' in r.ref && r.ref.packId ? { packId: r.ref.packId } : {}) }, ...(prices ? { samplePrices: prices } : {}) };
   };
 
   /** The blocks a section's call sends for one of its slots, and where each lands among what the slot holds. */
@@ -1259,6 +1302,26 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   const slotKey = (nodeId: string, prop: string, itemId = '', field = '') => JSON.stringify([nodeId, prop, itemId, field]);
   const superseded = (p: PendingLink) => p.pageId === pageId && written.has(slotKey(p.nodeId, p.prop, p.itemId, p.field));
 
+  /**
+   * The prices a write of one of a placement's properties makes up (#3961): those the call names, and those the
+   * placement already had in what the call leaves as it was (the price of an item it sends without one). Left out when
+   * there are none, before or after.
+   */
+  const pricesFor = (c: Placement, node: InstanceNode, prop: string, ids: Array<string | undefined> | null, value: unknown): { samplePrices?: string[] } => {
+    const def = scratch.components[node.definitionId];
+    const had = def ? liveSamplePrices(node, def).filter((m) => m.prop === prop) : [];
+    const named = (c.samplePrices ?? []).filter((p) => parsePricePath(p)?.prop === prop);
+    const kept = had.flatMap((m) => {
+      if (m.field === undefined) return [];
+      if (m.itemId === undefined) return value && typeof value === 'object' && !Array.isArray(value) && !Object.hasOwn(value, m.field) ? [`${prop}.${m.field}`] : [];
+      const i = ids ? ids.indexOf(m.itemId) : -1;
+      const sent = Array.isArray(value) ? value[i] : undefined;
+      return i >= 0 && sent && typeof sent === 'object' && !Object.hasOwn(sent, m.field) ? [`${prop}[${i}].${m.field}`] : [];
+    });
+    const prices = [...new Set([...named, ...kept])];
+    return prices.length || samplePricesOf(node).some((m) => m.prop === prop) ? { samplePrices: prices } : {};
+  };
+
   /** Write a placement's props and variants to the node it updates. */
   const update = (c: Placement, node: InstanceNode, at: { field: string; section: number }) => {
     const props = scratch.components[node.definitionId]?.properties ?? {};
@@ -1274,13 +1337,13 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
           // An item whose visible email or phone changes carries the link that opened it, as an edit to it would.
           for (const link of followStoredLinks(def, prop, (stored as ListItem[]).find((x) => x.id === id), value[i], merged.items[i])) written.add(slotKey(node.id, prop, id, link));
         });
-        push({ type: 'instance.setProp', owner, nodeId: node.id, prop, value: merged.items }, at);
+        push({ type: 'instance.setProp', owner, nodeId: node.id, prop, value: merged.items, ...pricesFor(c, node, prop, merged.ids, value) }, at);
         continue;
       }
       // An object merges what is sent over what it holds: only the fields sent are written.
       if (schema?.type === 'object' && value && typeof value === 'object' && !Array.isArray(value)) for (const f of Object.keys(value)) written.add(slotKey(node.id, prop, '', f));
       else written.add(slotKey(node.id, prop));
-      push({ type: 'instance.setProp', owner, nodeId: node.id, prop, value }, at);
+      push({ type: 'instance.setProp', owner, nodeId: node.id, prop, value, ...pricesFor(c, node, prop, null, value) }, at);
     }
     // One choice per axis, so tone and layout set together each keep the other.
     for (const [axis, variant] of Object.entries(c.variants ?? {})) push({ type: 'instance.setVariant', owner, nodeId: node.id, variant, axis }, at);
@@ -1320,7 +1383,7 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     plan.slots.forEach((slot, position) => {
       if (slot.kind === 'new') {
         const c = good[slot.section];
-        push({ type: 'node.insert', newNodeId: c.nodeId, owner, index: position, ...c.ref, ...(c.variants ? { variants: c.variants } : {}), props: c.props }, { field: c.path, section: slot.section });
+        push({ type: 'node.insert', newNodeId: c.nodeId, owner, index: position, ...c.ref, ...(c.variants ? { variants: c.variants } : {}), props: c.props, ...(c.samplePrices ? { samplePrices: c.samplePrices } : {}) }, { field: c.path, section: slot.section });
         for (const op of c.content) push(op, contentAt(op, slot.section));
         order.splice(position, 0, c.nodeId);
         fillSlots(c, slot.section);
@@ -1730,6 +1793,7 @@ export function upsertToolSchema(state: ProjectState, only?: string, focused = f
           `The page, top to bottom.${compact ? " A section's props and variant axes are its component's: read_component shows them." : ''}${Object.keys(blockDefs).length || (compact && typed.length) ? " A block goes in a section's slots, never here." : ''}${foreign ? ` ${OTHER_THEME_NOTE}` : ''} variant picks one option; variants picks one per axis, such as { "tone": "muted", "layout": "two-columns" }, and axes left out keep their choice. Link props are strings: a route such as /contact/, an https:// URL, mailto:, tel:, #anchor, or "". Rich text is a string with blank lines between paragraphs.`
       },
       placements: { ...PLACEMENT_LIST_SCHEMA, maxItems: MAX_SECTIONS },
+      samplePrices: { type: 'array', maxItems: MAX_SAMPLE_PRICES, items: { type: 'string', maxLength: SAMPLE_PRICE_PATH_CHARS }, description: SAMPLE_PRICES_DESCRIPTION },
       repair: { type: 'boolean', description: 'After an error: sections holds only the failed sections, each with the index the error named.' }
     },
     required: ['slug'],

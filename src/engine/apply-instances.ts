@@ -15,6 +15,7 @@ import { settleFormKeys, formDefaults } from './form-keys';
 import { namesFormFields, type FormField } from '@shared/form-contract';
 import type { ApplyContext, OpResult } from './apply-types';
 import { instanceTarget, listTarget, own, refuseBound, refuseFeed } from './apply-helpers';
+import { writeSamplePrices } from './sample-prices';
 
 // ---------------------------------------------------------------------------
 // Instance properties
@@ -118,6 +119,15 @@ function refuseUncounted(def: ComponentDefinition, schema: LinkShape, before: un
 }
 
 export function instanceSetProp(state: ProjectState, op: Op<'instance.setProp'>, ctx: ApplyContext = {}): OpResult {
+  if (op.samplePrices !== undefined && (op.itemId !== undefined || op.field !== undefined)) fail('samplePrices goes with a write of the whole property, without itemId or field.');
+  const result = setProp(state, op, ctx);
+  // Its placeholder prices (#3961): those the write names, or else those whose text it left as it was.
+  const { node, def } = instanceTarget(state, op.owner, op.nodeId);
+  writeSamplePrices(node, def, new Set([op.prop]), op.samplePrices);
+  return result;
+}
+
+function setProp(state: ProjectState, op: Op<'instance.setProp'>, ctx: ApplyContext): OpResult {
   const { node, def } = instanceTarget(state, op.owner, op.nodeId);
   const schema = def.properties[op.prop];
   if (!schema) fail(`"${def.name}" has no property "${op.prop}". Properties: ${Object.keys(def.properties).join(', ')}.`);
@@ -190,6 +200,7 @@ export function instanceResetProp(state: ProjectState, op: Op<'instance.resetPro
   delete node.props[op.prop];
   releaseKept(node, op.prop);
   dropDetailKeeps(node, op.prop);
+  writeSamplePrices(node, def, new Set([op.prop]), undefined);
   return {};
 }
 

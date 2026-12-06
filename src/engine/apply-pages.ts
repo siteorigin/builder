@@ -19,6 +19,7 @@ import { fail, shellMenu, type MenuRoom, shellMenuRoom, EngineError, headerMenuS
 import { lockedAt } from './locks';
 import { liveItemStyles } from '@shared/item-styles';
 import { remapDetailKeeps } from './business-details';
+import { remapSamplePrices } from './sample-prices';
 import { clone, freshListIds } from './install';
 import { normalizeItem, normalizeScalar } from './values';
 import { addPageLayout, contentPack } from './theme-content';
@@ -486,6 +487,7 @@ export function copySubtree(from: NodeTree, to: NodeTree, nodeId: string, state:
         remapItemStyles(n, before);
         remapDetailKeeps(n, before);
         remapChoiceSources(n, before);
+        remapSamplePrices(n, before);
       }
     }
     to.nodes[nid] = n;

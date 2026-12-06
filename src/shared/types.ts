@@ -946,6 +946,23 @@ export interface InstanceNode extends NodeBase {
    * finds each time the site is generated; the choices kept in its `options` wait unused until it is disconnected.
    */
   choiceSources?: Record<string, ChoiceConnection>;
+  /**
+   * Prices the AI wrote here as placeholders, because the author gave none (#3961): each with the place it was written
+   * to and its text. Project health names each as sample content while that place still shows that text, so an edit
+   * that changes it ends it (see shared/sample-prices.ts).
+   */
+  samplePrices?: SamplePrice[];
+}
+
+/**
+ * A placeholder price on a placement (InstanceNode.samplePrices): a text property, one field of an object property, or
+ * one field of a list item by the item's ID, and the text written there.
+ */
+export interface SamplePrice {
+  prop: string;
+  itemId?: string;
+  field?: string;
+  value: string;
 }
 
 /**

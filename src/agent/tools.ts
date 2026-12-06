@@ -834,7 +834,9 @@ function offeredOperations(codeEnabled: boolean, definitionOps: boolean, only?: 
       t === 'page.create'
         ? OPERATION_SCHEMAS[t].omit({ pageId: true, liveAddress: true })
         : t === 'node.insert'
-          ? OPERATION_SCHEMAS[t].omit({ newNodeId: true })
+          ? OPERATION_SCHEMAS[t].omit({ newNodeId: true, samplePrices: true })
+          : t === 'instance.setProp'
+          ? OPERATION_SCHEMAS[t].omit({ samplePrices: true })
           : t === 'node.duplicate'
             ? OPERATION_SCHEMAS[t].omit({ index: true })
             : t === 'component.create'

@@ -5,6 +5,7 @@ import { archiveSortOf } from '@shared/archive-sort';
 import { archiveLoopIds } from '@generator/collection-browse';
 import { agentDiscovery, oneLine } from '@shared/llms';
 import { toolOverrides, webMcpOn } from '@shared/webmcp';
+import { liveSamplePrices, pricePathOf } from '@shared/sample-prices';
 import { SEARCH_SERVICE_NAME, searchService } from '@shared/site-search';
 import { hasCode } from '@shared/site-code';
 import { inspectPageStructuredData } from '@shared/page-structured-data';
@@ -803,6 +804,9 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
       // A contact form's own WebMCP tool name and description (node.setContent webmcpToolName / webmcpToolDescription).
       const tool = toolOverrides(n);
       if (tool.toolName || tool.toolDescription) base.webmcp = Object.fromEntries(Object.entries(tool).filter(([, v]) => v));
+      // The prices in its props made up as placeholders and not replaced yet (upsert_page_with_sections samplePrices).
+      const prices = liveSamplePrices(n, def).flatMap((m) => pricePathOf(n, def!, m) ?? []);
+      if (prices.length) base.samplePrices = prices;
       const nested = depth < 4;
       const info = placementSlots(state, tree, n);
       // Where the children follow in `slots` they name themselves; past that depth their IDs are listed here.

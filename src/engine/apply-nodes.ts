@@ -45,6 +45,7 @@ import { swapTarget, planSwap } from './swap';
 import type { Clipboard, OpResult } from './apply-types';
 import { editableTree, instanceTarget, isDocumentLink, own, pruneEmptyItemStyles, variantOption } from './apply-helpers';
 import { copySubtree, markShellRoots, refuseItemStylesInto } from './apply-pages';
+import { writeSamplePrices } from './sample-prices';
 
 // ---------------------------------------------------------------------------
 // Nodes
@@ -263,6 +264,8 @@ export function nodeInsert(state: ProjectState, op: Op<'node.insert'>): OpResult
       // Every field of a new form is new, so each gets a key of its own unless its name already decides one.
       if (Array.isArray(inst.props.fields) && 'fields' in op.props && namesFormFields(def)) inst.props.fields = settleFormKeys([], inst.props.fields as ListItem[], new Set(), formDefaults(def));
     }
+    // The prices the write made up as placeholders, by their places in the values as placed (#3961).
+    if (op.samplePrices?.length) writeSamplePrices(inst, def, null, op.samplePrices);
     // A section placed once Site details has the business's details shows them where its design shows the samples;
     // the values the insert gives are the placement's own.
     if (op.owner.kind !== 'component') fillBusinessDetails(state, op.owner, inst, op.props);
