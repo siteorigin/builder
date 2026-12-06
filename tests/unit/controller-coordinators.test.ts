@@ -77,7 +77,7 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
     file: 'src/main/controller/posts-import.ts',
     cls: 'PostsImport',
     field: 'posts',
-    delegated: ['chooseWordPress', 'reviewContentImport', 'reviewPostImport', 'refreshPostImport', 'stopPostRead', 'cancelPostImport', 'commitPostImport']
+    delegated: ['chooseWordPress', 'reviewContentImport', 'unlockBackup', 'forgetBackupPassword', 'reviewPostImport', 'refreshPostImport', 'stopPostRead', 'cancelPostImport', 'commitPostImport']
   },
   {
     file: 'src/main/controller/sources.ts',

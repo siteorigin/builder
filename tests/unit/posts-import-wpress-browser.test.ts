@@ -3,7 +3,8 @@
  * by the real controller and import reader (in this process, over a stand-in for the preload bridge), its review shows
  * what the backup holds, and Import brings in its posts, pages and pictures. A backup the import doesn't cover is
  * refused in the dialog, saying why. A backup of a WordPress network offers its sites first, and brings the one chosen
- * alone (#3710).
+ * alone (#3710). One protected by a password asks for it in the dialog (#3709), again after a wrong one, and is let
+ * go of when the author cancels.
  */
 import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -27,7 +28,7 @@ vi.mock('../../src/main/posts-import/process', async () => {
   const { readWpressBackup } = await import('../../src/main/posts-import/wpress-backup');
   type Options = import('../../src/main/posts-import/client').ReadOptions;
   const read = async (_kind: string, file: string, pages: never, known: never, withPages?: boolean, postTypes?: string[], opts: Options = {}) =>
-    structuredClone(opts.backup?.format === 'wpress' ? await readWpressBackup(file, pages, undefined, known, withPages, postTypes, opts.onProgress, opts.keeping, opts.backup.stamp, opts.signal, opts.backup.site) : await readWordPress(file, pages, undefined, known, withPages, postTypes, opts.onProgress, opts.keeping));
+    structuredClone(opts.backup?.format === 'wpress' ? await readWpressBackup(file, pages, undefined, known, withPages, postTypes, opts.onProgress, opts.keeping, opts.backup.stamp, opts.signal, opts.backup.site, opts.password) : await readWordPress(file, pages, undefined, known, withPages, postTypes, opts.onProgress, opts.keeping));
   return { postReader: { read, stop: () => undefined }, stopPostReads: () => undefined };
 });
 
@@ -36,7 +37,7 @@ const { partOf } = await import('./controller-parts');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const sharp = (await import('sharp')).default;
-const { networkFiles, siteFiles, wpress } = await import('./fixtures/wpress');
+const { encryptedPackage, networkFiles, siteFiles, wpress } = await import('./fixtures/wpress');
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://wpress-import.test';
@@ -55,7 +56,7 @@ const ENTRY = [
   // The editor's own dialogs (Editor.tsx), over a project as the controller has it, with Import opened from Posts.
   'window.mount = (snapshot) => {',
   "  flushSync(() => useStore.setState({ screen: 'editor', snapshot, pageId: snapshot.state.site.homePageId, leftTab: 'posts' }));",
-  '  const Host = () => { const m = useStore((s) => s.modal); return m && m.kind === "import" ? h(ImportDialog, { key: m.id, id: m.id, opening: m.opening, target: m.target, opener: m.opener }) : m && m.kind === "import-site" ? h(ImportSiteDialog, { key: m.id, id: m.id, opening: m.opening, choice: m.choice, target: m.target, opener: m.opener }) : m && m.kind === "post-import" ? h(PostImportReviewModal, { key: m.preview.id, preview: m.preview, opening: m.opening, target: m.target }) : null; };',
+  '  const Host = () => { const m = useStore((s) => s.modal); return m && m.kind === "import" ? h(ImportDialog, { key: m.id, id: m.id, opening: m.opening, target: m.target, opener: m.opener, password: m.password }) : m && m.kind === "import-site" ? h(ImportSiteDialog, { key: m.id, id: m.id, opening: m.opening, choice: m.choice, target: m.target, opener: m.opener }) : m && m.kind === "post-import" ? h(PostImportReviewModal, { key: m.preview.id, preview: m.preview, opening: m.opening, target: m.target }) : null; };',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(Host), h(ConfirmHost))));",
   '  openImport({ collectionId: null }, snapshot.workspaceKey, null);',
   '};',
@@ -63,6 +64,8 @@ const ENTRY = [
   '  modal: () => { const m = useStore.getState().modal; return m ? m.kind : null; },',
   '  choice: () => { const m = useStore.getState().modal; return m && m.kind === "import-site" ? m.choice.id : null; },',
   '  toasts: () => useStore.getState().toasts.map((t) => t.text),',
+  // Everything the editor holds, as text: what it keeps of a backup's password (#3709) would be in it.
+  '  held: () => JSON.stringify(useStore.getState(), (k, v) => (typeof v === "function" || (typeof HTMLElement !== "undefined" && v instanceof HTMLElement) ? undefined : v)),',
   // The project being left (a Quit with changes not saved), or stayed in.
   '  leave: (on) => useStore.setState({ leaving: on }),',
   // A read under way as the status bar shows it, which its Cancel ends.
@@ -75,7 +78,7 @@ const ENTRY = [
 
 /** The preload bridge: the import's calls go to the controller in the test's process (`main`); anything else is a no-op. */
 const BRIDGE = `
-  const forwarded = new Set(['project.reviewContentImport', 'project.chooseImportSite', 'project.commitPostImport', 'project.cancelPostImport', 'project.refreshPostImport', 'project.snapshot']);
+  const forwarded = new Set(['project.reviewContentImport', 'project.chooseImportSite', 'project.unlockBackup', 'project.forgetBackupPassword', 'project.commitPostImport', 'project.cancelPostImport', 'project.refreshPostImport', 'project.snapshot']);
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => (forwarded.has(path) ? window.main(path, JSON.stringify(args)).then((r) => (r === undefined ? undefined : JSON.parse(r))) : path === 'pathForFile' ? window.dropped[args[0].name] ?? '' : path === 'on' ? () => {} : Promise.resolve(undefined))
@@ -123,6 +126,8 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
   let held: Promise<void> | undefined;
   /** The ID the page named its last read of a site by. */
   let readId: string | undefined;
+  /** What the bridge forwarded, by call, with what main answered. */
+  let asked: Array<{ path: string; args: unknown[]; answer: unknown }>;
 
   beforeAll(async () => {
     [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
@@ -149,6 +154,8 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
     // The bridge's calls, answered by the controller as main answers them over IPC.
     const calls: Record<string, (a: never) => unknown> = {
       'project.reviewContentImport': (a: Parameters<typeof c.reviewContentImport>) => c.reviewContentImport(...a),
+      'project.unlockBackup': (a: Parameters<typeof c.unlockBackup>) => c.unlockBackup(...a),
+      'project.forgetBackupPassword': (a: Parameters<typeof c.forgetBackupPassword>) => c.forgetBackupPassword(...a),
       'project.chooseImportSite': async (a: Parameters<typeof c.chooseImportSite>) => {
         readId = a[3];
         const r = await c.chooseImportSite(...a);
@@ -160,8 +167,10 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
       'project.refreshPostImport': (a: Parameters<typeof c.refreshPostImport>) => c.refreshPostImport(...a),
       'project.snapshot': () => c.snapshot()
     };
+    asked = [];
     await page.exposeFunction('main', async (path: string, args: string) => {
       const r = await calls[path](JSON.parse(args) as never);
+      asked.push({ path, args: JSON.parse(args) as unknown[], answer: r });
       return r === undefined ? undefined : JSON.stringify(r);
     });
     await page.route(`${SITE}/**`, (route) =>
@@ -214,9 +223,9 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
   });
 
   it('says in the dialog why a backup it doesn’t cover can’t be imported, and stays for another', async () => {
-    await drop('locked.wpress', wpress(siteFiles({}, {}, { Encrypted: true, EncryptedSignature: 'x' })));
+    await drop('odd.wpress', wpress(siteFiles({}, {}, { Compression: { Enabled: true, Type: 'zstd' } })));
     const dialog = page.getByRole('dialog', { name: 'Import', exact: true });
-    await expect.poll(() => dialog.textContent()).toContain('locked.wpress is protected by a password, and Import can’t open an encrypted backup yet.');
+    await expect.poll(() => dialog.textContent()).toContain('odd.wpress is compressed in a way Import can’t open.');
     expect(await page.evaluate(() => (globalThis as unknown as { so: { modal(): string | null } }).so.modal())).toBe('import');
     expect(c.snapshot()!.state.collections.posts).toBeUndefined();
   });
@@ -296,5 +305,72 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
     await expect.poll(() => partOf<{ siteChoice: unknown }>(c, 'posts').siteChoice).toBeNull();
     expect(await c.chooseImportSite(c.snapshot()!.workspaceKey, choice!, '2')).toEqual({ ok: false, message: 'This import was already finished or canceled. Choose Import… again.' });
     expect(c.snapshot()!.state.collections.posts).toBeUndefined();
+  });
+
+  describe('protected by a password (#3709)', () => {
+    const PASSWORD = 'PW-sentinel-Rye✓';
+    const WRONG = 'WRONG-sentinel-pw';
+    const locked = async () => wpress(siteFiles({ '2019/03/loaf.jpg': await jpeg(120), '2019/03/snow.jpg': await jpeg(40) }, {}, encryptedPackage(PASSWORD)), { password: PASSWORD });
+    const field = () => page.getByLabel('The password it was made with');
+    const editorHolds = () => page.evaluate(() => (globalThis as unknown as { so: { held(): string } }).so.held());
+
+    it('asks for its password in the dialog, says a wrong one is wrong and asks again, then reviews and imports it', async () => {
+      await drop('locked.wpress', await locked());
+      const prompt = page.getByTestId('import-password');
+      await prompt.waitFor();
+      expect(await prompt.textContent()).toContain('“locked.wpress” is protected by a password.');
+      // A password field, with focus, and nothing to open until something is typed.
+      expect(await field().getAttribute('type')).toBe('password');
+      await expect.poll(() => field().evaluate((el) => el === document.activeElement)).toBe(true);
+      expect(await page.getByRole('button', { name: 'Open', exact: true }).isDisabled()).toBe(true);
+      // A wrong one: said, the field emptied, and asked again with focus back in it.
+      await field().fill(WRONG);
+      await page.getByRole('button', { name: 'Open', exact: true }).click();
+      await page.getByTestId('import-password-wrong').waitFor();
+      expect(await page.getByRole('alert').first().textContent()).toBe('That isn’t the backup’s password. Check it, then try again.');
+      expect(await field().inputValue()).toBe('');
+      expect(await field().getAttribute('aria-invalid')).toBe('true');
+      await expect.poll(() => field().evaluate((el) => el === document.activeElement)).toBe(true);
+      // The right one, sent with Return: the review takes the dialog's place, and nothing else is chosen.
+      await field().fill(PASSWORD);
+      await field().press('Enter');
+      await page.getByTestId('post-import-confirm').waitFor();
+      expect(await page.getByTestId('post-import-row').allTextContents()).toEqual([expect.stringContaining('Winter workshop'), expect.stringContaining('Spring menu')]);
+      expect(await editorHolds()).not.toContain(PASSWORD);
+      await page.getByTestId('post-import-confirm').click();
+      await page.getByTestId('post-import-result-lead').waitFor();
+      const assets = Object.values(c.snapshot()!.state.assets.assets);
+      expect(assets.map((a) => a.originalName).sort()).toEqual(['loaf.jpg', 'snow.jpg']);
+      // Each password went to main once, with its try, and came back in nothing: nor does the editor hold either.
+      expect(asked.filter((x) => x.path === 'project.unlockBackup').map((x) => x.args[2])).toEqual([WRONG, PASSWORD]);
+      const answers = JSON.stringify(asked.map((x) => x.answer));
+      const page_ = (await page.content()) + (await editorHolds());
+      for (const secret of [PASSWORD, WRONG]) {
+        expect(answers).not.toContain(secret);
+        expect(page_).not.toContain(secret);
+      }
+    });
+
+    it('lets the backup go when the author cancels, back to choosing a file, or closes Import', async () => {
+      await drop('locked.wpress', await locked());
+      await page.getByTestId('import-password').waitFor();
+      const first = asked.find((x) => x.path === 'project.reviewContentImport')!.answer as { password: { id: string } };
+      await field().fill(PASSWORD);
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      // Back to choosing a file, the backup let go of: it can't be unlocked after.
+      await page.getByTestId('import-drop').waitFor();
+      expect(await page.getByTestId('import-password').count()).toBe(0);
+      await vi.waitFor(() => expect(asked.filter((x) => x.path === 'project.forgetBackupPassword').map((x) => x.args[0])).toEqual([first.password.id]));
+      expect(await c.unlockBackup(c.snapshot()!.workspaceKey, first.password.id, PASSWORD)).toMatchObject({ ok: false, message: expect.stringContaining('no longer open') });
+      // Asked again, then Import closed with Escape: let go of too.
+      await page.evaluate((name) => (globalThis as unknown as { so: { drop(n: string): void } }).so.drop(name), 'locked.wpress');
+      await page.getByTestId('import-password').waitFor();
+      const second = asked.filter((x) => x.path === 'project.reviewContentImport').at(-1)!.answer as { password: { id: string } };
+      expect(second.password.id).not.toBe(first.password.id);
+      await field().press('Escape');
+      await expect.poll(() => page.evaluate(() => (globalThis as unknown as { so: { modal(): string | null } }).so.modal())).toBeNull();
+      await vi.waitFor(() => expect(asked.filter((x) => x.path === 'project.forgetBackupPassword').map((x) => x.args[0])).toEqual([first.password.id, second.password.id]));
+      expect(c.snapshot()!.state.collections.posts).toBeUndefined();
+    });
   });
 });

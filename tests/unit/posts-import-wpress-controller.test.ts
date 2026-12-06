@@ -4,7 +4,7 @@
  * what came in rather than doubling it; one the import doesn't cover is refused, saying why; and a review read again
  * (other post types) still finds pictures only in the very backup it first read.
  */
-import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -28,7 +28,7 @@ vi.mock('../../src/main/posts-import/process', async () => {
   const read = async (_kind: string, file: string, pages: never, known: never, withPages?: boolean, postTypes?: string[], opts: Options = {}) => {
     env.formats.push(opts.backup?.format);
     env.reads++;
-    const got = opts.backup?.format === 'wpress' ? await readWpressBackup(file, pages, undefined, known, withPages, postTypes, opts.onProgress, opts.keeping, opts.backup.stamp, opts.signal) : await readWordPress(file, pages, undefined, known, withPages, postTypes, opts.onProgress, opts.keeping);
+    const got = opts.backup?.format === 'wpress' ? await readWpressBackup(file, pages, undefined, known, withPages, postTypes, opts.onProgress, opts.keeping, opts.backup.stamp, opts.signal, opts.backup.site, opts.password) : await readWordPress(file, pages, undefined, known, withPages, postTypes, opts.onProgress, opts.keeping);
     return structuredClone(got);
   };
   return { postReader: { read, stop: () => undefined }, stopPostReads: () => undefined };
@@ -38,7 +38,8 @@ const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const sharp = (await import('sharp')).default;
-const { siteFiles, wpress } = await import('./fixtures/wpress');
+const { encryptedPackage, networkFiles, siteFiles, wpress } = await import('./fixtures/wpress');
+const { startTrace, stopTrace } = await import('../../src/main/trace');
 type SiteShape = import('./fixtures/wpress').SiteShape;
 type WpressShape = import('./fixtures/wpress').WpressShape;
 
@@ -175,7 +176,7 @@ describe('importing an All-in-One WP Migration backup (#3703)', { timeout: 60_00
   });
 
   it.each<[string, Record<string, unknown>, string]>([
-    ['encrypted', { Encrypted: true, EncryptedSignature: 'x' }, 'site.wpress is protected by a password'],
+    ['said to be encrypted, with no signature to tell its password by', { Encrypted: true }, 'site.wpress isn’t an All-in-One WP Migration backup that can be read: its package.json is damaged.'],
     ['compressed in a way the plugin doesn’t write', { Compression: { Enabled: true, Type: 'lzma' } }, 'site.wpress is compressed in a way Import can’t open'],
     ['of a site on SQLite', { Plugins: ['sqlite-database-integration/load.php'] }, 'site.wpress is a backup of a WordPress site that keeps its content in SQLite']
   ])('refuses a backup that is %s, saying why, and reviews nothing', async (_, over, why) => {
@@ -211,5 +212,126 @@ describe('importing an All-in-One WP Migration backup (#3703)', { timeout: 60_00
     expect(p.backup).toBe(true);
     const r = await c.reviewPostImport('wordpress', key(c), null, join(__dirname, 'fixtures', 'posts-import', 'wordpress', 'export.xml'));
     expect(r.ok && r.preview.backup).toBe(undefined);
+  });
+});
+
+describe('importing an encrypted All-in-One WP Migration backup (#3709)', { timeout: 60_000 }, () => {
+  const PASSWORD = 'PW-sentinel-Rye✓';
+  const WRONG = 'WRONG-sentinel-pw';
+  const locked = (name = 'locked.wpress') => backup({}, name, { ...encryptedPackage(PASSWORD), Compression: { Enabled: true, Type: 'gzip' } }, { password: PASSWORD, compression: 'gzip', chunk: 4096 });
+  /** Every file under `dir`, and what it holds. */
+  const filesIn = (dir: string): Array<[string, Buffer]> =>
+    !existsSync(dir) ? [] : readdirSync(dir, { recursive: true, encoding: 'utf8' }).flatMap((f) => (statSync(join(dir, f)).isFile() ? [[f, readFileSync(join(dir, f))] as [string, Buffer]] : []));
+  const holds = (bytes: Buffer, secret: string) => bytes.includes(Buffer.from(secret, 'utf8')) || bytes.includes(Buffer.from(secret, 'utf16le'));
+
+  it('asks for its password, asks again after a wrong one, then reviews and imports it with its pictures, keeping the password nowhere', async () => {
+    const c = await open();
+    const logs = join(env.userData, 'logs');
+    startTrace(logs);
+    const said: unknown[] = [];
+    for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) vi.spyOn(console, level).mockImplementation((...a: unknown[]) => void said.push(a));
+    try {
+      const file = await locked();
+      const revision = c.snapshot()!.revision;
+      const asked = await c.reviewContentImport(key(c), { collectionId: null }, { path: file });
+      if (asked.ok || !asked.password) throw new Error(`no password asked: ${JSON.stringify(asked)}`);
+      expect(asked).toEqual({ ok: false, password: { id: expect.any(String), name: 'locked.wpress', wrong: false } });
+      const { id } = asked.password;
+      // A wrong one asks again, for the same backup; one for another backup's ID is no one's.
+      const wrong = await c.unlockBackup(key(c), id, WRONG);
+      expect(wrong).toEqual({ ok: false, password: { id, name: 'locked.wpress', wrong: true } });
+      expect(await c.unlockBackup(key(c), 'not-its-id', PASSWORD)).toEqual({ ok: false, message: 'That backup is no longer open. Choose Import… again.' });
+      expect(c.snapshot()!.revision).toBe(revision);
+      // Its own: the review, as an unencrypted backup's.
+      const right = await c.unlockBackup(key(c), id, PASSWORD);
+      if (!right.ok || right.kind !== 'posts') throw new Error(`not reviewed: ${JSON.stringify(right)}`);
+      const p = right.preview;
+      expect(p.posts.map((x) => x.title)).toEqual(['Winter workshop', 'Spring menu']);
+      expect([p.pictures, p.missing]).toEqual([2, []]);
+      // Unlocked once: the ID is spent.
+      expect(await c.unlockBackup(key(c), id, PASSWORD)).toMatchObject({ ok: false, message: expect.stringContaining('no longer open') });
+      // While it is under review, what it keeps on this computer holds neither password.
+      const stored = filesIn(join(env.userData, 'post-reviews'));
+      expect(stored.length).toBeGreaterThan(0);
+      // Read again for other choices: with the password its review holds, never asked again.
+      const again = await c.refreshPostImport(p.id, key(c), ['post']);
+      if (!again.ok) throw new Error(again.message);
+      expect([again.preview.pictures, again.preview.missing]).toEqual([2, []]);
+      for (const [name, bytes] of [...stored, ...filesIn(join(env.userData, 'post-reviews'))]) for (const secret of [PASSWORD, WRONG]) expect(holds(bytes, secret), `${name} holds ${secret}`).toBe(false);
+      const r = await c.commitPostImport(again.preview.id, key(c), false);
+      expect(r).toMatchObject({ ok: true, imported: 2, importedPages: 2 });
+      expect(r.notes).toBeUndefined();
+      const assets = Object.values(c.snapshot()!.state.assets.assets);
+      expect(assets.map((a) => a.originalName).sort()).toEqual(['loaf.jpg', 'snow.jpg']);
+      expect(await red(c, assets.find((a) => a.originalName === 'loaf.jpg')!)).toBeGreaterThan(100);
+      // Nothing it answered, logged or traced holds either password, and nothing in the app's data or the project does.
+      const answered = JSON.stringify([asked, wrong, right, again, r, c.snapshot()]);
+      for (const secret of [PASSWORD, WRONG]) {
+        expect(answered).not.toContain(secret);
+        expect(JSON.stringify(said)).not.toContain(secret);
+        for (const [name, bytes] of [...filesIn(env.userData), ...filesIn(c.snapshot()!.dir)]) expect(holds(bytes, secret), `${name} holds ${secret}`).toBe(false);
+      }
+      expect(filesIn(logs).length).toBeGreaterThan(0);
+    } finally {
+      stopTrace();
+    }
+  });
+
+  it('forgets the backup when Import lets it go, another Import begins, or the review it made closes', async () => {
+    const c = await open();
+    const file = await locked();
+    const ask = async () => {
+      const r = await c.reviewContentImport(key(c), { collectionId: null }, { path: file });
+      if (r.ok || !r.password) throw new Error('no password asked');
+      return r.password.id;
+    };
+    const gone = { ok: false, message: 'That backup is no longer open. Choose Import… again.' };
+    const first = await ask();
+    c.forgetBackupPassword(first);
+    expect(await c.unlockBackup(key(c), first, PASSWORD)).toEqual(gone);
+    const second = await ask();
+    // Another Import begun: the backup that asked is no one's.
+    await reviewed(c, await backup());
+    expect(await c.unlockBackup(key(c), second, PASSWORD)).toEqual(gone);
+    // Unlocked, then its review cancelled: its pictures can't be read with a password it no longer holds.
+    const third = await ask();
+    const right = await c.unlockBackup(key(c), third, PASSWORD);
+    if (!right.ok || right.kind !== 'posts') throw new Error('not reviewed');
+    c.cancelPostImport(right.preview.id);
+    expect(await c.commitPostImport(right.preview.id, key(c), false)).toMatchObject({ ok: false, message: expect.stringContaining('already finished or canceled') });
+    expect(await c.refreshPostImport(right.preview.id, key(c), ['post'])).toMatchObject({ ok: false, message: expect.stringContaining('already finished or canceled') });
+  });
+
+  it('opens a backup of a WordPress network with its password, then reads the site chosen with it', async () => {
+    const c = await open();
+    const files = networkFiles({ '2019/03/loaf.jpg': await jpeg(120) }, { '2019/03/loaf.jpg': await jpeg(200) }).map((f) => (f.name === 'package.json' ? { ...f, bytes: JSON.stringify({ ...JSON.parse(String(f.bytes)), ...encryptedPackage(PASSWORD) }) } : f));
+    const file = join(temp('network'), 'network.wpress');
+    writeFileSync(file, wpress(files, { password: PASSWORD }));
+    const asked = await c.reviewContentImport(key(c), { collectionId: null }, { path: file });
+    if (asked.ok || !asked.password) throw new Error(`no password asked: ${JSON.stringify(asked)}`);
+    // Its sites are read with the password, and offered as an unencrypted network's are.
+    const offered = await c.unlockBackup(key(c), asked.password.id, PASSWORD);
+    if (!offered.ok || offered.kind !== 'sites') throw new Error(`no sites offered: ${JSON.stringify(offered)}`);
+    expect(offered.choice.sites.map((x) => x.id)).toEqual(['1', '2']);
+    // The site chosen is read with the password the backup was opened with, never asked for again.
+    const chosen = await c.chooseImportSite(key(c), offered.choice.id, '2');
+    if (!chosen.ok || chosen.kind !== 'posts') throw new Error(`not reviewed: ${JSON.stringify(chosen)}`);
+    expect([chosen.preview.pictures, chosen.preview.missing]).toEqual([1, []]);
+    for (const [name, bytes] of filesIn(env.userData)) expect(holds(bytes, PASSWORD), `${name} holds the password`).toBe(false);
+    const r = await c.commitPostImport(chosen.preview.id, key(c), false);
+    expect(r).toMatchObject({ ok: true });
+    expect(r.notes).toBeUndefined();
+    const assets = Object.values(c.snapshot()!.state.assets.assets);
+    expect(assets.map((a) => a.originalName)).toEqual(['loaf.jpg']);
+    expect(JSON.stringify([asked, offered, chosen, r])).not.toContain(PASSWORD);
+  });
+
+  it('is asked about again, and the try under way is no one’s, once the project closes', async () => {
+    const c = await open();
+    const asked = await c.reviewContentImport(key(c), { collectionId: null }, { path: await locked() });
+    if (asked.ok || !asked.password) throw new Error('no password asked');
+    const opening = key(c);
+    await c.close();
+    expect(await c.unlockBackup(opening, asked.password.id, PASSWORD)).toMatchObject({ ok: false });
   });
 });
