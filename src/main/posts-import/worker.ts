@@ -47,7 +47,7 @@ port.on('message', async ({ data: m }) => {
 function readBackup(m: ReadRequest, backup: WordPressBackup, emit: (posts: SourcePost[]) => void, progress: ReportProgress): Promise<WordPressRead | NetworkRead> {
   switch (backup.format) {
     case 'duplicator':
-      return readDuplicator(m.path, m.pages, emit, m.known, !!m.withPages, m.postTypes, progress, m.keeping, backup.stamp, backup.site);
+      return readDuplicator(m.path, m.pages, emit, m.known, !!m.withPages, m.postTypes, progress, m.keeping, backup.stamp, backup.site, m.password);
     case 'wpress':
       return readWpressBackup(m.path, m.pages, emit, m.known, !!m.withPages, m.postTypes, progress, m.keeping, backup.stamp, undefined, backup.site, m.password);
   }
