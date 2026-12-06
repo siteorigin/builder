@@ -12,7 +12,7 @@ import { FORM_SERVICES } from '@shared/form-contract';
 import { projectDesign } from './fixtures/packs';
 import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@engine/apply';
-import { formNameDiagnostics, formNameNotes, searchSocketNote, validateState, websiteForm, websiteFormNotes, websiteFormProblems } from '@engine/validate';
+import { formNameDiagnostics, formNameNotes, searchSocketNote, validateState, websiteFormNotes, websiteFormProblems } from '@engine/validate';
 import { overlongHostRules, overlongRuleMessage } from '@generator/host-redirects';
 import { generateProject } from '@generator/index';
 import { headingOutline } from '@generator/checks';
@@ -478,13 +478,5 @@ describe('publish notes that lead to a fix (#2664)', () => {
     const said = note({ kind: 'site', field: 'notFound' });
     expect(noteState(fresh(), said, [])).toBe('open');
     expect(destinationLabel(said.destination!)).toBe('Go to Not-found page');
-  });
-
-  it('knows a website shows a form only where a visitor reaches one', () => {
-    expect(websiteForm(createStarterState('blank', 'Test Studio', false))).toBeNull();
-    const { s, pageId } = lookbook();
-    expect(websiteForm(s)).toBe('contact');
-    // Installed and placed, but only on a draft.
-    expect(websiteForm(apply(s, [{ type: 'page.update', pageId, draft: true }]))).toBeNull();
   });
 });

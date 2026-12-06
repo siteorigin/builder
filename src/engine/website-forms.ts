@@ -8,7 +8,7 @@ import { siteEntries } from '@shared/collections';
 import { archivePages } from '@shared/archives';
 import { formNoun, formUnsendable, netlifyFormName, readsFormServices } from '@shared/form-contract';
 import { pagesShowing } from '@shared/page-shell';
-import { HOSTING_PROVIDER_LABELS, isHostingProvider, type HostingFormPage } from '@shared/hosting';
+import { HOSTING_PROVIDER_LABELS, isHostingProvider, type HostingFormPage, type HostingFormTest } from '@shared/hosting';
 import { siteMount } from '@shared/public-url';
 import { routeUrl } from '@shared/routes';
 import type { ComponentDefinition, OwnerRef, ProjectState } from '@shared/types';
@@ -184,13 +184,22 @@ const formsToTest = (now: Array<{ form: WebsiteForm; print: string }>, before: R
     .filter(({ form }) => !sendsNowhereOn(form, provider) && !unsendable(form, site))
     .map(({ form }) => form);
 
+/** The kind of form a test from it is: a signup from a signup form, an inquiry from any other. */
+const formKind = (f: Pick<WebsiteForm, 'def'>): 'contact' | 'signup' => (formNoun(f.def) === 'signup form' ? 'signup' : 'contact');
+
 /**
- * The pages to send a test inquiry from once the website is live on `provider`: those of the forms that can send
- * there and are new or changed since the last publish (`before`, its forms' fingerprints; null for a first publish).
- * `now` is each form with its fingerprint now. Each page once, in the website's order.
+ * The pages to send a test from once the website is live on `provider`, each with the kind of form it tests (#3679):
+ * those of the forms that can send there and are new or changed since the last publish (`before`, its forms'
+ * fingerprints; null for a first publish). `now` is each form with its fingerprint now. Each page once for each kind
+ * of form it shows, in the website's order.
  */
-export function formTestPages(now: Array<{ form: WebsiteForm; print: string }>, before: Record<string, string> | null, provider: string, site: ProjectState['site']): string[] {
-  return [...new Set(formsToTest(now, before, provider, site).map((form) => form.page))];
+export function formTestPages(now: Array<{ form: WebsiteForm; print: string }>, before: Record<string, string> | null, provider: string, site: ProjectState['site']): HostingFormTest[] {
+  const tests = new Map<string, HostingFormTest>();
+  for (const form of formsToTest(now, before, provider, site)) {
+    const test = { page: form.page, form: formKind(form) };
+    tests.set(JSON.stringify([test.page, test.form]), test);
+  }
+  return [...tests.values()];
 }
 
 /** The form a first publish's next steps lead to a test of, and the page it is on (#3526). */
@@ -207,7 +216,7 @@ export interface FormTestPage {
  */
 export function formTestPage(now: Array<{ form: WebsiteForm; print: string }>, before: Record<string, string> | null, provider: string, site: ProjectState['site'], receiptUrl: string): HostingFormPage | null {
   const placed = formsToTest(now, before, provider, site).flatMap((f) => {
-    const at = f.at && formPageAt({ form: formNoun(f.def) === 'signup form' ? 'signup' : 'contact', ...f.at }, receiptUrl, site);
+    const at = f.at && formPageAt({ form: formKind(f), ...f.at }, receiptUrl, site);
     return at ? [at] : [];
   });
   return placed.find((p) => p.form === 'contact') ?? placed[0] ?? null;

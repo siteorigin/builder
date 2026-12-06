@@ -650,7 +650,7 @@ describe('publishing straight to a host', () => {
     const revision = c.snapshot()!.revision;
     const r = await publish(c, 'run-1');
     if (!r.ok) throw new Error(r.message);
-    expect(r).toMatchObject({ ok: true, receiptSaved: true, firstPublish: true, form: null, receipt: { url: 'https://bookshop.netlify.app/', revision, deployId: 'dpl_1', publishedAt: expect.any(String), kind: 'site', mode: 'static' } });
+    expect(r).toMatchObject({ ok: true, receiptSaved: true, firstPublish: true, receipt: { url: 'https://bookshop.netlify.app/', revision, deployId: 'dpl_1', publishedAt: expect.any(String), kind: 'site', mode: 'static' } });
 
     // The website as the website export builds it, each file with its own bytes and digests.
     expect(host.deploys).toHaveLength(1);
@@ -692,7 +692,7 @@ describe('publishing straight to a host', () => {
       expect((await c.apply({ expectedRevision: c.snapshot()!.revision, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'instance.setProp', owner: form.owner, nodeId: form.nodeId, prop: 'endpoint', value: endpoint }] } as never)).ok).toBe(true);
     const first = await publish(c, 'p1');
     if (!first.ok) throw new Error(first.message);
-    expect(first.formTests).toEqual([form.page]);
+    expect(first.formTests).toEqual([{ page: form.page, form: 'contact' }]);
     // The first publish's next steps open that page on the live site (#3526).
     expect(first.formPage).toEqual({ form: 'contact', title: 'Contact', url: new URL('/contact/', first.receipt.url).href });
     // The receipt keeps what each form went live with, each by a fingerprint of its place, read back for the next publish.
@@ -703,7 +703,7 @@ describe('publishing straight to a host', () => {
     expect(same.ok && same.formTests).toEqual([]);
     await edit('https://forms.example.com/f/two');
     const changed = await publish(c, 'p3');
-    expect(changed.ok && changed.formTests).toEqual([form.page]);
+    expect(changed.ok && changed.formTests).toEqual([{ page: form.page, form: 'contact' }]);
     // The changed form's settings are the next publish's to compare with.
     expect(changed.ok && changed.receipt.forms).not.toEqual(first.receipt.forms);
     const again = await publish(c, 'p4');
@@ -1245,7 +1245,7 @@ describe('publishing a website the host already serves (#2651)', () => {
     // Sent to no visitor, so no page of it is opened in a browser (#1534).
     expect(opened).toEqual([]);
     // The last publish's receipt, as it was recorded: nothing new went live.
-    expect(again).toEqual({ ok: true, upToDate: true, receipt: first.receipt, receiptSaved: true, firstPublish: false, form: first.form, formTests: [], warnings: first.warnings, notes: first.notes });
+    expect(again).toEqual({ ok: true, upToDate: true, receipt: first.receipt, receiptSaved: true, firstPublish: false, formTests: [], warnings: first.warnings, notes: first.notes });
     expect(host.deploys).toHaveLength(1);
     // Asked before the build (#2656), whether it still serves the last publish, and just before anything would be sent.
     expect(host.liveReads.length - reads).toBe(3);

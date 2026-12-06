@@ -569,7 +569,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     await expect.poll(() => publish().getAttribute('aria-disabled')).toBeNull();
     expect(await confirm.isChecked()).toBe(true);
     // Once one went live, the next is confirmed afresh.
-    await page.evaluate(`window.__published = { ok: true, receipt: { url: 'https://harbour-lane.vercel.app/', revision: 1, publishedAt: '2026-12-01T09:00:00.000Z', deployId: 'dpl_1', kind: 'site', mode: 'static', forms: {} }, receiptSaved: true, firstPublish: false, form: null, formTests: [], warnings: [], notes: [] }`);
+    await page.evaluate(`window.__published = { ok: true, receipt: { url: 'https://harbour-lane.vercel.app/', revision: 1, publishedAt: '2026-12-01T09:00:00.000Z', deployId: 'dpl_1', kind: 'site', mode: 'static', forms: {} }, receiptSaved: true, firstPublish: false, formTests: [], warnings: [], notes: [] }`);
     await publish().click();
     await page.getByTestId('publish-outcome').waitFor();
     await expect.poll(() => confirm.isChecked()).toBe(false);

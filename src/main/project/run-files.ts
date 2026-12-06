@@ -130,3 +130,9 @@ export async function putRunFile(dir: string, path: string, expected: string | n
   if (expected === null) return createOnly(abs, next, unchanged);
   return atomicWrite(abs, next, { beforeReplace: unchanged, retryCheck: unchanged });
 }
+
+/** Run files in the order a rollback takes them: the variable names before the declarations that read them. */
+export const runFileOrder = (paths: Iterable<string>) => [...paths].sort((a, b) => (a === ENV_NAMES_FILE ? -1 : b === ENV_NAMES_FILE ? 1 : 0));
+
+/** A run file read that failed because of what is there (a link, a folder, too large, not UTF-8): someone else's, never retried. */
+export const isAuthorShaped = (e: unknown) => (e as { code?: unknown } | null)?.code === RUN_FILE_REFUSED;
