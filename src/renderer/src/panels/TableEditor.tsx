@@ -54,7 +54,8 @@ const ALIGN_ICONS = { start: TextAlignStart, center: TextAlignCenter, end: TextA
  * per column in place, and below it the columns, named, aligned, reordered, added and removed. A cell's field edits
  * its text form (**bold**, *italic*, [label](/route/)); the grid shows its words. Every change is one step naming its
  * row and column by ID (`onTable`), so a step taken right after typing in a cell never puts back what the cell held
- * before.
+ * before. For a live session's copy editor (`copyOnly`, #3458) it offers only the cells' words and the columns' names:
+ * the rows, columns and their alignment are shown as they are, with nothing to add, import, move or remove them.
  */
 export function TableEditor({
   name,
@@ -63,7 +64,8 @@ export function TableEditor({
   pages,
   onTable,
   refused,
-  openRow
+  openRow,
+  copyOnly
 }: {
   name: string;
   schema: TableProp;
@@ -74,6 +76,8 @@ export function TableEditor({
   /** Why its last edit was refused, said here in place of a toast. */ refused?: string;
   /** A row to open, asked for from outside ("Open in inspector"): each new `seq` opens it once. */
   openRow?: { seq: number; itemId: string };
+  /** For a live session's copy editor (#3458): the cells' words and the columns' names, and nothing of the table's shape. */
+  copyOnly?: boolean;
 }) {
   const table = readTable(value, schema.default);
   const { columns, rows } = table;
@@ -291,7 +295,8 @@ export function TableEditor({
             aria-label="Go to columns"
             onClick={() => {
               find('columns')?.closest('.table-editor-part')?.scrollIntoView({ block: 'start' });
-              find('addcol')?.focus({ preventScroll: true });
+              // A copy editor has no Add column: its first control there is the first column's name.
+              (copyOnly ? (columns[0] ? find(`colname-${columns[0].id}`) : null) : find('addcol'))?.focus({ preventScroll: true });
             }}
           >
             <ChevronsDown aria-hidden="true" /> Columns
@@ -311,6 +316,7 @@ export function TableEditor({
         <div className="table-editor-heading">
           <span id={key('rows')}>Rows</span>
           {/* The heading's actions keep their places, so Add row is always at the end of this line. */}
+          {!copyOnly && (
           <span className="table-editor-actions">
             {/* Open at the row limit too: replacing the rows needs no room. */}
             <Tooltip state="Paste rows from a spreadsheet, or read them from a file">
@@ -331,8 +337,14 @@ export function TableEditor({
               <Plus /> Add row
             </button>
           </span>
+          )}
         </div>
-        {addRowBlocked && (
+        {copyOnly && (
+          <p className="insp-note table-editor-note" id={key('copy-note')}>
+            Only the host can add, remove, move or align its rows and columns.
+          </p>
+        )}
+        {addRowBlocked && !copyOnly && (
           <p className="insp-note table-editor-note" id={key('addrow-note')}>
             {addRowBlocked}
           </p>
@@ -361,7 +373,7 @@ export function TableEditor({
                 {rows.length === 0 && (
                   <tr>
                     <td className="table-grid-span" colSpan={columns.length + 1}>
-                      <p className="table-grid-empty">No rows yet. Add a row, or import them from a spreadsheet.</p>
+                      <p className="table-grid-empty">{copyOnly ? 'No rows yet. Only the host can add them.' : 'No rows yet. Add a row, or import them from a spreadsheet.'}</p>
                     </td>
                   </tr>
                 )}
@@ -418,8 +430,17 @@ export function TableEditor({
                                 </div>
                               ))}
                               <p className="insp-note table-cell-hint" id={key(`cellhint-${r.id}`)}>
-                                Type <code>**bold**</code>, <code>*italic*</code> or <code>[words](/page/)</code> for a link.
+                                {copyOnly ? (
+                                  <>
+                                    Type <code>**bold**</code> or <code>*italic*</code>. A link keeps where it goes: change only the words in its <code>[brackets]</code>.
+                                  </>
+                                ) : (
+                                  <>
+                                    Type <code>**bold**</code>, <code>*italic*</code> or <code>[words](/page/)</code> for a link.
+                                  </>
+                                )}
                               </p>
+                              {!copyOnly && (
                               <div className="table-row-tools">
                                 <span className="table-row-move">
                                   <span className="table-move">
@@ -456,6 +477,7 @@ export function TableEditor({
                                   </button>
                                 </span>
                               </div>
+                              )}
                             </div>
                           )}
                         </td>
@@ -472,6 +494,7 @@ export function TableEditor({
       <div className="table-editor-part" role="group" aria-labelledby={key('columns')}>
         <div className="table-editor-heading">
           <span id={key('columns')}>Columns</span>
+          {!copyOnly && (
           <button
             className="btn btn-sm insp-add"
             id={key('addcol')}
@@ -484,8 +507,9 @@ export function TableEditor({
           >
             <Plus /> Add column
           </button>
+          )}
         </div>
-        {addColumnBlocked && (
+        {addColumnBlocked && !copyOnly && (
           <p className="insp-note table-editor-note" id={key('addcol-note')}>
             {addColumnBlocked}
           </p>
@@ -494,7 +518,7 @@ export function TableEditor({
         {columns.length > 0 && (
           <div className="table-cols-head" aria-hidden="true">
             <span className="table-cols-name">Name</span>
-            <span className="table-cols-align">Align</span>
+            {!copyOnly && <span className="table-cols-align">Align</span>}
           </div>
         )}
         {/* Numbered in the order the site shows them, left to right. */}
@@ -518,6 +542,7 @@ export function TableEditor({
                     onCommit={(v) => void onTable({ action: 'renameColumn', columnId: c.id, value: v })}
                   />
                 </div>
+                {!copyOnly && (
                 <Tooltip label="Alignment" state="Where the column’s values sit. End lines up prices, times and other figures.">
                   {/* A menu drawn as the alignment it holds, so the name beside it keeps the row's room; its choices are words. */}
                   <span className="table-col-align">
@@ -540,6 +565,8 @@ export function TableEditor({
                     </select>
                   </span>
                 </Tooltip>
+                )}
+                {!copyOnly && (
                 <span className="table-move">
                   {/* At either end the move there is off but keeps its Tab stop, as a list's moves do. */}
                   <Tooltip label={i === 0 ? 'Already first' : 'Move left'}>
@@ -553,6 +580,8 @@ export function TableEditor({
                     </button>
                   </Tooltip>
                 </span>
+                )}
+                {!copyOnly && (
                 <Tooltip label="Remove column" state={removeColumnBlocked ?? 'Its cells go with it'}>
                   <button
                     className="icon-btn md table-remove"
@@ -568,17 +597,18 @@ export function TableEditor({
                     <Trash2 />
                   </button>
                 </Tooltip>
+                )}
               </li>
             );
           })}
         </ol>
-        {removeColumnBlocked && (
+        {removeColumnBlocked && !copyOnly && (
           <p className="insp-note table-editor-note" id={key('removecol-note')}>
             {removeColumnBlocked}
           </p>
         )}
       </div>
-      {importing && <TableImportDialog schema={schema} table={table} refused={refused} onImport={importRows} onClose={() => setImporting(false)} />}
+      {importing && !copyOnly && <TableImportDialog schema={schema} table={table} refused={refused} onImport={importRows} onClose={() => setImporting(false)} />}
       <span className="sr-only" role="status">
         {said.text}
       </span>

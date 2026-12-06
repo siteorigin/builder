@@ -9,6 +9,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ElementRef, InstanceNode, ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
@@ -24,6 +25,8 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { Inspector } from ${renderer('panels/Inspector')};`,
   `import { useStore } from ${renderer('store')};`,
+  `import { openContentMatch } from ${renderer('panels/FindReplace')};`,
+  `import { findContent } from ${renderer('lib/find-content')};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   // As the editor does before it first renders.
   'window.packs = (list) => registerPacks(list);',
@@ -31,7 +34,21 @@ const ENTRY = [
   'window.show = (state, patch) => {',
   "  flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'w', state }, pageId: state.site.homePageId, selection: null, leftTab: 'posts', postView: 'write', mode: 'edit', post: null, postPreviewAt: null, seoSubject: null, ...patch }));",
   "  flushSync(() => root.render(h('div', { id: 'dock-panel-inspect' }, h(Inspector))));",
-  '};'
+  '};',
+  // Find and replace's Open, for the first match of `query` in a table field of `kind` (#3458).
+  'window.reveal = (query, kind) => {',
+  '  const match = findContent(useStore.getState().snapshot.state, query).find((m) => m.field.source?.kind === kind);',
+  '  if (!match) throw new Error(`No ${kind} match for ${query}`);',
+  '  openContentMatch(match.field);',
+  '};',
+  // The host's project changing while the guest types, as a live session sends it.
+  "window.hostChanged = (state, revision) => useStore.setState((s) => ({ snapshot: { ...s.snapshot, state, revision } }));",
+  'window.held = () => useStore.getState().heldEdits.map((h) => ({ phase: h.phase, label: h.label }));',
+  // The edits the editor sends, and an answer that changes nothing.
+  'window.sent = [];',
+  'const bridge = window.builder;',
+  "const project = new Proxy(bridge.project, { get: (t, k) => (k === 'apply' ? (batch, opts) => (window.sent.push({ batch, opts }), Promise.resolve({ ok: false, revision: 7, error: { code: 'CANCELLED', message: 'Not sent.', recoverable: false } })) : bridge.project[k]) });",
+  "window.builder = new Proxy(bridge, { get: (t, k) => (k === 'project' ? project : bridge[k]) });"
 ].join('\n');
 
 /** The preload bridge: every call answers nothing. */
@@ -80,8 +97,29 @@ function project() {
     { type: 'node.insert', owner, parentId: null, componentId: 'faq.list' }
   ]);
   const rich = r.results[2].nodeId as string;
-  const state: ProjectState = applyOperations(r.state, [{ type: 'node.setContent', owner, nodeId: rich, field: 'text', value: 'Call us or [read the FAQ](https://example.com/faq).' }]).state;
-  return { state, home, hero, paragraph: r.results[0].nodeId as string, rich, bare: r.results[3].nodeId as string, faq: r.results[4].nodeId as string };
+  let state: ProjectState = applyOperations(r.state, [{ type: 'node.setContent', owner, nodeId: rich, field: 'text', value: 'Call us or [read the FAQ](https://example.com/faq).' }]).state;
+  // A design of the project's own that passes its table, shown in full and offered to Copy Editors, to Foundation's Table block (#3458).
+  const step = (ops: EditOperation[]) => {
+    const done = applyOperations(state, ops);
+    state = done.state;
+    return done.results;
+  };
+  const { definitionId: design, rootNodeId } = step([{ type: 'component.create', name: 'Hours' }])[0] as { definitionId: string; rootNodeId: string };
+  const comp = { kind: 'component' as const, id: design };
+  const hours = {
+    columns: [{ id: 'col_day', label: 'Day' }, { id: 'col_open', label: 'Opens', align: 'end' as const }],
+    rows: [
+      { id: 'row_mon', cells: { col_day: [{ text: 'Monday' }], col_open: [{ text: '9am' }] } },
+      { id: 'row_sat', cells: { col_day: [{ text: 'Saturday' }], col_open: [{ text: 'Call to ' }, { text: 'book', link: { type: 'url' as const, target: 'https://example.com/book' } }] } }
+    ]
+  };
+  const block = step([
+    { type: 'component.setPropSchema', definitionId: design, prop: 'hours', schema: { type: 'table', label: 'Hours', default: hours, copyEditable: true, published: true } },
+    { type: 'node.insert', owner: comp, parentId: rootNodeId, componentId: 'block.table' }
+  ])[1].nodeId as string;
+  step([{ type: 'node.setBinding', owner: comp, nodeId: block, field: 'prop', prop: 'table', binding: { $prop: 'hours' } }]);
+  const table = step([{ type: 'node.insert', owner, parentId: null, definitionId: design }])[0].nodeId as string;
+  return { state, home, hero, paragraph: r.results[0].nodeId as string, rich, bare: r.results[3].nodeId as string, faq: r.results[4].nodeId as string, table, design };
 }
 
 describe.skipIf(!browserInstalled)('a copy editor’s Inspector (#1318)', { timeout: 30_000 }, () => {
@@ -90,7 +128,7 @@ describe.skipIf(!browserInstalled)('a copy editor’s Inspector (#1318)', { time
   let context: BrowserContext;
   let page: Page;
   let errors: string[];
-  const { state, home, hero, paragraph, rich, bare, faq } = project();
+  const { state, home, hero, paragraph, rich, bare, faq, table, design } = project();
   const grant = { props: copyEditableProps(state), paused: false };
   const at = (nodeId: string, extra: Partial<ElementRef> = {}): ElementRef => ({ owner: { kind: 'page', id: home }, instancePath: [], nodeId, ...extra });
 
@@ -214,6 +252,83 @@ describe.skipIf(!browserInstalled)('a copy editor’s Inspector (#1318)', { time
     expect(await panel.getByRole('button', { name: /Choose image/ }).count()).toBe(0);
     await panel.locator('.insp-image-thumb').first().click();
     expect(await page.getByRole('dialog').count()).toBe(0);
+  });
+
+  it('offers a granted table’s cell words and column names, and nothing of its shape (#3458)', async () => {
+    expect(grant.props[design]).toEqual(['hours']);
+    const panel = await show(at(table));
+    const editor = panel.locator('[data-field="hours"] [data-table="hours"]');
+    expect(await editor.count()).toBe(1);
+    expect(await editor.innerText()).toContain('Only the host can add, remove, move or align its rows and columns.');
+    // The table's shape is the host's: nothing adds, imports, moves, removes or aligns a row or column.
+    for (const gone of [/^Add row/, /^Import/, /^Add column/, /^Remove/, /^Move/, /^Duplicate/]) expect(await editor.getByRole('button', { name: gone }).count(), gone.source).toBe(0);
+    expect(await editor.getByRole('combobox').count()).toBe(0);
+    // A column's name is typed in place, and sent as that one column's new name.
+    const name = editor.getByLabel('Column 2 name');
+    expect(await name.inputValue()).toBe('Opens');
+    await name.fill('Doors open');
+    await name.blur();
+    const sent = () => page.evaluate(() => (globalThis as unknown as { sent: Array<{ batch: { operations: unknown[] }; opts?: { label?: string } }> }).sent);
+    await expect.poll(async () => (await sent()).length).toBe(1);
+    const owner = { kind: 'page', id: home };
+    expect((await sent())[0].batch.operations).toEqual([{ type: 'instance.editTable', owner, nodeId: table, prop: 'hours', action: 'renameColumn', columnId: 'col_open', value: 'Doors open' }]);
+    // A cell opens its row, whose fields are its words, its link's address kept as it is; and nothing else of the row.
+    await editor.locator('td[data-cell="row_sat col_open"]').click();
+    const row = editor.locator('[data-row="row_sat"]');
+    const cell = row.locator('[data-cell-field="col_open"] textarea');
+    await expect.poll(() => cell.evaluate((el) => (el as unknown as { matches: (s: string) => boolean }).matches(":focus"))).toBe(true);
+    expect(await cell.inputValue()).toBe('Call to [book](https://example.com/book)');
+    expect(await row.innerText()).toContain('A link keeps where it goes');
+    expect(await row.getByRole('button').count()).toBe(0);
+    await cell.fill('Phone or [book](https://example.com/book)');
+    await cell.blur();
+    await expect.poll(async () => (await sent()).length).toBe(2);
+    expect((await sent())[1].batch.operations).toEqual([{ type: 'instance.editTable', owner, nodeId: table, prop: 'hours', action: 'setCell', rowId: 'row_sat', columnId: 'col_open', value: 'Phone or [book](https://example.com/book)' }]);
+    expect((await sent())[1].opts?.label).toMatch(/Hours/);
+  });
+
+  it('holds a stale cell, edited after the host changed it, and sends one typed while the host edited another (#3458)', async () => {
+    const owner = { kind: 'page' as const, id: home };
+    const hostEdit = (s: ProjectState, value: string, rowId = 'row_mon'): ProjectState => applyOperations(s, [{ type: 'instance.editTable', owner, nodeId: table, prop: 'hours', action: 'setCell', rowId, columnId: 'col_open', value }]).state;
+    const sent = () => page.evaluate(() => (globalThis as unknown as { sent: Array<{ batch: { operations: unknown[]; expectedRevision?: number } }> }).sent);
+    const held = () => page.evaluate(() => (globalThis as unknown as { held: () => Array<{ phase: string }> }).held());
+    const changed = (s: ProjectState, revision: number) => page.evaluate(([st, r]) => (globalThis as unknown as { hostChanged: (a: unknown, b: number) => void }).hostChanged(st, r), [s, revision] as const);
+    const panel = await show(at(table));
+    const editor = panel.locator('[data-table="hours"]');
+    const cellOf = async (rowId: string) => {
+      await editor.locator(`td[data-cell="${rowId} col_open"]`).click();
+      return editor.locator(`[data-row="${rowId}"] [data-cell-field="col_open"] textarea`);
+    };
+    // The guest types in Monday's cell; the host rewords it (revision 8) before the guest leaves it: nothing is sent,
+    // and the guest's words are held beside the host's.
+    const monday = await cellOf('row_mon');
+    await monday.fill('10am');
+    const hosted = hostEdit(state, '9:30am');
+    await changed(hosted, 8);
+    await monday.blur();
+    await expect.poll(held).toEqual([expect.objectContaining({ phase: 'changed' })]);
+    expect(await sent()).toEqual([]);
+    // The guest types in Saturday's cell while the host rewords Monday's again (revision 9): sent on the host's latest
+    // revision, beside it.
+    const saturday = await cellOf('row_sat');
+    await saturday.fill('Phone or [book](https://example.com/book)');
+    await changed(hostEdit(hosted, '8am'), 9);
+    await saturday.blur();
+    await expect.poll(async () => (await sent()).length).toBe(1);
+    expect((await sent())[0].batch).toMatchObject({ expectedRevision: 9, operations: [{ action: 'setCell', rowId: 'row_sat', columnId: 'col_open', value: 'Phone or [book](https://example.com/book)' }] });
+  });
+
+  it('opens a granted table’s cell and column name from Find and replace (#3458)', async () => {
+    const panel = await show(null);
+    // A cell: the placement is selected, the cell's row opens, and its field takes focus.
+    await page.evaluate(() => (globalThis as unknown as { reveal: (q: string, k: string) => void }).reveal('book', 'tableCell'));
+    const cell = panel.locator('[data-table="hours"] [data-row="row_sat"] [data-cell-field="col_open"] textarea');
+    await expect.poll(() => cell.evaluate((el) => (el as unknown as { matches: (s: string) => boolean }).matches(":focus")).catch(() => false)).toBe(true);
+    expect(await cell.inputValue()).toContain('book');
+    // A column's name: its field in Columns takes focus.
+    await page.evaluate(() => (globalThis as unknown as { reveal: (q: string, k: string) => void }).reveal('Opens', 'tableColumn'));
+    const name = panel.locator('[data-table="hours"] [data-column="col_open"] textarea');
+    await expect.poll(() => name.evaluate((el) => (el as unknown as { matches: (s: string) => boolean }).matches(":focus")).catch(() => false)).toBe(true);
   });
 
   it('locks its fields while editing is paused, saying why', async () => {
