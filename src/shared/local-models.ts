@@ -4,6 +4,14 @@
  */
 import { DEFAULT_LOCAL_CONTEXT_WINDOW } from './local';
 
+/**
+ * How much instruction a model's system message carries (#3862). `full`: the whole instructional prompt, for a general
+ * model. `minimal`: a model fine-tuned for Builder, which has its conventions in its weights, gets a few lines of identity,
+ * scope and the rules the request's state calls for (read-only, Content mode, locks), beside the editor context and the
+ * run's tools, as their short descriptions.
+ */
+export type PromptProfile = 'full' | 'minimal';
+
 /** What the app needs to know about one local model. */
 export interface LocalModelProfile {
   toolCalling: 'native' | 'constrained-json';
@@ -11,6 +19,8 @@ export interface LocalModelProfile {
   contextWindow: number;
   maxOutput: number;
   temperature: number;
+  /** The system message the model is sent: `full` unless the model was fine-tuned for Builder (see PromptProfile). */
+  prompt: PromptProfile;
   /** The largest context the model itself takes, named when a server has loaded it with less than its profile. */
   capacity?: { name: string; tokens: number };
   /**
@@ -21,7 +31,7 @@ export interface LocalModelProfile {
 }
 
 /** Any model without its own entry: grammar-constrained JSON, which does not depend on its chat template. */
-export const DEFAULT_LOCAL_PROFILE: LocalModelProfile = { toolCalling: 'constrained-json', contextWindow: DEFAULT_LOCAL_CONTEXT_WINDOW, maxOutput: 8192, temperature: 0.2 };
+export const DEFAULT_LOCAL_PROFILE: LocalModelProfile = { toolCalling: 'constrained-json', contextWindow: DEFAULT_LOCAL_CONTEXT_WINDOW, maxOutput: 8192, temperature: 0.2, prompt: 'full' };
 
 /** Per-model overrides, first match wins. A model the app ships with is added here as one entry. */
 export const LOCAL_MODEL_PROFILES: Array<{ match: RegExp; profile: Partial<LocalModelProfile> }> = [

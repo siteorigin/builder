@@ -84,8 +84,11 @@ export interface ThemePack extends ThemeContent {
   previews?: Record<string, ComponentPreviews>;
   /** SHA-256 of the release's `pack.json`, which lists the hash of every other file in it. */
   digest?: string;
-  /** Packs shipped with the app, or installed by the person under `userData/packs`. */
-  source?: 'bundled' | 'user';
+  /**
+   * Packs shipped with the app, a theme author's development build named at launch (#3781, main/packs/dev-packs.ts),
+   * trusted as the app's own for that launch, or installed by the person under `userData/packs`.
+   */
+  source?: 'bundled' | 'dev' | 'user';
   /**
    * An installed pack whose release SiteOrigin signed (`pack.sig`, checked against the app's publisher keys): its own
    * Svelte code is trusted as the app's own is. An unsigned installed pack brings data only.

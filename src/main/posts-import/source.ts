@@ -162,6 +162,8 @@ export interface SourceWidget {
   at: number;
   sections: SoSection[];
   fallback: RichText;
+  /** A block-editor layout's (#3874), whose sections are numbered apart from Page Builder's. */
+  blocks?: true;
 }
 
 /**

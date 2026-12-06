@@ -5,13 +5,12 @@
  * as they would under a real hover (keeping the cascade they have), follow a stylesheet the dev server replaces and an
  * element the page re-renders, and stop when the editor clears the state or switches to Preview.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
 import { chromium, type Browser, type Frame, type Page } from 'playwright';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { groupStateSelector } from '@generator/index';
+import { bridge } from './bridge-script';
 
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const browserInstalled = existsSync(chromium.executablePath());
 
 const HOST = 'http://host.test';

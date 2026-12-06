@@ -1029,12 +1029,25 @@ export class Orchestrator extends ConversationStore {
     /** The model reads its tools as signatures in the prompt and answers in grammar-constrained JSON. */
     const constrainedJson = capabilities.toolCalling === 'constrained-json';
     /**
+     * The model was fine-tuned for Builder (#3862): it gets the short system message, its tools with their short
+     * descriptions, and an editor context with no examples or indentation.
+     */
+    const minimal = capabilities.prompt === 'minimal';
+    /**
      * A run's tools as they go out (#2072): those that stay as they are first, for a provider's cache. A small model's
      * keep their own order, which puts the tools it should reach for first.
      */
-    const wireTools = (run: RunTools): { tools: ToolDefinition[]; stableTools?: number } => (run.focused ? { tools: run.tools } : wireOrder(run.tools));
+    const wireTools = (run: RunTools): { tools: ToolDefinition[]; stableTools?: number } => {
+      const tools = minimal ? run.tools.map((t) => (t.brief ? { ...t, description: t.brief } : t)) : run.tools;
+      return run.focused ? { tools } : wireOrder(tools);
+    };
     /** Set on the first turn, before any call, when the model's window cannot hold the request beside the general tools. */
     let onlyFocused = false;
+    /**
+     * What the tools are chosen for: the capabilities read at the start, with the smaller window a server reported when it
+     * refused the run's first request, if the tools that window chooses make that request smaller (#3862).
+     */
+    let toolCaps = capabilities;
     /** Cleared on the first turn, before any call, when the request fits the model's window only without the brief. */
     // The brief is the author's own, kept from guests (shared/live/snapshot.ts): a collaborator's request never reads it.
     let briefShown = !delegation;
@@ -1132,7 +1145,7 @@ export class Orchestrator extends ConversationStore {
         ...(authority.kind === 'selection' ? { selectionPart: !!authority.part } : {}),
         widened: authority.kind === 'site' ? selected : null,
         widenedFromPage: startedOnPage && authority.kind === 'site',
-        capabilities,
+        capabilities: toolCaps,
         codeEnabled,
         // Contract edits are visual changes to managed components: offered whenever the run may change a component's
         // design (the whole site, a component edited everywhere, or a selection inside one), with or without
@@ -1282,11 +1295,11 @@ export class Orchestrator extends ConversationStore {
     // A grammar-constrained edit with the selection's own tools is not told how operations it does not have would do it.
     const selection = ctx ? describeSelection(readState(), ctx.selection, { operations: !(constrainedJson && current.focused && !ask), texts: partTexts }) : null;
     const offerShop = !current.focused || shopAsked || !!session.state.site.shopify;
-    const examples = authority.kind === 'site' && !ask ? retrieveExamples(session.state, userMsg.text, 3, current.focused, offerShop).map(exampleSection) : [];
+    const examples = authority.kind === 'site' && !ask && !minimal ? retrieveExamples(session.state, userMsg.text, 3, current.focused, offerShop).map(exampleSection) : [];
     // A component request, with the tool that builds one whole, starts from a worked call or two of that tool.
-    const blueprints = current.tools.some((t) => t.name === 'upsert_managed_component') && (componentTask || asksForComponent(requestText)) ? retrieveBlueprints(session.state, requestText).map(blueprintSection) : [];
+    const blueprints = !minimal && current.tools.some((t) => t.name === 'upsert_managed_component') && (componentTask || asksForComponent(requestText)) ? retrieveBlueprints(session.state, requestText).map(blueprintSection) : [];
     /** How the context is written: a grammar-constrained local model reads every byte before its first token, so no indentation for it. */
-    const indent = constrainedJson ? undefined : 1;
+    const indent = constrainedJson || minimal ? undefined : 1;
     /**
      * An edit that may change the page it was sent from starts with that page's sections, so it need not read the page
      * first: bounded by the model's window. A question, a selection and a component's design start from what they are about.
@@ -2563,17 +2576,30 @@ export class Orchestrator extends ConversationStore {
     };
 
     /**
-     * Offer only the small tools from now on, when that actually makes the request smaller. A question, a definition
+     * Offer only the small tools from now on, or those a smaller window the server has reported since the run began
+     * chooses (#3862), when that actually makes the request smaller. A question, a definition
      * run the user let change more, or a selection the small tools cannot cover has nothing smaller to fall back to.
      */
     const narrowTools = () => {
-      if (onlyFocused) return false;
-      const size = (run: RunTools) => estimateRequestTokens(systemPrompt(readState(), run, destination, constrainedJson, briefShown, mentioned), wireTools(run).tools, [], constrainedJson, !!capabilities.sharedSchemas);
-      const before = size(runTools());
-      onlyFocused = true;
-      if (size(runTools()) < before) return true;
-      onlyFocused = false;
-      return false;
+      const size = (run: RunTools) => estimateRequestTokens(systemPrompt(readState(), run, destination, constrainedJson, briefShown, mentioned, minimal), wireTools(run).tools, [], constrainedJson, !!capabilities.sharedSchemas);
+      let smallest = size(runTools());
+      let narrowed = false;
+      if (!onlyFocused) {
+        onlyFocused = true;
+        const focused = size(runTools());
+        if (focused < smallest) [smallest, narrowed] = [focused, true];
+        else onlyFocused = false;
+      }
+      // A window the server reported since the run began, smaller than the one the tools were chosen for, may take
+      // smaller ones still: the page tool's compact form (#3862).
+      const reported = ad.adapter.capabilities().contextWindowTokens;
+      if (reported < toolCaps.contextWindowTokens) {
+        const was = toolCaps;
+        toolCaps = { ...toolCaps, contextWindowTokens: reported };
+        if (size(runTools()) < smallest) narrowed = true;
+        else toolCaps = was;
+      }
+      return narrowed;
     };
 
     /**
@@ -2648,7 +2674,7 @@ export class Orchestrator extends ConversationStore {
         // In the order the provider is sent them, the tools that stay as they are first (#2072): what is measured
         // against the window is what goes out, as a small model's tool list names a shared note beside its first use.
         let { tools, stableTools } = wireTools(current);
-        let { text: system, stable: stableSystem } = systemSplit(readState(), current, destination, constrainedJson, briefShown, mentioned);
+        let { text: system, stable: stableSystem } = systemSplit(readState(), current, destination, constrainedJson, briefShown, mentioned, minimal);
         const caps = ad.adapter.capabilities();
         // Parts of attached files are kept until everything else that can go has gone (see below).
         const fit = (evictAttached = false) => applyContextBudget(items, { system, tools, capabilities: caps, isMutation: (n) => MUTATING_TOOLS.has(n as never) && !NOTE_WRITES.has(n), argumentsOf: decodedArguments, revision: readRevision(), evictAttached });
@@ -2696,7 +2722,7 @@ export class Orchestrator extends ConversationStore {
         // unlike the tools it can go on any step.
         if (budget.overflow && (turns > 1 || caps.contextWindowKnown) && briefShown && hasPrivateContext(readState())) {
           briefShown = false;
-          ({ text: system, stable: stableSystem } = systemSplit(readState(), current, destination, constrainedJson, briefShown, mentioned));
+          ({ text: system, stable: stableSystem } = systemSplit(readState(), current, destination, constrainedJson, briefShown, mentioned, minimal));
           budget = fit();
         }
         // The earlier conversation is next: its oldest exchanges are summarised, one at a time, keeping what was
@@ -2713,12 +2739,12 @@ export class Orchestrator extends ConversationStore {
         }
         // A known window that cannot hold the general tools may still hold the small set. Only before this run's
         // first call, so no call in the history names a tool that is no longer offered.
-        if (budget.overflow && turns === 1 && caps.contextWindowKnown && !current.focused && narrowTools()) {
+        if (budget.overflow && turns === 1 && caps.contextWindowKnown && narrowTools()) {
           current = runTools();
           ({ tools, stableTools } = wireTools(current));
           // The list says where the rest are with the tools it now has.
           requestItem.text = requestMessage();
-          ({ text: system, stable: stableSystem } = systemSplit(readState(), current, destination, constrainedJson, briefShown, mentioned));
+          ({ text: system, stable: stableSystem } = systemSplit(readState(), current, destination, constrainedJson, briefShown, mentioned, minimal));
           budget = fit();
           while (budget.overflow && foldHistory()) budget = fit();
         }
@@ -3504,4 +3530,4 @@ const steppedText = (s: { direction: 'undo' | 'redo'; steps: number; label?: str
 const restoredNothingMore = (r: { name: string }) => `This request restored the version "${r.name}", its one change, so it can change nothing more. Tell the user what was done; they can ask for more changes in a new message.`;
 
 /** What an opening found before the site changed under a question names, for the model (#1406, #1937). */
-const STALE_OPENING: Partial<Record<EditorOpening['kind'], string>> = { sourceSettings: 'That collection was deleted', postImport: 'That collection was deleted', entry: 'That entry was deleted', section: 'That section was deleted', outline: 'That page was deleted', pageSettings: 'That page was deleted', component: 'That component was deleted', layout: "That collection's layout was turned off, or the collection deleted," };
+const STALE_OPENING: Partial<Record<EditorOpening['kind'], string>> = { sourceSettings: 'That collection was deleted', import: 'That collection was deleted', entry: 'That entry was deleted', section: 'That section was deleted', outline: 'That page was deleted', pageSettings: 'That page was deleted', component: 'That component was deleted', layout: "That collection's layout was turned off, or the collection deleted," };

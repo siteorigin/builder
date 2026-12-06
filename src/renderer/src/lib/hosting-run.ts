@@ -394,6 +394,9 @@ export function hostingStageText(progress: Pick<HostingProgress, 'stage' | 'done
   if (progress?.stage === 'smoke') return { title: 'Checking the live website…', hint: `${host} has it, so it can no longer be canceled. A few of its pages and endpoints are opened as a visitor would.` };
   if (stopping) return { title: 'Canceling the publish…', hint: 'The site at the host stays as it is, unless the upload has already finished.' };
   switch (progress?.stage) {
+    // A host's build tools, added once, before the site's first build for that host (#3820).
+    case 'tools':
+      return { title: `Adding the build tools for ${host}…`, hint: `The packages that build a site with a server for ${host} are downloaded and added to the project. This happens once.` };
     case 'build':
       return { title: 'Building your website…', hint: 'Every page is made from the project. This can take a few minutes for a large site.' };
     case 'verify':

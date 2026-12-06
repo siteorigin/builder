@@ -4,8 +4,8 @@
  * loads; focus moves into the frame. The editor's map shows only in Preview and the way back to Edit closes it; the
  * editor's embed never loads.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { posix, resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { posix } from 'node:path';
 import { compile } from 'svelte/compiler';
 import { chromium, type Browser, type Frame, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
@@ -16,8 +16,8 @@ import { generateVisitorTextJs } from '@generator/index';
 import { createStarterState } from '@catalogue/starters';
 import { EMBED_SANDBOX, EMBED_SANDBOX_OWN_SITE } from '@shared/embed';
 import { mapDirectionsUrl, mapFrameUrl, readMap } from '@shared/map';
+import { bridge } from './bridge-script';
 
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'https://map.test';
 const SESSION = 'so-test';

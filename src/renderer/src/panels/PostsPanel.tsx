@@ -1,22 +1,22 @@
 import './PostsPanel.css';
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowLeft, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardCopy, Copy, FileDown, FilePen, FileText, FileCheck, FileUp, FolderOpen, LayoutTemplate, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Sparkles, Tags, Trash2, X } from 'lucide-react';
+import { ArrowLeft, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardCopy, Copy, FileDown, FilePen, FileText, FileCheck, FileUp, LayoutTemplate, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Sparkles, Tags, Trash2, X } from 'lucide-react';
 import { api, commitIfUnchanged, commitOps, confirmDialog, getState, markDraft, setState, shownAt, toast, undoAction, useStore } from '../store';
 import { aiHandoffOffered, guestHeld, shellRole } from '../lib/remote-session';
-import { Field, Modal, Segmented, Spinner, rovingKeys, useMenu, type MenuItem } from '../components/ui';
+import { Field, Modal, Segmented, dialogOpener, rovingKeys, useMenu, type MenuItem } from '../components/ui';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import { ListPeek, Marked, fold, found, shortDate } from '../components/ListText';
 import { Picture } from '../components/AssetPicture';
-import { reviewPostImport } from './PostImportReview';
-import type { PostImportKind } from '@shared/api';
+import { openImport } from './ImportDialog';
+import { importOffer } from '@engine/content-import';
 import { isImeComposing } from '../lib/ime';
 import { POST_LIVE_WORDS, postLive, POST_SORTS, POST_STATUSES, changeDatePlan, futureDateWarning, websiteUpdate, futureDraftNote, bulkDeletePlan, bulkStatusOps, bulkTermOps, pickRows, MAX_ENTRY_TERMS, type TermChange, duplicatePostOps, filedUnder, newPostOps, postAt, postCounts, postShown, postRows, postSummaries, listedCollection, MAX_POST_TITLE, deleteAsksWhere, deleteFingerprint, deleteHolds, type PostGrouping, type PostRef, type PostRow, type PostSort, type PostSummary, type PostStatus } from '../lib/posts';
 import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './PostTerms';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { AddCollection } from './AddCollection';
 import { SourceSyncNote } from './SourceSyncNote';
-import { exportCollectionCsv, reviewRecordFile } from './RecordImportDialog';
+import { exportCollectionCsv } from './RecordImportDialog';
 import { detachOps, sourceOfCollection } from '../lib/sources';
 import { syncSourceNow } from '../lib/source-sync';
 import { boundSite } from '../lib/publish-changes';
@@ -397,6 +397,9 @@ function previewBanner(state: ProjectState, post: PostRef, at: string | null): s
 }
 
 /** True while the button's own label shows whole (the header drops it to an icon when narrow), so a tooltip would repeat it. */
+/** What Import takes into a collection (#3695), as its button and menu item say: articles' formats, or records'. */
+const importHint = (c: Collection | null | undefined) => (collectionKind(c?.settings) === 'structured' ? 'A spreadsheet (.csv) or JSON file, a row for each entry' : 'A WordPress export or a folder of Markdown posts');
+
 const labelFits = (el: HTMLElement) => {
   const label = el.querySelector<HTMLElement>('.posts-head-label');
   return !!label && label.offsetParent !== null && untruncated(label);
@@ -604,7 +607,6 @@ export function PostsPanel() {
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState<PostRef | null>(null);
-  const [reading, setReading] = useState(false);
   const [status, setStatus] = useState<PostStatus>('all');
   /** The term the list is narrowed to, as `grouping/term` (groupKey); empty for every post. */
   const [group, setGroup] = useState('');
@@ -616,7 +618,7 @@ export function PostsPanel() {
     const opening = getState().snapshot?.workspaceKey;
     if (opening) setState({ modal: { kind: 'source-settings', collectionId, opening } });
   };
-  /** Held from the moment an import is asked for, before the entry being written is saved: one import at a time. */
+  /** Held from the moment Import is asked for until it opens, while the entry being written is saved: it opens once. */
   const importing = useRef(false);
   /** The collection whose source is syncing now, however the sync was asked for: said under the head until it is done. */
   const sourceSyncing = useStore((s) => s.sourceSyncing);
@@ -945,8 +947,11 @@ export function PostsPanel() {
   const formTarget = addTarget.current && Object.hasOwn(state.collections, addTarget.current.collectionId) ? state.collections[addTarget.current.collectionId] : collection;
   const dated = collectionKind(collection?.settings) === 'editorial';
   const groupings = collection ? postTaxonomies(collection) : [];
-  // Posts from WordPress or a Markdown folder go into any collection of articles; with none, the import makes Posts.
-  const canImport = !collection || dated;
+  // Import (#3695) takes into any collection that is the project's to write, or that can still take an export's pages
+  // (Posts): posts from WordPress or a Markdown folder into one of articles, records into one of records. With none, the
+  // import makes Posts. The files are the project's own computer's (#1964): never a guest's, nor a project open read-only.
+  const offer = collection ? importOffer(state, { collectionId: collection.settings.id }) : null;
+  const canImport = !guest && !snap.readOnly && (!collection || !offer!.refused || (!synced && !!offer!.note));
   const setSort = (s: PostSort) => {
     lastSort = s;
     setSortState(s);
@@ -1136,40 +1141,21 @@ export function PostsPanel() {
   };
 
   /**
-   * Read a WordPress export or a folder of Markdown posts, once the post being written is saved, and review importing
-   * it into the collection shown when it was asked for (Posts, made by the import, while there is none).
+   * Open Import (#3695) for the collection shown (Posts, made by the import, while there is none), once the entry being
+   * written is saved: what it reads is reviewed there.
    */
-  const importFrom = async (kind: PostImportKind) => {
-    // Asked for in this project, of this collection: saving the open post first changes neither.
-    const into = collection?.settings.id ?? null;
+  const startImport = async () => {
+    // Asked for in this project, of this collection: saving the open entry first changes neither.
+    const target = { collectionId: collection?.settings.id ?? null };
     const opening = snap.workspaceKey;
-    if (reading || importing.current) return;
+    // What focus goes back to, before saving lets a menu Import was chosen in go.
+    const opener = dialogOpener();
+    if (importing.current) return;
     importing.current = true;
     try {
-      if (!(await openSaved())) return;
-      setReading(true);
-      await reviewPostImport(kind, into, opening);
+      if (await openSaved()) openImport(target, opening, opener);
     } finally {
       importing.current = false;
-      setReading(false);
-    }
-  };
-
-  /**
-   * Read a spreadsheet or JSON file of records for structured collection `collectionId`, once the entry being written is
-   * saved, and review importing it; the panel says it is reading meanwhile.
-   */
-  const importRecords = async (collectionId: string) => {
-    const opening = snap.workspaceKey;
-    if (reading || importing.current) return;
-    importing.current = true;
-    try {
-      if (!(await openSaved())) return;
-      setReading(true);
-      await reviewRecordFile(collectionId, opening);
-    } finally {
-      importing.current = false;
-      setReading(false);
     }
   };
   /** Save structured collection `collectionId` as a spreadsheet, with the entry being written saved first. */
@@ -1605,27 +1591,6 @@ export function PostsPanel() {
     requestAnimationFrame(() => (headAdd.current ?? document.querySelector<HTMLElement>('.posts-panel .posts-empty .btn') ?? headOptions.current)?.focus());
   };
 
-  const importTitle = collection ? `Import into ${collection.settings.name}` : 'Import posts from';
-  // Posts need pages of their own (their old permalinks are kept) and text: a collection without either says so.
-  const postsRefused = collection && dated && (!hasDetailPages(collection.settings) || !collectionHasBody(collection.settings)) ? `Imported posts need pages and text of their own: turn ${!hasDetailPages(collection.settings) ? 'entry pages' : 'entry text'} on in Collection settings.` : null;
-  // An import into Posts brings the export's pages too, as pages of the site (#1847), which need nothing of Posts: an
-  // export of pages alone comes in even while Posts can't take posts (its records, or synced from elsewhere).
-  const withPages = !collection || collection.settings.id === POSTS_COLLECTION_ID;
-  const pagesAlone = !!collection && withPages && (!dated || readOnly) ? 'Posts can’t take posts from an export. An export of pages alone can still be imported.' : null;
-  const importItems: MenuItem[] = [
-    { heading: importTitle },
-    {
-      label: 'WordPress export (.xml)…',
-      icon: <FileDown />,
-      // Its pages need nothing of Posts: an export of pages alone still comes in while the posts can't.
-      description: pagesAlone ?? (postsRefused ? (withPages ? `${postsRefused} An export of pages alone can still be imported.` : postsRefused) : `In WordPress: Tools → Export.${withPages ? ' Its pages come in as pages of the site.' : ''} Put the site’s uploads folder beside it for its pictures.`),
-      disabled: !!postsRefused && !withPages,
-      onSelect: () => void importFrom('wordpress')
-    },
-    { label: 'Folder of Markdown posts…', icon: <FolderOpen />, description: postsRefused ?? 'Jekyll, Hugo, Eleventy or Astro posts, with their pictures.', disabled: !!postsRefused, onSelect: () => void importFrom('markdown') }
-  ];
-  const openImport = (el: HTMLElement) => menu.openAt(el, importItems, importTitle);
-
   /** The collection's options: its order, its groupings, imports, settings, layout and source. */
   const openOptions = (el: HTMLElement) => {
     if (!collection) return;
@@ -1654,19 +1619,8 @@ export function PostsPanel() {
         : []),
       { separator: true },
       ...(groupings.length > 0 && !readOnly ? [{ label: `${termsManagerTitle(collection)}…`, icon: <Tags />, description: `Add, rename or delete ${termsManagerTitle(collection).toLowerCase()}.`, onSelect: () => setManaging(true) }] : []),
-      ...(canImport && !readOnly
-        ? [
-            // While one is read, neither can start another: they say so, as the panel's Import button does.
-            { ...importItems[1], label: 'Import a WordPress export…', ...(reading ? { description: 'Another import is being read.', disabled: true } : {}) },
-            { ...importItems[2], label: 'Import a folder of Markdown posts…', ...(reading ? { description: 'Another import is being read.', disabled: true } : {}) }
-          ]
-        : pagesAlone && !snap.readOnly
-          ? [{ ...importItems[1], label: 'Import a WordPress export…', ...(reading ? { description: 'Another import is being read.', disabled: true } : {}) }]
-          : []),
-      // Records come from and go to spreadsheets: a synced collection's are exported, never imported.
-      ...(!dated && !readOnly
-        ? [{ label: reading ? 'Reading…' : 'Import from a spreadsheet or JSON file…', icon: <FileDown />, description: 'Add or update entries from a .csv or .json file, a row for each.', disabled: reading, onSelect: () => void importRecords(id) }]
-        : []),
+      // One Import for every kind of file (#3695): a collection that can take none says why.
+      ...(canImport ? [{ label: 'Import…', icon: <FileDown />, description: offer?.note ?? importHint(collection), disabled: !!offer?.refused, onSelect: () => void startImport() }] : []),
       ...(!dated ? [{ label: 'Export as a spreadsheet (.csv)…', icon: <FileUp />, description: readOnly ? `Every ${noun}, to read in a spreadsheet.` : `Every ${noun}, to edit in a spreadsheet and import again.`, onSelect: () => void exportRecords(id) }] : []),
       { separator: true },
       ...sourceItems(id)
@@ -1746,19 +1700,13 @@ export function PostsPanel() {
     }
   };
 
-  const importButton = canImport && !guest && !snap.readOnly && (
-    <>
-      <Tooltip label="Import posts" skip={labelFits}>
-        {/* While the chosen export is read, the button says so and turns: the review opens when it is done. */}
-        <button className="btn btn-sm btn-ghost posts-head-menu" {...menu.triggerProps('import')} data-testid="posts-import" aria-label={reading ? 'Reading the posts to import' : 'Import posts'} aria-busy={reading || undefined} disabled={reading} onClick={(e) => openImport(e.currentTarget)}>
-          {reading ? <Spinner decorative /> : <FileDown aria-hidden="true" />} <span className="posts-head-label">{reading ? 'Reading…' : 'Import…'}</span>
-        </button>
-      </Tooltip>
-      {/* Said as well as shown, from a region there before it changes (WCAG 4.1.3). */}
-      <span className="sr-only" role="status">
-        {reading ? 'Reading the posts to import…' : ''}
-      </span>
-    </>
+  const importButton = canImport && (
+    <Tooltip label="Import" skip={labelFits}>
+      {/* Named for itself: a narrow panel shows only its icon. */}
+      <button className="btn btn-sm btn-ghost posts-head-menu" data-testid="posts-import" aria-haspopup="dialog" aria-label="Import…" onClick={() => void startImport()}>
+        <FileDown aria-hidden="true" /> <span className="posts-head-label">Import…</span>
+      </button>
+    </Tooltip>
   );
 
   // No collection yet: the centre offers the starters; the sidebar keeps its header, neutral status and host-only Import.
@@ -2080,15 +2028,11 @@ export function PostsPanel() {
                 <Plus aria-hidden="true" /> {isBlog ? `Write the first ${noun}` : `Add the first ${noun}`}
               </button>
             )}
-            {canImport && !readOnly && !connectedUnsynced && (
-              <button className="btn btn-sm" {...menu.triggerProps('import-empty')} aria-label={`${importTitle}…`} disabled={reading} onClick={(e) => openImport(e.currentTarget)}>
-                <FileDown aria-hidden="true" /> Import…
-              </button>
-            )}
-            {!dated && !readOnly && !connectedUnsynced && (
-              <Tooltip state="A spreadsheet (.csv) or JSON file, a row for each entry">
-                <button className="btn btn-sm" aria-label={`Import from a file into ${collection.settings.name}…`} data-testid="records-import-empty" disabled={reading} onClick={() => void importRecords(collection.settings.id)}>
-                  <FileDown aria-hidden="true" /> {reading ? 'Reading…' : 'Import from a file…'}
+            {/* Offered only where something can come in: the options' Import… says why when nothing can. */}
+            {canImport && !readOnly && !connectedUnsynced && !offer?.refused && (
+              <Tooltip state={importHint(collection)}>
+                <button className="btn btn-sm" data-testid="posts-import-empty" aria-haspopup="dialog" aria-label={`Import into ${collection.settings.name}…`} onClick={() => void startImport()}>
+                  <FileDown aria-hidden="true" /> Import…
                 </button>
               </Tooltip>
             )}

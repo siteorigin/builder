@@ -144,6 +144,11 @@ export interface GitRemotePublishRequest {
   bindingId: string;
   /** The opening of the project the author asked in (ProjectSnapshot.workspaceKey): one closed since publishes nothing. */
   opening: string;
+  /**
+   * The host the author is about to import the repository into (#3820): a site with a server gets that host's build
+   * tools in its package files first, so the host's build of what is pushed has them. Left out, nothing is added.
+   */
+  host?: 'vercel' | 'netlify' | 'cloudflare';
 }
 
 /**

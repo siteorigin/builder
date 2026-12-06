@@ -1,16 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The hardened runtime's exceptions the app and every helper in it are signed with (electron-builder.yml), and no
+  more (#3871). The app is not sandboxed, so it carries no App Sandbox keys: they would have no effect.
+-->
 <plist version="1.0">
   <dict>
+    <!-- V8 compiles JavaScript and WebAssembly to machine code, in every Electron process and in the executable run as
+         Node for npm and a project's tests. -->
     <key>com.apple.security.cs.allow-jit</key>
     <true/>
-    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
-    <true/>
+    <!-- A project's own native modules (its bundler's and CSS tools', downloaded by npm and signed by their authors or
+         not at all) load in the preview, build and test processes, which run as this app. -->
     <key>com.apple.security.cs.disable-library-validation</key>
-    <true/>
-    <key>com.apple.security.network.client</key>
-    <true/>
-    <key>com.apple.security.network.server</key>
     <true/>
   </dict>
 </plist>

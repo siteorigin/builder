@@ -1,9 +1,9 @@
-import { createServer, type IncomingHttpHeaders, type Server, type ServerResponse } from 'node:http';
+import { createServer, IncomingMessage, type IncomingHttpHeaders, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { PREVIEW_CHUNK_BYTES } from '../../src/shared/live/limits';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PREVIEW_CHUNK_BYTES, PREVIEW_CHUNK_OVERHEAD_BYTES, PREVIEW_RESPONSE_WINDOW } from '../../src/shared/live/limits';
 import { checkFrame } from '../../src/shared/live/messages';
-import { PreviewStream } from '../../src/shared/live/preview';
+import { previewChunkCost, PreviewStream } from '../../src/shared/live/preview';
 import { FLUSH_MS, loopbackPreview, PreviewProxy, previewRedirect, previewResponseHeaders, SOCKET_HIGH_WATER_BYTES, type PreviewReplyFrame, type PreviewRequestFrame } from '../../src/main/live/preview-proxy';
 import { LIVE_GUEST_HEADER } from '../../src/runtime/policy';
 
@@ -15,6 +15,7 @@ import { LIVE_GUEST_HEADER } from '../../src/runtime/policy';
 const BINARY = new Uint8Array(1024 * 1024 + 12_345).map((_, i) => (i * 7919) % 251);
 const seen: Array<{ method: string; url: string; headers: IncomingHttpHeaders }> = [];
 let closedEarly = 0;
+let hintsSent = 0;
 let server: Server;
 let port: number;
 
@@ -92,6 +93,15 @@ function routes(url: string, res: ServerResponse) {
       });
       return;
     }
+    case '/hints': {
+      // Interim answers only, every 20 ms, and never a final one.
+      const tick = setInterval(() => {
+        hintsSent++;
+        res.writeEarlyHints({ link: '</app.css>; rel=preload' });
+      }, 20);
+      res.on('close', () => clearInterval(tick));
+      return;
+    }
     case '/hangup':
       return res.socket?.destroy();
     case '/upgrade':
@@ -146,10 +156,11 @@ async function until(check: () => unknown, what: string, ms = 5000) {
 }
 
 let nextId = 0;
-const request = (target: string, extra: Partial<PreviewRequestFrame> = {}): PreviewRequestFrame => ({ type: 'preview:request', requestId: `r${++nextId}`, guestId: 'g1', method: 'GET', target, headers: [], ...extra });
+/** A request as the relay sends one in a quiet room: with a whole response's window of credit. */
+const request = (target: string, extra: Partial<PreviewRequestFrame> = {}): PreviewRequestFrame => ({ type: 'preview:request', requestId: `r${++nextId}`, guestId: 'g1', method: 'GET', target, headers: [], credit: PREVIEW_RESPONSE_WINDOW, ...extra });
 
 /** A proxy whose frames are collected, each checked as the relay will read it. */
-function harness(opts: { preview?: () => { port: number } | null; buffered?: () => number } = {}) {
+function harness(opts: { preview?: () => { port: number } | null; buffered?: () => number; upstreamIdleMs?: number } = {}) {
   const frames: PreviewReplyFrame[] = [];
   const proxy = new PreviewProxy({
     send: (frame) => {
@@ -159,7 +170,8 @@ function harness(opts: { preview?: () => { port: number } | null; buffered?: () 
       return true;
     },
     preview: opts.preview ?? (() => ({ port })),
-    buffered: opts.buffered ?? (() => 0)
+    buffered: opts.buffered ?? (() => 0),
+    upstreamIdleMs: opts.upstreamIdleMs
   });
   /** Wait for a request's last frame and rebuild its response, held to the stream rules the relay applies. */
   async function result(requestId: string, method: 'GET' | 'HEAD' = 'GET') {
@@ -447,20 +459,140 @@ describe('tunnelling a preview request', () => {
     expect(frames.filter((f) => f.requestId === frame.requestId).map((f) => f.type)).toEqual(['preview:response-head']);
   });
 
-  it('stops reading from the preview server while the socket is backed up, and carries on once it drains', async () => {
+  it('sends nothing and stops reading from the preview server while the socket is backed up, and carries on once it drains', async () => {
     let backlog = SOCKET_HIGH_WATER_BYTES + 1;
     const { proxy, frames, result } = harness({ buffered: () => backlog });
-    const frame = request('/photo.bin');
+    const pause = vi.spyOn(IncomingMessage.prototype, 'pause');
+    const resume = vi.spyOn(IncomingMessage.prototype, 'resume');
+    const mine = (calls: unknown[]) => calls.filter((res) => (res as { req?: { path?: string } }).req?.path === '/photo.bin').length;
+    try {
+      const frame = request('/photo.bin');
+      proxy.handle(frame);
+      await until(() => frames.some((f) => f.requestId === frame.requestId && f.type === 'preview:response-head'), 'the head');
+      await new Promise((r) => setTimeout(r, FLUSH_MS * 4));
+      // The body waits here, flush and all, with its preview server paused.
+      expect(frames.filter((f) => f.requestId === frame.requestId).map((f) => f.type)).toEqual(['preview:response-head']);
+      expect(mine(pause.mock.contexts)).toBeGreaterThan(0);
+      const resumed = mine(resume.mock.contexts);
+      backlog = 0;
+      const r = await result(frame.requestId);
+      expect(Buffer.compare(r.body, Buffer.from(BINARY))).toBe(0);
+      expect(mine(resume.mock.contexts)).toBeGreaterThan(resumed);
+    } finally {
+      pause.mockRestore();
+      resume.mockRestore();
+    }
+  });
+
+  it('gives up on a preview server that sends only interim answers, but not on one paused for its guest', async () => {
+    const { proxy, frames, result } = harness({ upstreamIdleMs: 200 });
+    const hints = request('/hints');
+    hintsSent = 0;
+    proxy.handle(hints);
+    expect((await result(hints.requestId)).abort?.code).toBe('TIMEOUT');
+    // Every hint arrived inside the deadline, and none of them put it off.
+    expect(hintsSent).toBeGreaterThan(3);
+
+    // Paused for credit far longer than the deadline, and still answered in full once the credit comes.
+    const photo = request('/photo.bin', { credit: 100_000 });
+    proxy.handle(photo);
+    await until(() => frames.some((f) => f.requestId === photo.requestId && f.type === 'preview:response-chunk'), 'the first chunk');
+    await new Promise((r) => setTimeout(r, 600));
+    expect(frames.some((f) => f.requestId === photo.requestId && f.type === 'preview:abort')).toBe(false);
+    proxy.grant({ type: 'preview:credit', requestId: photo.requestId, bytes: PREVIEW_RESPONSE_WINDOW });
+    const r = await result(photo.requestId);
+    expect(r.abort).toBeUndefined();
+    expect(Buffer.compare(r.body, Buffer.from(BINARY))).toBe(0);
+  });
+
+  it('sends a body only as far as its credit goes, cutting a chunk to fit, and carries on as the relay gives more', async () => {
+    const { proxy, frames, result } = harness();
+    const frame = request('/photo.bin', { credit: 100_000 });
     proxy.handle(frame);
-    const deadline = Date.now() + 2000;
-    while (!frames.some((f) => f.requestId === frame.requestId && f.type === 'preview:response-chunk') && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5));
-    await new Promise((r) => setTimeout(r, 100));
-    // Paused after the first full chunk, with the rest still to come.
-    expect(frames.filter((f) => f.requestId === frame.requestId && f.type === 'preview:response-chunk').length).toBeLessThan(Math.ceil(BINARY.length / PREVIEW_CHUNK_BYTES));
-    expect(frames.some((f) => f.requestId === frame.requestId && f.type === 'preview:response-end')).toBe(false);
-    backlog = 0;
+    const mine = () => frames.filter((f) => f.requestId === frame.requestId);
+    const chunks = () => mine().filter((f): f is Extract<PreviewReplyFrame, { type: 'preview:response-chunk' }> => f.type === 'preview:response-chunk');
+    const ended = () => mine().some((f) => f.type === 'preview:response-end');
+    const spent = () => chunks().reduce((n, f) => n + previewChunkCost(Buffer.from(f.data, 'base64url').length), 0);
+    await until(() => chunks().length === 1, 'the first chunk');
+    await new Promise((r) => setTimeout(r, FLUSH_MS * 3));
+    // One chunk, cut to the credit, and nothing more until the relay gives more: not even the flush of what is held.
+    const sizes = () => chunks().map((f) => Buffer.from(f.data, 'base64url').length);
+    expect(sizes()).toEqual([100_000 - PREVIEW_CHUNK_OVERHEAD_BYTES]);
+    expect(ended()).toBe(false);
+    // Grants too small to send a byte on their own add up: two of 300 send 88 bytes.
+    proxy.grant({ type: 'preview:credit', requestId: frame.requestId, bytes: 300 });
+    await new Promise((r) => setTimeout(r, FLUSH_MS * 2));
+    expect(sizes()).toHaveLength(1);
+    proxy.grant({ type: 'preview:credit', requestId: frame.requestId, bytes: 300 });
+    await until(() => chunks().length === 2, 'the second chunk');
+    expect(sizes()[1]).toBe(600 - PREVIEW_CHUNK_OVERHEAD_BYTES);
+    // Then grants of every size, as the relay gives back what its guest reads and grows the window when it can.
+    let given = 100_600;
+    for (let i = 0; !ended(); i++) {
+      const before = chunks().length;
+      const bytes = [previewChunkCost(PREVIEW_CHUNK_BYTES), 100_000, 5_000][i % 3];
+      proxy.grant({ type: 'preview:credit', requestId: frame.requestId, bytes });
+      given += bytes;
+      await until(() => chunks().length > before, 'the next chunk');
+      expect(spent()).toBeLessThanOrEqual(given);
+    }
+    expect(sizes()).toContain(5_000 - PREVIEW_CHUNK_OVERHEAD_BYTES);
     const r = await result(frame.requestId);
     expect(Buffer.compare(r.body, Buffer.from(BINARY))).toBe(0);
+    expect(proxy.size).toBe(0);
+    // Credit for a request it has finished is nothing to act on.
+    const count = frames.length;
+    proxy.grant({ type: 'preview:credit', requestId: frame.requestId, bytes: 1024 });
+    expect(frames.length).toBe(count);
+  });
+
+  it('sends the rest of a slow body, its flush included, once credit comes for it', async () => {
+    const { proxy, frames, result } = harness();
+    // While the preview server is still sending: what is held goes out by the flush, as soon as there is credit for it.
+    const open = request('/slow', { credit: previewChunkCost(3) });
+    proxy.handle(open);
+    const sent = () => frames.filter((f): f is Extract<PreviewReplyFrame, { type: 'preview:response-chunk' }> => f.requestId === open.requestId && f.type === 'preview:response-chunk').map((f) => Buffer.from(f.data, 'base64url').toString());
+    await until(() => sent().length === 1, 'the first part of the open body');
+    await new Promise((r) => setTimeout(r, FLUSH_MS * 4));
+    expect(sent()).toEqual(['fir']);
+    proxy.grant({ type: 'preview:credit', requestId: open.requestId, bytes: 2000 });
+    await until(() => sent().length === 2, 'the flushed rest');
+    expect(sent()).toEqual(['fir', 'st']);
+    expect(frames.some((f) => f.requestId === open.requestId && f.type === 'preview:response-end')).toBe(false);
+    proxy.abort(open.requestId);
+
+    // Once the preview server has sent it all: the tail and the end wait for credit.
+    const frame = request('/trickle', { credit: previewChunkCost(3) });
+    proxy.handle(frame);
+    const parts = () => frames.filter((f): f is Extract<PreviewReplyFrame, { type: 'preview:response-chunk' }> => f.requestId === frame.requestId && f.type === 'preview:response-chunk').map((f) => Buffer.from(f.data, 'base64url').toString());
+    await until(() => parts().length === 1, 'the first part');
+    // The preview server has sent the whole body; the host still waits for credit to send the rest.
+    await new Promise((r) => setTimeout(r, FLUSH_MS * 8));
+    expect(parts()).toEqual(['fir']);
+    expect(frames.some((f) => f.requestId === frame.requestId && f.type === 'preview:response-end')).toBe(false);
+    proxy.grant({ type: 'preview:credit', requestId: frame.requestId, bytes: 2000 });
+    const r = await result(frame.requestId);
+    expect(r.body.toString()).toBe('firstlast');
+    expect(parts()).toEqual(['fir', 'stlast']);
+  });
+
+  it('answers a refused request with a body only when it is a GET with credit for one', async () => {
+    const { proxy, result } = harness();
+    const cases = [
+      { frame: request('/__open-in-editor'), body: 'Not found.' },
+      { frame: request('/__open-in-editor', { credit: previewChunkCost(10) }), body: 'Not found.' },
+      { frame: request('/__open-in-editor', { credit: previewChunkCost(10) - 1 }), body: '' },
+      { frame: request('/__open-in-editor', { credit: 0 }), body: '' },
+      { frame: request('/__open-in-editor', { method: 'HEAD', credit: 0 }), body: '' },
+      { frame: request('/__open-in-editor', { method: 'HEAD' }), body: '' }
+    ];
+    for (const { frame, body } of cases) {
+      proxy.handle(frame);
+      const r = await result(frame.requestId, frame.method);
+      expect(r.head?.status).toBe(404);
+      expect(r.body.toString()).toBe(body);
+    }
+    expect(seen).toEqual([]);
   });
 
   it('holds each guest to its share of requests in flight, and stops only the one the relay names', async () => {

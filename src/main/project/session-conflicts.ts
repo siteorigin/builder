@@ -32,7 +32,7 @@ import { isApiEndpointFile } from '@shared/endpoints';
 import { collectionPathOf, CUSTOM_SOURCE_RE, DOC_DIR, foreignFormat, isCanonicalPath, ProjectFormatError, readProject, shareUnchanged, stateToDocs } from './documents';
 import { absent, handleStamp, isMissing, readFileAt } from './stable-read';
 import type { ActiveRunInfo, Attempt, CommitOptions, Conflict, GeneratedManifest, HistoryEntry, HistoryFile, Journal, PersistOptions, ReadOnlyInfo, RunMarker, SessionEvent } from './session-types';
-import { assertKnownRollback, DiskConflictError, foreignJournal, LOCAL_DIR, LOCK_UNCHECKED, notesOf, sameContent, SAVED_COPIES, settledOnDisk, UNSETTLED } from './session-shared';
+import { assertKnownRollback, DiskConflictError, foreignJournal, historyRevision, historyText, LOCAL_DIR, LOCK_UNCHECKED, notesOf, sameContent, SAVED_COPIES, settledOnDisk, UNSETTLED } from './session-shared';
 import type { RefusedSource } from './session-external-changes';
 
 /** A change stopped part way by a file saved outside the app: this change, not an earlier one, waits on reopening. */
@@ -1094,8 +1094,11 @@ export async function recoverJournal(session: ConflictsHost) {
   // Held versions are recorded before the journal goes, so a second crash cannot lose them.
   await session.saveConflicts();
   // The undo position and revision the change left, then the run it finished: all before the journal goes.
-  if (usableJournalHistory(journal.history)) await atomicWrite(session.local('history', 'history.json'), toJson(journal.history));
-  if (Number.isInteger(journal.revision)) await session.writeRevision(journal.revision!);
+  const revision = Number.isInteger(journal.revision) ? journal.revision! : undefined;
+  // A journal that names no revision leaves the one History recorded, rather than losing it.
+  const kept = async () => historyRevision(await readIfExists(session.local('history', 'history.json')).then((t) => (t ? (JSON.parse(t) as HistoryFile) : null)).catch(() => null)) || undefined;
+  if (usableJournalHistory(journal.history)) await atomicWrite(session.local('history', 'history.json'), historyText(journal.history, revision ?? (await kept())));
+  if (revision !== undefined) await session.writeRevision(revision);
   const finished = typeof journal.finishRun === 'string';
   if (finished) await removeDurable(marker);
   // The marker an edit saved into a waiting run's checkpoint leaves, checked above, before the journal goes: the run's

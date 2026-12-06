@@ -5,7 +5,7 @@
  */
 
 /** Bumped on any change a peer built against the older contract would misread. A peer on another version is refused. */
-export const LIVE_PROTOCOL_VERSION = 2;
+export const LIVE_PROTOCOL_VERSION = 3;
 
 const KiB = 1024;
 const MiB = 1024 * KiB;
@@ -56,12 +56,33 @@ export const MAX_FRAME_BYTES = 768 * KiB;
  * be at most this much smaller than the limit.
  */
 export const GUEST_FRAME_HEADROOM_BYTES = 256;
+/**
+ * A project snapshot too large for one frame travels in chunks of this many bytes of its JSON (the last may be fewer),
+ * base64url encoded in their frame (#3888): 512 KiB is 683 KiB encoded, which leaves room in a frame for the rest.
+ */
+export const SNAPSHOT_CHUNK_BYTES = 512 * KiB;
+/**
+ * The most a whole snapshot may be, as JSON in UTF-8 bytes, however many chunks it takes. Its chunks go out together,
+ * about a third larger encoded, and stay well under what the relay lets queue for a guest (8 MiB) and what the host
+ * lets queue before answering anyone else, so a project this large still reaches a guest whose connection keeps up.
+ */
+export const MAX_SNAPSHOT_BYTES = 4 * MiB;
+/** How many chunks the largest snapshot takes. */
+export const MAX_SNAPSHOT_CHUNKS = Math.ceil(MAX_SNAPSHOT_BYTES / SNAPSHOT_CHUNK_BYTES);
 /** Preview response bodies travel in chunks of at most this many bytes, base64 encoded in their frame. */
 export const PREVIEW_CHUNK_BYTES = 256 * KiB;
 /** The most a single tunnelled preview response may carry in all; the host stops a larger one and aborts it. */
 export const MAX_PREVIEW_RESPONSE_BYTES = 32 * MiB;
 /** How many preview requests one guest may have in flight at once. */
 export const MAX_PREVIEW_REQUESTS_IN_FLIGHT = 16;
+/**
+ * Flow control for preview responses. The host sends a body only as far as the relay's credit for that request lets
+ * it: each chunk spends its bytes plus PREVIEW_CHUNK_OVERHEAD_BYTES (what holding a chunk costs the relay beyond its
+ * bytes), and the relay gives the spend back as the guest reads. A response's credit and its unread chunks together
+ * never pass PREVIEW_RESPONSE_WINDOW.
+ */
+export const PREVIEW_RESPONSE_WINDOW = 4 * MiB;
+export const PREVIEW_CHUNK_OVERHEAD_BYTES = 512;
 /** Header lists on preview frames: how many, and how long each name and value may be. */
 export const MAX_PREVIEW_HEADERS = 64;
 export const MAX_HEADER_NAME_LENGTH = 128;

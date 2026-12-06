@@ -7,6 +7,11 @@
  *
  * The frames are measuring frames (MEASURING_SESSION_PREFIX): they never speak for the canvas, so none of them is
  * taken for the page the preview's server waits on.
+ *
+ * `fit` shows only as much of the frame as the component fills (as Insert's live preview does): measured once it shows,
+ * again as late pictures and fonts settle, and while the pointer or the keyboard is in it (an accordion opened, a tab
+ * chosen), with the frame itself kept at its whole height, so a component as tall as the window still measures (and
+ * scrolls) as it would.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { TriangleAlert } from 'lucide-react';
@@ -20,8 +25,13 @@ import { Spinner } from './ui';
 
 /** How long a frame's preview gets to be prepared before it says it could not be. */
 const PREPARE_MS = 15_000;
+/** A fitted frame's least height, and its height until the component is measured. */
+const FIT_FLOOR = 96;
+const FIT_WAIT = 240;
+/** How often a fitted frame is measured again while the author tries the component in it. */
+const TRY_MEASURE_MS = 1200;
 
-export function IsolatedFrame({ spec, title, what, url, revision, viewport, scale, height, scheme, prefix, onClick, forms = false, interactive = false }: {
+export function IsolatedFrame({ spec, title, what, url, revision, viewport, scale, height, scheme, prefix, onClick, forms = false, interactive = false, fit = false, onMeasured }: {
   spec: ComponentPreviewSpec;
   /** The frame's title, for what it shows. */
   title: string;
@@ -40,12 +50,24 @@ export function IsolatedFrame({ spec, title, what, url, revision, viewport, scal
   forms?: boolean;
   /** Whether the author scrolls and tries the frame itself (a theme component's preview), rather than choosing it whole (the board's). */
   interactive?: boolean;
+  /** Show only as much of the frame as the component fills, down to a floor (see above). */
+  fit?: boolean;
+  /** Told how tall the component is at the editor's width, each time a `fit` frame measures it. */
+  onMeasured?: (height: number) => void;
 }) {
   const loads = useMemo(() => new StudioLoads((key) => void api.project.releaseComponentPreview(key).catch(() => undefined)), []);
   useEffect(() => () => loads.end(), [loads]);
   const [shown, setShown] = useState<{ src: string; session: string } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  /** How tall the component is in the frame, top margin included, as last measured (`fit`). */
+  const [content, setContent] = useState<number | null>(null);
+  const told = useRef(onMeasured);
+  told.current = onMeasured;
+  /** Measures the component again (`fit`), once its page is ready. */
+  const remeasure = useRef<(() => void) | null>(null);
+  /** Whether the pointer or the keyboard is in the frame, where trying the component can change its height. */
+  const [trying, setTrying] = useState(false);
   const specKey = JSON.stringify(spec);
   const from = url ? JSON.stringify([specKey, revision, url]) : null;
   const first = useRef(true);
@@ -111,15 +133,37 @@ export function IsolatedFrame({ spec, title, what, url, revision, viewport, scal
   useEffect(() => {
     if (!session) return;
     let view: FrameView | null = null;
+    let measure = '';
+    const settle: Array<ReturnType<typeof setTimeout>> = [];
+    setContent(null);
+    remeasure.current = null;
     // A preview whose page never says it is ready (its script failed before the bridge started) says so, never spins on.
     const deadline = setTimeout(() => setProblem((was) => was ?? `${what} did not load.`), PREPARE_MS);
     const onMsg = (e: MessageEvent) => {
       const m = acceptMessage(e, el.current, origin, session, view);
       if (!m) return;
       view = viewAfter(m, view);
+      if (m.type === 'inspectResult' && (m.payload as { requestId?: unknown }).requestId === measure) {
+        const b = (m.payload as { report?: { preview?: { bounds?: { y: number; height: number } | null } } }).report?.preview?.bounds;
+        if (b && b.height > 0) {
+          setContent(Math.max(0, b.y) + b.height);
+          told.current?.(Math.max(0, b.y) + b.height);
+        }
+        return;
+      }
       if (m.type !== 'ready') return;
       // Shown as visitors see it, with nothing of the editor's on it.
       postToFrame(el.current, origin, session, 'mode', { mode: 'preview' }, view);
+      if (fit) {
+        // Measured at once, and again as late pictures and fonts settle its height (Insert's live preview does the same).
+        const ask = () => {
+          measure = newSessionId();
+          postToFrame(el.current, origin, session, 'inspect', { requestId: measure }, view);
+        };
+        ask();
+        settle.push(setTimeout(ask, 700), setTimeout(ask, 1800));
+        remeasure.current = ask;
+      }
       const p = m.payload as { preview?: { mounted?: unknown; error?: unknown } };
       if (p.preview && p.preview.mounted === false) setProblem(typeof p.preview.error === 'string' ? `${what} could not be shown: ${p.preview.error}` : `${what} could not be shown.`);
       clearTimeout(deadline);
@@ -129,13 +173,32 @@ export function IsolatedFrame({ spec, title, what, url, revision, viewport, scal
     const off = api.on('preview:load-failed', (f) => f && f.frame === session && setProblem(`${what} did not load.`));
     return () => {
       clearTimeout(deadline);
+      settle.forEach(clearTimeout);
+      remeasure.current = null;
       window.removeEventListener('message', onMsg);
       off();
     };
   }, [session, origin]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // While the author tries it, measured again now and then, so what it opens is shown rather than cut off.
+  useEffect(() => {
+    if (!fit || !trying || !ready) return;
+    remeasure.current?.();
+    const again = setInterval(() => remeasure.current?.(), TRY_MEASURE_MS);
+    return () => clearInterval(again);
+  }, [fit, trying, ready]);
+
+  // Fitted: the component's own height, never under a floor that keeps the frame's state readable, never over the room.
+  const whole = height * scale;
+  const shownHeight = fit ? (content && ready && !problem ? Math.min(whole, Math.max(FIT_FLOOR, Math.ceil(content * scale))) : Math.min(whole, FIT_WAIT)) : whole;
   return (
-    <div className={`${prefix}-frame`} style={{ height: height * scale }} onClick={onClick}>
+    <div
+      className={`${prefix}-frame`}
+      style={{ height: shownHeight }}
+      data-fit={fit ? (content && ready ? 'fitted' : 'measuring') : undefined}
+      onClick={onClick}
+      {...(fit && { onMouseEnter: () => setTrying(true), onMouseLeave: () => setTrying(false), onFocus: () => setTrying(true), onBlur: () => setTrying(false) })}
+    >
       {shown && (
         <iframe
           aria-hidden={interactive ? undefined : 'true'}

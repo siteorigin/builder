@@ -37,7 +37,7 @@ const ALLOWED_EVENTS = new Set(['project:changed', 'project:closed', 'create:pro
 const api: BuilderApi = {
   platform: chromePlatform(process.argv, process.platform),
   zoomFactor: () => webFrame.getZoomFactor(),
-  app: { info: invoke('app:info'), heldCopy: invoke('app:heldCopy'), catalogue: invoke('app:catalogue'), packPreview: invoke('packs:preview'), installTheme: invoke('packs:installFile'), removeTheme: invoke('packs:remove'), themeLicenses: invoke('packs:licenses'), addThemeLicense: invoke('packs:addLicense'), removeThemeLicense: invoke('packs:removeLicense'), themeStore: invoke('packs:store'), getSettings: invoke('app:getSettings'), gitRuntime: invoke('app:gitRuntime'), credentialProtection: invoke('app:credentialProtection'), setCredentialProtection: invoke('app:setCredentialProtection'), setSettings: invoke('app:setSettings'), openExternal: invoke('app:openExternal'), buildDetails: invoke('app:buildDetails'), showThemesFolder: invoke('app:showThemesFolder'), quit: invoke('app:quit'), recordShortcut: invoke('app:recordShortcut'), chooseExternalEditor: invoke('app:chooseExternalEditor'), releaseMemory: () => releaseGate.release() } as BuilderApi['app'],
+  app: { info: invoke('app:info'), heldCopy: invoke('app:heldCopy'), catalogue: invoke('app:catalogue'), packPreview: invoke('packs:preview'), installTheme: invoke('packs:installFile'), removeTheme: invoke('packs:remove'), reloadDevThemes: invoke('packs:reloadDev'), themeLicenses: invoke('packs:licenses'), addThemeLicense: invoke('packs:addLicense'), removeThemeLicense: invoke('packs:removeLicense'), themeStore: invoke('packs:store'), getSettings: invoke('app:getSettings'), gitRuntime: invoke('app:gitRuntime'), credentialProtection: invoke('app:credentialProtection'), setCredentialProtection: invoke('app:setCredentialProtection'), setSettings: invoke('app:setSettings'), openExternal: invoke('app:openExternal'), buildDetails: invoke('app:buildDetails'), showThemesFolder: invoke('app:showThemesFolder'), quit: invoke('app:quit'), recordShortcut: invoke('app:recordShortcut'), chooseExternalEditor: invoke('app:chooseExternalEditor'), releaseMemory: () => releaseGate.release() } as BuilderApi['app'],
   edit: { undo: invoke('edit:undo'), redo: invoke('edit:redo'), plainText: invoke('edit:plainText'), pasteAndMatchStyle: invoke('edit:pasteAndMatchStyle') } as BuilderApi['edit'],
   dialogs: { chooseFolder: invoke('dialogs:chooseFolder'), chooseImages: async () => [], chooseTableFile: invoke('dialogs:chooseTableFile'), defaultProjectsFolder: invoke('dialogs:defaultProjectsFolder') } as BuilderApi['dialogs'],
   projects: {
@@ -53,6 +53,7 @@ const api: BuilderApi = {
     cancelOpen: invoke('projects:cancelOpen'),
     warm: invoke('projects:warm'),
     trustAndOpen: opening('projects:trustAndOpen'),
+    repair: invoke('projects:repair'),
     close: invoke('projects:close'),
     duplicate: invoke('projects:duplicate'),
     reveal: invoke('projects:reveal')
@@ -92,12 +93,11 @@ const api: BuilderApi = {
     renameSavedComponent: invoke('project:renameSavedComponent'),
     exportSavedComponent: invoke('project:exportSavedComponent'),
     insertSavedComponent: invoke('project:insertSavedComponent'),
-    reviewPostImport: invoke('project:reviewPostImport'),
+    reviewContentImport: invoke('project:reviewContentImport'),
     refreshPostImport: invoke('project:refreshPostImport'),
     commitPostImport: invoke('project:commitPostImport'),
     cancelPostImport: invoke('project:cancelPostImport'),
     stopPostRead: invoke('project:stopPostRead'),
-    readRecordFile: invoke('project:readRecordFile'),
     exportCollectionCsv: invoke('project:exportCollectionCsv'),
     fontFile: invoke('project:fontFile'),
     addLibraryFont: invoke('project:addLibraryFont'),

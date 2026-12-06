@@ -411,16 +411,22 @@ describe('project session', () => {
     const file = join(dir, 'siteorigin', 'pages', `${home}.json`);
     const journal = join(dir, '.siteorigin', 'journal.json');
     const state = join(dir, '.siteorigin', 'state.json');
+    const history = join(dir, '.siteorigin', 'history', 'history.json');
+    // The revision on disk: the later of state.json's and the one History records with a change it records (#3841).
+    const persisted = () => Math.max(...[state, history].map((f) => (existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')).revision ?? 0) : 0)));
     const revision = s.revision;
     const heard: Array<{ journal: boolean; saved: unknown; revision: unknown; undo: unknown }> = [];
-    s.on('changed', () => heard.push({ journal: existsSync(journal), saved: JSON.parse(readFileSync(file, 'utf8')).seo?.description, revision: JSON.parse(readFileSync(state, 'utf8')).revision, undo: s.historyInfo().undoLabel }));
+    s.on('changed', () => heard.push({ journal: existsSync(journal), saved: JSON.parse(readFileSync(file, 'utf8')).seo?.description, revision: persisted(), undo: s.historyInfo().undoLabel }));
     expect((await s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Heard' }] }, { label: 'Heard' })).ok).toBe(true);
     // Heard with the document saved and the journal that would finish the rest after a crash still in place, and with
     // History already showing the step, before the revision reached the disk.
     expect(heard).toEqual([{ journal: true, saved: 'Heard', revision, undo: 'Heard' }]);
     // Then the rest is done before the edit returns.
     expect(existsSync(journal)).toBe(false);
-    expect(JSON.parse(readFileSync(state, 'utf8')).revision).toBe(revision + 1);
+    expect(persisted()).toBe(revision + 1);
+    // Recorded with History, which the edit writes anyway; state.json keeps the revision it had (#3841).
+    expect(JSON.parse(readFileSync(history, 'utf8')).revision).toBe(revision + 1);
+    expect(JSON.parse(readFileSync(state, 'utf8')).revision).toBe(revision);
   });
 
   it('announces a save with no journal only once its revision is on disk (#962)', async () => {

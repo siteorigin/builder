@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Check, CircleAlert, Globe, Link2, RotateCcw, TriangleAlert } from 'lucide-react';
 import type { ProjectState, TextStyleValue, TokenDef } from '@shared/types';
+import type { PackRefusal } from '@shared/api';
 import { followToken, followedText, textMetrics, tokenVar } from '@shared/styles';
 import { buttonStyleIds, tokenFollowers } from '@shared/button-styles';
 import { effectiveTokens } from '@generator/index';
@@ -559,6 +560,45 @@ function VariationTile({ theme, name, description, preview, colors, disabled, on
   );
 }
 
+/**
+ * Themes that were found but couldn’t be loaded, other than the site’s own: installed ones, to reinstall, or development
+ * releases (#3781), to rebuild and reload.
+ */
+function RefusedThemes({ refused, missing, packsDir, dev = false }: { refused: PackRefusal[]; missing: boolean; packsDir?: string; dev?: boolean }) {
+  if (!refused.length) return null;
+  const one = refused.length === 1;
+  return (
+    <div className="scope-note info ss-packs-refused">
+      <CircleAlert />
+      <div>
+        <span>
+          {dev ? (one ? '1 development theme release' : `${refused.length} development theme releases`) : one ? '1 installed theme' : `${refused.length} installed themes`} couldn’t be loaded{missing ? '' : one ? ', so it isn’t offered here' : ', so they aren’t offered here'}.
+        </span>
+        <Disclosure className="ss-packs-fold" summary={one ? 'Why it couldn’t be loaded' : 'Why they couldn’t be loaded'}>
+          <div className="ss-packs-why">
+            <p className="ss-packs-fix">
+              {dev ? `Fix and rebuild ${one ? 'the release' : 'each release'} in its development folder, then reload development themes in App settings › Themes.` : `Reinstall a fresh copy of ${one ? 'the theme' : 'each theme'} from wherever it came from, then restart SiteOrigin Builder.`}
+            </p>
+            <ul>
+              {refused.map((r) => (
+                <li key={r.dir}>
+                  <strong>{r.packId ?? r.dir.split(/[\\/]/).pop()}</strong>
+                  <span className="ss-packs-detail">{dev ? `${r.reason} (${r.dir})` : r.reason}</span>
+                </li>
+              ))}
+            </ul>
+            {packsDir && !missing && (
+              <p className="ss-theme-folder">
+                Installed themes go in <FolderPath path={packsDir} />
+              </p>
+            )}
+          </div>
+        </Disclosure>
+      </div>
+    </div>
+  );
+}
+
 function ThemeCard({ st, theme, themes, look, lookOf, changedCount, changes, say }: { st: ProjectState; theme: ThemePack; themes: ThemePack[]; look: SiteLook; lookOf: (themeId: string) => SiteLook; changedCount: number; changes: ReactNode; say: (text: string) => void }) {
   const uid = useId();
   const snap = useStore((s) => s.snapshot);
@@ -658,6 +698,8 @@ function ThemeCard({ st, theme, themes, look, lookOf, changedCount, changes, say
   const pinFix =
     theme.source === 'user' && !lock?.digest
       ? 'The site doesn’t record which copy of the theme it was made with. Open it in the copy of SiteOrigin Builder it was made with and switch its theme there.'
+      : lock?.digest && theme.source === 'dev'
+        ? 'A development release of the theme is loaded in place of the installed copy the site was made with. Start SiteOrigin Builder without the development folder that has it, with the theme installed, to edit the site.'
       : lock?.digest && theme.source !== 'user'
         ? 'A theme that comes with SiteOrigin Builder now has the same name as the theme this site was made with. Open the site in the version of SiteOrigin Builder it was made with and switch it to another theme there.'
         : lock && (typeof lock.version !== 'string' || !PACK_VERSION_RE.test(lock.version))
@@ -670,7 +712,8 @@ function ThemeCard({ st, theme, themes, look, lookOf, changedCount, changes, say
   // The picked theme's own picture, once it has loaded: without one, the sample takes the room.
   const nextShot = usePackPreview(nextLook ? next.id : undefined, themeShotFile(next));
   // An installed copy of the site's own theme that could not be loaded is the same problem as the missing theme.
-  const ownRefusal = missing ? refusedPacks.find((r) => r.packId === st.site.themeId) : undefined;
+  // A release whose pack.json couldn't be read names no ID: its folder, named for the pack, does.
+  const ownRefusal = missing ? refusedPacks.find((r) => (r.packId ?? r.dir.split(/[\\/]/).pop()) === st.site.themeId) : undefined;
   const otherRefused = refusedPacks.filter((r) => r !== ownRefusal);
   const changeButton = (
     <button type="button" id={changeId} className="btn btn-sm ss-theme-change" data-theme-chooser="" aria-expanded={choosing} aria-controls={chooserId} disabled={busy} onClick={() => (choosing ? close() : open())}>
@@ -698,7 +741,8 @@ function ThemeCard({ st, theme, themes, look, lookOf, changedCount, changes, say
               <span>
                 {missing ? (
                   <>
-                    <strong>This site’s theme {ownRefusal ? 'couldn’t be loaded' : 'isn’t installed'}</strong>, so the site is open read-only and can’t be previewed. {ownRefusal ? 'Reinstall a fresh copy of it' : 'Install it'}, then restart SiteOrigin Builder. A theme that came with the app comes back when you reinstall the app.
+                    <strong>This site’s theme {ownRefusal ? 'couldn’t be loaded' : 'isn’t installed'}</strong>, so the site is open read-only and can’t be previewed.{' '}
+                    {ownRefusal?.dev ? 'Rebuild its development release, then reload development themes in App settings › Themes and open the project again.' : `${ownRefusal ? 'Reinstall a fresh copy of it' : 'Install it'}, then restart SiteOrigin Builder. A theme that came with the app comes back when you reinstall the app.`}
                   </>
                 ) : (
                   <>
@@ -828,34 +872,8 @@ function ThemeCard({ st, theme, themes, look, lookOf, changedCount, changes, say
           )}
         </div>
       )}
-      {otherRefused.length > 0 && (
-        <div className="scope-note info ss-packs-refused">
-          <CircleAlert />
-          <div>
-            <span>
-              {otherRefused.length === 1 ? '1 installed theme' : `${otherRefused.length} installed themes`} couldn’t be loaded{missing ? '' : otherRefused.length === 1 ? ', so it isn’t offered here' : ', so they aren’t offered here'}.
-            </span>
-            <Disclosure className="ss-packs-fold" summary={otherRefused.length === 1 ? 'Why it couldn’t be loaded' : 'Why they couldn’t be loaded'}>
-              <div className="ss-packs-why">
-                <p className="ss-packs-fix">Reinstall a fresh copy of {otherRefused.length === 1 ? 'the theme' : 'each theme'} from wherever it came from, then restart SiteOrigin Builder.</p>
-                <ul>
-                  {otherRefused.map((r) => (
-                    <li key={r.dir}>
-                      <strong>{r.packId ?? r.dir.split(/[\\/]/).pop()}</strong>
-                      <span className="ss-packs-detail">{r.reason}</span>
-                    </li>
-                  ))}
-                </ul>
-                {packsDir && !missing && (
-                  <p className="ss-theme-folder">
-                    Installed themes go in <FolderPath path={packsDir} />
-                  </p>
-                )}
-              </div>
-            </Disclosure>
-          </div>
-        </div>
-      )}
+      <RefusedThemes refused={otherRefused.filter((r) => !r.dev)} missing={missing} packsDir={packsDir} />
+      <RefusedThemes refused={otherRefused.filter((r) => r.dev)} missing={missing} dev />
       {!blocked && !readOnly && changes}
     </div>
   );
@@ -863,10 +881,12 @@ function ThemeCard({ st, theme, themes, look, lookOf, changedCount, changes, say
 
 export function SiteStyles() {
   const snap = useStore((s) => s.snapshot);
+  // The theme catalogue, which a reload of development themes (#3781) replaces at the same project revision.
+  const loadedPacks = useStore((s) => s.packs);
   const [dev, setDev] = useState(false);
   useEffect(() => void api.app.info().then((i) => setDev(i.dev)), []);
-  const tokens = useMemo(() => (snap ? effectiveTokens(snap.state) : []), [snap?.state.tokens, snap?.state.site.themeId]); // eslint-disable-line react-hooks/exhaustive-deps
-  const uses = useMemo(() => (snap ? perfTimed('tokenUses', () => tokenUsePlaces(snap.state)) : new Map<string, TokenUsePlaces>()), [snap?.state]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tokens = useMemo(() => (snap ? effectiveTokens(snap.state) : []), [snap?.state.tokens, snap?.state.site.themeId, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
+  const uses = useMemo(() => (snap ? perfTimed('tokenUses', () => tokenUsePlaces(snap.state)) : new Map<string, TokenUsePlaces>()), [snap?.state, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
   const [openDetail, setOpenDetail] = useState<string | null>(null);
   const [openText, setOpenText] = useState<string | null>(null);
   // Type scale choices, one at a time: the arrow keys choose as they move, faster than a choice saves. Each is planned
@@ -885,7 +905,7 @@ export function SiteStyles() {
   const deviceDark = useShownValue(useDeviceDark(), usePanelHidden());
   const dual = hasDarkPalette(snap?.state.tokens);
   const palette: PaletteScheme = measuringScheme(undefined, dual, previewScheme, deviceDark) ?? 'light';
-  const darkTokens = useMemo(() => (snap ? effectiveTokens(snap.state, 'dark') : []), [snap?.state.tokens, snap?.state.site.themeId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const darkTokens = useMemo(() => (snap ? effectiveTokens(snap.state, 'dark') : []), [snap?.state.tokens, snap?.state.site.themeId, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
   const shownTokens = palette === 'dark' ? darkTokens : tokens;
   // Which paired colours the theme sets against each other, and whether they are readable as they stand, in the
   // palette shown; and in the other one, so a pair spoiled there is never out of sight.
@@ -907,7 +927,8 @@ export function SiteStyles() {
   const [said, setSaid] = useState('');
   // The section under the sticky header, marked in the jump links so a long scroll keeps its bearings; a jump link's
   // own section stays marked through the scroll it starts (lib/use-jump-mark).
-  const themeButtons = useMemo(() => (snap ? buttonStyleIds(getTheme(snap.state.site.themeId).tokens) : { radius: null, text: null }), [snap?.state.site.themeId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const packs = useStore((s) => s.packs);
+  const themeButtons = useMemo(() => (snap ? buttonStyleIds(getTheme(snap.state.site.themeId).tokens) : { radius: null, text: null }), [snap?.state.site.themeId, packs]); // eslint-disable-line react-hooks/exhaustive-deps
   const hasButtons = !!(themeButtons.radius || themeButtons.text);
   const jumps = useMemo(() => jumpsFor(hasButtons), [hasButtons]);
   const jumpIds = useMemo(() => jumps.map((j) => j.id), [jumps]);
@@ -990,7 +1011,8 @@ export function SiteStyles() {
   };
   // Only a theme of the same family takes the site's theme's place; any other is a different design, reached by a
   // redesign (a new project from one of its site kits).
-  const themes = listThemes().filter((t) => t.id === theme.id || ((!t.devOnly || dev) && !!theme.switchFamily && t.switchFamily === theme.switchFamily));
+  // A development fixture is offered in a development build, and wherever a development folder brought it (#3781).
+  const themes = listThemes().filter((t) => t.id === theme.id || ((!t.devOnly || dev || t.source === 'dev') && !!theme.switchFamily && t.switchFamily === theme.switchFamily));
   const hex = (id: string) => resolveColor(tokens, byId(id)?.value);
   const themeHex = (id: string) => resolveColor(theme.tokens, themeValue(id));
   // Colours as the palette shown has them. In the dark palette a colour is changed when it has a dark value of its
