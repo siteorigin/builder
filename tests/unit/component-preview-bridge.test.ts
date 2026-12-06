@@ -371,8 +371,8 @@ describe.skipIf(!browserInstalled)('the bridge in a page opened on its own (Open
         return route.fulfill({ contentType: 'text/html', body: '<!doctype html><body><a id="go" href="/next">Next</a><script type="module" src="/bridge.js"></script></body>' });
       });
       await page.goto('http://site.test/');
-      await page.waitForFunction(() => document.head.querySelector('style') !== null);
-      expect(await page.evaluate(() => document.documentElement.hasAttribute('data-so-editing'))).toBe(false);
+      await page.waitForFunction(`document.head.querySelector('style') !== null`);
+      expect(await page.evaluate(`document.documentElement.hasAttribute('data-so-editing')`)).toBe(false);
       await Promise.all([page.waitForURL('http://site.test/next'), page.click('#go')]);
     } finally {
       await browser.close();
