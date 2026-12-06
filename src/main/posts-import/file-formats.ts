@@ -39,10 +39,15 @@ export function pathExtension(path: string): string {
   return m ? m[1].toLowerCase() : '';
 }
 
-/** The format of a file an import brings when a post links to it, from the extension its path names; else null. */
-export function linkedFileFormat(path: string): LinkedFormat | null {
-  const ext = pathExtension(path);
-  return ext && Object.hasOwn(FORMATS, ext) ? FORMATS[ext] : null;
+/** The format of a file an import brings when a post links to it, from the extension its address names; else null. */
+export function linkedFileFormat(address: string): LinkedFormat | null {
+  return formatOfExtension(pathExtension(address));
+}
+
+/** The format an extension (`pdf`, `.PDF`) names, or null. A file on disk is named by `extname`, not as an address. */
+export function formatOfExtension(ext: string): LinkedFormat | null {
+  const e = ext.replace(/^\./, '').toLowerCase();
+  return e && Object.hasOwn(FORMATS, e) ? FORMATS[e] : null;
 }
 
 /**
@@ -56,6 +61,12 @@ export function mimeFits(format: LinkedFormat, mime: string): boolean {
 
 /** Whether bytes a server sent are a web page (a login screen, an error page) rather than the file asked for. */
 export function looksLikeWebPage(bytes: Uint8Array): boolean {
-  const head = Buffer.from(bytes.buffer, bytes.byteOffset, Math.min(bytes.byteLength, 512)).toString('latin1').replace(/^﻿?\s*/, '').slice(0, 64).toLowerCase();
+  // As UTF-8, so a byte-order mark is one character to drop; comments before the page's own tags are skipped too.
+  const head = Buffer.from(bytes.buffer, bytes.byteOffset, Math.min(bytes.byteLength, 1024))
+    .toString('utf8')
+    .replace(/^\uFEFF/, '')
+    .replace(/^(?:\s|<!--[\s\S]*?-->)*/, '')
+    .slice(0, 64)
+    .toLowerCase();
   return head.startsWith('<!doctype html') || head.startsWith('<html') || head.startsWith('<head') || head.startsWith('<body');
 }

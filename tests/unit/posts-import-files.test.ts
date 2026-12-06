@@ -4,7 +4,7 @@
  * asks, downloaded from the old site; its links download it from the new site. One the library won't take, or that
  * can't be found, is named in the review, and its links keep the old site's addresses.
  */
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -18,7 +18,7 @@ import { linkFromTarget, spanRuns } from '@shared/richtext';
 import { linkRoutes } from '@shared/archives';
 import { resolveLink } from '../../src/generator/index';
 import { readWordPress } from '../../src/main/posts-import/wxr';
-import { htmlToRichText } from '../../src/main/posts-import/html';
+import { emptyReport, htmlToRichText } from '../../src/main/posts-import/html';
 import { planOperations, planPostImport } from '../../src/main/posts-import/plan';
 import { postImportPreview } from '../../src/main/posts-import/preview';
 import { createDownloadStore, downloadPictures } from '../../src/main/posts-import/download';
@@ -32,11 +32,11 @@ const SITE = 'https://riverside.example';
 const UP = `${SITE}/wp-content/uploads/2024/05`;
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n');
 
-/** A WordPress export of one post whose text is `body`, with `files` beside it in its uploads folder. */
-function exportWith(body: string, files: Record<string, string | Buffer> = {}): string {
+/** A WordPress export of one post whose text is `body`, with `files` beside it in its uploads folder; `site`: its address, if it names one. */
+function exportWith(body: string, files: Record<string, string | Buffer> = {}, site: string | null = SITE): string {
   const dir = mkdtempSync(join(scratch, 'wxr-'));
-  const item = `<wp:post_id>1</wp:post_id><wp:post_type>post</wp:post_type><title><![CDATA[Menus]]></title><link><![CDATA[${SITE}/2024/05/menus/]]></link><wp:status><![CDATA[publish]]></wp:status><wp:post_date><![CDATA[2024-05-01 00:00:00]]></wp:post_date><content:encoded><![CDATA[${body}]]></content:encoded>`;
-  writeFileSync(join(dir, 'export.xml'), `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c" xmlns:dc="d" xmlns:excerpt="e"><channel><link>${SITE}</link><wp:wxr_version>1.2</wp:wxr_version><item>${item}</item></channel></rss>`);
+  const item = `<wp:post_id>1</wp:post_id><wp:post_type>post</wp:post_type><title><![CDATA[Menus]]></title><link><![CDATA[${site ?? ''}/2024/05/menus/]]></link><wp:status><![CDATA[publish]]></wp:status><wp:post_date><![CDATA[2024-05-01 00:00:00]]></wp:post_date><content:encoded><![CDATA[${body}]]></content:encoded>`;
+  writeFileSync(join(dir, 'export.xml'), `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c" xmlns:dc="d" xmlns:excerpt="e"><channel>${site ? `<link>${site}</link>` : ''}<wp:wxr_version>1.2</wp:wxr_version><item>${item}</item></channel></rss>`);
   for (const [name, bytes] of Object.entries(files)) {
     mkdirSync(join(dir, 'uploads', '2024', '05'), { recursive: true });
     writeFileSync(join(dir, 'uploads', '2024', '05', name), bytes);
@@ -83,19 +83,43 @@ describe('reading the files a WordPress post links to (#3876)', () => {
       ['talk.mp3', { type: 'document', target: keyOf('talk.mp3') }],
       ['tour.mp4', { type: 'document', target: keyOf('tour.mp4') }]
     ]);
-    // A player turned into its link is not said to be dropped.
-    expect(source.posts[0].notes.join(' ')).not.toMatch(/player/);
+    // A player turned into its link is not said to be dropped, nor its closing [/audio] said to be removed.
+    expect(source.posts[0].notes.join(' ')).not.toMatch(/player|embed|\[audio\]/i);
   });
 
   it('drops a player that names no file, as before, and reads one left open', () => {
     const opts = { image: () => null, link: (href: string) => ({ type: 'url' as const, target: href }), wordpress: { footnotes: [] } };
-    expect(links(htmlToRichText('<p>Listen: <audio controls></audio></p>', opts))).toEqual([]);
-    expect(links(htmlToRichText(`<p><video src="${UP}/a.webm"><source src="${UP}/a.mp4">`, opts))).toEqual([
+    const report = emptyReport();
+    expect(links(htmlToRichText('<p>Listen: <audio controls></audio></p>', opts, report))).toEqual([]);
+    expect(report.embeds).toEqual(['']);
+    // Its own file, each source's and the link it offers a browser that plays none: each a link of its own.
+    expect(links(htmlToRichText(`<p><video src="${UP}/a.webm"><source src="${UP}/a.mp4"><a href="${UP}/a.ogv">Download</a>`, opts))).toEqual([
       ['a.webm', { type: 'url', target: `${UP}/a.webm` }],
-      ['a.mp4', { type: 'url', target: `${UP}/a.mp4` }]
+      ['a.mp4', { type: 'url', target: `${UP}/a.mp4` }],
+      ['a.ogv', { type: 'url', target: `${UP}/a.ogv` }]
     ]);
+    expect(links(htmlToRichText(`<p><audio controls><a href="${UP}/b.mp3">b</a></audio></p>`, opts))).toEqual([['b.mp3', { type: 'url', target: `${UP}/b.mp3` }]]);
     // Outside a WordPress post (a Markdown folder's), a player is left out as it always was.
     expect(links(htmlToRichText(`<p><video src="${UP}/a.webm"></video></p>`, { image: () => null, link: opts.link }))).toEqual([]);
+  });
+});
+
+describe('which links are to the site’s own uploads (#3876)', () => {
+  it('reads an old http:// link to the site as its https:// one, and a file named with a # by its escaped address', async () => {
+    const path = exportWith(`<p><a href="http://riverside.example/wp-content/uploads/2024/05/menu.pdf">menu</a> <a href="${UP}/menu%23winter.pdf">winter</a></p>`, { 'menu.pdf': PDF, 'menu#winter.pdf': PDF });
+    const source = await readWordPress(path, {});
+    const uploads = realpathSync(join(path, '..', 'uploads', '2024', '05'));
+    expect(source.media.map((m) => [m.path, m.fallback, m.problem])).toEqual([
+      [join(uploads, 'menu.pdf'), `${UP}/menu.pdf`, undefined],
+      [join(uploads, 'menu#winter.pdf'), `${UP}/menu%23winter.pdf`, undefined]
+    ]);
+    expect(links(source.posts[0].body).map(([, l]) => l.type)).toEqual(['document', 'document']);
+  });
+
+  it('never takes another host named without a scheme for the site, when the export names no address', async () => {
+    const source = await readWordPress(exportWith('<p><a href="//cdn.example/wp-content/uploads/spec.pdf">spec</a> <a href="/wp-content/uploads/2024/05/menu.pdf">menu</a></p>', { 'menu.pdf': PDF }, null), {});
+    expect(source.media.map((m) => m.ref)).toEqual(['/wp-content/uploads/2024/05/menu.pdf']);
+    expect(links(source.posts[0].body).map(([text, l]) => [text, l.type])).not.toContainEqual(['spec', 'document']);
   });
 });
 
@@ -143,9 +167,17 @@ describe('planning and importing the files a post links to (#3876)', () => {
   it('keeps a link whose file could not be added at its old address, and a relative one with none as its words', async () => {
     const source = await readWordPress(exportWith(`<p><a href="${UP}/menu.pdf" target="_blank">menu</a></p>`, { 'menu.pdf': PDF }), {});
     const plan = planPostImport(site(), source, '2026-11-24');
-    const ops = planOperations(plan, new Map(), []);
-    const { state } = applyOperations(site(), ops);
+    const { state } = applyOperations(site(), planOperations(plan, new Map(), []));
     expect(links(Object.values(state.collections.posts.entries)[0].body as RichText)).toEqual([['menu', { type: 'url', target: `${UP}/menu.pdf`, newTab: true }]]);
+
+    // An export that names no site address: a missing file's relative link has nowhere to go, and keeps its words.
+    const relative = await readWordPress(exportWith('<p>Our <a href="/wp-content/uploads/2024/05/menu.pdf">menu</a>.</p>', {}, null), {});
+    expect(relative.media).toEqual([expect.objectContaining({ file: true, notFound: true })]);
+    expect(relative.media[0].fallback).toBeUndefined();
+    const lost = applyOperations(site(), planOperations(planPostImport(site(), relative, '2026-11-24'), new Map(), [])).state;
+    const body = Object.values(lost.collections.posts.entries)[0].body as RichText;
+    expect(links(body)).toEqual([]);
+    expect(JSON.stringify(body)).toContain('menu');
   });
 });
 
@@ -166,14 +198,20 @@ describe('downloading the files a post links to (#3876)', () => {
       [`${UP}/talk.mp3`]: { mime: 'text/html; charset=utf-8', bytes: page },
       [`${UP}/price-list.pdf`]: { mime: 'application/octet-stream', bytes: page },
       [`${UP}/tour.mp4`]: { mime: 'video/mp4', bytes: new Uint8Array(0) },
-      [`${UP}/logo.svg`]: { mime: 'image/svg+xml', bytes: new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>') }
+      [`${UP}/logo.svg`]: { mime: 'image/svg+xml', bytes: new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>') },
+      // A server that names no type sends the file itself, or a login page behind a byte-order mark and a comment.
+      [`${UP}/hours.pdf`]: { mime: 'application/octet-stream', bytes: new Uint8Array(PDF) },
+      [`${UP}/stock.csv`]: { mime: 'application/octet-stream', bytes: new Uint8Array([0xef, 0xbb, 0xbf, ...new TextEncoder().encode('<!-- cache -->\n<!DOCTYPE html><html><body>Sign in</body></html>')]) }
     });
-    const urls = [`${UP}/menu.pdf`, `${UP}/talk.mp3`, `${UP}/price-list.pdf`, `${UP}/tour.mp4`, `${UP}/logo.svg`];
+    const urls = [`${UP}/menu.pdf`, `${UP}/talk.mp3`, `${UP}/price-list.pdf`, `${UP}/tour.mp4`, `${UP}/logo.svg`, `${UP}/hours.pdf`, `${UP}/stock.csv`];
     await downloadPictures(store, urls, { signal: new AbortController().signal, fetchImage });
     const got = urls.map((u) => store.outcomes.get(u));
     expect(got[0]).toEqual({ path: expect.stringMatching(/menu\.pdf$/) });
     expect(got.slice(1, 4)).toEqual([{ problem: 'riverside.example sent text/html, not the MP3 audio its address names' }, { problem: 'riverside.example sent a web page instead of the file' }, { problem: 'it arrived empty' }]);
     expect(got[4]).toEqual({ path: expect.stringMatching(/logo\.svg$/) });
+    expect(got[5]).toEqual({ path: expect.stringMatching(/hours\.pdf$/) });
+    expect(readFileSync((got[5] as { path: string }).path).equals(PDF)).toBe(true);
+    expect(got[6]).toEqual({ problem: 'riverside.example sent a web page instead of the file' });
     rmSync(store.dir, { recursive: true, force: true });
   });
 });
@@ -182,6 +220,7 @@ describe('links to library files in text (#3876)', () => {
   const withFiles = () => {
     const s = site();
     s.assets.assets.a_talk = { id: 'a_talk', name: 'talk', file: 'static/assets/talk-1a2b3c4d.mp3', mime: 'audio/mpeg', bytes: 10, hash: 'h', kind: 'audio', createdAt: '' } as AssetRecord;
+    s.assets.assets.a_tour = { id: 'a_tour', name: 'tour', file: 'static/assets/tour-1a2b3c4d.mp4', mime: 'video/mp4', bytes: 10, hash: 't', kind: 'video', createdAt: '' } as AssetRecord;
     s.assets.assets.a_pic = { id: 'a_pic', name: 'pic', file: 'static/assets/pic-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 10, hash: 'p', kind: 'image', createdAt: '' } as AssetRecord;
     return s;
   };
@@ -191,12 +230,17 @@ describe('links to library files in text (#3876)', () => {
     const text = (target: string) => [{ type: 'p', spans: [{ text: 'Listen', link: { type: 'document', target } }] }];
     expect(normalizeRichText(text('a_talk'), s, 'Text')).toEqual([{ type: 'p', spans: [{ text: 'Listen', link: { type: 'document', target: 'a_talk' } }] }]);
     expect(normalizeRichText('[Listen](document:a_talk)', s, 'Text')).toEqual([{ type: 'p', spans: [{ text: 'Listen', link: { type: 'document', target: 'a_talk' } }] }]);
+    expect(normalizeRichText(text('a_tour'), s, 'Text')).toEqual(text('a_tour'));
     expect(() => normalizeRichText(text('a_pic'), s, 'Text')).toThrow(/is not in the library/);
+    // The token every editor writes reads back as the same link, whose file the project then checks.
+    expect(linkFromTarget('document:a_tour', {})).toEqual({ type: 'document', target: 'a_tour' });
+    expect(linkFromTarget('document:../x', {})).toBeNull();
   });
 
   it('reads a download back from the address a page shows it at, as text edited on the page sends it', () => {
     const s = withFiles();
     expect(linkFromTarget('/assets/talk-1a2b3c4d.mp3', {}, false, undefined, {}, linkRoutes(s))).toEqual({ type: 'document', target: 'a_talk' });
+    expect(linkFromTarget('/assets/tour-1a2b3c4d.mp4', {}, false, undefined, {}, linkRoutes(s))).toEqual({ type: 'document', target: 'a_tour' });
     // A picture's file is no download.
     expect(linkFromTarget('/assets/pic-1a2b3c4d.jpg', {}, false, undefined, {}, linkRoutes(s))).toBeNull();
   });

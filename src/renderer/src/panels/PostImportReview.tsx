@@ -1143,7 +1143,7 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
       <ReviewHeading id="post-import-files">
         <TriangleAlert className="import-review-warn" aria-hidden="true" /> {plural(fileLostCount || filesLeft.length, 'linked file', 'linked files')} {blocked ? 'would not be' : 'will not be'} imported
       </ReviewHeading>
-      <p className="import-result-steps">{filesLeft.length === 1 ? 'Its link keeps the old site’s address.' : 'Their links keep the old site’s addresses.'}</p>
+      <p className="import-result-steps">{preview.site ? (filesLeft.length === 1 ? 'Its link keeps the old site’s address.' : 'Their links keep the old site’s addresses.') : filesLeft.length === 1 ? 'Its link keeps the old site’s address, or only its words when the export names no address for it.' : 'Their links keep the old site’s addresses, or only their words when the export names no address for them.'}</p>
       {filesLeft.length <= 3 ? fileList : <ReviewDisclosure className="post-import-files-all" summary={`Show the ${plural(fileLostCount || filesLeft.length, 'file', 'files')}`}>{fileList}</ReviewDisclosure>}
     </section>
   );

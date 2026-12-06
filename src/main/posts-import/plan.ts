@@ -24,7 +24,8 @@ import { linkNotes, type LinkNotes } from './notes';
 import { customFieldSchema, customFieldValue, offerCustomFields, type CustomFieldOffer } from './custom-fields';
 import { fieldValue } from '@engine/collections';
 import { parentFirstOrder } from '@shared/page-tree';
-import { linkedFileFormat } from './file-formats';
+import { extname } from 'node:path';
+import { formatOfExtension, linkedFileFormat } from './file-formats';
 import { PAGE_LINK_PREFIX, POST_LINK_PREFIX, importedPageId, type KnownPosts, type ParsedSource, type SourceMedia, type SourcePage, type SourcePost, type SourceSeo, type SourceTerm, type SourceWidget } from './source';
 import { redirectRecords, redirectSourceProblem, redirectTargetKey } from '@shared/redirects';
 import { RSS_HREF } from '@shared/rss-files';
@@ -1940,7 +1941,7 @@ export function checkPlan(state: ProjectState, plan: PostImportPlan, opts: { spe
   const s = { ...state, assets: { ...state.assets, assets: { ...state.assets.assets } } };
   for (const m of plan.media) {
     // A file a post links to stands in for a library file of its kind (#3876), as a picture does for an image.
-    const f = m.file ? (linkedFileFormat(m.path ?? m.ref) ?? { ext: 'pdf', mime: 'application/pdf', kind: 'document' as const }) : null;
+    const f = m.file ? ((m.path ? formatOfExtension(extname(m.path)) : linkedFileFormat(m.ref)) ?? { ext: 'pdf', mime: 'application/pdf', kind: 'document' as const }) : null;
     s.assets.assets[m.key] = { id: m.key, name: m.key, file: `static/assets/${m.key}.${f ? f.ext : 'png'}`, mime: f ? f.mime : 'image/png', bytes: 1, hash: m.key, kind: f ? f.kind : 'image', createdAt: '' } as AssetRecord;
   }
   try {

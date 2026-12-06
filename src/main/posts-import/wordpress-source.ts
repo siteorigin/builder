@@ -406,9 +406,13 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
       // A file in the site's uploads (#3876), a PDF menu, a price list or a recording, comes into the library with the
       // post and the link downloads it from the new site. Until then (and for good, when it is not brought) it keeps
       // its old address; a picture's address stays a link to the old site, as it was.
-      if (onSite && isUploadsFile(url)) {
-        const old = url.protocol === 'relative:' ? undefined : url.href;
-        return { type: 'document', target: media.fileKey(url.protocol === 'relative:' ? `${url.pathname}${url.search}` : url.href, old), ...(newTab ? { newTab: true } : {}) };
+      // Its own uploads only: not another host's named without a scheme (`//cdn.example/…`, read here as `relative:`
+      // when the export names no site), and an old `http://` link to the site's own host as its `https://` one.
+      const uploadsHere = url.protocol === 'relative:' ? url.host === 'site' : !!siteOrigin && url.protocol === 'http:' && new URL(siteOrigin).protocol === 'https:' && url.host === new URL(siteOrigin).host;
+      if ((onSite || uploadsHere) && (url.protocol !== 'relative:' || url.host === 'site') && isUploadsFile(url)) {
+        if (url.protocol === 'relative:') return { type: 'document', target: media.fileKey(`${url.pathname}${url.search}`), ...(newTab ? { newTab: true } : {}) };
+        const own = new URL(`${url.pathname}${url.search}`, siteOrigin).href;
+        return { type: 'document', target: media.fileKey(own, own), ...(newTab ? { newTab: true } : {}) };
       }
       // What the post said about another site (a sponsored link) stays with it; a link to this site says nothing.
       if (!onSite) return /^https?:$/.test(url.protocol) ? linkFromTarget(url.href, pages, newTab, rel) : null;

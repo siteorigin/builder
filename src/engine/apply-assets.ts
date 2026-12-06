@@ -142,18 +142,21 @@ export function assetReplace(state: ProjectState, op: Op<'asset.replace'>): OpRe
   if (kind === 'video') {
     if (state.assets.assets[op.withAssetId].kind !== 'video') fail('Only a video can replace a video.');
     if (op.uses) fail('A video is replaced in every place it plays.');
-    // Every place that plays the video plays the other one instead.
+    // Every place that plays the video plays the other one instead, and every link that downloads it (#3876) downloads that.
     walkValues(state, (v) => {
       if (videoAssetId(v) === op.assetId) (v as { assetId: string }).assetId = op.withAssetId;
+      else if (isDocumentLink(v) && v.target === op.assetId) v.target = op.withAssetId;
     });
     return {};
   }
   if (kind === 'audio') {
     if (state.assets.assets[op.withAssetId].kind !== 'audio') fail('Only a recording can replace a recording.');
     if (op.uses) fail('A recording is replaced in every player that plays it.');
-    // Every player of the recording plays the other one instead: only an audio value, { assetId } alone, names one.
+    // Every player of the recording plays the other one instead (only an audio value, { assetId } alone, names one), and
+    // every link that downloads it (#3876) downloads that.
     walkValues(state, (v) => {
       if (audioAssetId(v) === op.assetId) (v as { assetId: string }).assetId = op.withAssetId;
+      else if (isDocumentLink(v) && v.target === op.assetId) v.target = op.withAssetId;
     });
     return {};
   }

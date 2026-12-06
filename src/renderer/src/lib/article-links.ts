@@ -51,7 +51,10 @@ export function articleLinks(state: ProjectState): ArticleRead {
       }
       // A collection's index named by its ID is kept only while the project has that collection.
       const link = linkFromTarget(t, state.pages, newTab, rel, {}, routes);
-      return link?.type === 'collection' && !Object.hasOwn(state.collections ?? {}, link.target) ? null : link;
+      if (link?.type === 'collection' && !Object.hasOwn(state.collections ?? {}, link.target)) return null;
+      // A download only of a file the library has (#3876).
+      if (link?.type === 'document' && !(Object.hasOwn(state.assets.assets, link.target) && isLinkedFileKind(state.assets.assets[link.target].kind))) return null;
+      return link;
     }
   };
 }

@@ -360,6 +360,11 @@ export function linkFromTarget(raw: string, pages: RichPages, newTab = false, re
     const to = entryTarget(t.slice(ENTRY_LINK_PREFIX.length));
     return /^[A-Za-z0-9_-]{1,80}$/.test(to.target) && (to.query ?? '').length <= MAX_LINK_QUERY ? { type: 'entry', ...to, ...tab } : null;
   }
+  // A download of a library file by its asset ID (#3876): whether the library has it is the project's to say too.
+  if (t.startsWith(DOCUMENT_LINK_PREFIX)) {
+    const id = t.slice(DOCUMENT_LINK_PREFIX.length);
+    return /^[A-Za-z0-9][A-Za-z0-9_-]{0,60}$/.test(id) ? { type: 'document', target: id, ...tab } : null;
+  }
   if (/^https?:/i.test(t)) {
     if (!URL_RE.test(t)) return null;
     const rels = canonicalRels(rel);
@@ -425,7 +430,6 @@ export function linkToTarget(link: LinkValue, pages: RichPages): string {
       return `${COLLECTION_LINK_PREFIX}${link.target}${link.term ? `/${link.term.taxonomy}/${link.term.id}` : ''}`;
     case 'storefront':
       return `${STOREFRONT_LINK_PREFIX}${link.target}`;
-    // Only a table cell's text keeps one (see engine/values.ts tableCell).
     case 'document':
       return `${DOCUMENT_LINK_PREFIX}${link.target}`;
     default:

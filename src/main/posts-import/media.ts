@@ -13,7 +13,7 @@ import { safeSegments } from './files';
 import { CONVERT_MAX_BYTES } from '@shared/picture-formats';
 import { downloadAddressProblem } from './download';
 import { FOLDER_WORDING, type PictureLookup, type PictureWording } from './pictures';
-import { linkedFileFormat, pathExtension } from './file-formats';
+import { formatOfExtension, linkedFileFormat, pathExtension } from './file-formats';
 
 /** Why a picture is left out when it was looked for where the import's pictures are (`place`), and was not there. */
 export const notThere = (place = FOLDER_WORDING.place) => `it is not in ${place}`;
@@ -253,7 +253,7 @@ export class MediaTable {
       } else {
         const ext = extname(found.path).toLowerCase();
         // A file is the kind its link's address names (add); a picture is one the library takes, an SVG drawing included.
-        const refused = p.file ? (linkedFileFormat(found.path) ? null : unsupportedFileProblem(ext.slice(1))) : !PICTURE_PLACES.includes(ext.slice(1)) ? 'it is not a picture the library takes (JPEG, PNG, WebP, GIF, AVIF or SVG)' : null;
+        const refused = p.file ? (formatOfExtension(ext) ? null : unsupportedFileProblem(ext.slice(1))) : !PICTURE_PLACES.includes(ext.slice(1)) ? 'it is not a picture the library takes (JPEG, PNG, WebP, GIF, AVIF or SVG)' : null;
         if (refused) {
           p.media.problem = refused;
           p.media.picture = `file:${found.path}`;

@@ -140,6 +140,17 @@ describe('Inspector link commands', () => {
     expect(blocks('Read [about us](/about/) today')).toEqual([{ type: 'p', spans: [{ text: 'Read ' }, { text: 'about us', link: { type: 'page', target: 'pg_about' } }, { text: ' today' }] }]);
   });
 
+  it('links words to a file of the library to download, and re-points the link it wrote (#3876)', () => {
+    const a = at('Get «the menu» here');
+    const e = setLink(a, pages, { type: 'document', target: 'a_menu' });
+    expect(after(a, e)).toBe('Get «[the menu](document:a_menu)» here');
+    // The link it wrote is one it reads: selecting it finds it, and pointing it at another file keeps its words.
+    const written = at('Get [the m|enu](document:a_menu) here');
+    expect(linkAt(written, pages)).toMatchObject({ kind: 'link' });
+    expect(after(written, setLink(written, pages, { type: 'document', target: 'a_talk' }))).toBe('Get «[the menu](document:a_talk)» here');
+    expect(blocks('Get [the menu](document:a_menu) here')).toEqual([{ type: 'p', spans: [{ text: 'Get ' }, { text: 'the menu', link: { type: 'document', target: 'a_menu' } }, { text: ' here' }] }]);
+  });
+
   it('links words inside bold, and refuses a selection that cuts through it', () => {
     const a = at('Meet **«local makers»** here');
     expect(after(a, setLink(a, pages, typedLink('example.com', pages)!))).toBe('Meet **«[local makers](https://example.com)»** here');

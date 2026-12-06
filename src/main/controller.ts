@@ -6901,11 +6901,14 @@ export class Controller {
         const notes: NonNullable<PostImportResult['notes']> = [];
         // The posts and pages each picture is shown in, so a picture that can't be added says where it is missing, and
         // those that link to each file (#3876).
+        // Each post's and page's file links read once, however many files could not be added.
+        const linked = new Map<object, string[]>();
+        const linksIn = <T extends object>(item: T, read: (item: T) => string[]) => linked.get(item) ?? linked.set(item, read(item)).get(item)!;
         const shownIn = (keys: Set<string>): PostImportDestination[] => {
           const is = (key: string | undefined) => key !== undefined && keys.has(key);
           return [
-            ...plan.posts.filter((p) => is(p.featured) || is(p.socialImage) || p.body.some((b) => isImageBlock(b) && is(b.assetId)) || fileLinks(p.body).some(is)).map(postDestination),
-            ...plan.pages.filter((p) => (!p.existing && (is(p.socialImage) || p.sections.some((x) => x.some((b) => isImageBlock(b) && is(b.assetId))) || widgetPictures(p).some(is))) || pageFileLinks(p).some(is)).map(pageDestination)
+            ...plan.posts.filter((p) => is(p.featured) || is(p.socialImage) || p.body.some((b) => isImageBlock(b) && is(b.assetId)) || linksIn(p, (x) => fileLinks(x.body)).some(is)).map(postDestination),
+            ...plan.pages.filter((p) => (!p.existing && (is(p.socialImage) || p.sections.some((x) => x.some((b) => isImageBlock(b) && is(b.assetId))) || widgetPictures(p).some(is))) || linksIn(p, pageFileLinks).some(is)).map(pageDestination)
           ];
         };
         // A file is written only while the project is still open (importFileBytes asks right before writing).

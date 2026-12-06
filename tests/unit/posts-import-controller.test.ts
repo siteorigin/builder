@@ -1099,4 +1099,18 @@ describe('the files a WordPress post links to (#3876)', { timeout: 60_000 }, () 
     expect(done.ok && done.pictureIssues).toEqual([]);
     expect(linksOf(posts(c)[0].body)[0]).toBe(`"link":{"type":"url","target":"${UP}/menu.pdf"}`);
   });
+
+  it('says why the library refuses a file that is not what its name says, and adds nothing for it', async () => {
+    const c = await open();
+    const file = exportFolder();
+    // Not a PDF from the start: the review finds it, and the library checks its bytes as it adds it.
+    writeFileSync(join(file, '..', 'uploads', '2024', '05', 'menu.pdf'), 'not a pdf');
+    const first = await review(c, file);
+    expect(first.files).toBe(1);
+    const before = new Set(Object.keys(c.snapshot()!.state.assets.assets));
+    const done = await c.commitPostImport(first.id, c.snapshot()!.workspaceKey, false);
+    expect(done).toMatchObject({ ok: true, imported: 1, notes: [{ file: 'menu.pdf', posts: ['Menus'], linked: true, reason: expect.stringMatching(/^it is not a PDF, although its name says it is/) }] });
+    expect(Object.values(c.snapshot()!.state.assets.assets).filter((a) => !before.has(a.id) && a.kind === 'document')).toEqual([]);
+    expect(linksOf(posts(c)[0].body)[0]).toBe(`"link":{"type":"url","target":"${UP}/menu.pdf"}`);
+  });
 });

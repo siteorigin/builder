@@ -9,7 +9,8 @@ import { collectionLanguage, entryTranslationMembers, languageKey, translationGr
 import { languageName } from './VisitorText';
 import { formatCalendarDate, isCalendarDate, todayDate } from '@shared/dates';
 import { linkRoutes } from '@shared/archives';
-import { COLLECTION_LINK_PREFIX, ENTRY_LINK_PREFIX, STOREFRONT_LINK_PREFIX, entryTarget, linkFromTarget, linkToTarget, richTextToPlain, sameRichText } from '@shared/richtext';
+import { COLLECTION_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, STOREFRONT_LINK_PREFIX, entryTarget, linkFromTarget, linkToTarget, richTextToPlain, sameRichText } from '@shared/richtext';
+import { isLinkedFile } from '../lib/documents';
 import { linkIndexes } from '../lib/link-indexes';
 import { linkableEntries as linkablePosts } from '../lib/linkable-entries';
 import { relsFromAttribute } from '@shared/link-rel';
@@ -1061,7 +1062,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       const t = d.url.trim();
       const link: LinkValue | null = linkFromTarget(/^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#]\S*)?$/i.test(t) ? `https://${t}` : t, state.pages, false, undefined, {}, linkRoutes(state));
       if (!link || link.type === 'page' || link.type === 'collection' || link.type === 'entry' || link.type === 'anchor') dest = t ? 'Enter a full web address, such as https://example.com. An email (mailto:) or phone (tel:) address works too.' : 'Enter the web address the link goes to.';
-      else {
+      // A download of a file in the library (#3876), as an imported post's link is, or by the address the site shows it at.
+      else if (link.type === 'document') {
+        if (isLinkedFile(state.assets.assets[link.target])) href = `${DOCUMENT_LINK_PREFIX}${link.target}`;
+        else dest = 'That file is not in the library.';
+      } else {
         // The site's RSS feed stays at its address on this site (#3139).
         href = link.type === 'storefront' ? `${STOREFRONT_LINK_PREFIX}${link.target}` : link.type === 'feed' ? t : /^https?:/i.test(t) || t.startsWith('mailto:') || t.startsWith('tel:') ? t : `https://${t}`;
         if (link.type === 'url') {

@@ -197,13 +197,22 @@ export function readShortcodes(html: string, report: HtmlReport, gallery?: Galle
   // Attributes never hold a bracket, and each part is either quoted or not, so a shortcode left open is given up on at
   // the next bracket: one pass, whatever the post holds. A gallery's pictures are written in that same pass, so nothing
   // they say (a description with "[audio]" in it) is read as a shortcode.
+  // The [audio] and [video] players read as links, whose closing tags close them and are no shortcode removed.
+  const players = { audio: 0, video: 0 };
   return text.replace(/\[(\/?)([a-z][a-z0-9_-]{0,40})\b((?:[^\]["']|"[^"\][]{0,12000}"|'[^'\][]{0,12000}'){0,12000})\]/gi, (whole, slash: string, name: string, attrs: string) => {
     const n = name.toLowerCase();
     if (n === 'gallery' && gallery && !slash) return galleryFigures(attrs, gallery, report, budget);
     // An [audio] or [video] player becomes a link to each file it plays (#3876), which the import brings with the post.
-    if ((n === 'audio' || n === 'video') && !slash) {
-      const files = playerSources([...shortcodeAttrs(attrs)].filter(([k]) => k === 'src' || PLAYER_FORMATS.has(k)).map(([, v]) => v));
-      if (files.length) return `<p>${files.map((f) => `<a href="${escapeAttr(f)}">${escapeHtml(fileLabel(f))}</a>`).join(' ')}</p>`;
+    if (n === 'audio' || n === 'video') {
+      if (slash && players[n] > 0) {
+        players[n]--;
+        return '';
+      }
+      const files = slash ? [] : playerSources([...shortcodeAttrs(attrs)].filter(([k]) => k === 'src' || PLAYER_FORMATS.has(k)).map(([, v]) => v));
+      if (files.length) {
+        players[n]++;
+        return `<p>${files.map((f) => `<a href="${escapeAttr(f)}">${escapeHtml(fileLabel(f))}</a>`).join(' ')}</p>`;
+      }
     }
     if (!isShortcode(n)) return whole;
     note(n);
@@ -237,13 +246,17 @@ const PLAYER_FORMATS = new Set(['mp3', 'm4a', 'ogg', 'oga', 'wav', 'wma', 'flac'
  * file on a page differ, which names no other file.
  */
 function playerSources(srcs: string[]): string[] {
-  const out: string[] = [];
+  const out = new Set<string>();
   for (const raw of srcs) {
     const src = raw.trim().replace(/[?&]_=\d+$/, '');
-    if (src && !out.includes(src)) out.push(src);
+    if (src) out.add(src);
+    if (out.size >= MAX_PLAYER_FILES) break;
   }
-  return out;
+  return [...out];
 }
+
+/** The most files one player is read as: a browser plays the first it can, so a long list names nothing more. */
+const MAX_PLAYER_FILES = 8;
 
 /** What a link to a player's file says: the file's name, as its address spells it. */
 function fileLabel(src: string): string {
@@ -482,7 +495,7 @@ function parseHtml(html: string, report: HtmlReport, scan?: PostScan, post = fal
     if (dropping) {
       if (tag === dropping.tag && !VOID.has(tag) && !selfClosing) dropping.depth++;
       // A player's sources, and the link it offers a browser that plays none of them.
-      else if (player && (tag === 'source' || tag === 'a') && (attrs.src ?? attrs.href)) player.srcs.push((attrs.src ?? attrs.href)!);
+      else if (player && player.srcs.length < MAX_PLAYER_FILES * 2 && (tag === 'source' || tag === 'a') && (attrs.src ?? attrs.href)) player.srcs.push((attrs.src ?? attrs.href)!);
       continue;
     }
     if (!closing && !dropping && !RAW.has(tag) && Object.keys(attrs).some((a) => a.startsWith('on'))) report.scripts++;

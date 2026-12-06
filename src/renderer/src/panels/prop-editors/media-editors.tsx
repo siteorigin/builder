@@ -10,7 +10,7 @@ import { isSettling } from '../../lib/pending';
 import { planSectionPick } from '@generator/checks';
 import { sectionOptions, SECTION_NODE } from '../../lib/sections';
 import { type ShellPart } from '@shared/page-shell';
-import { libraryDocuments, documentLabels, isLibraryDocument } from '../../lib/documents';
+import { libraryDocuments, documentLabels, isLibraryDocument, isLinkedFile } from '../../lib/documents';
 import { libraryVideos, videoLabels, isLibraryVideo, videoDetails } from '../../lib/videos';
 import { videoAssetId, videoAddress, MAX_FILE_URL } from '@shared/video';
 import { libraryAudio, audioName, isLibraryAudio, audioFacts } from '../../lib/audio';
@@ -183,13 +183,15 @@ export function SectionPicker({ state, pageId, value, onPick, label, top, shared
  * finishes after the link moved on (another selection, an undo, another project) changes nothing.
  */
 export function DocumentPicker({ state, value, label, importFor, onPick, details, invalid, describedBy, id }: { state: ProjectState; value: string; label: string; importFor: string; onPick: (id: string) => void; details?: ReactNode; invalid?: boolean; describedBy?: string; id?: string }) {
-  const docs = libraryDocuments(state);
-  const labels = documentLabels(docs);
   const [importing, setImporting] = useState(false);
   const turn = useRef(0);
   useEffect(() => () => void turn.current++, []);
   useEffect(() => void turn.current++, [value]);
-  const chosen = value && Object.hasOwn(state.assets.assets, value) && isLibraryDocument(state.assets.assets[value]) ? state.assets.assets[value] : undefined;
+  // A recording or video a link downloads (an imported post's, #3876) is listed with the documents while it is chosen.
+  const chosen = value && Object.hasOwn(state.assets.assets, value) && isLinkedFile(state.assets.assets[value]) ? state.assets.assets[value] : undefined;
+  const library = libraryDocuments(state);
+  const docs = chosen && !library.some((d) => d.id === chosen.id) ? [...library, chosen] : library;
+  const labels = documentLabels(docs);
   const importOne = async () => {
     if (importing) return;
     const mine = ++turn.current;
