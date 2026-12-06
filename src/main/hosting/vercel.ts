@@ -766,6 +766,13 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         const domains = (v: unknown[]) => new Set(v.filter((d): d is string => typeof d === 'string').map((d) => d.toLowerCase()));
         const live = domains(production.alias);
         if (production.id === deployId || [...domains(d.alias)].some((a) => live.has(a))) throw new HostingError('failed', 'Vercel serves that deployment as the live site now, so it wasn’t removed.');
+        // What points at it now, which the deployment's own record may not say: a domain of the author's pointed at it
+        // by hand at Vercel since serves visitors from it, so it stays.
+        const assigned = await api(token, withScope(`/v2/deployments/${encodeURIComponent(deployId)}/aliases`, scope), signal);
+        const names = isRecord(assigned) && Array.isArray(assigned.aliases) ? assigned.aliases.map((a) => (isRecord(a) && typeof a.alias === 'string' ? a.alias.toLowerCase() : null)) : null;
+        if (!names || names.some((n) => n === null)) throw new HostingError('failed', MESSAGES.unreadable);
+        if ((names as string[]).some((n) => live.has(n))) throw new HostingError('failed', 'Vercel serves that deployment as the live site now, so it wasn’t removed.');
+        if ((names as string[]).some((n) => !isVercelAddress(n))) throw new HostingError('failed', 'A domain of yours points at that deployment at Vercel, so it wasn’t removed.');
         try {
           await api(token, path, signal, { method: 'DELETE', attempts: 2 });
         } catch (e) {

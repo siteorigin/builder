@@ -4923,6 +4923,14 @@ describe('a preview before the live site (#3882)', () => {
     };
     expect(await c.hostingDiscardPreview({ bindingId: binding.id, deployId: made.preview.deployId })).toMatchObject({ ok: false, code: 'failed' });
     expect(kept(dir).preview).toEqual(made.preview);
+    // Nothing is rolled back at the host while it is asked to remove one (#3880).
+    let rolled: unknown;
+    host.duringDiscard = async () => {
+      rolled = await c.hostingRollback({ bindingId: binding.id, deployId: 'dpl_1', expectedLive: null });
+      throw new HostingError('failed', 'The host could not remove it.');
+    };
+    await c.hostingDiscardPreview({ bindingId: binding.id, deployId: made.preview.deployId });
+    expect(rolled).toMatchObject({ ok: false, code: 'busy', message: expect.stringContaining('preview is being discarded') });
     host.duringDiscard = null;
     const gone = await c.hostingDiscardPreview({ bindingId: binding.id, deployId: made.preview.deployId });
     expect(gone).toMatchObject({ ok: true, binding: { id: binding.id } });

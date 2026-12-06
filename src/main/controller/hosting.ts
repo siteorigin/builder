@@ -3313,6 +3313,7 @@ export class HostingPublishing {
     const deployId = r.deployId as string;
     const expectedLive = r.expectedLive as string | null;
     if (this.hostingRun) return fail('busy', 'A publish is already under way.');
+    if (this.previewDiscarding) return fail('busy', 'A preview is being discarded. Roll back once it is done.');
     const s = this.context.session;
     if (this.settingEnv(s)) return fail('busy', 'A variable or a domain is being changed at the host. Roll back once it is done.');
     if (!s || this.context.closing) return fail('closed', 'No project open.');

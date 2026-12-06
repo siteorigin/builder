@@ -47,6 +47,8 @@ interface FakeDeployment {
   deleted?: true;
   /** Domains given it by hand at Vercel, in place of those its target gives it. */
   aliases?: string[];
+  /** Domains pointed at it at Vercel since, which only its list of aliases says (#3882). */
+  assigned?: string[];
 }
 
 /**
@@ -203,6 +205,15 @@ function fakeVercel() {
       if (!d || d.deleted || (scope || null) !== d.teamId) return { status: 404, json: { error: { code: 'not_found', message: 'Deployment not found' } } };
       advance(d);
       return { status: 200, json: deploymentJson(d) };
+    }
+    // What points at a deployment now: its own address, and any domain pointed at it since.
+    const aliasesOf = /^\/v2\/deployments\/([^/]+)\/aliases$/.exec(p);
+    if (req.method === 'GET' && aliasesOf) {
+      const d = deployments.get(decodeURIComponent(aliasesOf[1]!));
+      if (!d || d.deleted || (scope || null) !== d.teamId) return { status: 404, json: { error: { code: 'not_found', message: 'Deployment not found' } } };
+      const json = deploymentJson(d);
+      const names = [json.url, ...(Array.isArray(json.alias) ? json.alias : []), ...(d.assigned ?? [])];
+      return { status: 200, json: { aliases: names.map((alias, i) => ({ uid: `al_${i}`, alias })) } };
     }
     // A deployment removed (#3882): never the one a project's live site serves, which Vercel refuses.
     if (req.method === 'DELETE' && one) {
@@ -1600,6 +1611,11 @@ describe('Vercel: previews (#3882)', () => {
     // Given one of the live site's domains by hand at Vercel.
     net.deployments.get('dpl_3')!.aliases = ['books.example'];
     expect((await rejection(a.discardPreview!(TOKEN, target, 'dpl_3'))).code).toBe('failed');
+    // Nor one a domain of the author's was pointed at since, which only its list of aliases says.
+    net.deployments.get('dpl_3')!.aliases = undefined;
+    net.deployments.get('dpl_3')!.assigned = ['staging.books.example'];
+    expect((await rejection(a.discardPreview!(TOKEN, target, 'dpl_3'))).message).toContain('A domain of yours points at that deployment');
+    net.deployments.get('dpl_3')!.assigned = undefined;
     // Nor one whose domains Vercel didn't give as a list.
     net.deployments.get('dpl_3')!.aliases = 'books.example' as never;
     expect((await rejection(a.discardPreview!(TOKEN, target, 'dpl_3'))).code).toBe('failed');
