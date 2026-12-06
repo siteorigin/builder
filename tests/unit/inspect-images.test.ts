@@ -2,13 +2,12 @@
  * The layout inspection's image check, run on the real preview bridge in a real browser, in a frame set up the
  * way the editor sets up its measuring frame: hidden, off screen, sandboxed and on another origin.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
 import { crc32, deflateSync } from 'node:zlib';
 import { chromium, type Route } from 'playwright';
 import { describe, expect, it } from 'vitest';
+import { bridge } from './bridge-script';
 
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const browserInstalled = existsSync(chromium.executablePath());
 
 /** A real (blank) PNG of the given size: a 1px image would report a natural width of 0 through srcset. */

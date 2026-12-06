@@ -769,14 +769,15 @@ describe('flush order', () => {
         expect(metaGone).toBeLessThan(history);
       }
       expect(history).toBeLessThan(removed);
-      expect(durableWrite(join(local, 'state.json'), journalWritten)).toBeLessThan(removed);
+      // The revision goes with History (#3841): the change records no state.json of its own.
+      expect(log.some((e, i) => i >= from && i < removed && e.op === 'rename' && e.to === join(local, 'state.json'))).toBe(false);
       expect(durableWrite(join(dir, 'siteorigin/generated-manifest.json'), journalWritten)).toBeLessThan(removed);
       // The journal's removal is itself flushed before the change counts as done.
       from = durableRemove(journal, removed) + 1;
     }
   });
 
-  it('flushes only the journal and the documents before the preview’s files, then the versions, History and revision together (#962)', async () => {
+  it('flushes only the journal and the documents before the preview’s files, then the versions and History, with the revision, together (#962)', async () => {
     const { dir, s } = await make();
     const home = s.state.site.homePageId;
     const { log, violations, at } = await trace();
@@ -800,9 +801,13 @@ describe('flush order', () => {
     expect(log.indexOf(flushOfTemp(journal))).toBeLessThan(log.indexOf(flushOfTemp(page)));
     expect(renamed(page)).toBeLessThan(renamed(manifest));
     const published = log.findLastIndex((e) => e.op === 'rename' && e.to === manifest);
-    // After them, the versions, History and revision are flushed together, then the folders of all four with the
-    // document's, before the journal goes.
-    for (const p of [...blobs, history, state]) {
+    // After them, the versions and History (which records the revision, #3841) are flushed together, then their folders
+    // with the document's, before the journal goes. No state.json is written beside them.
+    expect(log.some((e) => e.op === 'rename' && e.to === state)).toBe(false);
+    expect(JSON.parse(readFileSync(history, 'utf8')).revision).toBe(s.revision);
+    // Nor is its folder flushed for it: only the journal's removal flushes that folder after the preview's files.
+    expect(log.filter((e, i) => i > published && e.op === 'sync' && e.path === local)).toHaveLength(1);
+    for (const p of [...blobs, history]) {
       expect(log.indexOf(flushOfTemp(p))).toBeGreaterThan(published);
       expect(together(flushOfTemp(blobs[0]), flushOfTemp(p))).toBe(true);
       expect(together(flushOfFolder(page), flushOfFolder(p))).toBe(true);
@@ -888,5 +893,112 @@ describe('flush order', () => {
     const history = durableWrite(join(local, 'history', 'history.json'), decided);
     const marker = durableRemove(join(local, 'sessions', 'active-run.json'), history);
     expect(durableRemove(journal, marker)).toBeGreaterThan(marker);
+  });
+
+  it('flushes each generated file before it replaces its path, and each folder once after all of them, before the manifest that drops what they replaced (#3841)', async () => {
+    const { dir, s } = await make();
+    const { log, violations, at } = await trace();
+    // A shared edit: the site's name is on every page.
+    expect((await s.apply({ operations: [{ type: 'site.update', name: 'Shared' }] }, { label: 'Rename' })).ok).toBe(true);
+    disarm?.();
+    expect(violations).toEqual([]);
+    const manifest = join(dir, 'siteorigin', 'generated-manifest.json');
+    const claims = at((e) => e.op === 'rename' && e.to === manifest);
+    const final = log.findLastIndex((e) => e.op === 'rename' && e.to === manifest);
+    expect(final).toBeGreaterThan(claims);
+    const src = join(dir, 'src') + sep;
+    const renames = log.flatMap((e, i) => (e.op === 'rename' && e.to?.startsWith(src) ? [i] : []));
+    const folders = new Map<string, number[]>();
+    for (const i of renames) folders.set(dirname(log[i].to!), [...(folders.get(dirname(log[i].to!)) ?? []), i]);
+    // A folder that more than one file was renamed into, so flushing it once for all of them is seen.
+    expect([...folders.values()].some((r) => r.length > 1)).toBe(true);
+    for (const i of renames) {
+      // Each one's data flushed before it takes its path, which is after the claims are on disk.
+      const flushed = at((e) => e.op === 'sync' && e.path === log[i].path);
+      expect(flushed).toBeLessThan(i);
+      expect(i).toBeGreaterThan(at((e) => e.op === 'sync' && e.path === dirname(manifest), claims));
+    }
+    for (const [folder, renamed] of folders) {
+      // Flushed once, after the last file renamed into it and before the final manifest.
+      const syncs = log.flatMap((e, i) => (e.op === 'sync' && e.path === folder && i > renamed[0] && i < final ? [i] : []));
+      expect(syncs, folder).toHaveLength(1);
+      expect(syncs[0]).toBeGreaterThan(Math.max(...renamed));
+    }
+  });
+});
+
+describe('the revision (#3841)', () => {
+  const persisted = (dir: string) => {
+    const read = (f: string) => (existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')).revision ?? 0) : 0);
+    return { state: read(join(dir, '.siteorigin', 'state.json')), history: read(join(dir, '.siteorigin', 'history', 'history.json')) };
+  };
+
+  it('is recorded with History by a change that records History, and state.json only by one that does not', async () => {
+    const { dir, s } = await make();
+    const home = s.state.site.homePageId;
+    const state = join(dir, '.siteorigin', 'state.json');
+    const before = readFileSync(state, 'utf8');
+    expect((await s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Recorded' }] }, { label: 'Recorded' })).ok).toBe(true);
+    expect(readFileSync(state, 'utf8')).toBe(before);
+    expect(persisted(dir).history).toBe(s.revision);
+    // The name it already has: no document changes and no History step, only the revision moves.
+    expect((await s.apply({ operations: [{ type: 'site.update', name: s.state.site.name }] }, { label: 'Same name' })).ok).toBe(true);
+    expect(persisted(dir)).toEqual({ state: s.revision, history: s.revision - 1 });
+    expect((await s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Again' }] }, { label: 'Again' })).ok).toBe(true);
+    expect(persisted(dir)).toEqual({ state: s.revision - 1, history: s.revision });
+  });
+
+  it('is not recorded early by History kept for a change from outside the app, when a crash stops its revision', async () => {
+    const { dir, s } = await make();
+    // A change that records its revision with History first, so the one on disk is History's own.
+    expect((await s.apply({ operations: [{ type: 'page.update', pageId: s.state.site.homePageId, description: 'First' }] }, { label: 'First' })).ok).toBe(true);
+    const revision = s.revision;
+    expect(revision).toBeGreaterThan(0);
+    const site = join(dir, 'siteorigin', 'site.json');
+    writeFileSync(site, readFileSync(site, 'utf8').replace(/"name": "[^"]*"/, '"name": "From outside"'));
+    const c = crashBefore((m, args) => m === 'rename' && slash(args[1]).endsWith('.siteorigin/state.json'));
+    await s.reloadFromDisk().catch(() => undefined);
+    expect(c.crashed()).toBe(true);
+    disarm?.();
+    // The change's History step reached the disk; the revision it is part of did not.
+    expect(JSON.parse(readFileSync(join(dir, '.siteorigin', 'history', 'history.json'), 'utf8')).entries.at(-1)?.label).toBe('External change');
+    const again = await reopen(dir);
+    expect(again.state.site.name).toBe('From outside');
+    expect(again.revision).toBe(revision);
+  });
+
+  it('reopens at the revision the last save left, whichever file recorded it', async () => {
+    const { dir, s } = await make();
+    const home = s.state.site.homePageId;
+    const sameName = (x: ProjectSession) => x.apply({ operations: [{ type: 'site.update', name: x.state.site.name }] }, { label: 'Same name' });
+    const steps: Array<(x: ProjectSession) => Promise<unknown>> = [
+      (x) => x.apply({ operations: [{ type: 'page.update', pageId: home, description: 'One' }] }, { label: 'One' }),
+      sameName,
+      (x) => x.undo(),
+      sameName,
+      (x) => x.redo(),
+      (x) => x.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Two' }] }, { label: 'Two' })
+    ];
+    let current = s;
+    for (const step of steps) {
+      const revision = current.revision;
+      expect((await step(current)) as { ok?: boolean }).toMatchObject({ ok: true });
+      expect(current.revision).toBe(revision + 1);
+      await current.close();
+      const readOnly = await ProjectSession.openReadOnly(dir, { reason: 'Looked at', canUnlock: false });
+      open.push(readOnly);
+      expect(readOnly.revision).toBe(revision + 1);
+      current = await reopen(dir);
+      expect(current.revision).toBe(revision + 1);
+    }
+    expect(current.state.pages[home].seo?.description).toBe('Two');
+    // With no state.json at all (a copy that left it behind), History's record is the revision.
+    const revision = current.revision;
+    await current.close();
+    rmSync(join(dir, '.siteorigin', 'state.json'));
+    const readOnly = await ProjectSession.openReadOnly(dir, { reason: 'Looked at', canUnlock: false });
+    open.push(readOnly);
+    expect(readOnly.revision).toBe(revision);
+    expect((await reopen(dir)).revision).toBe(revision);
   });
 });

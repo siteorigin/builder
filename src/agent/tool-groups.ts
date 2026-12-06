@@ -30,7 +30,7 @@ export const GROUP_TOOLS: Record<ToolGroup, readonly string[]> = {
 const GROUP_TEXT: Record<ToolGroup, string> = {
   open_page: 'go to a page',
   editor_views: 'open an editor view or panel, an entry, a section or a component',
-  import_posts: 'import posts (WordPress, Markdown) or open a source’s settings',
+  import_posts: 'import (WordPress, Markdown, CSV, JSON) or open a source’s settings',
   versions: 'list saved versions, or what changed since one',
   restore_version: 'restore a saved version',
   save_version: 'save a version (snapshot) of the site',

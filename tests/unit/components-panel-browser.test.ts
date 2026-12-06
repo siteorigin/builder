@@ -129,25 +129,30 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
       });
   };
 
-  const groupNames = () => page.locator('.cmp-group h4').allTextContents();
+  // A group's name, without the count beside it.
+  const groupNames = () => page.locator('.cmp-group h4 .cmp-group-label').allTextContents();
   const cards = (group: string) => page.getByRole('list', { name: group, exact: true }).locator('.cmp-card strong').allTextContents();
-  const filter = (name: string) => page.getByRole('group', { name: 'Show', exact: true }).getByRole('button', { name, exact: true });
+  // The Show menu, and choosing in it by its options' values (all, used, unused, ai, code, kind:…).
+  const show = () => page.locator('.components-panel').getByRole('combobox', { name: 'Show', exact: true });
+  const filter = (value: string) => show().selectOption(value);
   const themeToggle = () => page.locator('.cmp-group[data-group="theme"]').getByRole('button', { name: 'In use', exact: true });
   const search = () => page.getByRole('searchbox', { name: 'Search components' });
 
   it('lists the four groups, each card with its reach and at most one badge', async () => {
     await load(withComponents());
-    await expect.poll(groupNames).toEqual(['Your components', 'Header and footer', 'Theme components', 'Saved across projects']);
+    await expect.poll(groupNames).toEqual(['Your components', 'Header and footer', 'Saved across projects', 'Theme components']);
     expect(await cards('Your components')).toEqual(['Badge', 'Hero band', 'Promo']);
     expect(await cards('Header and footer')).toEqual(['Footer', 'Header']);
     expect((await cards('Theme components')).length).toBeGreaterThan(5);
     expect(await cards('Saved across projects')).toEqual(['Zebra band']);
     const card = (name: string) => page.locator('.cmp-card', { has: page.locator('strong', { hasText: new RegExp(`^${name}$`) }) });
-    await expect.poll(() => card('Promo').locator('.cmp-reach').textContent()).toBe('1 placement on 1 page');
+    await expect.poll(() => card('Promo').locator('.cmp-reach').textContent()).toBe('On 1 page');
     expect(await card('Promo').locator('.badge').count()).toBe(0);
     expect(await card('Hero band').locator('.badge').allTextContents()).toEqual(['Made with AI']);
     expect(await card('Badge').locator('.badge').allTextContents()).toEqual(['Code']);
-    expect(await card('Zebra band').locator('.cmp-reach').textContent()).toBe('Saved from Old site');
+    expect(await card('Zebra band').locator('.cmp-reach').textContent()).toBe('From Old site');
+    // Each group's heading counts its components.
+    expect(await page.locator('.cmp-group[data-group="own"] .cmp-count').textContent()).toBe(', 3');
     // Every card has one badge at most.
     for (const n of await page.evaluate<number[]>('[...document.querySelectorAll(".cmp-card")].map((c) => c.querySelectorAll(".badge").length)')) expect(n).toBeLessThanOrEqual(1);
     // Pictures: a project component's thumbnail, the theme's preview (or its sketch) for the theme's.
@@ -164,7 +169,7 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     await expect.poll(groupNames).toEqual(['Your components', 'Theme components']);
     expect(await cards('Your components')).toEqual(['Hero band']);
     await search().fill('zebrine');
-    await expect.poll(groupNames).toEqual(['Theme components', 'Saved across projects']);
+    await expect.poll(groupNames).toEqual(['Saved across projects', 'Theme components']);
     expect(await cards('Saved across projects')).toEqual(['Zebra band']);
     // Its category, by the word the editor shows for it (commerce is Shop).
     await search().fill('shop');
@@ -172,26 +177,32 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     expect(await cards('Your components')).toEqual([]);
   });
 
-  it('filters by In use, Unused and Made with AI, and offers Code only in Developer mode', async () => {
+  it('filters by In use, Unused and Made with AI on this site, and by kind, and offers Code only in Developer mode', async () => {
     await load(withComponents());
-    expect(await page.getByRole('group', { name: 'Show', exact: true }).getByRole('button').allTextContents()).toEqual(['All', 'In use', 'Unused', 'Made with AI']);
-    await filter('In use').click();
-    await expect.poll(() => filter('In use').getAttribute('aria-pressed')).toBe('true');
+    expect(await show().locator(':scope > option').allTextContents()).toEqual(['All components', 'In use on this site', 'Unused on this site', 'Made with AI']);
+    await filter('used');
+    await expect.poll(() => show().inputValue()).toBe('used');
     await expect.poll(() => cards('Your components')).toEqual(['Promo']);
     expect(await groupNames()).not.toContain('Saved across projects');
-    await filter('Unused').click();
+    // Unused on this site: the personal library is neither, so it goes too.
+    await filter('unused');
     await expect.poll(() => cards('Your components')).toEqual(['Badge', 'Hero band']);
-    expect(await cards('Saved across projects')).toEqual(['Zebra band']);
-    await filter('Made with AI').click();
+    expect(await groupNames()).not.toContain('Saved across projects');
+    // By kind: the theme's categories, by the words the editor shows for them (commerce is Shop).
+    expect(await show().locator('optgroup[label="By kind"] > option').allTextContents()).toContain('Shop');
+    await filter('kind:commerce');
+    await expect.poll(() => cards('Saved across projects')).toEqual(['Zebra band']);
+    expect(await cards('Your components')).toEqual([]);
+    await filter('ai');
     await expect.poll(groupNames).toEqual(['Your components', 'Theme components']);
     expect(await cards('Your components')).toEqual(['Hero band']);
     expect(await page.locator('.cmp-group[data-group="theme"] .cmp-note').textContent()).toBe('None of the theme’s components match.');
-    await filter('All').click();
-    await expect.poll(groupNames).toEqual(['Your components', 'Header and footer', 'Theme components', 'Saved across projects']);
+    await filter('all');
+    await expect.poll(groupNames).toEqual(['Your components', 'Header and footer', 'Saved across projects', 'Theme components']);
     await page.context().close();
 
     await load(withComponents(), { dev: true });
-    await filter('Code').click();
+    await filter('code');
     // Every code component, the theme's among them; nothing saved here is code.
     await expect.poll(() => cards('Your components')).toEqual(['Badge']);
     expect(await groupNames()).not.toContain('Saved across projects');
@@ -238,8 +249,11 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     // Managed designs of the project's own only: never a code one outside Developer mode, the theme's or a saved one.
     await expect.poll(ai).toEqual(['Hero band', 'Promo']);
     const promo = page.getByRole('button', { name: 'Edit Promo with AI', exact: true });
-    // Reachable by Tab, from its card, though it shows only for the card pointed at or focused.
-    await page.locator('.cmp-card', { hasText: 'Promo' }).focus();
+    // Reachable by Tab from the list's one tab stop, the chosen card, though it shows only for the card pointed at or focused.
+    await page.locator('.cmp-card', { hasText: 'Badge' }).focus();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => page.locator('.cmp-card', { hasText: 'Promo' }).getAttribute('aria-pressed')).toBe('true');
     await page.keyboard.press('Tab');
     expect(await page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe('Edit Promo with AI');
     await expect.poll(() => page.evaluate('getComputedStyle(document.activeElement).opacity')).toBe('1');
@@ -271,13 +285,13 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     await expect.poll(() => page.locator('.cmp-ai').count()).toBe(0);
   });
 
-  it('offers New component and Ask the AI when the site has none of its own', async () => {
+  it('offers New component and Build with AI when the site has none of its own', async () => {
     await load(createStarterState('business', 'Acme', false), { saved: [] });
     const empty = page.locator('.cmp-group[data-group="own"] .cmp-empty');
     await expect.poll(() => empty.isVisible()).toBe(true);
     expect(await groupNames()).toEqual(['Your components', 'Header and footer', 'Theme components']);
-    // Ask the AI opens Create component to build one with the AI; New component opens it to start blank.
-    await empty.getByRole('button', { name: 'Ask the AI to build one' }).click();
+    // Build with AI opens Create component to build one with the AI; New component opens it to start blank.
+    await empty.getByRole('button', { name: 'Build with AI' }).click();
     expect(await page.evaluate('window.store.getState().modal')).toEqual({ kind: 'new-component', build: true });
     await page.evaluate('window.store.setState({ modal: null })');
     await empty.getByRole('button', { name: 'New component' }).click();
@@ -372,18 +386,18 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     expect((await cards('Theme components')).length).toBeGreaterThan(5);
     // Badges and reach as the host has them.
     const card = (name: string) => page.locator('.cmp-card', { has: page.locator('strong', { hasText: new RegExp(`^${name}$`) }) });
-    await expect.poll(() => card('Promo').locator('.cmp-reach').textContent()).toBe('1 placement on 1 page');
+    await expect.poll(() => card('Promo').locator('.cmp-reach').textContent()).toBe('On 1 page');
     expect(await card('Hero band').locator('.badge').allTextContents()).toEqual(['Made with AI']);
     // The project's own are sketched, never asked of the host's preview; the theme's keep their pictures.
     for (const name of ['Badge', 'Hero band', 'Promo']) expect(await card(name).locator('.component-thumb').getAttribute('data-thumb')).toBe('sketch');
     expect(await page.getByRole('list', { name: 'Theme components' }).locator('.component-thumb').count()).toBeGreaterThan(0);
     // Search and filters work as they do for the host.
-    await filter('In use').click();
+    await filter('used');
     await expect.poll(() => cards('Your components')).toEqual(['Promo']);
-    await filter('All').click();
+    await filter('all');
     // Nothing that makes or changes a definition: not Edit with AI either, though AI is on here (#3471).
     expect(await page.locator('.cmp-ai').count()).toBe(0);
-    expect(await page.locator('.components-panel').getByRole('button', { name: /^(New component|Ask the AI to build one|Copy|Copy component|Copy .+|More for .+|Edit with AI|Edit .+ with AI…?|Make an editable copy…?|Rename…?|Delete component…?|Duplicate…)$/ }).count()).toBe(0);
+    expect(await page.locator('.components-panel').getByRole('button', { name: /^(New component|Build with AI|Copy|Copy component|Copy .+|More for .+|Edit with AI|Edit .+ with AI…?|Make an editable copy…?|Rename…?|Delete component…?|Duplicate…)$/ }).count()).toBe(0);
   });
 
   it('tells a guest the site has none of its own, and offers nothing to make one (#3472)', async () => {
@@ -391,23 +405,25 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     const empty = page.locator('.cmp-group[data-group="own"] .cmp-empty');
     await expect.poll(() => empty.textContent()).toBe('This site has no components of its own yet.');
     expect(await empty.getByRole('button').count()).toBe(0);
-    expect(await page.locator('.components-panel').getByRole('button', { name: /New component|Ask the AI/ }).count()).toBe(0);
+    expect(await page.locator('.components-panel').getByRole('button', { name: /New component|Build with AI/ }).count()).toBe(0);
   });
 
   it('says when a search finds nothing, and Clear brings everything back', async () => {
     await load(withComponents());
     await themeToggle().click();
-    await filter('Made with AI').click();
+    await filter('ai');
     await search().fill('nothing like this');
     const empty = page.locator('.cmp-empty[data-empty="search"]');
     await expect.poll(() => empty.textContent()).toContain('No components match “nothing like this”.');
     // The theme's own toggle stays beside it, to be turned off on its own.
     expect(await groupNames()).toEqual(['Theme components']);
     expect(await themeToggle().getAttribute('aria-pressed')).toBe('true');
-    await empty.getByRole('button', { name: 'Clear' }).click();
+    // Clear names what it clears, and gives the keyboard back to the search.
+    await empty.getByRole('button', { name: 'Clear search and filters' }).click();
     await expect.poll(() => search().inputValue()).toBe('');
-    await expect.poll(() => filter('All').getAttribute('aria-pressed')).toBe('true');
-    await expect.poll(groupNames).toEqual(['Your components', 'Header and footer', 'Theme components', 'Saved across projects']);
+    await expect.poll(() => show().inputValue()).toBe('all');
+    expect(await page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe('Search components');
+    await expect.poll(groupNames).toEqual(['Your components', 'Header and footer', 'Saved across projects', 'Theme components']);
     // The theme's toggle is cleared too: its whole catalogue is back.
     expect(await themeToggle().getAttribute('aria-pressed')).toBe('false');
     expect(await page.locator('.cmp-group[data-group="theme"] .cmp-card[data-source="catalog"]').count()).toBeGreaterThan(0);
@@ -431,13 +447,14 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
   const idOf = (name: string) => page.evaluate<string>(`Object.values(window.__project.components).find((d) => d.name === ${JSON.stringify(name)}).id`);
   const toasts = () => page.evaluate<string[]>('window.store.getState().toasts.map((t) => t.text)');
 
-  it('copies a card’s component from its Copy button, and says what is copied in the header', async () => {
+  it('copies a card’s component from its Copy button, and says what is copied at the tab’s foot', async () => {
     await load(withComponents());
     expect(await page.locator('.cmp-copied').count()).toBe(0);
     await card('Promo').hover();
     await card('Promo').getByRole('button', { name: 'Copy Promo' }).click();
     await expect.poll(copies).toEqual([await idOf('Promo')]);
-    await expect.poll(() => page.locator('.cmp-copied').textContent()).toBe('Copied: Promo');
+    await expect.poll(() => page.locator('.cmp-copied-name').textContent()).toBe('Copied Promo');
+    expect(await page.locator('.cmp-copied-hint').textContent()).toMatch(/^Paste on any page · /);
     await expect.poll(toasts).toContainEqual(expect.stringMatching(/^Copied Promo\. Paste it on any page/));
     // The card it was copied from is the one selected, and keeps the keyboard: the arrows go on from it.
     expect(await card('Promo').locator('.cmp-card').getAttribute('aria-pressed')).toBe('true');
@@ -471,7 +488,11 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     await page.evaluate('window.store.setState({ definitionMode: null })');
     await card('Badge').locator('.cmp-card').focus();
     await page.keyboard.press('Shift+F10');
-    expect((await page.getByRole('menu').getByRole('menuitem').allTextContents()).map((t) => t.replace(/\s+/g, ' ').trim())).toEqual(['Open in Component Studio', 'CopyThen paste it']);
+    // Each with its key: Enter opens, ⌘C copies (Badge is code, so no Edit with AI outside Developer mode).
+    await expect.poll(() => page.getByRole('menu').count()).toBe(1);
+    const items = await page.evaluate<string[]>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((e) => { const c = e.cloneNode(true); c.querySelectorAll('.kbd').forEach((k) => k.remove()); return c.textContent.replace(/\\s+/g, ' ').trim(); })`);
+    expect(items).toEqual(['Open in Component Studio', 'Copy']);
+    expect(await page.getByRole('menu').locator('.kbd').count()).toBe(2);
     await page.getByRole('menu').getByRole('menuitem', { name: /^Copy/ }).click();
     await expect.poll(copies).toEqual(['pc_ai', await idOf('Badge')]);
   });
@@ -522,7 +543,7 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     s.components.pc_mine = { ...structuredClone(s.components.pc_ai), id: 'pc_mine', name: 'My version', description: '', tags: [], provenance: { forkedFrom: theme.id, createdBy: 'user' } };
     await load(s);
     const original = page.locator('.cmp-group[data-group="theme"] .cmp-row', { has: page.locator(`.cmp-card[data-key="def:${theme.id}"]`) });
-    expect(await original.locator('[data-edited]').textContent()).toBe('You have an edited version: My version');
+    expect(await original.locator('[data-edited]').textContent()).toBe('Your edited copy: My version');
     await original.hover();
     await original.getByRole('button', { name: `Copy ${theme.name}` }).click();
     const menu = page.getByRole('menu');

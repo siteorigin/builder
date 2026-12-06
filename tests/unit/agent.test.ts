@@ -10798,20 +10798,20 @@ describe('tools a request asks for in any language (#2342)', () => {
     expect(results[1]).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
     expect(openings(early.events)).toEqual([]);
 
-    // Opening views opens none of the import of posts, whatever view the model sends.
-    const forged = await setup([() => [call('t', 'request_tools', { groups: ['editor_views'] })], () => [call('x', 'open_in_editor', { view: 'import_posts', importKind: 'wordpress' })], () => finish('OK.')]);
+    // Opening views opens no Import, whatever view the model sends.
+    const forged = await setup([() => [call('t', 'request_tools', { groups: ['editor_views'] })], () => [call('x', 'open_in_editor', { view: 'import' })], () => finish('OK.')]);
     await forged.run('Ouvre les styles du site');
-    expect(lastResult(forged.adapter, 2)).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH', message: expect.stringMatching(/does not open "import_posts"/) } });
+    expect(lastResult(forged.adapter, 2)).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH', message: expect.stringMatching(/does not open "import"/) } });
     expect(openings(forged.events)).toEqual([]);
 
     // A question in a project open read-only imports nothing, even one that names WordPress, nor makes a file.
-    const locked = await setup([() => [call('t', 'request_tools', { groups: ['editor_views'] })], () => [call('x', 'open_in_editor', { view: 'import_posts', importKind: 'wordpress' })], () => finish('OK.')]);
+    const locked = await setup([() => [call('t', 'request_tools', { groups: ['editor_views'] })], () => [call('x', 'open_in_editor', { view: 'import' })], () => finish('OK.')]);
     locked.session.readOnly = { reason: 'Read-only.', canUnlock: true };
     await locked.run('Ouvre l’import de mon export WordPress', { mode: 'ask' });
     expect(menu(locked.adapter)).not.toContain('import_posts');
     expect(menu(locked.adapter)).not.toContain('download');
     const view = (locked.adapter.requests[1].tools.find((t) => t.name === 'open_in_editor')?.parameters.properties as { view: { enum: string[] } }).view.enum;
-    expect(view).not.toContain('import_posts');
+    expect(view).not.toContain('import');
     expect(lastResult(locked.adapter, 2)).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
     expect(openings(locked.events)).toEqual([]);
   });

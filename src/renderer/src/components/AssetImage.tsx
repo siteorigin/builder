@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ImgHTMLAttributes } from 'react';
+import { useLayoutEffect, useRef, useState, type ImgHTMLAttributes } from 'react';
 import type { AssetRecord } from '@shared/types';
 import { assetUrl } from '../lib/model';
 import { coverWidth, previewFile } from '../lib/thumbs';
+import { useDevicePixelRatio } from '../lib/device-pixel-ratio';
 
 type Props = Omit<ImgHTMLAttributes<HTMLImageElement>, 'src' | 'srcSet' | 'sizes'> & {
   asset: Pick<AssetRecord, 'file' | 'width' | 'height' | 'variants'>;
@@ -16,21 +17,6 @@ type Props = Omit<ImgHTMLAttributes<HTMLImageElement>, 'src' | 'srcSet' | 'sizes
   /** The tallest the picture may render (CSS px). With its shape this caps the width it can reach. */
   maxHeight?: number;
 };
-
-/** The device pixel ratio, kept current when the window moves to a screen with another one. */
-function useDevicePixelRatio(): number {
-  const [dpr, setDpr] = useState(() => (typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1));
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mq = window.matchMedia(`(resolution: ${dpr}dppx)`);
-    const on = () => setDpr(window.devicePixelRatio || 1);
-    // It may have changed between rendering and subscribing.
-    on();
-    mq.addEventListener('change', on);
-    return () => mq.removeEventListener('change', on);
-  }, [dpr]);
-  return dpr;
-}
 
 /**
  * An editor-side picture sized for where it is shown: it measures its box, multiplies by the device pixel ratio

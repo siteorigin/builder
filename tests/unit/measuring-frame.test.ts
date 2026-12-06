@@ -4,13 +4,12 @@
  * so the bridge waited out its whole deadline for the two it waits for, on every page check. Where the editor puts its
  * measuring frames, they are rendered, and the page settles in a few frames. Runs the real bridge in a real browser.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { describe, expect, it } from 'vitest';
 import { MEASURING_SESSION_PREFIX, measuringFrameStyle } from '../../src/renderer/src/lib/measuring-frame';
+import { bridge } from './bridge-script';
 
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const browserInstalled = existsSync(chromium.executablePath());
 
 /** Where the frames used to be: outside the window and hidden. */

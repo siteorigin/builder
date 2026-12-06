@@ -12,7 +12,7 @@ import { aiFeaturesOn } from '../lib/ai-features';
 import { setAiFeatures as switchAiFeatures } from '../lib/ai-switch';
 import { Tooltip } from '../components/Tooltip';
 import { InlineRow, LocalModelSettings, StackedRow, type LocalServerStatus } from './LocalModelSettings';
-import { checkLocalBaseURL, keyDoubt, localKeyProblem, localModelName } from '@shared/local';
+import { checkLocalBaseURL, keyDoubt, localKeyProblem, localModelName, localUntouched } from '@shared/local';
 import { PROVIDER_LABELS } from '@shared/turn-model';
 import { MyThemes } from './MyThemes';
 import { AskAiShortcut, SendKeyChoice, SHORTCUT_REFERENCE_HEADING, ShortcutReference } from './ShortcutSettings';
@@ -185,15 +185,19 @@ export function SettingsModal() {
     if (status) setLocalRevision(status.revision);
   }, []);
   const listedFor = useRef<string | undefined>(localURL);
-  // Off, nothing is asked (main would only answer that AI is off), and turning AI back on asks afresh.
+  // With AI features off main answers no question about the server, so nothing is asked, and what was known is dropped:
+  // turned back on, the server is asked afresh rather than showing an answer from before, or the refusal (#3769).
   const aiOnNow = aiFeaturesOn({ settings });
   // Which ask the listing on screen answers: until the newest one does, it may describe an old address, or a server as
   // it was before AI went off.
   const listingAsked = useRef(0);
   const listingAnswered = useRef(0);
   useEffect(() => {
-    if (!localConfigured) return;
-    if (!aiOnNow) return void (listedFor.current = undefined);
+    if (!localConfigured || !aiOnNow) {
+      listedFor.current = undefined;
+      setLocalListing({ state: 'loading' });
+      return;
+    }
     let live = true;
     // A new address is being asked about: what the old one said, answer or failure, no longer describes the saved server.
     if (listedFor.current !== localURL) {
@@ -1039,6 +1043,9 @@ export function SettingsModal() {
       // The words and the step are the chat menu's for the same answer.
       const needed = chosen === 'local';
       const why = localProblem(localListing);
+      // Nothing answering at the untouched default, with no key saved for it and another provider in use, is a server
+      // nobody has set up yet: a first run says so, as a hosted provider with no key does (#3769).
+      if (why === 'offline' && !needed && !p.source && !p.keysProblem && localUntouched(settings.ai.local)) return { text: 'Not set up', action: 'Set up' };
       if (why) return { text: LOCAL_REASON[why], problem: needed, action: why === 'auth' ? 'Add key' : 'Set up' };
       return { text: localListing.models.length === 1 ? '1 model' : `${localListing.models.length} models`, action: 'Edit' };
     }

@@ -155,6 +155,17 @@ export function judgeLock(path: string, seen: LockSeen, instanceId: string, forc
 }
 
 /**
+ * As judgeLock, for a lock taken only to change a project that is not open (ProjectSession.whileLocked): only one an app
+ * on this computer left behind when it went is stale. This app's own (an opening of the same folder under way, a preview
+ * started for it), one that cannot be read, and any other app's, however quiet, are never taken.
+ */
+export function strictLockVerdict(path: string, seen: LockSeen, instanceId: string): { stale: boolean; owner: LockOwner; generation: string } {
+  const judged = judgeLock(path, seen, instanceId, false);
+  const l = parseLock(seen.text);
+  return { ...judged, stale: !!l && l.instance !== instanceId && l.host === hostname() && !processAlive(l.pid) };
+}
+
+/**
  * Remove a lock or claim file only if it is still exactly what was seen: it is moved aside first, and anything else
  * found there (created exclusively since) goes straight back.
  */

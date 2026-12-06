@@ -15,7 +15,7 @@ import { keepTemplateValid, type TemplateMode } from './template-view';
 import type { SeoDocument, SeoViewSubject } from './seo-view';
 import { groupOf, type LayerSet } from './layer-set';
 import { getTree } from '@engine/tree';
-import { isUntouchedStarterSite } from '@catalogue/starters';
+import { isUntouchedStarterSite } from '@catalogue/starter-mark';
 
 export interface ComposerScope {
   /** The page the editor shows; while a component is edited everywhere, the page it is shown on. */

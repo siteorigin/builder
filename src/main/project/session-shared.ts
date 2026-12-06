@@ -180,6 +180,18 @@ export function withNotesPending(h: HistoryFile, pending: PendingNotes[] | undef
 /** The list of saved copies, in the recovery folder beside them. */
 export const SAVED_COPIES = 'copies.json';
 
+/** History as its file holds it, with the project's revision as it is written (HistoryFile.revision), when known. */
+export function historyText(history: HistoryFile, revision: number | undefined): string {
+  const { revision: _revision, ...rest } = history;
+  return toJson(revision === undefined ? rest : { ...rest, revision });
+}
+
+/** The project's revision History recorded as it was written (HistoryFile.revision), or 0 when it recorded none. */
+export function historyRevision(file: HistoryFile | null): number {
+  const r = file?.revision;
+  return Number.isInteger(r) && r! >= 0 ? r! : 0;
+}
+
 /** The largest version shown as text when comparing or reading a saved copy. */
 export const TEXT_LIMIT = 512 * 1024;
 

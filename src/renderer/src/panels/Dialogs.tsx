@@ -814,7 +814,9 @@ export function SwapComponentModal({ owner, nodeId, definitionId }: { owner: Own
   const current = node?.kind === 'instance' && node.definitionId === definitionId ? node : undefined;
   const def = st && current ? st.components[definitionId] : undefined;
   const [opened] = useState(() => (def && current ? { name: current.name ?? def.name, top: !!tree?.rootIds.includes(nodeId) && placementRole(st!, owner, nodeId) === 'section' } : null));
-  const choices = useMemo(() => (st && current ? swapChoices(st, current, dev) : []), [st, current, dev]);
+  // The theme catalogue, which a reload of development themes (#3781) replaces at the same project revision.
+  const loadedPacks = useStore((s) => s.packs);
+  const choices = useMemo(() => (st && current ? swapChoices(st, current, dev) : []), [st, current, dev, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
   // Each design's plan, so every row says what it would keep or drop before it is picked.
   const plans = useMemo(() => new Map(st && tree && current ? choices.map((c) => [c.key, planSwap(st, owner, tree, current, c.def)] as const) : []), [st, tree, current, choices, owner]);
   // Nothing is picked until the author picks. A pick stands for the losses it showed: one that has gone since (an

@@ -5,6 +5,7 @@ import { refKey } from '@shared/types';
 import { Section } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { BlockedNote, BlockedStatus, useProjectBlock } from '../components/BlockedNote';
+import { packsGeneration } from '@catalogue/index';
 import { getState, useStore, type State } from '../store';
 import { emptySlot, insertHere } from '../lib/actions';
 import { slotItems, type QuickItem } from '../lib/inline-insert';
@@ -53,7 +54,7 @@ interface Adding {
 
 /** What an Add list was opened on, as one value: any change to it puts the list away. */
 const shownNow = (s: State) =>
-  JSON.stringify([s.snapshot?.workspaceKey, s.snapshot?.revision, !!s.snapshot?.aiBusy, !!s.snapshot?.readOnly, s.selection && refKey(s.selection), s.mode, !!s.definitionMode, s.rightTab, s.dockOpen, !!s.settings?.developerMode]);
+  JSON.stringify([packsGeneration(), s.snapshot?.workspaceKey, s.snapshot?.revision, !!s.snapshot?.aiBusy, !!s.snapshot?.readOnly, s.selection && refKey(s.selection), s.mode, !!s.definitionMode, s.rightTab, s.dockOpen, !!s.settings?.developerMode]);
 
 function SlotRows({ rows, state, owner, node, selection, onSelect }: Omit<Props, 'level'> & { rows: SlotOverview[] }) {
   const id = useId();

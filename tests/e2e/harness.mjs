@@ -48,9 +48,10 @@ export function withTimeout(promise, ms, what) {
 
 /** The environment `launch` gives the app: its own settings folder and Documents folder inside the run's
  *  scratch folder (so the New project dialog's default location never reaches the developer's Documents),
- *  and no AI provider keys, unless `env` says otherwise. The Documents folder is not overridable: no script may write outside its scratch folder. */
+ *  and no AI provider keys or development theme folders (#3781), unless `env` says otherwise. The Documents folder is not overridable: no script may write outside its scratch folder. */
 export function launchEnv(WORK, env = {}, base = process.env) {
-  return { ...base, SITEORIGIN_USER_DATA: join(WORK, 'userdata'), OPENAI_API_KEY: '', ANTHROPIC_API_KEY: '', ...env, SITEORIGIN_DOCUMENTS: join(WORK, 'documents'), SITEORIGIN_HOME: join(WORK, 'home') };
+  const { SITEORIGIN_DEV_PACKS: _devPacks, SITEORIGIN_ALLOW_DEV_PACKS: _allowDevPacks, ...inherited } = base;
+  return { ...inherited, SITEORIGIN_USER_DATA: join(WORK, 'userdata'), OPENAI_API_KEY: '', ANTHROPIC_API_KEY: '', ...env, SITEORIGIN_DOCUMENTS: join(WORK, 'documents'), SITEORIGIN_HOME: join(WORK, 'home') };
 }
 
 /** Launch the built app (out/) with its own settings folder and Documents folder and no AI provider keys unless given. The page

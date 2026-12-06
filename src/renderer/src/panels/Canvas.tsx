@@ -17,10 +17,10 @@ import { editLabel } from '../lib/edit-label';
 import type { ElementRef, OwnerRef } from '@shared/types';
 import { isContainerScope, refKey, sameRef } from '@shared/types';
 import { canOpenInBrowser, openPreviewInBrowser, setPreviewAddress } from '../lib/open-in-browser';
-import { aiActivity, api, errorText, getOverlay, getState, markDraft, openRunThread, questionShownInChat, saveLocal, setOverlay, setState, setViewport, stepHistory, toast, useOverlay, useStore, type Rect } from '../store';
+import { aiActivity, api, errorText, getOverlay, getState, markDraft, NO_MEASURES, openRunThread, overlayView, questionShownInChat, saveLocal, setOverlay, setState, setViewport, stepHistory, toast, useStore, type OverlayState, type Rect } from '../store';
 import { appliedSteps, errorComponent, revertStep, stillNewest } from '../lib/preview-error';
 import { newSessionId, postToFrame, type BridgeMessage, type FrameView } from '../lib/bridge';
-import { selectedTextsOf, measuredRects, pointedAt, spaceSizes, type FrameEmptyArea, type FrameSpacing, type SlotBox } from '../lib/payload';
+import { selectedTextsOf, measuredRects, pointedAt, spaceSizes } from '../lib/payload';
 import { dropLineBox, edgeSpeed, type EdgeView } from '../lib/edge-scroll';
 import { createPageGate, failedWithRevision, PAGE_CATCH_UP_MS, type PageGate, type SeenFailure } from '../lib/page-gate';
 import { insertOps, insertRole, whereText, type InsertAt, type Where } from '../lib/insert-at';
@@ -79,10 +79,13 @@ import { copyGrant } from '../lib/copy-only';
 import { contentMode } from '../lib/content-mode';
 import { traceEditor } from '../lib/trace';
 import { TemplateNoEntries, TemplateStrip, layoutScope, layoutTitle } from './canvas/TemplateStrip';
+import { packsGeneration } from '@catalogue/index';
 import { DragGhost, type DragPoint, TAG_MAX_W, TAG_TALL, addListHolds, chromeLabel, elideAddress, kindIcon, siblings, stepKey, wrapLabel } from './canvas/SelectionChrome';
 import { clearWantedVisit, setFrameVisit, setVisitorStep, showEditedPage, siteNow, visitWanted } from './canvas/navigation';
 import { editDescKey, frameTextFocus, inlineEdit, type PendingTextEdit } from './canvas/inline-edit-state';
 import { SelectionChip } from './canvas/SelectionChrome';
+import { CanvasChrome } from './canvas/CanvasChrome';
+import { useDevicePixelRatio } from '../lib/device-pixel-ratio';
 import { type HeldPick, useBridgeMessages } from './canvas/useBridgeMessages';
 import { openCanvasContextMenu } from './canvas/context-menu';
 import { startSiblingReorder } from './canvas/reorder';
@@ -111,8 +114,6 @@ export function Canvas() {
   // An entry previewed in the site (#578): leaving the preview goes back to its writer, with the Posts panel.
   const entryPreview = useStore((s) => activeWorkspace(s) === 'preview');
   const selection = useStore((s) => s.selection);
-  const hover = useOverlay((s) => s.hover);
-  const rects = useOverlay((s) => s.rects);
   const revealedItem = useStore((s) => s.revealedItem);
   const typedText = useStore((s) => s.typedText);
   const showSelection = useStore((s) => s.showSelection);
@@ -137,6 +138,8 @@ export function Canvas() {
   const reviewing = useRoutingReviewShown();
   const devMode = useStore((s) => !!s.settings?.developerMode);
   const definitionMode = useStore((s) => s.definitionMode);
+  // The theme catalogue, which a reload of development themes (#3781) replaces at the same project revision.
+  const loadedPacks = useStore((s) => s.packs);
   // While Site styles is open, edits are site-wide; the element selection steps back.
   const stylesOpen = useStore((s) => s.rightTab === 'styles' && s.dockOpen);
   const styleScope = useStore((s) => s.styleScope);
@@ -145,6 +148,9 @@ export function Canvas() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
+  // Edges land on device pixels (see snap below), on the screen the window is on now: CanvasChrome draws with the
+  // canvas's last render, so a move to another screen renders it.
+  const dpr = useDevicePixelRatio();
   // The part of the frame in view sideways, from the frame's left, so the selection chip can stay in view (#2741).
   const [scrollView, setScrollView] = useState<{ left: number; right: number } | null>(null);
   const measureScrollView = () => {
@@ -154,8 +160,6 @@ export function Canvas() {
     const next = el && wrap ? { left, right: left + el.clientWidth } : null;
     setScrollView((prev) => (prev === next || (prev && next && prev.left === next.left && prev.right === next.right) ? prev : next));
   };
-  // After every render, so a change of the frame's width or the pane's size is met by the chip in the same paint.
-  useLayoutEffect(measureScrollView);
   const [session, setSession] = useState(() => newSessionId());
   const [ready, setReady] = useState(false);
   /** The frame document's port for styles shown before their save (lib/style-preview), from its last ready. */
@@ -327,8 +331,8 @@ export function Canvas() {
   /** The frame session whose page has said it is ready at least once. */
   const readySession = useRef<string | null>(null);
   const measureWaiters = useRef(new Map<string, (rects: unknown) => void>());
-  /** The selected element's padding, border and margin as the page last reported them, for its spacing handles. */
-  const [spacing, setSpacing] = useState<FrameSpacing | null>(null);
+  /** The selected element's padding, border and margin as the page last reported them (the overlay's `spacing`, for its
+   *  spacing handles), as JSON: a report that says the same again changes nothing. */
   const spacingSeen = useRef('null');
   /** The marked text the page last reported for the selection it measured (`desc`, as JSON), which Edit text from the
    *  chip and menu begins on for a code placement or its part (#2263). Kept in a ref too, for an edit begun a moment later. */
@@ -366,12 +370,19 @@ export function Canvas() {
    *  kept (see the 'hover' report). */
   const heldHover = useRef(false);
   /** Escape hides the hover tag (WCAG 1.4.13) until the pointer moves to another element. */
-  const [tagHidden, setTagHidden] = useState(false);
-  useEffect(() => setTagHidden(false), [hover && refKey(hover)]); // eslint-disable-line react-hooks/exhaustive-deps
-  // A name that goes away under the pointer (dismissed, or its element no longer hovered) fires no pointer leave.
+  const [tagHidden, setTagHiddenState] = useState(false);
+  // Set only when it changes: it is cleared for each element the pointer reaches (see the hover's subscription below).
+  const tagHiddenNow = useRef(false);
+  const setTagHidden = (hidden: boolean) => {
+    if (hidden === tagHiddenNow.current) return;
+    tagHiddenNow.current = hidden;
+    setTagHiddenState(hidden);
+  };
+  // A name that goes away under the pointer (dismissed, or its element no longer hovered: see the hover's subscription
+  // below) fires no pointer leave.
   useEffect(() => {
     overTag.current = false;
-  }, [hover && refKey(hover), tagHidden]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tagHidden]);
   useEffect(() => {
     // An open menu or Add list takes its own Escape.
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !openMenus.count && getOverlay().hover && setTagHidden(true);
@@ -398,33 +409,40 @@ export function Canvas() {
   const lastReport = useRef('');
   const hoverTimed = useRef<{ key: string; at: number } | null>(null);
   /** The boxes of the empty slots a selected placement shows several of, each with what it was measured for, for their
-   *  Add buttons (#657); kept only when they change, since the page reports every frame while it scrolls. */
-  const [slotRects, setSlotRects] = useState<SlotBox[]>([]);
+   *  Add buttons (the overlay's `slots`, #657), as JSON: kept only when they change, since the page reports every frame
+   *  while it scrolls. */
   const slotRectsSeen = useRef('[]');
   /** The others in a live session on this page (#768), and each one's box as the page last measured it, by key. */
   const peerMarks = useCanvasMarks();
   // What the page is asked to measure, so the page is asked again whenever any of it changes.
   const peerMarksKey = JSON.stringify(peerMarks.marks.map((m) => [m.key, m.ref, m.point]));
-  const [markBoxes, setMarkBoxes] = useState<Record<string, Rect>>({});
+  /** Each one's box as the page last measured it, by key (the overlay's `marks`), as JSON. */
   const markBoxesSeen = useRef('{}');
+  // What the page last measured is the overlay's, which outlives the canvas: a canvas that opens starts from nothing
+  // measured, as what it keeps of the reports does.
+  useEffect(() => {
+    setOverlay(NO_MEASURES);
+    return () => setOverlay(NO_MEASURES);
+  }, []);
   /**
    * The Add button whose list is open (#387): its place, its button, where the button was drawn (in the overlay) and
    * its box on screen as it opened, what it offers, and the project, page and revision it was opened on (any change
    * puts it away). `empty`: why nothing fits, when its place is a slot that is full or takes nothing. `refused`: why the
    * last choice can't go there.
    */
-  const [adding, setAdding] = useState<{ point: AddPoint; trigger: HTMLElement; at: { left: number; top: number }; box: AddBox; anchor: { left: number; top: number; width: number; height: number }; items: QuickItem[]; empty: string | null; opening: string; view: string; revision: number; refused: string | null } | null>(null);
+  const [adding, setAdding] = useState<{ point: AddPoint; trigger: HTMLElement; at: { left: number; top: number }; box: AddBox; anchor: { left: number; top: number; width: number; height: number }; items: QuickItem[]; empty: string | null; opening: string; view: string; revision: number; packs: object; refused: string | null } | null>(null);
   /** Set while a choice from it is being added, so a second Enter adds nothing more. */
   const choosing = useRef(false);
   /** An Add button has keyboard focus. One that goes away with it (its hover moved on, its section scrolled out of
    *  view) hands focus to the canvas rather than dropping it on the document. */
   const addFocused = useRef(false);
-  useLayoutEffect(() => {
+  const keepAddFocus = () => {
     if (!addFocused.current || canvasRef.current?.querySelector('.ov-add:focus')) return;
     addFocused.current = false;
     const a = document.activeElement;
     if (!a || a === document.body) canvasRef.current?.focus({ preventScroll: true });
-  });
+  };
+  useLayoutEffect(keepAddFocus);
   /** While an image from Assets is dragged: where the pointer is, the image a drop there changes (outlined, in page
    *  pixels; none where no image takes it), and what the strip says. */
   const [imageDrop, setImageDrop] = useState<{ name: string; x: number; y: number; over: boolean; idle: boolean; outline: Rect | null; line: Rect | null; list: Rect | null; label: string; refused: string | null; surfaces: SlotSurface[]; clip: EdgeView | null } | null>(null);
@@ -696,12 +714,13 @@ export function Canvas() {
   /** What the strip shows on its left (a page opening, a section moving), and how wide it is. */
   const stripLeft = useRef<HTMLDivElement>(null);
   const [stripLeftW, setStripLeftW] = useState(0);
-  useLayoutEffect(() => {
+  const measureLabels = () => {
     const [short, full, note] = [...(labelMeasure.current?.children ?? [])].map((el) => (el as HTMLElement).offsetWidth);
     if (short && full && (short !== labelW.short || full !== labelW.full || note !== labelW.note)) setLabelW({ short, full, note: note ?? 0 });
     const left = stripLeft.current?.offsetWidth ?? 0;
     if (left !== stripLeftW) setStripLeftW(left);
-  });
+  };
+  useLayoutEffect(measureLabels);
 
   /** A page with nothing on it (only the shared header and footer, if it shows them): the canvas offers the first
    *  step between them, where the page's sections will go. The page keeps that much room in its empty <main> while
@@ -710,16 +729,19 @@ export function Canvas() {
   /** A page with only its title (see titleOnlyPage): the strip offers the same first steps as an empty page. A project
    *  open read-only takes none of them. */
   const titleOnly = mode === 'edit' && !definitionMode && !templateMode && !!page && !!state && !snapshot?.readOnly && titleOnlyPage(state, page);
-  const [emptyArea, setEmptyArea] = useState<FrameEmptyArea | null>(null);
-  // Cleared only when the page changes or stops being empty, so the card does not blink while the frame is resized.
-  useEffect(() => setEmptyArea(null), [session, pageId, emptyPage]);
+  // Where the page keeps its room (the overlay's `empty`) is cleared only when the page changes or stops being empty, so
+  // the card does not blink while the frame is resized.
+  useEffect(() => setOverlay({ empty: null }), [session, pageId, emptyPage]);
   /** The card's height as last drawn (its actions wrap in a narrow page); until then, its height on one row. */
   const emptyCardRef = useRef<HTMLDivElement>(null);
   const [emptyCardH, setEmptyCardH] = useState(186);
-  useLayoutEffect(() => {
+  // Also after each commit of CanvasChrome, which draws the card: a report of the page's room can show it without the
+  // canvas rendering.
+  const measureEmptyCard = () => {
     const h = emptyCardRef.current?.offsetHeight;
     if (h && h !== emptyCardH) setEmptyCardH(h);
-  });
+  };
+  useLayoutEffect(measureEmptyCard);
   // While the strip stands in for the card it can't be measured, so a frame of another width is tried afresh.
   useEffect(() => {
     if (!emptyCardRef.current) setEmptyCardH(186);
@@ -827,12 +849,14 @@ export function Canvas() {
    */
   const ghostKey = useRef<string | null>(null);
   const ghostSent = useRef<string | null | undefined>(undefined);
-  const [paged, setPaged] = useState<string | null>(null);
-  // Not drawing the plain outline (nothing selected, Preview, a frame on its way, a control in use): whatever the page
-  // said of its own no longer stands, and is not reused once the outline is drawn again before it says it anew.
-  useEffect(() => {
-    if (paged && !ghostKey.current) setPaged(null);
-  });
+  const [paged, setPagedState] = useState<string | null>(null);
+  // Set only when it changes: the page says it again with every report while it scrolls.
+  const pagedNow = useRef<string | null>(null);
+  const setPaged = (next: string | null) => {
+    if (next === pagedNow.current) return;
+    pagedNow.current = next;
+    setPagedState(next);
+  };
   const pagedWas = useRef(false);
   function syncGhost(force = false) {
     const key = ghostKey.current;
@@ -843,7 +867,13 @@ export function Canvas() {
     const color = (canvasRef.current && getComputedStyle(canvasRef.current).getPropertyValue('--select').trim()) || '#1766c0';
     post('outlineGhost', { spec: { key, color, pad, z } });
   }
-  useEffect(() => syncGhost());
+  /** The outline the page is asked to draw changed (CanvasChrome sets `ghostKey` as it draws), or the frame did. */
+  function ghostChanged() {
+    // Not drawing the plain outline (nothing selected, Preview, a frame on its way, a control in use): whatever the page
+    // said of its own no longer stands, and is not reused once the outline is drawn again before it says it anew.
+    if (!ghostKey.current) setPaged(null);
+    syncGhost();
+  }
   // A frame of another session knows nothing of it.
   useEffect(() => {
     ghostSent.current = undefined;
@@ -1017,7 +1047,7 @@ export function Canvas() {
     if (!studioRequest || !url || editing) return void loads.supersede();
     const revision = getState().snapshot?.revision;
     // The preview shown already (an inline edit cancelled, say, changes nothing) is kept, with what the author opened in it.
-    const from = JSON.stringify([studioRequest, revision, url, workspaceKey, studioRetry]);
+    const from = JSON.stringify([studioRequest, revision, url, workspaceKey, studioRetry, packsGeneration()]);
     if (from === studioFrom.current && showsStudio()) {
       // Back to what is shown (Long copy, then Starting content again, before it arrived): what was on its way is
       // dropped, and the preview on screen takes picks again.
@@ -1082,7 +1112,7 @@ export function Canvas() {
       wait
     );
     return () => clearTimeout(timer);
-  }, [studioRequest, snapshot?.revision, url, workspaceKey, editing, studioRetry]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [studioRequest, snapshot?.revision, url, workspaceKey, editing, studioRetry, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
   // Revisions start again with another preview server.
   useEffect(() => void (frameApplied.current = null), [url]);
   // The studio's frame says it shows the component, as of the revision its preview was prepared from (scripts/perf:
@@ -1121,7 +1151,7 @@ export function Canvas() {
   };
 
   // Bridge messages
-  useBridgeMessages({ origin, practice, ready, session, view, arrivals, assetDrag, errorAt, frameApplied, frameAt, frameLoadFailed, frameRef, frameRevision, frameView, gate, ghostKey, heldHover, hoverChain, hoverTimed, journeyRef, keptShownRef, lastReport, liveRequestRef, markBoxesSeen, measureWaiters, nav, overTag, pageMessage, pendingEdits, placeAsked, readySession, recoverySeq, rectsFor, selTextsAt, sentReveal, sentTyped, shownRevision, slotRectsSeen, spacingSeen, studioAt, studioLoads, studioPending, studioSwap, stylePort, timedOut, setApplied, setArrival, setEmptyArea, setForms, setFormsView, setLastSend, setMarkBoxes, setPaged, setReady, setRetrying, setSelTexts, setSlotRects, setSpacing, setTagHidden, arrivalScroll, backToShownPage, beginTextEdit, currentZoom, descFor, endInlineEdit, endKeptHold, holdForFirstScreen, keyboardAt, markTimedOut, noteIssue, notePageWorking, notePostPreviewAt, noteSitePreviewAt, openContextMenu, openShownPage, pageBehind, pagePick, pick, post, recoverRoute, resolveHover, setFrameError, setJourney, setLiveRequest, showsStudio, studioClicked, studioDefName, swapStudio, syncForcedState, syncGhost, syncPage, syncReveal, syncTrack, syncTypedText, viewNow, visit, visitorAt });
+  useBridgeMessages({ origin, practice, ready, session, view, arrivals, assetDrag, errorAt, frameApplied, frameAt, frameLoadFailed, frameRef, frameRevision, frameView, gate, ghostKey, heldHover, hoverChain, hoverTimed, journeyRef, keptShownRef, lastReport, liveRequestRef, markBoxesSeen, measureWaiters, nav, overTag, pageMessage, pendingEdits, placeAsked, readySession, recoverySeq, rectsFor, selTextsAt, sentReveal, sentTyped, shownRevision, slotRectsSeen, spacingSeen, studioAt, studioLoads, studioPending, studioSwap, stylePort, timedOut, setApplied, setArrival, setForms, setFormsView, setLastSend, setPaged, setReady, setRetrying, setSelTexts, setTagHidden, arrivalScroll, backToShownPage, beginTextEdit, currentZoom, descFor, endInlineEdit, endKeptHold, holdForFirstScreen, keyboardAt, markTimedOut, noteIssue, notePageWorking, notePostPreviewAt, noteSitePreviewAt, openContextMenu, openShownPage, pageBehind, pagePick, pick, post, recoverRoute, resolveHover, setFrameError, setJourney, setLiveRequest, showsStudio, studioClicked, studioDefName, swapStudio, syncForcedState, syncGhost, syncPage, syncReveal, syncTrack, syncTypedText, viewNow, visit, visitorAt });
 
   /**
    * While a post is previewed, the address the frame is now on, for the toolbar and the Inspector to name (lib/posts
@@ -1285,7 +1315,7 @@ export function Canvas() {
 
   // With timing marks on: the first commit that draws the hovered element's outline where the page measured it for that
   // element, marked once the frame it is in is painted (the `canvas` scenario).
-  useLayoutEffect(() => {
+  function markHoverOutlined() {
     const timed = hoverTimed.current;
     if (!perfOn || !timed) return;
     const now = getOverlay().hover;
@@ -1296,14 +1326,43 @@ export function Canvas() {
     if (!wrapRef.current?.querySelector('.ov-hover')) return;
     hoverTimed.current = null;
     requestAnimationFrame(() => perfMark('canvas.hoverOutlined', { movedAt: timed.at }));
-  });
+  }
 
   // Keep the bridge in sync with selection, hover and document revisions. Asked again when Site styles opens or closes,
   // or Edit and Preview change places, so the page reports afresh what the canvas can draw again (an insertion's
   // arrival cue waits for that, and the page sends no report that would only repeat the last).
   useEffect(() => {
     if (ready) syncTrack();
-  }, [ready, selection, hover, snapshot?.revision, stylesOpen, mode, peerMarksKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ready, selection, snapshot?.revision, stylesOpen, mode, peerMarksKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The hover changes many times a second, and the canvas is not drawn again for it (#3885): CanvasChrome draws it, and
+  // what else follows it follows it here, once the update that changed it is done.
+  const readyNow = useRef(ready);
+  readyNow.current = ready;
+  const syncTrackNow = useRef(syncTrack);
+  syncTrackNow.current = syncTrack;
+  useEffect(() => {
+    let live = true;
+    let queued = false;
+    const off = overlayView.subscribe((now, was) => {
+      if (now.hover === was.hover) return;
+      if ((now.hover && refKey(now.hover)) !== (was.hover && refKey(was.hover))) {
+        // Escape hid the last one's name until the pointer moved to another element.
+        setTagHidden(false);
+        // Its name went away under the pointer, which fires no pointer leave.
+        overTag.current = false;
+      }
+      if (queued) return;
+      queued = true;
+      queueMicrotask(() => {
+        queued = false;
+        if (live && readyNow.current) syncTrackNow.current();
+      });
+    });
+    return () => {
+      live = false;
+      off();
+    };
+  }, []);
 
   // A new selection is scrolled to once the frame shows its page (not one picked on the page: selectOnPage), and so
   // is one a Layers row asks to show again (showLayer). Asked from Layers, one taller than the page shows from its top. One made with a page change (a page
@@ -2270,7 +2329,7 @@ export function Canvas() {
     // Nothing fits a placed component's slot that is full or takes nothing: the list says so, as the Inspector does.
     const parent = !items.length && to.parentId && to.slot !== undefined ? treeFor(snap.state, to.owner)?.nodes[to.parentId] : undefined;
     const empty = parent?.kind === 'instance' ? (slotOverviews(snap.state, to.owner, parent).find((o) => o.slot === to.slot)?.closed ?? null) : null;
-    setAdding({ point: p, trigger, at, box, anchor: { left: r.left, top: r.top, width: r.width, height: r.height }, items, empty, opening: snap.workspaceKey, view: view.key, revision: snap.revision, refused: null });
+    setAdding({ point: p, trigger, at, box, anchor: { left: r.left, top: r.top, width: r.width, height: r.height }, items, empty, opening: snap.workspaceKey, view: view.key, revision: snap.revision, packs: s.packs, refused: null });
   }
   /** Put the list away; `back` hands focus back to its button (or the canvas, once the button has gone). */
   function closeAdd(back: boolean) {
@@ -2317,7 +2376,7 @@ export function Canvas() {
       const a = document.activeElement;
       if (!a || a === document.body) canvasRef.current?.focus({ preventScroll: true });
     });
-  }, [adding, mode, snapshot?.workspaceKey, snapshot?.revision, snapshot?.aiBusy, snapshot?.readOnly, view?.key, definitionMode]);
+  }, [adding, mode, snapshot?.workspaceKey, snapshot?.revision, snapshot?.aiBusy, snapshot?.readOnly, view?.key, definitionMode, loadedPacks]);
   // The page now shows a newer version: what a drag measured on it is measured again.
   useEffect(() => insertDrag.current?.remeasure(), [applied]);
 
@@ -2828,6 +2887,11 @@ export function Canvas() {
     return () => clearTimeout(t);
   }, [outlineDrawn]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Measured again when the frame's width, the pane's size or the frame's nudge change, and as the canvas scrolls (its
+  // onScroll), so the chip meets them in the same paint.
+  const wrapShown = !!(url && initialSrc) || keptShown;
+  useLayoutEffect(measureScrollView, [viewport, zoom, frameH, size.w, size.h, nudge.x, wrapShown, layoutBand, footRoom]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!snapshot) return <div className="canvas" />;
 
   // The frame shows a page the editor has not confirmed (one leaving, or one that never arrived): it takes no picks,
@@ -2875,7 +2939,6 @@ export function Canvas() {
   const z = zoom;
   const frameW = viewport * z;
   // Edges land on device pixels, so a 1px keyline at a fractional zoom is one crisp pixel, not two faint ones.
-  const dpr = window.devicePixelRatio || 1;
   const snap = (v: number) => Math.round(v * dpr) / dpr;
   const toBox = (r: Rect) => {
     const left = snap(r.x * z);
@@ -2898,45 +2961,12 @@ export function Canvas() {
   // words and the caret, and reaches no further onto the text beside it, such as an eyebrow set close above a heading
   // (#3768).
   const selPad = editing && pad ? 5 : pad;
-  // While another page opens, what is outlined belongs to the page that is leaving: nothing is drawn on it.
-  const selBoxes = mode === 'edit' && !stylesOpen && !staleFrame ? rects.selected.map(toBox).map((b) => ({ left: b.left - selPad, top: b.top - selPad, width: b.width + selPad * 2, height: b.height + selPad * 2 })) : [];
-  // A hovered part gets the same room as a selected one, so its outline does not jump when it is clicked.
-  const hovDef = !!definitionMode && inDefinition(hover, definitionMode.definitionId);
-  const hovPad = hover?.instancePath.length || textKind(hover) || (hovDef && !(!hover!.instancePath.length && state?.components[definitionMode!.definitionId]?.tree?.rootIds[0] === hover!.nodeId)) ? 6 : 0;
-  // The hovered element's tag, as the page reports it: a code component's part has no node to tell its kind by.
-  const hovTag = hover?.partId ? hoverChain.current?.find((d) => d.part === hover.partId)?.tag : undefined;
-  // What the hover names is a leaf: text, a link, a picture, or a part of a component (whose own content is what it
-  // shows). A leaf carries its name beside it, never over its words or its picture; a section or a group, inside.
-  const hovLeaf = !!hover && hover.slot === undefined && (textKind(hover) || !!hover.instancePath.length || (!!state && resolveRef(state, hover).node?.kind === 'image'));
-  const hovBoxes = mode === 'edit' && !staleFrame ? rects.hovered.map(toBox).map((b) => ({ left: b.left - hovPad, top: b.top - hovPad, width: b.width + hovPad * 2, height: b.height + hovPad * 2 })) : [];
-  // A part of a repeated item selected on the page, and outlined there, already marks its item: the item stays
-  // revealed, without a second outline.
-  const selShown = rects.selected.some((r) => r.y + r.height > 0 && r.y < frameH);
-  const revBoxes = mode === 'edit' && !staleFrame && !(selection?.itemPath?.length && selShown) ? rects.revealed.map(toBox) : [];
   const selLabel = selection && state ? chromeLabel(state, selection) : '';
-  const hovering = hover && !sameRef(hover, selection) && !reorder && !dragging && !menu.isOpen;
-  const firstSel = selBoxes[0];
   // Only on the inserted element's own outline, and not once it is being moved or its text typed.
   const arriving = !!arrival && !!selection && arrival.key === refKey(selection) && !reorder && !editing;
-  // What the page draws of the selection's outline while it scrolls: the plain outline only, as drawn below (no repeated
-  // items dimmed, nothing moved, placed, typed or arriving), and not while a control on it is in use.
-  const plainInk = selBoxes.length > 0 && !!selection && !(selection.itemPath?.length && selBoxes.length > 1) && !insertDrop && !imageDrop && !reorder && !editing && !arriving && !adding && !dragging && !resizing;
-  ghostKey.current = plainInk ? JSON.stringify({ pad, z, dpr, shared: selection?.owner.kind === 'shell', defining: !!definitionMode }) : null;
-  // Only while the page's outline is drawn for what the editor would draw now: a change of zoom shows the editor's own
-  // until the page has drawn the outline again for it.
-  const inkPaged = plainInk && !!paged && paged === JSON.stringify([refKey(selection!), ghostKey.current]);
   // Spacing handles sit on the selected box itself (not its outline's breathing room), while editing and not while
   // text is being typed, a block moved, the page resized or a component's design edited everywhere.
   const spaceDesc = selection ? descFor(selection) : null;
-  // The page's report must be for this selection: one from before it changed measured something else.
-  // A code component's marked part has no spacing handles: a report for its placement is never one for the part.
-  const spaceFor = !!spacing && !!spaceDesc && !spaceDesc.part && spaceDesc.slot === undefined && spacing.desc.ctx === spaceDesc.ctx && spacing.desc.node === spaceDesc.node && spacing.desc.items === spaceDesc.items;
-  // The selection's chip is parked in the strip above the page (see chipLeft). A collection layout's band is a row of
-  // its own above that strip, so the chip always has the strip's whole width.
-  const chipShown = !!firstSel && !!selection;
-  // A drag reads and previews the box at the canvas's screen size, so it has no handles while a container width is
-  // being edited: that width's value shows wherever the element sits in a container that wide, not where it is dragged.
-  const spaceShown = selBoxes.length > 0 && spaceFor && !!state && !editing && !reorder && !insertDrop && !imageDrop && !resizing && !definitionMode && !snapshot?.aiBusy && !snapshot?.readOnly && !isContainerScope(styleScope) && !selectionLock(state, selection);
   // The canvas's Add buttons (#387), on the box of the selection and of what is hovered, each only on a box the page
   // measured for it (one copy: a repeated item's place would be every item's). Below one section and above the next
   // are one place, drawn once, the selection's first. While a list is open, only its own button is drawn, where it was.
@@ -2952,56 +2982,9 @@ export function Canvas() {
   // Content mode (#2403) adds nothing to a page: how it is arranged is protected.
   const addReady = mode === 'edit' && !!state && !!addOwner && frameReady && !staleFrame && !stylesOpen && !definitionMode && !editing && !reorder && !resizing && !insertDrop && !dragging && !snapshot?.readOnly && !snapshot?.aiBusy && !menu.isOpen && !contentMode(snapshot);
   const measuredFor = (a: BridgeDesc | null, b: BridgeDesc | null) => !!a && !!b && a.ctx === b.ctx && a.node === b.node && (a.items || '') === (b.items || '') && (a.part || '') === (b.part || '') && a.slot === b.slot;
-  /** Where a selected placement's Add button is drawn: on the selection's box, or on its own slot's (onSlot), once the
-   *  page has measured that slot for it. */
-  const selectedBox = (p: AddPoint): AddBox | null => {
-    if (!p.onSlot) return toBox(rects.selected[0]);
-    const d = selection ? descFor({ ...selection, slot: p.slot }) : null;
-    const hit = slotRects.find((r) => measuredFor(r.desc, d));
-    return hit ? toBox(hit.box) : null;
-  };
-  // The selection's own writing direction, from the page's report for it: its inside + goes in the trailing corner.
-  const selRtl = spaceFor && !!spacing?.rtl;
-  const addButtons: Array<{ p: AddPoint; box: AddBox; rtl?: boolean }> = adding
-    ? [{ p: adding.point, box: adding.box }]
-    : !addReady
-    ? []
-    : [
-        ...(rects.selected.length === 1 && measuredFor(rectsFor.current.selected, spaceDesc)
-          ? addPoints(state!, addOwner!, selection).flatMap((p) => {
-              const box = selectedBox(p);
-              return box ? [{ p, box, rtl: selRtl }] : [];
-            })
-          : []),
-        ...(hovering && rects.hovered.length === 1 && measuredFor(rectsFor.current.hovered, descFor(hover)) ? addPoints(state!, addOwner!, hover, true).map((p) => ({ p, box: toBox(rects.hovered[0]) })) : [])
-      ].filter((b, i, all) => all.findIndex((o) => o.p.key === b.p.key) === i);
-  // The shared header's boxes as the page shows them now: an edge's Add button keeps off them (see placeAdd).
-  const headerBoxes = rects.headers.map(toBox);
-  // The page's own elements are neither outlined nor named on the shared header (#1315): one scrolled under a header
-  // that stays in view shows its outline only where the element shows. The header's own elements are outlined whole.
-  // Told by what the boxes were measured for (a part of a header placement can be a component's in Edit Everywhere),
-  // not what is picked now: until the page measures a new pick, the boxes drawn are still the last one's.
-  const headerOwned = (desc: BridgeDesc | null, ref: ElementRef | null) => (desc ? inHeader(desc.ctx) : ref?.owner.kind === 'shell' && ref.owner.id === 'header');
-  const selHeaders = headerOwned(rectsFor.current.selected, selection) ? [] : headerBoxes;
-  const hovHeaders = headerOwned(rectsFor.current.hovered, hover) ? [] : headerBoxes;
-  const placedAdds = placeAdds(
-    addButtons.map((b) => ({ ...b, key: b.p.key, side: b.p.side })),
-    { width: frameW, height: frameH * z },
-    headerBoxes,
-    adding?.at
-  );
   const device = viewport < 768 ? 'Phone' : viewport < 1024 ? 'Tablet' : 'Desktop';
   const scalePct = Math.round(z * 100);
-  // The toolbar already gives the width, the preset and the zoom with the scale it draws at (#2887): the label adds
-  // only what it does not, the screen size a width between the presets is laid out for, beside a parked chip if that
-  // fits. While the frame is being resized it always shows the live width in full. What the strip says on its left (a
-  // page opening, a section moving) never takes the room the label needs.
-  const chipView = scrollView;
-  const chipEnd = chipShown && !reorder && !resizing && !insertDrop && !imageDrop && firstSel ? chipLeft(firstSel.left, chipW, frameW, chipView) + chipW + 12 : 0;
-  const leftEnd = chipEnd || (stripLeftW ? stripLeftW + 12 : 0);
   const customWidth = viewport !== VIEWPORT_PRESETS.desktop && viewport !== VIEWPORT_PRESETS.tablet && viewport !== VIEWPORT_PRESETS.phone;
-  const labelMode = resizing ? 'full' : customWidth && leftEnd + labelW.note <= frameW ? 'note' : 'gone';
-  const stripRoom = Math.max(80, frameW - (resizing ? labelW.short : customWidth ? labelW.note : 0) - 12);
   const fullLabel = (
     <>
       <b>{viewport}</b>&nbsp;px<span className="sep">·</span>
@@ -3015,13 +2998,6 @@ export function Canvas() {
     </>
   );
   const noteLabel = <>{device}</>;
-  // Where the card goes, in page pixels: at the top of the empty page's room, below a header that covers its start.
-  // Where the room or the frame is too short for it (scrolled away, a low window), the strip says it instead.
-  const emptyAt = emptyArea && emptyArea.key === pageId ? Math.max(emptyArea.top, emptyArea.headerBottom) : null;
-  // The room counts as the size asked for until the page reports it, so a change of zoom never swaps the card (and
-  // the focus on its buttons) for the strip while the page catches up.
-  const emptyEnd = emptyArea ? emptyArea.top + Math.max(emptyArea.height, emptyRoom) : 0;
-  const emptyFits = emptyAt !== null && emptyAt * z + 24 + emptyCardH <= frameH * z && 24 + emptyCardH <= (emptyEnd - emptyAt) * z + 1;
   // While the AI works, the page's copy waits: a question it asks would take over the message box, and the copy would
   // become the answer. A project open read-only takes no AI edits.
   const aiWorking = !!runStatus || turnOpen;
@@ -3059,7 +3035,423 @@ export function Canvas() {
   // The shared header or footer selected turns the canvas's marks green; placing something new on the page, which the
   // selection steps aside for, keeps the page's blue.
   const selShared = selection?.owner.kind === 'shell' && !definitionMode && !(insertDrop && !insertDrop.moving) && !imageDrop;
-  const stripStart = !staleFrame && !resizing && !reorder && !insertDrop && !imageDrop && !chipShown && ((emptyPage && emptyAt !== null && !emptyFits) || titleOnly);
+
+  /** After each commit of what CanvasChrome draws, which it makes without the canvas on a hover or scroll frame. */
+  const chromeCommitted = () => {
+    keepAddFocus();
+    measureLabels();
+    measureEmptyCard();
+    markHoverOutlined();
+  };
+  // The page with what is laid over it: the frame and the picture kept of it, as this render has them.
+  const frameNode = (
+    <>
+      <div className="frame-box" style={{ width: viewport, height: frameH, transform: `scale(${z})` }}>
+        {/* Given its page once the preview has one to give: until then the box holds the place of the picture
+            kept of it. */}
+        {initialSrc && (
+          <iframe
+            key={session}
+            ref={frameRef}
+            name={session}
+            title="Website preview"
+            src={initialSrc}
+            sandbox="allow-scripts allow-same-origin allow-forms"
+            // While a drag runs, and while another page is on its way, picks on the page would act on what is leaving.
+            style={{ pointerEvents: dragging || staleFrame ? 'none' : undefined, colorScheme: frameScheme }}
+            tabIndex={staleFrame || noEntries ? -1 : undefined}
+          />
+        )}
+      </div>
+      {keptShown && keptBitmap && <KeptPage bitmap={keptBitmap} width={viewport} height={frameH} zoom={z} route={keptNow!.route} />}
+    </>
+  );
+  /**
+   * What is drawn over the page from where the page says its outlines are and what the pointer is over: the hover's
+   * outline and name, the selection's outlines, chip and Add buttons, and the strip above the page they share. Both
+   * change many times a second (every frame while the page scrolls), so only CanvasChrome reads them, and draws this
+   * again for each change without the rest of the canvas (#3885). Bound again on each render of the canvas, so it
+   * reads that render's state.
+   */
+  const chrome = ({ hover, rects, spacing, slots: slotRects, marks: markBoxes, empty: emptyArea }: OverlayState) => {
+    // The page's report must be for this selection: one from before it changed measured something else.
+    // A code component's marked part has no spacing handles: a report for its placement is never one for the part.
+    const spaceFor = !!spacing && !!spaceDesc && !spaceDesc.part && spaceDesc.slot === undefined && spacing.desc.ctx === spaceDesc.ctx && spacing.desc.node === spaceDesc.node && spacing.desc.items === spaceDesc.items;
+    // The selection's own writing direction, from the page's report for it: its inside + goes in the trailing corner.
+    const selRtl = spaceFor && !!spacing?.rtl;
+    // Where the card goes, in page pixels: at the top of the empty page's room, below a header that covers its start.
+    // Where the room or the frame is too short for it (scrolled away, a low window), the strip says it instead.
+    const emptyAt = emptyArea && emptyArea.key === pageId ? Math.max(emptyArea.top, emptyArea.headerBottom) : null;
+    // The room counts as the size asked for until the page reports it, so a change of zoom never swaps the card (and
+    // the focus on its buttons) for the strip while the page catches up.
+    const emptyEnd = emptyArea ? emptyArea.top + Math.max(emptyArea.height, emptyRoom) : 0;
+    const emptyFits = emptyAt !== null && emptyAt * z + 24 + emptyCardH <= frameH * z && 24 + emptyCardH <= (emptyEnd - emptyAt) * z + 1;
+    // While another page opens, what is outlined belongs to the page that is leaving: nothing is drawn on it.
+    const selBoxes = mode === 'edit' && !stylesOpen && !staleFrame ? rects.selected.map(toBox).map((b) => ({ left: b.left - selPad, top: b.top - selPad, width: b.width + selPad * 2, height: b.height + selPad * 2 })) : [];
+    // A hovered part gets the same room as a selected one, so its outline does not jump when it is clicked.
+    const hovDef = !!definitionMode && inDefinition(hover, definitionMode.definitionId);
+    const hovPad = hover?.instancePath.length || textKind(hover) || (hovDef && !(!hover!.instancePath.length && state?.components[definitionMode!.definitionId]?.tree?.rootIds[0] === hover!.nodeId)) ? 6 : 0;
+    // The hovered element's tag, as the page reports it: a code component's part has no node to tell its kind by.
+    const hovTag = hover?.partId ? hoverChain.current?.find((d) => d.part === hover.partId)?.tag : undefined;
+    // What the hover names is a leaf: text, a link, a picture, or a part of a component (whose own content is what it
+    // shows). A leaf carries its name beside it, never over its words or its picture; a section or a group, inside.
+    const hovLeaf = !!hover && hover.slot === undefined && (textKind(hover) || !!hover.instancePath.length || (!!state && resolveRef(state, hover).node?.kind === 'image'));
+    const hovBoxes = mode === 'edit' && !staleFrame ? rects.hovered.map(toBox).map((b) => ({ left: b.left - hovPad, top: b.top - hovPad, width: b.width + hovPad * 2, height: b.height + hovPad * 2 })) : [];
+    // A part of a repeated item selected on the page, and outlined there, already marks its item: the item stays
+    // revealed, without a second outline.
+    const selShown = rects.selected.some((r) => r.y + r.height > 0 && r.y < frameH);
+    const revBoxes = mode === 'edit' && !staleFrame && !(selection?.itemPath?.length && selShown) ? rects.revealed.map(toBox) : [];
+    const hovering = hover && !sameRef(hover, selection) && !reorder && !dragging && !menu.isOpen;
+    const firstSel = selBoxes[0];
+    // What the page draws of the selection's outline while it scrolls: the plain outline only, as drawn below (no repeated
+    // items dimmed, nothing moved, placed, typed or arriving), and not while a control on it is in use.
+    const plainInk = selBoxes.length > 0 && !!selection && !(selection.itemPath?.length && selBoxes.length > 1) && !insertDrop && !imageDrop && !reorder && !editing && !arriving && !adding && !dragging && !resizing;
+    ghostKey.current = plainInk ? JSON.stringify({ pad, z, dpr, shared: selection?.owner.kind === 'shell', defining: !!definitionMode }) : null;
+    // Only while the page's outline is drawn for what the editor would draw now: a change of zoom shows the editor's own
+    // until the page has drawn the outline again for it.
+    const inkPaged = plainInk && !!paged && paged === JSON.stringify([refKey(selection!), ghostKey.current]);
+    // The selection's chip is parked in the strip above the page (see chipLeft). A collection layout's band is a row of
+    // its own above that strip, so the chip always has the strip's whole width.
+    const chipShown = !!firstSel && !!selection;
+    // A drag reads and previews the box at the canvas's screen size, so it has no handles while a container width is
+    // being edited: that width's value shows wherever the element sits in a container that wide, not where it is dragged.
+    const spaceShown = selBoxes.length > 0 && spaceFor && !!state && !editing && !reorder && !insertDrop && !imageDrop && !resizing && !definitionMode && !snapshot?.aiBusy && !snapshot?.readOnly && !isContainerScope(styleScope) && !selectionLock(state, selection);
+    /** Where a selected placement's Add button is drawn: on the selection's box, or on its own slot's (onSlot), once the
+     *  page has measured that slot for it. */
+    const selectedBox = (p: AddPoint): AddBox | null => {
+      if (!p.onSlot) return toBox(rects.selected[0]);
+      const d = selection ? descFor({ ...selection, slot: p.slot }) : null;
+      const hit = slotRects.find((r) => measuredFor(r.desc, d));
+      return hit ? toBox(hit.box) : null;
+    };
+    const addButtons: Array<{ p: AddPoint; box: AddBox; rtl?: boolean }> = adding
+      ? [{ p: adding.point, box: adding.box }]
+      : !addReady
+      ? []
+      : [
+          ...(rects.selected.length === 1 && measuredFor(rectsFor.current.selected, spaceDesc)
+            ? addPoints(state!, addOwner!, selection).flatMap((p) => {
+                const box = selectedBox(p);
+                return box ? [{ p, box, rtl: selRtl }] : [];
+              })
+            : []),
+          ...(hovering && rects.hovered.length === 1 && measuredFor(rectsFor.current.hovered, descFor(hover)) ? addPoints(state!, addOwner!, hover, true).map((p) => ({ p, box: toBox(rects.hovered[0]) })) : [])
+        ].filter((b, i, all) => all.findIndex((o) => o.p.key === b.p.key) === i);
+    // The shared header's boxes as the page shows them now: an edge's Add button keeps off them (see placeAdd).
+    const headerBoxes = rects.headers.map(toBox);
+    // The page's own elements are neither outlined nor named on the shared header (#1315): one scrolled under a header
+    // that stays in view shows its outline only where the element shows. The header's own elements are outlined whole.
+    // Told by what the boxes were measured for (a part of a header placement can be a component's in Edit Everywhere),
+    // not what is picked now: until the page measures a new pick, the boxes drawn are still the last one's.
+    const headerOwned = (desc: BridgeDesc | null, ref: ElementRef | null) => (desc ? inHeader(desc.ctx) : ref?.owner.kind === 'shell' && ref.owner.id === 'header');
+    const selHeaders = headerOwned(rectsFor.current.selected, selection) ? [] : headerBoxes;
+    const hovHeaders = headerOwned(rectsFor.current.hovered, hover) ? [] : headerBoxes;
+    const placedAdds = placeAdds(
+      addButtons.map((b) => ({ ...b, key: b.p.key, side: b.p.side })),
+      { width: frameW, height: frameH * z },
+      headerBoxes,
+      adding?.at
+    );
+    // The toolbar already gives the width, the preset and the zoom with the scale it draws at (#2887): the label adds
+    // only what it does not, the screen size a width between the presets is laid out for, beside a parked chip if that
+    // fits. While the frame is being resized it always shows the live width in full. What the strip says on its left (a
+    // page opening, a section moving) never takes the room the label needs.
+    const chipView = scrollView;
+    const chipEnd = chipShown && !reorder && !resizing && !insertDrop && !imageDrop && firstSel ? chipLeft(firstSel.left, chipW, frameW, chipView) + chipW + 12 : 0;
+    const leftEnd = chipEnd || (stripLeftW ? stripLeftW + 12 : 0);
+    const labelMode = resizing ? 'full' : customWidth && leftEnd + labelW.note <= frameW ? 'note' : 'gone';
+    const stripRoom = Math.max(80, frameW - (resizing ? labelW.short : customWidth ? labelW.note : 0) - 12);
+    const stripStart = !staleFrame && !resizing && !reorder && !insertDrop && !imageDrop && !chipShown && ((emptyPage && emptyAt !== null && !emptyFits) || titleOnly);
+    return {
+      ghost: ghostKey.current,
+      node: (
+        <>
+          {/* The strip above the page: what the page is doing on the left, its screen size on the right. */}
+          {opening && !outlined && !resizing && !templateMode && (
+            <div className="frame-status" ref={stripLeft} style={{ maxWidth: stripRoom }} aria-hidden="true">
+              <Spinner decorative />
+              <span>Opening {(studioView && studioDef?.name) ?? view?.title ?? 'the page'}…</span>
+            </div>
+          )}
+          {noEntries && state && templateMode && <TemplateNoEntries state={state} mode={templateMode} readOnly={!!snapshot?.readOnly} />}
+          <Tooltip label={labelMode === 'full' || labelMode === 'gone' ? undefined : scalePct !== 100 ? `${viewport} px wide, shown at ${scalePct}%` : `${viewport} px wide, shown at actual size`}>
+            <div className={`frame-width-label${labelMode === 'gone' ? ' gone' : ''}${resizing ? ' live' : ''}`}>
+              {labelMode === 'full' && fullLabel}
+              {labelMode === 'note' && noteLabel}
+            </div>
+          </Tooltip>
+          <span className="frame-width-label measure" ref={labelMeasure} aria-hidden="true">
+            <span>
+              <b>{viewport}</b>&nbsp;px
+            </span>
+            <span>{fullLabel}</span>
+            <span>{noteLabel}</span>
+          </span>
+          {/* A chip parked in the strip (the shared header selected) takes the strip; Layers keeps its own Add sections. */}
+          {stripStart && (
+            <div className="frame-status empty" ref={stripLeft} style={{ maxWidth: stripRoom }} data-testid="canvas-start-strip">
+              <span>{emptyPage ? 'This page has no sections yet' : 'Start this page'}</span>
+              <button className="link-btn" onClick={openInsertSearch}>
+                <Plus /> <span>Add a section</span>
+              </button>
+              {writeWithAi('link-btn')}
+            </div>
+          )}
+          {insertDrop && (
+            <div className={`ov-moving ov-placing${insertDrop.refused ? ' refused' : ''}`} ref={stripLeft} style={{ maxWidth: stripRoom }} data-testid="insert-drop-label">
+              {insertDrop.refused ? <Ban /> : insertDrop.moving ? <GripVertical /> : <Plus />}
+              <span className="what">{insertDrop.label}</span>
+              <span className="sep">·</span>
+              <span className="hint">Esc to cancel</span>
+            </div>
+          )}
+          {imageDrop && (
+            <div className={`ov-moving ov-placing${imageDrop.refused ? ' refused' : imageDrop.idle ? ' idle' : ''}`} ref={stripLeft} style={{ maxWidth: stripRoom }} data-testid="image-drop-label">
+              {imageDrop.refused ? <Ban /> : <Image />}
+              <span className="what">{imageDrop.label}</span>
+              <span className="sep">·</span>
+              <span className="hint">Esc to cancel</span>
+            </div>
+          )}
+          {reorder && firstSel && (
+            <div className={`ov-moving${reorder.refused ? ' refused' : ''}`} ref={stripLeft} style={{ maxWidth: stripRoom }} aria-hidden="true">
+              {reorder.refused ? <Ban /> : <GripVertical />}
+              <span className="what">{reorder.refused ? `Can’t move ${reorder.name} here` : `Moving ${reorder.name}`}</span>
+              <span className="sep">·</span>
+              <span className="hint">Esc to cancel</span>
+            </div>
+          )}
+          {frameNode}
+          <div className={`overlay-layer${inkPaged ? ' paged' : ''}`}>
+            <div className="overlay-clip">
+              {/* The others in a live session, under everything of the editor's own. */}
+              {!staleFrame && peerMarks.marks.length > 0 && marksOnFrame() && <PeerMarks marks={peerMarks.marks} boxes={markBoxes} toBox={toBox} width={frameW} height={frameH * z} />}
+              {hovering &&
+                hovBoxes.map((b, i) => {
+                  // A tall container carries its name inside its top-left corner (kept in view when its top has
+                  // scrolled out of the page); a short element, and a leaf of any height (text, a button, a picture),
+                  // whose content the name would cover, above it, or below when it sits at the top of the page (#905).
+                  // A leaf with no room either side (as tall as the visible page) keeps it inside, so it is still shown.
+                  const tall = b.height >= TAG_TALL && (!hovLeaf || (b.top < 24 && b.top + b.height + 20 > frameH * z));
+                  // Near the page's right edge the name is anchored to the element's right, so the page edge never cuts it.
+                  const right = b.left + TAG_MAX_W > frameW && b.left + b.width > frameW / 2;
+                  // Kept off the header too: below it, inside the part of the element that shows, or not shown.
+                  const placed = i === 0 && !tagHidden ? tagPlace(b, tall, hovHeaders, right) : null;
+                  // Only where the whole name fits: a tab that would show as a sliver at the frame's foot, or inside a
+                  // box too narrow for a readable name, is left out and the outline stands alone.
+                  const tagTop = placed?.at === 'inside' ? b.top + placed.top : placed?.at === 'below' ? b.top + b.height - 2 : b.top + 2 - TAG_H;
+                  const span = Math.min(b.left + b.width, frameW) - Math.max(b.left, 0) - 2;
+                  const place = placed && (tagTop < 0 || tagTop + TAG_H > frameH * z || (placed.at === 'inside' && span < 48)) ? null : placed;
+                  const inside = place?.at === 'inside';
+                  // A tab on the outline: its edge lies on the outline's inner (coloured) keyline, 1px in from the box,
+                  // so the two read as one line. Inside, it hangs from the top edge (or, kept in view under a header,
+                  // from the side edge alone: pinned); outside, it stands on the top edge or hangs from the bottom one.
+                  const pinned = place?.at === 'inside' && place.top > 1;
+                  // A part flush with the frame's edge is outlined a few pixels past it: the tab keeps inside the frame.
+                  const side = right ? { left: 'auto', right: Math.max(1, b.left + b.width - frameW + 1) } : { left: Math.max(1, 1 - b.left) };
+                  // Never wider than the frame leaves on its side (nor, inside, than its own box), so a long name ends
+                  // in an ellipsis, not at an edge.
+                  const room = Math.min(TAG_MAX_W, inside ? span : Math.max(48, (right ? Math.min(b.left + b.width, frameW) : frameW - Math.max(b.left, 0)) - 2));
+                  const tagAt = { ...side, maxWidth: room, top: place?.at === 'inside' ? place.top : place?.at === 'above' ? 2 - TAG_H : b.height - 2 };
+                  const tagClass = `ov-label${inside ? (pinned ? ' pinned' : '') : place?.at === 'above' ? ' outside' : ' outside below'}${right ? ' right' : ''}`;
+                  return (
+                    <div key={`h${i}`} className="ov-box ov-hover" style={{ ...b, clipPath: headerClip(hovHeaders, b) }}>
+                      {place && (
+                        // Outside its element the name is hoverable (WCAG 1.4.13): the pointer can rest on it without the
+                        // hover moving on, and a click there selects what it names, as a click on the element would.
+                        <span className={tagClass} style={tagAt} onClick={
+                            inside
+                              ? undefined
+                              : () => {
+                                  overTag.current = false;
+                                  pagePick();
+                                  if (hover) selectOnPage(hover, clickPickPanel(getState()) ?? {});
+                                }
+                          }
+                          onPointerEnter={() => (overTag.current = true)}
+                          onPointerLeave={leaveHoverChrome}
+                        >
+                          {state && hover && (
+                            <>
+                              {kindIcon(state, hover, hovTag)}
+                              <span className="ov-label-text">{chromeLabel(state, hover)}</span>
+                            </>
+                          )}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              {revBoxes.map((b, i) => (
+                <div key={`r${i}`} className="ov-box ov-revealed" style={{ ...b, clipPath: headerClip(selHeaders, b) }} />
+              ))}
+              {/* Placing something new, the selection steps aside: the marks are where it goes, not what is picked. */}
+              {!(insertDrop && !insertDrop.moving) && !imageDrop && selBoxes.map((b, i) => (
+                // The arrival cue's box is a new one, so the next insertion's cue starts from its beginning.
+                <div
+                  key={i === 0 && arriving ? `s0-${arrival.n}` : `s${i}`}
+                  className={`ov-box ov-selected${i > 0 && selection?.itemPath?.length ? ' dim' : ''}${i === 0 && (reorder || insertDrop?.moving) ? ' moving' : ''}${i === 0 && editing ? ' editing' : ''}${i === 0 && arriving ? ' arriving' : ''}${inkPaged ? ' paged' : ''}`}
+                  style={{ ...b, clipPath: headerClip(selHeaders, b) }}
+                />
+              ))}
+              {placedAdds.map(({ p, box, at }) => {
+                const label = pointLabel(p);
+                return (
+                  <span key={p.key} className="ov-add-at">
+                    {/* Below a bottom edge's +, on the side the new section lands. */}
+                    <Tooltip label={label} side={p.side === 'after' ? 'bottom' : undefined}>
+                    <button
+                      type="button"
+                      className={`ov-add ${p.side}`}
+                      style={at}
+                      aria-label={label}
+                      aria-haspopup="dialog"
+                      aria-expanded={!!adding}
+                      data-testid="canvas-add"
+                      data-side={p.side}
+                      data-node={p.nodeId}
+                      data-slot={p.slot}
+                      onPointerEnter={() => (overTag.current = true)}
+                      onPointerLeave={leaveHoverChrome}
+                      onFocus={() => (addFocused.current = true)}
+                      onBlur={(e) => {
+                        addFocused.current = false;
+                        // Gone with its focus (its hover moved on): focus goes to the canvas, as below.
+                        const el = e.currentTarget;
+                        requestAnimationFrame(() => {
+                          const a = document.activeElement;
+                          if (!el.isConnected && (!a || a === document.body)) canvasRef.current?.focus({ preventScroll: true });
+                        });
+                      }}
+                      onClick={(e) => (adding ? closeAdd(true) : openAdd(p, e.currentTarget, at, box))}
+                    >
+                      <Plus aria-hidden="true" />
+                    </button>
+                    </Tooltip>
+                    {/* Where it lands, shown while the button is pointed at, focused or open: the edge it adds at, or the box it adds into. */}
+                    {p.side === 'inside' ? (
+                      <span className="ov-add-mark zone" style={box} aria-hidden="true" />
+                    ) : underHeader(p.side === 'before' ? box.top : box.top + box.height, box, headerBoxes) ? null : (
+                      <span className="ov-add-mark line" style={{ left: box.left, top: p.side === 'before' ? box.top : box.top + box.height, width: box.width }} aria-hidden="true" />
+                    )}
+                  </span>
+                );
+              })}
+              {spaceShown && (
+                <SpacingHandles
+                  // A drag belongs to one selection, at one size, zoom and page: any change ends it.
+                  key={JSON.stringify([session, pageId, refKey(selection!), selection!.itemPath ?? [], styleScope, viewport, z])}
+                  state={state!}
+                  selection={selection!}
+                  desc={spaceDesc!}
+                  box={toBox(rects.selected[0])}
+                  frame={{ width: viewport * z, height: frameH * z }}
+                  spacing={spacing!}
+                  zoom={z}
+                  post={post}
+                  measureSpace={measureSpace}
+                  onDragging={setDragging}
+                  focusCanvas={() => canvasRef.current?.focus({ preventScroll: true })}
+                  pageBehind={pageBehind}
+                  applied={applied}
+                />
+              )}
+              {reorder?.refused &&
+                (() => {
+                  // Why a gap among its siblings can't take it, at the gap (the place a line would be).
+                  const why = 'Its Order style keeps it out of here at this size.';
+                  const r = reasonAt(dropBox(reorder.refused, reorder.clip), why, reorder.clip);
+                  return (
+                    <div className={`ov-drop-reason ${r.edge}`} style={r.style}>
+                      <Ban aria-hidden="true" />
+                      <span>{why}</span>
+                    </div>
+                  );
+                })()}
+              {reorder?.line &&
+                (() => {
+                  const d = dropBox(reorder.line, reorder.clip);
+                  return <div className={`ov-drop${d.vertical ? ' vertical' : ''}`} style={{ left: d.left, top: d.top, width: d.width, height: d.height }} role="presentation" />;
+                })()}
+              {between?.surfaces.map((sf) => (
+                <div key={sf.key} className={`ov-box ov-slot-surface${!between.refused && sameBox(between.outline, sf.box) ? ' aimed' : ''}`} style={toBox(sf.box)} data-testid="insert-slot-surface" data-slot={sf.label}>
+                  <span>{sf.label}</span>
+                </div>
+              ))}
+              {between?.outline && <div className={`ov-box ov-drop-target${between.refused ? ' refused' : ''}`} style={toBox(between.outline)} data-testid="insert-drop-target" />}
+              {between?.outline &&
+                between.refused &&
+                (() => {
+                  // Why it can't go here, said at the place itself while the drag holds it (#652).
+                  const r = reasonAt(toBox(between.outline), between.refused, between.clip);
+                  return (
+                    <div className={`ov-drop-reason ${r.edge}`} style={r.style} data-testid="insert-drop-reason">
+                      <Ban aria-hidden="true" />
+                      <span>{between.refused}</span>
+                    </div>
+                  );
+                })()}
+              {imageDrop?.outline && <div className="ov-box ov-image-drop" style={toBox(imageDrop.outline)} data-testid="image-drop-target" />}
+              {between?.line &&
+                (() => {
+                  const d = dropBox(between.line, between.clip);
+                  return <div className={`ov-drop${d.vertical ? ' vertical' : ''}`} style={{ left: d.left, top: d.top, width: d.width, height: d.height }} role="presentation" data-testid="insert-drop-line" />;
+                })()}
+            </div>
+            {emptyPage && !staleFrame && emptyFits && (
+              <div className="canvas-empty" style={{ top: emptyAt! * z + 24 }}>
+                <div className="canvas-card empty-card" ref={emptyCardRef} role="group" aria-labelledby="canvas-empty-title" data-testid="canvas-empty-page">
+                  <h3 id="canvas-empty-title">This page has no sections yet</h3>
+                  <p>{snapshot?.readOnly || !writesWithAi ? 'Add a first section to start building it.' : 'Add a first section, or write it with AI.'} Visitors never see this note.</p>
+                  <div className="empty-actions">
+                    <button className="btn btn-primary" onClick={openInsertSearch}>
+                      <Plus /> Add a section
+                    </button>
+                    {writeWithAi('btn')}
+                    <PasteHere className="btn" />
+                  </div>
+                </div>
+              </div>
+            )}
+            {firstSel && selection && state && chipShown && !reorder && !insertDrop && !resizing && !imageDrop && (
+              <SelectionChip
+                box={firstSel}
+                frameWidth={viewport * z}
+                view={chipView}
+                name={defRoot ? state.components[definitionMode!.definitionId].name : selLabel}
+                icon={kindIcon(state, selection)}
+                parent={isPart && !definitionMode ? chromeLabel(state, { owner: selection.owner, instancePath: selection.instancePath.slice(0, -1), nodeId: selection.instancePath[selection.instancePath.length - 1] }) : null}
+                repeats={selBoxes.length}
+                item={itemStep(state, selection, templateMode ?? undefined)}
+                repeatsLabel={selLabel ? `${selLabel.toLowerCase()}${/s$/.test(selLabel) ? '' : 's'}` : 'items'}
+                sib={siblings(state, structuralTarget(selection))}
+                onWidth={setChipW}
+                onLostFocus={() => canvasRef.current?.focus({ preventScroll: true })}
+                onMore={(el, focusLast) => openContextMenu(0, 0, selection, el, focusLast)}
+                more={menu.triggerProps('chip')}
+                onGrip={onGrip}
+                canMove={canMoveSelection}
+                editing={editing}
+                onDone={() => post('commitTextEdit')}
+                onMove={(dir) => void announcedMove(() => moveLayers(dir))}
+                onStep={onStep}
+                stepBlocked={stepBlocked && stepBlocked.key === stepKey(getState()) ? stepBlocked : null}
+                onEditText={canEditTextFromChrome(selection) ? () => startTextEditFromChrome(selection) : null}
+                onReveal={
+                  selShown
+                    ? null
+                    : () => {
+                        const desc = descFor(selection);
+                        if (desc) post('scrollTo', { desc });
+                      }
+                }
+              />
+            )}
+          </div>
+        </>
+      )
+    };
+  };
 
   return (
     <main
@@ -3331,305 +3723,7 @@ export function Canvas() {
           // Under the outline, the page loading is out of reach, to screen readers too, until it is the one shown. The
           // picture kept of it is drawn in the frame's place before the preview has a page to give the frame (#1766).
           <div className={`frame-wrap${staleFrame && !keptShown ? ' stale' : ''}${opening || retrying ? ' waiting' : ''}`} inert={outlined || undefined} ref={wrapRef} style={{ width: frameW, height: frameH * z, marginTop: FRAME_LABEL, transform: nudge.x || nudge.y ? `translate(${-nudge.x}px, ${-nudge.y}px)` : undefined }}>
-            {/* The strip above the page: what the page is doing on the left, its screen size on the right. */}
-            {opening && !outlined && !resizing && !templateMode && (
-              <div className="frame-status" ref={stripLeft} style={{ maxWidth: stripRoom }} aria-hidden="true">
-                <Spinner decorative />
-                <span>Opening {(studioView && studioDef?.name) ?? view?.title ?? 'the page'}…</span>
-              </div>
-            )}
-            {noEntries && state && templateMode && <TemplateNoEntries state={state} mode={templateMode} readOnly={!!snapshot?.readOnly} />}
-            <Tooltip label={labelMode === 'full' || labelMode === 'gone' ? undefined : scalePct !== 100 ? `${viewport} px wide, shown at ${scalePct}%` : `${viewport} px wide, shown at actual size`}>
-              <div className={`frame-width-label${labelMode === 'gone' ? ' gone' : ''}${resizing ? ' live' : ''}`}>
-                {labelMode === 'full' && fullLabel}
-                {labelMode === 'note' && noteLabel}
-              </div>
-            </Tooltip>
-            <span className="frame-width-label measure" ref={labelMeasure} aria-hidden="true">
-              <span>
-                <b>{viewport}</b>&nbsp;px
-              </span>
-              <span>{fullLabel}</span>
-              <span>{noteLabel}</span>
-            </span>
-            {/* A chip parked in the strip (the shared header selected) takes the strip; Layers keeps its own Add sections. */}
-            {stripStart && (
-              <div className="frame-status empty" ref={stripLeft} style={{ maxWidth: stripRoom }} data-testid="canvas-start-strip">
-                <span>{emptyPage ? 'This page has no sections yet' : 'Start this page'}</span>
-                <button className="link-btn" onClick={openInsertSearch}>
-                  <Plus /> <span>Add a section</span>
-                </button>
-                {writeWithAi('link-btn')}
-              </div>
-            )}
-            {insertDrop && (
-              <div className={`ov-moving ov-placing${insertDrop.refused ? ' refused' : ''}`} ref={stripLeft} style={{ maxWidth: stripRoom }} data-testid="insert-drop-label">
-                {insertDrop.refused ? <Ban /> : insertDrop.moving ? <GripVertical /> : <Plus />}
-                <span className="what">{insertDrop.label}</span>
-                <span className="sep">·</span>
-                <span className="hint">Esc to cancel</span>
-              </div>
-            )}
-            {imageDrop && (
-              <div className={`ov-moving ov-placing${imageDrop.refused ? ' refused' : imageDrop.idle ? ' idle' : ''}`} ref={stripLeft} style={{ maxWidth: stripRoom }} data-testid="image-drop-label">
-                {imageDrop.refused ? <Ban /> : <Image />}
-                <span className="what">{imageDrop.label}</span>
-                <span className="sep">·</span>
-                <span className="hint">Esc to cancel</span>
-              </div>
-            )}
-            {reorder && firstSel && (
-              <div className={`ov-moving${reorder.refused ? ' refused' : ''}`} ref={stripLeft} style={{ maxWidth: stripRoom }} aria-hidden="true">
-                {reorder.refused ? <Ban /> : <GripVertical />}
-                <span className="what">{reorder.refused ? `Can’t move ${reorder.name} here` : `Moving ${reorder.name}`}</span>
-                <span className="sep">·</span>
-                <span className="hint">Esc to cancel</span>
-              </div>
-            )}
-            <div className="frame-box" style={{ width: viewport, height: frameH, transform: `scale(${z})` }}>
-              {/* Given its page once the preview has one to give: until then the box holds the place of the picture
-                  kept of it. */}
-              {initialSrc && (
-                <iframe
-                  key={session}
-                  ref={frameRef}
-                  name={session}
-                  title="Website preview"
-                  src={initialSrc}
-                  sandbox="allow-scripts allow-same-origin allow-forms"
-                  // While a drag runs, and while another page is on its way, picks on the page would act on what is leaving.
-                  style={{ pointerEvents: dragging || staleFrame ? 'none' : undefined, colorScheme: frameScheme }}
-                  tabIndex={staleFrame || noEntries ? -1 : undefined}
-                />
-              )}
-            </div>
-            {keptShown && keptBitmap && <KeptPage bitmap={keptBitmap} width={viewport} height={frameH} zoom={z} route={keptNow!.route} />}
-            <div className={`overlay-layer${inkPaged ? ' paged' : ''}`}>
-              <div className="overlay-clip">
-                {/* The others in a live session, under everything of the editor's own. */}
-                {!staleFrame && peerMarks.marks.length > 0 && marksOnFrame() && <PeerMarks marks={peerMarks.marks} boxes={markBoxes} toBox={toBox} width={frameW} height={frameH * z} />}
-                {hovering &&
-                  hovBoxes.map((b, i) => {
-                    // A tall container carries its name inside its top-left corner (kept in view when its top has
-                    // scrolled out of the page); a short element, and a leaf of any height (text, a button, a picture),
-                    // whose content the name would cover, above it, or below when it sits at the top of the page (#905).
-                    // A leaf with no room either side (as tall as the visible page) keeps it inside, so it is still shown.
-                    const tall = b.height >= TAG_TALL && (!hovLeaf || (b.top < 24 && b.top + b.height + 20 > frameH * z));
-                    // Near the page's right edge the name is anchored to the element's right, so the page edge never cuts it.
-                    const right = b.left + TAG_MAX_W > frameW && b.left + b.width > frameW / 2;
-                    // Kept off the header too: below it, inside the part of the element that shows, or not shown.
-                    const placed = i === 0 && !tagHidden ? tagPlace(b, tall, hovHeaders, right) : null;
-                    // Only where the whole name fits: a tab that would show as a sliver at the frame's foot, or inside a
-                    // box too narrow for a readable name, is left out and the outline stands alone.
-                    const tagTop = placed?.at === 'inside' ? b.top + placed.top : placed?.at === 'below' ? b.top + b.height - 2 : b.top + 2 - TAG_H;
-                    const span = Math.min(b.left + b.width, frameW) - Math.max(b.left, 0) - 2;
-                    const place = placed && (tagTop < 0 || tagTop + TAG_H > frameH * z || (placed.at === 'inside' && span < 48)) ? null : placed;
-                    const inside = place?.at === 'inside';
-                    // A tab on the outline: its edge lies on the outline's inner (coloured) keyline, 1px in from the box,
-                    // so the two read as one line. Inside, it hangs from the top edge (or, kept in view under a header,
-                    // from the side edge alone: pinned); outside, it stands on the top edge or hangs from the bottom one.
-                    const pinned = place?.at === 'inside' && place.top > 1;
-                    // A part flush with the frame's edge is outlined a few pixels past it: the tab keeps inside the frame.
-                    const side = right ? { left: 'auto', right: Math.max(1, b.left + b.width - frameW + 1) } : { left: Math.max(1, 1 - b.left) };
-                    // Never wider than the frame leaves on its side (nor, inside, than its own box), so a long name ends
-                    // in an ellipsis, not at an edge.
-                    const room = Math.min(TAG_MAX_W, inside ? span : Math.max(48, (right ? Math.min(b.left + b.width, frameW) : frameW - Math.max(b.left, 0)) - 2));
-                    const tagAt = { ...side, maxWidth: room, top: place?.at === 'inside' ? place.top : place?.at === 'above' ? 2 - TAG_H : b.height - 2 };
-                    const tagClass = `ov-label${inside ? (pinned ? ' pinned' : '') : place?.at === 'above' ? ' outside' : ' outside below'}${right ? ' right' : ''}`;
-                    return (
-                      <div key={`h${i}`} className="ov-box ov-hover" style={{ ...b, clipPath: headerClip(hovHeaders, b) }}>
-                        {place && (
-                          // Outside its element the name is hoverable (WCAG 1.4.13): the pointer can rest on it without the
-                          // hover moving on, and a click there selects what it names, as a click on the element would.
-                          <span className={tagClass} style={tagAt} onClick={
-                              inside
-                                ? undefined
-                                : () => {
-                                    overTag.current = false;
-                                    pagePick();
-                                    if (hover) selectOnPage(hover, clickPickPanel(getState()) ?? {});
-                                  }
-                            }
-                            onPointerEnter={() => (overTag.current = true)}
-                            onPointerLeave={leaveHoverChrome}
-                          >
-                            {state && hover && (
-                              <>
-                                {kindIcon(state, hover, hovTag)}
-                                <span className="ov-label-text">{chromeLabel(state, hover)}</span>
-                              </>
-                            )}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
-                {revBoxes.map((b, i) => (
-                  <div key={`r${i}`} className="ov-box ov-revealed" style={{ ...b, clipPath: headerClip(selHeaders, b) }} />
-                ))}
-                {/* Placing something new, the selection steps aside: the marks are where it goes, not what is picked. */}
-                {!(insertDrop && !insertDrop.moving) && !imageDrop && selBoxes.map((b, i) => (
-                  // The arrival cue's box is a new one, so the next insertion's cue starts from its beginning.
-                  <div
-                    key={i === 0 && arriving ? `s0-${arrival.n}` : `s${i}`}
-                    className={`ov-box ov-selected${i > 0 && selection?.itemPath?.length ? ' dim' : ''}${i === 0 && (reorder || insertDrop?.moving) ? ' moving' : ''}${i === 0 && editing ? ' editing' : ''}${i === 0 && arriving ? ' arriving' : ''}${inkPaged ? ' paged' : ''}`}
-                    style={{ ...b, clipPath: headerClip(selHeaders, b) }}
-                  />
-                ))}
-                {placedAdds.map(({ p, box, at }) => {
-                  const label = pointLabel(p);
-                  return (
-                    <span key={p.key} className="ov-add-at">
-                      {/* Below a bottom edge's +, on the side the new section lands. */}
-                      <Tooltip label={label} side={p.side === 'after' ? 'bottom' : undefined}>
-                      <button
-                        type="button"
-                        className={`ov-add ${p.side}`}
-                        style={at}
-                        aria-label={label}
-                        aria-haspopup="dialog"
-                        aria-expanded={!!adding}
-                        data-testid="canvas-add"
-                        data-side={p.side}
-                        data-node={p.nodeId}
-                        data-slot={p.slot}
-                        onPointerEnter={() => (overTag.current = true)}
-                        onPointerLeave={leaveHoverChrome}
-                        onFocus={() => (addFocused.current = true)}
-                        onBlur={(e) => {
-                          addFocused.current = false;
-                          // Gone with its focus (its hover moved on): focus goes to the canvas, as below.
-                          const el = e.currentTarget;
-                          requestAnimationFrame(() => {
-                            const a = document.activeElement;
-                            if (!el.isConnected && (!a || a === document.body)) canvasRef.current?.focus({ preventScroll: true });
-                          });
-                        }}
-                        onClick={(e) => (adding ? closeAdd(true) : openAdd(p, e.currentTarget, at, box))}
-                      >
-                        <Plus aria-hidden="true" />
-                      </button>
-                      </Tooltip>
-                      {/* Where it lands, shown while the button is pointed at, focused or open: the edge it adds at, or the box it adds into. */}
-                      {p.side === 'inside' ? (
-                        <span className="ov-add-mark zone" style={box} aria-hidden="true" />
-                      ) : underHeader(p.side === 'before' ? box.top : box.top + box.height, box, headerBoxes) ? null : (
-                        <span className="ov-add-mark line" style={{ left: box.left, top: p.side === 'before' ? box.top : box.top + box.height, width: box.width }} aria-hidden="true" />
-                      )}
-                    </span>
-                  );
-                })}
-                {spaceShown && (
-                  <SpacingHandles
-                    // A drag belongs to one selection, at one size, zoom and page: any change ends it.
-                    key={JSON.stringify([session, pageId, refKey(selection!), selection!.itemPath ?? [], styleScope, viewport, z])}
-                    state={state!}
-                    selection={selection!}
-                    desc={spaceDesc!}
-                    box={toBox(rects.selected[0])}
-                    frame={{ width: viewport * z, height: frameH * z }}
-                    spacing={spacing!}
-                    zoom={z}
-                    post={post}
-                    measureSpace={measureSpace}
-                    onDragging={setDragging}
-                    focusCanvas={() => canvasRef.current?.focus({ preventScroll: true })}
-                    pageBehind={pageBehind}
-                    applied={applied}
-                  />
-                )}
-                {reorder?.refused &&
-                  (() => {
-                    // Why a gap among its siblings can't take it, at the gap (the place a line would be).
-                    const why = 'Its Order style keeps it out of here at this size.';
-                    const r = reasonAt(dropBox(reorder.refused, reorder.clip), why, reorder.clip);
-                    return (
-                      <div className={`ov-drop-reason ${r.edge}`} style={r.style}>
-                        <Ban aria-hidden="true" />
-                        <span>{why}</span>
-                      </div>
-                    );
-                  })()}
-                {reorder?.line &&
-                  (() => {
-                    const d = dropBox(reorder.line, reorder.clip);
-                    return <div className={`ov-drop${d.vertical ? ' vertical' : ''}`} style={{ left: d.left, top: d.top, width: d.width, height: d.height }} role="presentation" />;
-                  })()}
-                {between?.surfaces.map((sf) => (
-                  <div key={sf.key} className={`ov-box ov-slot-surface${!between.refused && sameBox(between.outline, sf.box) ? ' aimed' : ''}`} style={toBox(sf.box)} data-testid="insert-slot-surface" data-slot={sf.label}>
-                    <span>{sf.label}</span>
-                  </div>
-                ))}
-                {between?.outline && <div className={`ov-box ov-drop-target${between.refused ? ' refused' : ''}`} style={toBox(between.outline)} data-testid="insert-drop-target" />}
-                {between?.outline &&
-                  between.refused &&
-                  (() => {
-                    // Why it can't go here, said at the place itself while the drag holds it (#652).
-                    const r = reasonAt(toBox(between.outline), between.refused, between.clip);
-                    return (
-                      <div className={`ov-drop-reason ${r.edge}`} style={r.style} data-testid="insert-drop-reason">
-                        <Ban aria-hidden="true" />
-                        <span>{between.refused}</span>
-                      </div>
-                    );
-                  })()}
-                {imageDrop?.outline && <div className="ov-box ov-image-drop" style={toBox(imageDrop.outline)} data-testid="image-drop-target" />}
-                {between?.line &&
-                  (() => {
-                    const d = dropBox(between.line, between.clip);
-                    return <div className={`ov-drop${d.vertical ? ' vertical' : ''}`} style={{ left: d.left, top: d.top, width: d.width, height: d.height }} role="presentation" data-testid="insert-drop-line" />;
-                  })()}
-              </div>
-              {emptyPage && !staleFrame && emptyFits && (
-                <div className="canvas-empty" style={{ top: emptyAt! * z + 24 }}>
-                  <div className="canvas-card empty-card" ref={emptyCardRef} role="group" aria-labelledby="canvas-empty-title" data-testid="canvas-empty-page">
-                    <h3 id="canvas-empty-title">This page has no sections yet</h3>
-                    <p>{snapshot?.readOnly || !writesWithAi ? 'Add a first section to start building it.' : 'Add a first section, or write it with AI.'} Visitors never see this note.</p>
-                    <div className="empty-actions">
-                      <button className="btn btn-primary" onClick={openInsertSearch}>
-                        <Plus /> Add a section
-                      </button>
-                      {writeWithAi('btn')}
-                      <PasteHere className="btn" />
-                    </div>
-                  </div>
-                </div>
-              )}
-              {firstSel && selection && state && chipShown && !reorder && !insertDrop && !resizing && !imageDrop && (
-                <SelectionChip
-                  box={firstSel}
-                  frameWidth={viewport * z}
-                  view={chipView}
-                  name={defRoot ? state.components[definitionMode!.definitionId].name : selLabel}
-                  icon={kindIcon(state, selection)}
-                  parent={isPart && !definitionMode ? chromeLabel(state, { owner: selection.owner, instancePath: selection.instancePath.slice(0, -1), nodeId: selection.instancePath[selection.instancePath.length - 1] }) : null}
-                  repeats={selBoxes.length}
-                  item={itemStep(state, selection, templateMode ?? undefined)}
-                  repeatsLabel={selLabel ? `${selLabel.toLowerCase()}${/s$/.test(selLabel) ? '' : 's'}` : 'items'}
-                  sib={siblings(state, structuralTarget(selection))}
-                  onWidth={setChipW}
-                  onLostFocus={() => canvasRef.current?.focus({ preventScroll: true })}
-                  onMore={(el, focusLast) => openContextMenu(0, 0, selection, el, focusLast)}
-                  more={menu.triggerProps('chip')}
-                  onGrip={onGrip}
-                  canMove={canMoveSelection}
-                  editing={editing}
-                  onDone={() => post('commitTextEdit')}
-                  onMove={(dir) => void announcedMove(() => moveLayers(dir))}
-                  onStep={onStep}
-                  stepBlocked={stepBlocked && stepBlocked.key === stepKey(getState()) ? stepBlocked : null}
-                  onEditText={canEditTextFromChrome(selection) ? () => startTextEditFromChrome(selection) : null}
-                  onReveal={
-                    selShown
-                      ? null
-                      : () => {
-                          const desc = descFor(selection);
-                          if (desc) post('scrollTo', { desc });
-                        }
-                  }
-                />
-              )}
-            </div>
+            <CanvasChrome render={chrome} session={session} onGhost={ghostChanged} onCommit={chromeCommitted} />
             {/* A guest pointed at another page: who, where, and a way there (#768). */}
             <SpotlightPrompts away={peerMarks.away} />
             <span className="sr-only" role="status">

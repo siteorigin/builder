@@ -1,6 +1,6 @@
 /**
  * An import's read for its review, while it is under way (#3691): what the editor says of how far it has got, and the
- * author's Cancel. The read itself is the main process's (BuilderApi.project.reviewPostImport); the store's `postRead`
+ * author's Cancel. The read itself is the main process's (BuilderApi.project.reviewContentImport); the store's `postRead`
  * holds what it last said, for the status bar to show wherever the import was asked from.
  */
 import type { PostImportKind, PostReadProgress, PostReadProgressEvent } from '@shared/api';
@@ -44,7 +44,8 @@ let seq = 0;
 
 /**
  * Read for a review with `read(requestId)`, keeping the store's `postRead` up to date with how far it has got while it
- * runs, for the project open as `opening`. Answers what `read` does, or null when the author cancelled it meanwhile:
+ * runs, for the project open as `opening`. `kind` is what it reads as until the main process says (Import tells it only
+ * once it has looked at the file, #3695). Answers what `read` does, or null when the author cancelled it meanwhile:
  * a review that came anyway has been let go of.
  */
 export async function withPostRead<R extends { ok: boolean; preview?: { id: string } }>(opening: string, kind: PostImportKind, read: (requestId: string) => Promise<R>): Promise<R | null> {
@@ -56,7 +57,7 @@ export async function withPostRead<R extends { ok: boolean; preview?: { id: stri
       if (following) cancelled.add(following);
       following = requestId;
     }
-    setState({ postRead: { opening, requestId, kind, name: e.name, progress: e.progress } });
+    setState({ postRead: { opening, requestId, kind: e.kind ?? kind, name: e.name, progress: e.progress } });
   });
   let r: R;
   let dropped: boolean;

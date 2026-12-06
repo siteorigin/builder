@@ -1,5 +1,6 @@
 /** Provider-independent model contract. Adapters translate to and from provider protocols. */
 import type { ProviderTestResult, TokenUsage } from '@shared/api';
+import type { PromptProfile } from '@shared/local-models';
 
 export interface ModelCapabilities {
   toolCalling: 'native' | 'constrained-json';
@@ -14,6 +15,8 @@ export interface ModelCapabilities {
   sharedSchemas?: boolean;
   /** The model takes a picture beside a tool's result and can see it (#3273): a tool asks for none otherwise. */
   vision?: boolean;
+  /** `minimal`: the model was fine-tuned for Builder and gets the short system message (PromptProfile, #3862). */
+  prompt?: PromptProfile;
 }
 
 /**

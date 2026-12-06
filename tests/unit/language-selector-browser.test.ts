@@ -17,7 +17,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { generateProject, routeId } from '@generator/index';
 import { pageDirection } from '@shared/languages';
-import bridge from '../../src/runtime/bridge.client.js?raw';
+import { bridge } from './bridge-script';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://lang-selector.test';

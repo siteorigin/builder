@@ -10,13 +10,13 @@ import type { ProjectState } from '@shared/types';
 import type { ApplyResult } from '@shared/ops';
 import { HISTORY_LIMIT, type StorageInfo } from '@shared/api';
 import { assetSearchText, assetToken, IMPORTED_MEDIA_FILE, IMPORTED_WHOLE_FILE, libraryFiles } from './asset-files';
-import { atomicWrite, readIfExists, safeJoin, sha, toJson } from './fsutil';
+import { atomicWrite, readIfExists, safeJoin, sha } from './fsutil';
 import { ASSETS_DOC, DOC_DIR } from './documents';
 import { perf, timed } from '../perf';
 import { hashFileAt, statTrusted } from './stable-read';
 import type { VersionStore } from './versions';
 import type { ActiveRunInfo, Attempt, CommitOptions, DroppedRun, HistoryEntry, HistoryFile, PendingNotes, PersistOptions, ReadOnlyInfo, SessionEvent } from './session-types';
-import { DiskConflictError, LOCAL_DIR, UNSETTLED, withNotesPending } from './session-shared';
+import { DiskConflictError, historyText, LOCAL_DIR, UNSETTLED, withNotesPending } from './session-shared';
 
 /** How many let-go AI runs History remembers the standing of (see HistoryFile.droppedRuns). */
 const DROPPED_RUN_LIMIT = 200;
@@ -189,6 +189,7 @@ export interface HistoryHost {
   recordStep: (h: HistoryFile, docs: HistoryEntry['docs'], opts: CommitOptions & { runId?: string; restore?: boolean; synced?: string[]; notes?: NoteChange[]; notesBack?: true; components?: HistoryEntry['components'] }, revision: number, files?: HistoryEntry['files']) => string;
   readonly revision: number;
   sameAssetFile: (dir: string, f: AssetFile) => Promise<boolean>;
+  readonly savedRevision: number;
   serialize: <T>(fn: () => Promise<T>, writes?: boolean) => Promise<T>;
   readonly settleMs: number;
   readonly state: ProjectState;
@@ -272,7 +273,7 @@ export function recordStep(session: HistoryHost, h: HistoryFile, docs: HistoryEn
 
 export async function installHistory(session: HistoryHost, history: HistoryFile) {
   session.history = history;
-  await atomicWrite(session.local('history', 'history.json'), toJson(history));
+  await atomicWrite(session.local('history', 'history.json'), historyText(history, session.savedRevision));
 }
 
 /** Record a step for a change already on disk (one made outside the app, or a settled conflict). */
@@ -442,7 +443,7 @@ export async function collectGarbageNow(session: HistoryHost) {
     dropped++;
   }
   if (dropped) {
-    await atomicWrite(session.local('history', 'history.json'), toJson(next));
+    await atomicWrite(session.local('history', 'history.json'), historyText(next, session.savedRevision));
     session.history = next;
     session.emit('history');
   }
@@ -766,7 +767,7 @@ export function reclaimStorage(session: HistoryHost, key: string): Promise<{ ok:
       const next: HistoryFile = { ...h, entries: h.entries.slice(drop.from, drop.to), cursor: h.cursor - drop.from };
       noteDropped(next, h.entries.slice(0, drop.from), 'applied');
       noteDropped(next, h.entries.slice(drop.to), 'undone');
-      await atomicWrite(session.local('history', 'history.json'), toJson(next));
+      await atomicWrite(session.local('history', 'history.json'), historyText(next, session.savedRevision));
       session.history = next;
       session.emit('history');
       // Another app may have saved a file naming one of them while the plan was worked out: that file stays.

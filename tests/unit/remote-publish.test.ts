@@ -821,3 +821,55 @@ describe('stopping a publish to a Git repository (#2289)', { timeout: 60_000 }, 
     expect(await running).toMatchObject({ ok: false, code: 'closed' });
   });
 });
+
+describe('pushing for a host to import (#3820)', { timeout: 60_000 }, () => {
+  /** A project connected to a repository the fake transport stands for, every push recorded and answered as landed. */
+  async function connected(node: boolean) {
+    const dir = await project((s) => ({ ...s, site: { ...s.site, ...(node ? { deployTarget: 'node' as const } : {}) } }));
+    const { c } = await open(dir, '');
+    const made = await c.gitRemoteConnect({ url: 'https://git.example/site.git', username: USER, token: TOKEN, branch: 'main' });
+    if (!made.ok || !made.remote) throw new Error('not connected');
+    const pushed: string[] = [];
+    c.remoteTransport = {
+      push: async (_root, request) => {
+        pushed.push(request.ref);
+        return { commit: request.commit, uploaded: true, reconciled: false, receipt: null };
+      },
+      tip: async () => null,
+      head: async () => Promise.reject(new Error('not asked')),
+      compare: async () => ({ relation: 'absent', tip: null, local: null })
+    };
+    const asked: Array<{ provider: string; signal: boolean; declareOnly?: boolean }> = [];
+    const answer: { now: string | null } = { now: null };
+    vi.spyOn(c, 'ensureHostTools').mockImplementation(async (_s, provider, opts) => (asked.push({ provider, signal: !!opts?.signal, declareOnly: opts?.declareOnly }), answer.now));
+    const publish = (host?: unknown) => c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId: made.remote!.bindingId, ...(host === undefined ? {} : { host }) });
+    return { c, pushed, asked, answer, publish };
+  }
+
+  it('adds the host’s build tools to a site with a server before preparing the push, and pushes nothing when they can’t be added', async () => {
+    const { c, pushed, asked, answer, publish } = await connected(true);
+    answer.now = 'The build tools for Vercel couldn’t be downloaded (ENOTFOUND). Check the internet connection, then publish again.';
+    expect(await publish('vercel')).toEqual({ ok: false, code: 'tools', message: answer.now });
+    // Only the package files: the host installs the tools from them.
+    expect(asked).toEqual([{ provider: 'vercel', signal: true, declareOnly: true }]);
+    expect(pushed).toEqual([]);
+    expect(await c.repository(c.session!.dir).exists(), 'nothing was prepared').toBe(false);
+    answer.now = null;
+    expect(await publish('cloudflare')).toMatchObject({ ok: true });
+    expect(asked.at(-1)).toEqual({ provider: 'cloudflare', signal: true, declareOnly: true });
+    expect(pushed).toEqual(['refs/heads/main']);
+    // A plain push names no host, and adds nothing.
+    await publish();
+    expect(asked).toHaveLength(2);
+    // A host that builds no repository is refused before anything else.
+    expect(await publish('web-server')).toMatchObject({ ok: false, code: 'invalid' });
+    expect(asked).toHaveLength(2);
+  });
+
+  it('adds nothing for a static site, which every host builds with what it has', async () => {
+    const { asked, pushed, publish } = await connected(false);
+    expect(await publish('netlify')).toMatchObject({ ok: true });
+    expect(asked).toEqual([]);
+    expect(pushed).toEqual(['refs/heads/main']);
+  });
+});

@@ -9,7 +9,8 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join, posix, relative, sep } from 'node:path';
 import { languageDirection } from '@shared/languages';
 import { ISOLATED_DIR, PREVIEW_COMPONENT_STYLES, PREVIEW_KEY, PREVIEW_META, PREVIEW_MODULE, PREVIEW_PROJECT_STYLES, PREVIEW_SITE_STYLES, previewKeyOf } from '@shared/component-preview';
-import bridgeSource from './bridge.client.js?raw';
+// The bridge with every module it imports, as one script (scripts/browser-bundle.ts): the site's Vite serves it as is.
+import bridgeSource from './bridge.client.js?bundle';
 import { realFileInside } from './policy';
 import { isolatedPreviewPath, plainModuleId, projectSrcPath, wholeModuleId } from './paths';
 import { keepPageThroughAppTemplate, type TemplateServer } from './app-template';

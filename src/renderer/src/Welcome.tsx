@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react';
-import { ArrowRight, CircleAlert, Folder, FolderOpen, Moon, Pin, Plus, Search, Settings, Sun, Users, X } from 'lucide-react';
+import { ArrowRight, CircleAlert, Folder, FolderOpen, Moon, Pin, Plus, Search, Settings, Sun, Users, Wrench, X } from 'lucide-react';
 import type { RecentProject, TrustRequest } from '@shared/api';
 import { api, errorText, getState, memoryRelease, restoreLayout, setState, toast, useStore, whenThemesReady } from './store';
 import { nearbyOffer } from './lib/nearby-project';
@@ -138,6 +138,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     if (recents !== null) perfMarkOnce('launch.recentsShown', { count: recents.length });
   }, [recents]);
   const refusedPacks = useStore((st) => st.packs.refused);
+  const devThemeDirs = useStore((st) => st.packs.devDirs);
   const [creating, setCreating] = useState(false);
   // A project to trust before it opens, with the missing entry it was chosen for (Find folder…), if any.
   const [trust, setTrust] = useState<(TrustRequest & { replaces?: string }) | null>(null);
@@ -222,6 +223,15 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     });
     return read;
   };
+  // A project restored from a saved version once the editor that asked was closed for it (#3837) opens from here.
+  const repairedOpen = useStore((s) => s.repairedOpen);
+  useEffect(() => {
+    if (repairedOpen === null) return;
+    setState({ repairedOpen: null });
+    void open(repairedOpen);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repairedOpen]);
+
   useEffect(() => {
     refresh(takeEarlyRecents());
     const onCmd = (e: Event) => {
@@ -313,7 +323,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       // after the trust prompt when there is one, so a cancel or another project keeps it.
       // Nothing is opened before the themes are in, or at all when there are none (the page then says so).
       await whenThemesReady();
-      const sayDamaged = damagedReply(undefined);
+      // Restored from a saved version (#3837), it opens as this did, for the same missing entry if any.
+      const sayDamaged = damagedReply(undefined, (d) => void open(d, opts?.replaces === undefined ? undefined : { replaces: opts.replaces }));
       const r = await api.projects.open(dir, opts);
       opened = r.ok && !r.needsTrust;
       if (r.needsTrust) setTrust({ ...r.needsTrust, replaces: opts?.replaces });
@@ -656,6 +667,15 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
           </button>
         </div>
         <div className="spacer" />
+        {devThemeDirs.length > 0 && (
+          // Development theme folders named at launch (#3781): plainly said, so no project is taken for one on the shipped themes.
+          <button type="button" className="welcome-dev-themes no-drag" disabled={!!opening} onClick={() => setState({ modal: { kind: 'settings', tab: 'themes' } })}>
+            <Wrench className="welcome-packs-icon" aria-hidden="true" />
+            <span>
+              <strong>Development themes</strong> are read from {devThemeDirs.join(', ')}. A release there takes the place of the theme that comes with SiteOrigin Builder under its ID.
+            </span>
+          </button>
+        )}
         {refusedPacks.length > 0 && (
           <Disclosure
             className="welcome-packs no-drag"
@@ -669,7 +689,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             <ul>
               {refusedPacks.map((r) => (
                 <li key={r.dir}>
-                  <strong>{r.packId ?? r.dir.split(/[\\/]/).pop()}</strong>: {r.reason}
+                  <strong>{r.packId ?? r.dir.split(/[\\/]/).pop()}</strong>
+                  {r.dev && ` (development release in ${r.dir})`}: {r.reason}
                 </li>
               ))}
             </ul>
