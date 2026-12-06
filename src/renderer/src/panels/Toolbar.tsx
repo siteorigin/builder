@@ -25,6 +25,7 @@ import { entryNoun, isArticleCollection } from '@shared/content';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { shortcutLabel } from '../lib/shortcut-keys';
 import { ShareControl } from './SharePopover';
+import { NotesControl } from './NotesPopover';
 import { RemoteSessionControl } from './RemoteSession';
 import { confirmLeaveLive, guestCommand, isRemoteShell, shellRole } from '../lib/remote-session';
 import { aiFeaturesOn } from '../lib/ai-features';
@@ -715,6 +716,8 @@ export function Toolbar() {
             <Redo2 />
           </button>
         </Tooltip>
+        {/* The project's notes and private to-do list (#770, #2890), a small app of its own hung from beside Redo. */}
+        <NotesControl compact={tier !== 'full'} />
         <div className="toolbar-divider" role="presentation" />
         {remoteShell ? (
           // Another computer's live session this app is a guest in (#766): how it is connected, and Leave.

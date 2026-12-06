@@ -1303,6 +1303,7 @@ export const OPERATION_SCHEMAS = {
       title: TASK_TITLE,
       note: TASK_NOTE.optional(),
       target: TASK_TARGET.optional(),
+      queued: z.boolean().optional().describe('Internal: added lined up for the AI. Not offered to the model.'),
       beforeId: TASK_ID.optional().describe('The task the new one goes before; the end of the list without one.')
     }),
   'task.update': z
@@ -1311,7 +1312,8 @@ export const OPERATION_SCHEMAS = {
       taskId: TASK_ID,
       title: TASK_TITLE.optional(),
       note: TASK_NOTE.nullable().optional().describe('null or "" takes the note away.'),
-      target: TASK_TARGET.nullable().optional().describe('null takes the link away.')
+      target: TASK_TARGET.nullable().optional().describe('null takes the link away.'),
+      queued: z.boolean().optional().describe('Internal: lines the task up for the AI, or takes it off. Not offered to the model.')
     }),
   'task.setDone': z.object({ type: z.literal('task.setDone'), taskId: TASK_ID, done: z.boolean() }),
   'task.move': z.object({ type: z.literal('task.move'), taskId: TASK_ID, anchorId: TASK_ID, side: z.enum(['before', 'after']) }),
