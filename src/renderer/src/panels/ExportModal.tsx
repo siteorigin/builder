@@ -4,7 +4,7 @@ import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useR
 import { flushSync } from 'react-dom';
 import { ChevronRight, CircleAlert, CircleCheck, Copy, FolderCode, Globe, HardDriveDownload, Info, ListChecks, MapPin, MapPinOff, TriangleAlert, Upload } from 'lucide-react';
 import { describeDraftLink, expiredHeaderNotices, publicationIds, type DraftLink } from '@generator/checks';
-import type { PageDoc, ProjectState } from '@shared/types';
+import type { PageDoc, ProjectState, SiteDoc } from '@shared/types';
 import type { SiteEntry } from '@shared/collections';
 import { BUILD_FAILED_UNPLACED, EXPORT_CANCELLED, type Diagnostic, type EditorDestination, type ExportBrowserCheck, type ExportFormat, type ExportLayoutTarget, type ExportNote, type ExportNotesConsent, type ExportProgress, type ExportResult, type ExportStage, type RecentExport, type UnexportedChanges } from '@shared/api';
 import { api, applyOps, confirmDialog, editRunStatus, getState, keepSamples, setState, toast, useStore, type PublishTab, type State } from '../store';
@@ -27,7 +27,9 @@ import { showProjectTasks } from '../lib/project-tasks';
 import { unexportedSentences } from '../lib/unexported';
 import { openEditorDestination, SITE_SECTION_NAMES } from '../lib/open-destination';
 import { siteSectionShown } from '../lib/site-settings';
-import { browserCheckByHand, browserCheckHeadline, browserCheckOpen, dialogFixLines, failedExportLayout, failedExportPage, editableExtrasText, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, publishChecksText, sampleContactsLine, sampleItemsText, uncheckedAddresses, type FixLine, type HealthNotes } from '../lib/export-summary';
+import { browserCheckByHand, browserCheckHeadline, browserCheckOpen, dialogFixLines, failedExportLayout, failedExportPage, editableExtrasText, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, publishChecksText, sampleContactsLine, sampleItemsText, siteOwnRoutes, storePagesOf, uncheckedAddresses, type CatalogueCount, type FixLine, type HealthNotes } from '../lib/export-summary';
+import { isShopifyConnection } from '@shared/shopify/connection';
+import { hasStorefront } from '@engine/storefront-templates';
 import { auditForHealth } from '../lib/seo-health';
 import { holdHeight } from '../lib/hold-height';
 import { BlockedNote, aiAwaiting, aiChanging, readOnlyBlock } from '../components/BlockedNote';
@@ -768,6 +770,36 @@ function useStaticExportEndpoints(opening: string | undefined): { routes: string
   return { routes: now ? now.routes : [], code: now && { routes: now.routes, complete: now.complete, ...(now.hook ? { hook: now.hook } : {}) }, check, scan, show };
 }
 
+type CatalogueCounts = { products: CatalogueCount; collections: CatalogueCount };
+
+/**
+ * How many of the store's products and collections a static website's build would make pages of (#3605), asked of the
+ * store once for each opening and connection while the dialog is open and the build makes them (`wanted`): null until
+ * the store answers, and when it can't, so the summary names them uncounted. Closing the dialog stops the count.
+ */
+function useCatalogueCount(opening: string | null | undefined, site: SiteDoc | undefined, wanted: boolean): CatalogueCounts | null {
+  const connection = site?.shopify;
+  const key = wanted && opening && isShopifyConnection(connection) ? JSON.stringify([opening, connection]) : null;
+  const [found, setFound] = useState<{ key: string; counts: CatalogueCounts } | null>(null);
+  useEffect(() => {
+    if (!key || !opening) return;
+    const id = `export-count-${crypto.getRandomValues(new Uint32Array(2)).join('-')}`;
+    let current = true;
+    void api.project.shopifyCatalogueCount(opening, id).then(
+      (r) => void (current && r.ok && setFound({ key, counts: { products: r.products, collections: r.collections } })),
+      () => undefined
+    );
+    return () => {
+      current = false;
+      // A count from before is not shown again when the same store is counted once more (the build option turned off
+      // and back on): it may be out of date, and the new count may fail.
+      setFound((f) => (f?.key === key ? null : f));
+      void api.project.stopShopifyCatalogue(id).catch(() => undefined);
+    };
+  }, [key, opening]);
+  return found && found.key === key ? found.counts : null;
+}
+
 /** The site's own server code as a scan found it (#2798), and whether it could look everywhere. */
 type ScannedCode = ServerCode & { routes: string[]; complete: boolean };
 
@@ -840,8 +872,13 @@ export function ExportModal() {
   // The local addresses listed here are not counted again among Project health's notes, nor while the holding page is
   // all the website shows, when no code component of the site's goes out.
   const health = useMemo(() => (state ? healthNotesOf(state, (diagnostics ?? []).filter((d) => d.code !== LOCAL_URL_CODE)) : null), [state, diagnostics]);
-  // What the website card says it publishes: pages named when the list is short and counted when it is long.
-  const pagesText = useMemo(() => (plan ? pagesSummaryText(plan) : null), [plan]);
+  // What the website card says it publishes: pages named when the list is short and counted when it is long, and a
+  // connected store's pages after them (#3605), counted when a static website's build makes them.
+  const site = state?.site;
+  const catalogue = useCatalogueCount(useStore((s) => s.snapshot?.workspaceKey), site, !node && !held && site?.storefront?.prerender !== false);
+  // The addresses the website's own content holds, as the build gives them the place of the store's pages.
+  const ownRoutes = useMemo(() => (state && hasStorefront(state.site) ? siteOwnRoutes(publishedState(state)) : []), [state]);
+  const pagesText = useMemo(() => (plan ? pagesSummaryText(plan, site ? storePagesOf(site, ownRoutes, catalogue) : null) : null), [plan, site, ownRoutes, catalogue]);
   // What the website shows now, read once for every note about an earlier export.
   const liveTrees = useMemo(() => (state ? websiteTrees(publishedState(state)) : []), [state]);
   const [busy, setBusy] = useState<ExportKind | null>(null);

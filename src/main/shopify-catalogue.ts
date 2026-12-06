@@ -7,7 +7,7 @@
 import { createStorefrontClient } from '@shared/shopify/client';
 import type { ShopifyConnection } from '@shared/shopify/connection';
 import { StorefrontError, type StorefrontErrorKind } from '@shared/shopify/transport';
-import type { ShopifyCatalogueRequest, ShopifyCatalogueResult } from '@shared/api';
+import type { ShopifyCatalogueCount, ShopifyCatalogueRequest, ShopifyCatalogueResult } from '@shared/api';
 
 const PAGE = 25;
 /** The most Shopify gives in one page: a demo store's, whose words are looked for here. */
@@ -63,5 +63,49 @@ export async function listShopifyCatalogue(connection: ShopifyConnection, raw: u
   } catch (e) {
     if (opts.signal?.aborted) return { ok: false, message: 'The search was stopped.', stopped: true };
     return { ok: false, message: (e instanceof StorefrontError ? FAILED[e.kind] : undefined) ?? 'The store could not answer. Try again.' };
+  }
+}
+
+/**
+ * The most products, and the most collections, a static website's build makes pages of (#3605): `CATALOG_LIMIT` in
+ * the starter's vite.config.js, which asks the store as this does.
+ */
+export const BUILT_CATALOGUE_LIMIT = 500;
+/** How long the Export dialog's count of the store's products and collections may take. */
+export const CATALOGUE_COUNT_MS = 15_000;
+/** The handles the build makes a page of (vite.config.js); others are skipped there, and are not counted here. */
+const BUILT_HANDLE = /^[\p{L}\p{N}\p{M}_-]+$/u;
+
+/**
+ * How many of the store's products and collections a static website's build would make pages of now, for the Export
+ * dialog's summary (#3605): at most BUILT_CATALOGUE_LIMIT of each, and whether the store has more than that.
+ */
+export async function countShopifyCatalogue(connection: ShopifyConnection, opts: { signal?: AbortSignal; fetch?: typeof globalThis.fetch } = {}): Promise<ShopifyCatalogueCount> {
+  // One list that fails ends the other with it: nothing goes on asking the store once the count has its answer.
+  const job = new AbortController();
+  const stop = () => job.abort();
+  opts.signal?.addEventListener('abort', stop, { once: true });
+  if (opts.signal?.aborted) job.abort();
+  try {
+    const client = createStorefrontClient(connection, opts.fetch ? { fetch: opts.fetch } : {});
+    const count = async (kind: 'products' | 'collections') => {
+      const handles = new Set<string>();
+      for (let after: string | null = null; handles.size <= BUILT_CATALOGUE_LIMIT; ) {
+        const page = { first: FULL_PAGE, after, signal: job.signal };
+        const found: { nodes: ReadonlyArray<{ handle: string }>; pageInfo: { hasNextPage: boolean; endCursor?: string | null } } = kind === 'products' ? await client.listProducts(page) : await client.listCollections(page);
+        for (const { handle } of found.nodes) if (typeof handle === 'string' && BUILT_HANDLE.test(handle)) handles.add(handle);
+        if (!found.pageInfo.hasNextPage || !found.pageInfo.endCursor || found.pageInfo.endCursor === after) break;
+        after = found.pageInfo.endCursor;
+      }
+      return { count: Math.min(handles.size, BUILT_CATALOGUE_LIMIT), more: handles.size > BUILT_CATALOGUE_LIMIT };
+    };
+    const [products, collections] = await Promise.all([count('products'), count('collections')]);
+    return { ok: true, connectionId: connection.connectionId, products, collections };
+  } catch (e) {
+    if (opts.signal?.aborted) return { ok: false, message: 'The count was stopped.', stopped: true };
+    return { ok: false, message: (e instanceof StorefrontError ? FAILED[e.kind] : undefined) ?? 'The store could not answer. Try again.' };
+  } finally {
+    job.abort();
+    opts.signal?.removeEventListener('abort', stop);
   }
 }
