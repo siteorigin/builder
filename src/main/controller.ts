@@ -6612,120 +6612,115 @@ export class Controller {
     const newPages = plan.pages.filter((p) => !p.existing).length;
     const updatedPages = plan.pages.length - newPages;
     if (!plan.posts.length && !plan.pages.length) return !open() ? closed : s.revision !== pending.revision ? stale : { ok: true, imported: 0, updated: 0, importedPages: 0, updatedPages: 0 };
-    // The pictures are written before their records exist, so the session holds off sweeping meanwhile. A close waits
-    // for the import once it has begun (never while it only waits its turn), so its pictures' source is closed first.
+    // The pictures are written before their records exist, so the session holds off sweeping meanwhile.
     return this.serialImport(() =>
-      s.withImport((): Promise<PostImportResult> =>
-        this.trackReview(
-          (async (): Promise<PostImportResult> => {
+      s.withImport(async (): Promise<PostImportResult> => {
+        if (!open()) return closed;
+        if (s.revision !== pending.revision) return stale;
+        const known = Object.values(s.state.assets.assets);
+        const createdAt = new Date().toISOString();
+        const assetIds = new Map<string, string>();
+        const byFile = new Map<string, string>();
+        /** The note of each file that could not be added and the keys that name it, so it is said once. */
+        const refused = new Map<string, { note: NonNullable<PostImportResult['notes']>[number]; keys: Set<string> }>();
+        const added: AssetRecord[] = [];
+        const notes: NonNullable<PostImportResult['notes']> = [];
+        // The posts and pages each picture is shown in, so a picture that can't be added says where it is missing.
+        const shownIn = (keys: Set<string>) => {
+          const is = (key: string | undefined) => key !== undefined && keys.has(key);
+          return [
+            ...plan.posts.filter((p) => is(p.featured) || is(p.socialImage) || p.body.some((b) => isImageBlock(b) && is(b.assetId))).map((p) => p.title),
+            ...plan.pages.filter((p) => !p.existing && (is(p.socialImage) || p.sections.some((x) => x.some((b) => isImageBlock(b) && is(b.assetId))) || widgetPictures(p).some(is))).map((p) => p.title)
+          ];
+        };
+        // The import's pictures, opened when the first is read and closed once the last is (#3692); the review's own
+        // downloads (#2131) are read from their folder.
+        let opened: Promise<PictureReader> | undefined;
+        const downloads = pending.downloads ? folderReader(pending.downloads.realDir) : null;
+        const readerOf = (m: SourceMedia): Promise<PictureReader> => {
+          if (!m.downloaded) return (opened ??= openPictures(pending.pictures));
+          return downloads ? Promise.resolve(downloads) : Promise.reject(new Error('its download is gone.'));
+        };
+        try {
+          for (const m of plan.media) {
             if (!open()) return closed;
-            if (s.revision !== pending.revision) return stale;
-            const known = Object.values(s.state.assets.assets);
-            const createdAt = new Date().toISOString();
-            const assetIds = new Map<string, string>();
-            const byFile = new Map<string, string>();
-            /** The note of each file that could not be added and the keys that name it, so it is said once. */
-            const refused = new Map<string, { note: NonNullable<PostImportResult['notes']>[number]; keys: Set<string> }>();
-            const added: AssetRecord[] = [];
-            const notes: NonNullable<PostImportResult['notes']> = [];
-            // The posts and pages each picture is shown in, so a picture that can't be added says where it is missing.
-            const shownIn = (keys: Set<string>) => {
-              const is = (key: string | undefined) => key !== undefined && keys.has(key);
-              return [
-                ...plan.posts.filter((p) => is(p.featured) || is(p.socialImage) || p.body.some((b) => isImageBlock(b) && is(b.assetId))).map((p) => p.title),
-                ...plan.pages.filter((p) => !p.existing && (is(p.socialImage) || p.sections.some((x) => x.some((b) => isImageBlock(b) && is(b.assetId))) || widgetPictures(p).some(is))).map((p) => p.title)
-              ];
-            };
-            // The import's pictures, opened when the first is read and closed once the last is (#3692); the review's own
-            // downloads (#2131) are read from their folder.
-            let opened: Promise<PictureReader> | undefined;
-            const downloads = pending.downloads ? folderReader(pending.downloads.realDir) : null;
-            const readerOf = (m: SourceMedia): Promise<PictureReader> => {
-              if (!m.downloaded) return (opened ??= openPictures(pending.pictures));
-              return downloads ? Promise.resolve(downloads) : Promise.reject(new Error('its download is gone.'));
-            };
+            // The same file as the review found it: two references that found it changed between them are two.
+            const at = m.path === undefined ? undefined : `${pictureFile(m)}\n${m.stamp ?? ''}`;
+            if (!m.path || !at) continue;
+            const already = byFile.get(at);
+            if (already) {
+              assetIds.set(m.key, already);
+              continue;
+            }
+            const failed = refused.get(at);
+            if (failed) {
+              failed.keys.add(m.key);
+              continue;
+            }
+            const ext = extname(m.path).toLowerCase();
+            const shown = basename(m.path);
             try {
-              for (const m of plan.media) {
-                if (!open()) return closed;
-                // The same file as the review found it: two references that found it changed between them are two.
-                const at = m.path === undefined ? undefined : `${pictureFile(m)}\n${m.stamp ?? ''}`;
-                if (!m.path || !at) continue;
-                const already = byFile.get(at);
-                if (already) {
-                  assetIds.set(m.key, already);
-                  continue;
-                }
-                const failed = refused.get(at);
-                if (failed) {
-                  failed.keys.add(m.key);
-                  continue;
-                }
-                const ext = extname(m.path).toLowerCase();
-                const shown = basename(m.path);
-                try {
-                  const mime = pictureMime(ext);
-                  if (!mime) throw new Error(`${shown} was not imported: it is not a picture the library takes.`);
-                  // Read from the very file the review found where the import's pictures are, or in its own downloads.
-                  const got = await readerOf(m)
-                    .then((r) => r.read(m.path!, m.stamp, MAX_PICTURE_BYTES))
-                    .catch((e: Error) => {
-                      throw new Error(`${shown} was not imported: ${e.message}`);
-                    });
-                  // The project began closing while it was read: nothing more of it is taken in.
-                  if (!open()) return closed;
-                  const name = shown.slice(0, -ext.length).replace(/[-_]+/g, ' ').trim() || 'Image';
-                  const { record, existing } = await importPackageImage(s.dir, { name, mime, ext, bytes: got.bytes }, known, this.writeFence(s), createdAt);
-                  if (!existing) {
-                    // As the source spells it: a post can name loaf.jpg and find Loaf.JPG where names ignore case.
-                    record.originalName = originalNameOf(got.name);
-                    // Named from the same spelling, so a new file given later knows the name as this one's own (#2261).
-                    record.name = defaultAssetName(record);
-                    added.push(record);
-                    known.push(record);
-                  }
-                  assetIds.set(m.key, record.id);
-                  byFile.set(at, record.id);
-                } catch (e) {
-                  // Its reason alone: the result names the file and its posts beside it.
-                  const file = basename(m.path);
-                  const message = (e as Error).message;
-                  // The library's messages begin "{its name} was not imported because …" (or ": …"), the name as it spelled it.
-                  const said = /^.*? was not imported(?::| because)\s*/.exec(message);
-                  const reason = said ? message.slice(said[0].length) : message;
-                  // Where it goes is filled in once every reference naming the file is known.
-                  const note = { file, posts: [] as string[], reason };
-                  refused.set(at, { note, keys: new Set([m.key]) });
-                  notes.push(note);
-                }
+              const mime = pictureMime(ext);
+              if (!mime) throw new Error(`${shown} was not imported: it is not a picture the library takes.`);
+              // Read from the very file the review found where the import's pictures are, or in its own downloads.
+              const got = await readerOf(m)
+                .then((r) => r.read(m.path!, m.stamp, MAX_PICTURE_BYTES))
+                .catch((e: Error) => {
+                  throw new Error(`${shown} was not imported: ${e.message}`);
+                });
+              // The project began closing while it was read: nothing more of it is taken in.
+              if (!open()) return closed;
+              const name = shown.slice(0, -ext.length).replace(/[-_]+/g, ' ').trim() || 'Image';
+              const { record, existing } = await importPackageImage(s.dir, { name, mime, ext, bytes: got.bytes }, known, this.writeFence(s), createdAt);
+              if (!existing) {
+                // As the source spells it: a post can name loaf.jpg and find Loaf.JPG where names ignore case.
+                record.originalName = originalNameOf(got.name);
+                // Named from the same spelling, so a new file given later knows the name as this one's own (#2261).
+                record.name = defaultAssetName(record);
+                added.push(record);
+                known.push(record);
               }
-            } finally {
-              if (opened) await opened.then((r) => r.close()).catch(() => undefined);
+              assetIds.set(m.key, record.id);
+              byFile.set(at, record.id);
+            } catch (e) {
+              // Its reason alone: the result names the file and its posts beside it.
+              const file = basename(m.path);
+              const message = (e as Error).message;
+              // The library's messages begin "{its name} was not imported because …" (or ": …"), the name as it spelled it.
+              const said = /^.*? was not imported(?::| because)\s*/.exec(message);
+              const reason = said ? message.slice(said[0].length) : message;
+              // Where it goes is filled in once every reference naming the file is known.
+              const note = { file, posts: [] as string[], reason };
+              refused.set(at, { note, keys: new Set([m.key]) });
+              notes.push(note);
             }
-            // One pass over the plan for each file, however many references name it.
-            for (const { note, keys } of refused.values()) note.posts = shownIn(keys);
-            if (!open()) return closed;
-            if (this.aiBusy()) return busy;
-            const updated = plan.posts.filter((p) => p.existing).length;
-            const n = plan.posts.length - updated;
-            // As the review's button says it: "Import 3 posts and update 2", "Update a post", "Import 2 posts and 3 pages".
-            const brings = [n ? (n === 1 ? 'a post' : `${n} posts`) : '', newPages ? (newPages === 1 ? 'a page' : `${newPages} pages`) : ''].filter(Boolean).join(' and ');
-            const updates = [updated ? (updated === 1 ? 'a post' : `${updated} posts`) : '', updatedPages ? (updatedPages === 1 ? 'a page' : `${updatedPages} pages`) : ''].filter(Boolean).join(' and ');
-            const label = !updates ? `Import ${brings}` : !brings ? `Update ${updates}` : newPages || updatedPages ? `Import ${brings}, and update ${updates}` : `Import ${brings} and update ${updated}`;
-            const operations = planOperations(plan, assetIds, added, { addToNavigation });
-            const r = await s.apply({ operations, expectedRevision: pending.revision }, { label, source: 'user' });
-            if (!r.ok) {
-              if (r.error?.code === 'STALE_REVISION') return stale;
-              return { ok: false, message: `The posts were not imported: ${(r.error?.message ?? 'they could not be added.').replace(/^Operation \d+ \([\w.]+\): /, '')}` };
-            }
-            // Whether the blog's link joined the header menu, when one was asked for.
-            const made = r.results?.[operations.findIndex((o) => o.type === 'collection.create')];
-            const joined = made?.addedToNavigation;
-            const footer = made?.addedToFooter;
-            const first = plan.posts.find((p) => !p.existing) ?? plan.posts[0];
-            return { ok: true, imported: n, updated, importedPages: newPages, updatedPages, entryId: r.entryId, revision: r.revision, firstEntryId: first?.entryId, ...(typeof joined === 'boolean' ? { addedToNavigation: joined } : {}), ...(typeof footer === 'boolean' ? { addedToFooter: footer } : {}), ...(notes.length ? { notes } : {}) };
-          })()
-        )
-      )
+          }
+        } finally {
+          if (opened) await opened.then((r) => r.close()).catch(() => undefined);
+        }
+        // One pass over the plan for each file, however many references name it.
+        for (const { note, keys } of refused.values()) note.posts = shownIn(keys);
+        if (!open()) return closed;
+        if (this.aiBusy()) return busy;
+        const updated = plan.posts.filter((p) => p.existing).length;
+        const n = plan.posts.length - updated;
+        // As the review's button says it: "Import 3 posts and update 2", "Update a post", "Import 2 posts and 3 pages".
+        const brings = [n ? (n === 1 ? 'a post' : `${n} posts`) : '', newPages ? (newPages === 1 ? 'a page' : `${newPages} pages`) : ''].filter(Boolean).join(' and ');
+        const updates = [updated ? (updated === 1 ? 'a post' : `${updated} posts`) : '', updatedPages ? (updatedPages === 1 ? 'a page' : `${updatedPages} pages`) : ''].filter(Boolean).join(' and ');
+        const label = !updates ? `Import ${brings}` : !brings ? `Update ${updates}` : newPages || updatedPages ? `Import ${brings}, and update ${updates}` : `Import ${brings} and update ${updated}`;
+        const operations = planOperations(plan, assetIds, added, { addToNavigation });
+        const r = await s.apply({ operations, expectedRevision: pending.revision }, { label, source: 'user' });
+        if (!r.ok) {
+          if (r.error?.code === 'STALE_REVISION') return stale;
+          return { ok: false, message: `The posts were not imported: ${(r.error?.message ?? 'they could not be added.').replace(/^Operation \d+ \([\w.]+\): /, '')}` };
+        }
+        // Whether the blog's link joined the header menu, when one was asked for.
+        const made = r.results?.[operations.findIndex((o) => o.type === 'collection.create')];
+        const joined = made?.addedToNavigation;
+        const footer = made?.addedToFooter;
+        const first = plan.posts.find((p) => !p.existing) ?? plan.posts[0];
+        return { ok: true, imported: n, updated, importedPages: newPages, updatedPages, entryId: r.entryId, revision: r.revision, firstEntryId: first?.entryId, ...(typeof joined === 'boolean' ? { addedToNavigation: joined } : {}), ...(typeof footer === 'boolean' ? { addedToFooter: footer } : {}), ...(notes.length ? { notes } : {}) };
+      })
     );
   }
 

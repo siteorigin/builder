@@ -208,7 +208,7 @@ describe('pictures from somewhere other than a folder (#3692)', { timeout: 60_00
     expect(Object.keys(c.snapshot()!.state.assets.assets)).toHaveLength(0);
   });
 
-  it('holds a project closing while the import reads from the source, and closes the source before the project goes', async () => {
+  it('stops taking pictures in once the project closes while one is read, and still closes the source', async () => {
     const c = await open();
     const a = 'wp-content/uploads/2020/01/a.jpg';
     const b = 'wp-content/uploads/2020/01/b.jpg';
@@ -218,12 +218,9 @@ describe('pictures from somewhere other than a folder (#3692)', { timeout: 60_00
     const p = await review(c, '/nowhere/site.wpress');
     const committing = c.commitPostImport(p.id, c.snapshot()!.workspaceKey, false);
     await vi.waitFor(() => expect(env.opened!.reads).toEqual([a]));
-    let closed = false;
-    const closing = c.closeProject().then(() => (closed = true));
-    await new Promise((r) => setTimeout(r, 50));
-    expect([closed, env.opened.closed]).toEqual([false, 0]);
+    await c.closeProject();
+    expect(env.opened.closed).toBe(0);
     release();
-    await closing;
     // The import stopped once the project began closing: the second member was never read, and the source was closed.
     expect(await committing).toMatchObject({ ok: false, message: 'The project was closed before the posts could be imported.' });
     expect([env.opened.reads, env.opened.closed]).toEqual([[a], 1]);
