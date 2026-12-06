@@ -83,6 +83,7 @@ import { clearWantedVisit, setFrameVisit, setVisitorStep, showEditedPage, siteNo
 import { editDescKey, frameTextFocus, inlineEdit } from './canvas/inline-edit-state';
 import { SelectionChip } from './canvas/SelectionChrome';
 import { CanvasChrome } from './canvas/CanvasChrome';
+import { useDevicePixelRatio } from '../lib/device-pixel-ratio';
 import { type HeldPick, useBridgeMessages } from './canvas/useBridgeMessages';
 import { openCanvasContextMenu } from './canvas/context-menu';
 import { startSiblingReorder } from './canvas/reorder';
@@ -143,6 +144,9 @@ export function Canvas() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
+  // Edges land on device pixels (see snap below), on the screen the window is on now: CanvasChrome draws with the
+  // canvas's last render, so a move to another screen renders it.
+  const dpr = useDevicePixelRatio();
   // The part of the frame in view sideways, from the frame's left, so the selection chip can stay in view (#2741).
   const [scrollView, setScrollView] = useState<{ left: number; right: number } | null>(null);
   const measureScrollView = () => {
@@ -412,7 +416,10 @@ export function Canvas() {
   const markBoxesSeen = useRef('{}');
   // What the page last measured is the overlay's, which outlives the canvas: a canvas that opens starts from nothing
   // measured, as what it keeps of the reports does.
-  useEffect(() => setOverlay(NO_MEASURES), []);
+  useEffect(() => {
+    setOverlay(NO_MEASURES);
+    return () => setOverlay(NO_MEASURES);
+  }, []);
   /**
    * The Add button whose list is open (#387): its place, its button, where the button was drawn (in the overlay) and
    * its box on screen as it opened, what it offers, and the project, page and revision it was opened on (any change
@@ -720,10 +727,13 @@ export function Canvas() {
   /** The card's height as last drawn (its actions wrap in a narrow page); until then, its height on one row. */
   const emptyCardRef = useRef<HTMLDivElement>(null);
   const [emptyCardH, setEmptyCardH] = useState(186);
-  useLayoutEffect(() => {
+  // Also after each commit of CanvasChrome, which draws the card: a report of the page's room can show it without the
+  // canvas rendering.
+  const measureEmptyCard = () => {
     const h = emptyCardRef.current?.offsetHeight;
     if (h && h !== emptyCardH) setEmptyCardH(h);
-  });
+  };
+  useLayoutEffect(measureEmptyCard);
   // While the strip stands in for the card it can't be measured, so a frame of another width is tried afresh.
   useEffect(() => {
     if (!emptyCardRef.current) setEmptyCardH(186);
@@ -2865,7 +2875,7 @@ export function Canvas() {
   // Measured again when the frame's width, the pane's size or the frame's nudge change, and as the canvas scrolls (its
   // onScroll), so the chip meets them in the same paint.
   const wrapShown = !!(url && initialSrc) || keptShown;
-  useLayoutEffect(measureScrollView, [viewport, zoom, frameH, size.w, size.h, nudge.x, wrapShown]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(measureScrollView, [viewport, zoom, frameH, size.w, size.h, nudge.x, wrapShown, layoutBand, footRoom]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!snapshot) return <div className="canvas" />;
 
@@ -2914,7 +2924,6 @@ export function Canvas() {
   const z = zoom;
   const frameW = viewport * z;
   // Edges land on device pixels, so a 1px keyline at a fractional zoom is one crisp pixel, not two faint ones.
-  const dpr = window.devicePixelRatio || 1;
   const snap = (v: number) => Math.round(v * dpr) / dpr;
   const toBox = (r: Rect) => {
     const left = snap(r.x * z);
@@ -3012,6 +3021,7 @@ export function Canvas() {
   const chromeCommitted = () => {
     keepAddFocus();
     measureLabels();
+    measureEmptyCard();
     markHoverOutlined();
   };
   // The page with what is laid over it: the frame and the picture kept of it, as this render has them.

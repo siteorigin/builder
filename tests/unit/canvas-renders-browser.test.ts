@@ -18,6 +18,8 @@ import type { ElementRef } from '@shared/types';
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://canvas-renders.test';
 const PREVIEW = 'http://preview.canvas-renders.test';
+/** Another preview server, as one started again answers at. */
+const PREVIEW_AGAIN = 'http://preview-again.canvas-renders.test';
 const src = (path: string) => JSON.stringify(resolve('src', path));
 
 const ENTRY = [
@@ -44,6 +46,7 @@ const ENTRY = [
   // What a Layers row sets as the pointer rests on it.
   '  hover: (ref) => flushSync(() => setOverlay({ hover: ref })),',
   '  select: (ref) => flushSync(() => useStore.setState({ selection: ref })),',
+  "  serve: (url) => flushSync(() => useStore.setState({ runtime: { state: 'ready', url } })),",
   '  unmount: () => flushSync(() => root.unmount())',
   '};'
 ].join('\n');
@@ -122,7 +125,7 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     page = await context.newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    await page.route(`${PREVIEW}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: PAGE }));
+    for (const at of [PREVIEW, PREVIEW_AGAIN]) await page.route(`${at}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: PAGE }));
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
@@ -136,12 +139,7 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     expect(refs.length).toBe(3);
     await page.evaluate(([s, packs]) => (globalThis as unknown as { mount(s: unknown, p: unknown): void }).mount(s, packs), [state, listThemes()] as unknown[]);
     await page.locator('iframe[title="Website preview"]').waitFor({ state: 'attached' });
-    await expect.poll(() => page.frames().find((f) => f.url().startsWith(PREVIEW)) !== undefined).toBe(true);
-    frame = page.frames().find((f) => f.url().startsWith(PREVIEW))!;
-    await frame.waitForFunction("typeof window.send === 'function'");
-    // The page is ready: the canvas takes it as shown and starts drawing on it.
-    await send('ready', { path: home.route, title: 'Home' });
-    await page.locator('main.canvas[data-frame="ready"]').waitFor();
+    await open(PREVIEW);
     // The canvas renders a few times more as the page's arrival settles (its outline fading, the strip measured): what
     // is counted starts once it has stopped.
     await settled();
@@ -151,11 +149,25 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     expect(errors).toEqual([]);
   });
 
+  /** The frame showing the page from `at`, once it is ready: the canvas takes it as shown and starts drawing on it. */
+  const open = async (at: string) => {
+    await expect.poll(() => page.frames().some((f) => f.url().startsWith(at + '/'))).toBe(true);
+    frame = page.frames().find((f) => f.url().startsWith(at + '/'))!;
+    await frame.waitForFunction("typeof window.send === 'function'");
+    await send('ready', { path: state.pages[state.site.homePageId].route, title: 'Home' });
+    await page.locator('main.canvas[data-frame="ready"]').waitFor();
+  };
   const send = (type: string, payload: Record<string, unknown>) => frame.evaluate(([t, p]) => (globalThis as unknown as { send(t: string, p: unknown): void }).send(t as string, p), [type, payload] as const);
   const got = () => frame.evaluate<Command[]>('window.got');
   const renders = () => page.evaluate<number>('so.renders()');
+  /** Once the canvas has rendered nothing for two half-seconds running. */
   const settled = async () => {
-    for (let last = -1, now = await renders(); now !== last; last = now, now = await renders()) await page.waitForTimeout(400);
+    for (let quiet = 0, last = await renders(); quiet < 2; ) {
+      await page.waitForTimeout(500);
+      const now = await renders();
+      quiet = now === last ? quiet + 1 : 0;
+      last = now;
+    }
   };
   const listens = () => page.evaluate<{ added: number; removed: number }>('({ ...window.listens })');
   const hover = (ref: ElementRef | null) => page.evaluate((r) => (globalThis as unknown as { so: { hover(r: unknown): void } }).so.hover(r), ref as unknown);
@@ -195,8 +207,11 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
       }
       expect((await tracks()).length).toBe(trackedBefore + 1);
     }
-    // The pointer leaves: the outline goes.
+    // The pointer leaves: the page is told, and the outline goes.
+    const trackedLast = (await tracks()).length;
     await hover(null);
+    await expect.poll(async () => (await tracks()).length).toBe(trackedLast + 1);
+    expect((await tracks()).at(-1)!.payload.hovered).toBeNull();
     await rects({});
     await expect.poll(() => page.locator('.ov-hover').count()).toBe(0);
     expect((await renders()) - before.renders).toBe(0);
@@ -265,6 +280,22 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     const second = await tracked('hovered', seen);
     expect(second).not.toEqual(first);
     await rects({ hovered: [{ x: 40, y: 200, width: 300, height: 40 }], hoveredDesc: second });
+    await expect.poll(() => topOf(hoverBox())).toBe('200px');
     await page.locator('.ov-hover .ov-label').waitFor();
+  });
+
+  it('takes the first report of a frame from another preview server through the listener attached at mount', async () => {
+    const before = await listens();
+    // The preview restarts at another address: the canvas loads a new frame from it, in a new session.
+    await page.evaluate((at) => (globalThis as unknown as { so: { serve(u: string): void } }).so.serve(at), PREVIEW_AGAIN);
+    await page.locator(`iframe[src^="${PREVIEW_AGAIN}/"]`).waitFor({ state: 'attached' });
+    // Its ready is taken (from its origin and session, which the handler reads as the canvas has them now).
+    await open(PREVIEW_AGAIN);
+    // And its reports are drawn.
+    await hover(refs[0]);
+    const desc = await tracked('hovered', 0);
+    await rects({ hovered: [{ x: 40, y: 150, width: 300, height: 40 }], hoveredDesc: desc });
+    await expect.poll(() => topOf(hoverBox())).toBe('150px');
+    expect(await listens()).toEqual(before);
   });
 });
