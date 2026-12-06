@@ -30,8 +30,8 @@ export interface LiveProjectSnapshot {
   shipped?: Record<string, string>;
   /**
    * What Project health finds wrong with these documents, as the host works it out (#1797): guests are never sent the
-   * code that some of it reads, so they could not work it out themselves. Absent when the snapshot would not fit in one
-   * frame with it.
+   * code that some of it reads, so they could not work it out themselves. Absent when the snapshot would not fit with
+   * them, even in parts (MAX_SNAPSHOT_BYTES).
    */
   diagnostics?: Diagnostic[];
 }
@@ -57,11 +57,28 @@ export interface LiveRuntimeStatus {
 }
 
 /**
- * The `project:changed` event. A snapshot that does not fit in one frame is announced by its revision alone: asking
- * for it then fails the same way until a later, smaller one. `missed` comes from the relay, in place of a snapshot a
+ * One part of a snapshot too large for one frame (#3888): its JSON's UTF-8 bytes, cut into SNAPSHOT_CHUNK_BYTES pieces
+ * numbered from zero, each base64url encoded. Every part says what the whole is (its revision, how many parts and how
+ * many bytes), and the parts of one snapshot go out one after another with nothing else of the project between them,
+ * so a receiver takes them strictly in order and gives up on any gap. A `project.snapshot` call is answered with its
+ * parts as that many responses to the one request; a change is sent as that many `project:changed` events.
+ */
+export interface LiveSnapshotChunk {
+  kind: 'chunk';
+  revision: number;
+  seq: number;
+  count: number;
+  bytes: number;
+  data: string;
+}
+
+/**
+ * The `project:changed` event: the snapshot whole when it fits in one frame, else in its parts, one event each. A
+ * snapshot over MAX_SNAPSHOT_BYTES even in parts is announced by its revision alone: asking for it then fails the
+ * same way until a later, smaller one. `missed` comes from the relay, in place of a snapshot (or a part of one) a
  * guest's connection was too far behind to take: the guest asks for the project once it has caught up.
  */
-export type LiveProjectChanged = { kind: 'snapshot'; snapshot: LiveProjectSnapshot } | { kind: 'too-large'; revision: number } | { kind: 'missed' };
+export type LiveProjectChanged = { kind: 'snapshot'; snapshot: LiveProjectSnapshot } | LiveSnapshotChunk | { kind: 'too-large'; revision: number } | { kind: 'missed' };
 
 /**
  * The host's answer to a collaborator's `project.apply`: the revision the edit made and, operation by operation, the
@@ -203,7 +220,7 @@ function shareFindings(findings: readonly Diagnostic[], hostPaths: readonly stri
   return shared.map((d) => scrub(d, pattern) as Diagnostic).filter((d) => !left.test(plain(JSON.stringify(d))));
 }
 
-/** A snapshot without its findings: what is sent when it would not fit in one frame with them. */
+/** A snapshot without its findings: what is sent when it would not fit, even in parts, with them. */
 export function withoutDiagnostics(snapshot: LiveProjectSnapshot): LiveProjectSnapshot {
   if (!snapshot.diagnostics) return snapshot;
   const { diagnostics: _diagnostics, ...rest } = snapshot;
@@ -211,7 +228,7 @@ export function withoutDiagnostics(snapshot: LiveProjectSnapshot): LiveProjectSn
 }
 
 /**
- * Smaller snapshots to send in turn when the whole one would not fit in one frame: without the findings, then without
+ * Smaller snapshots to send in turn when the whole one would not fit, even in parts: without the findings, then without
  * the sections the host vouches for too (#2184), which leaves a copy editor's words in them to the host alone, but the
  * documents shared.
  */

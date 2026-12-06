@@ -10,6 +10,7 @@ import { isGuestNotes, type GuestNotes, type LiveNoteResult, type LiveNotes } fr
 import { parseInviteLink, relaySocketUrl, roomPreviewOrigin, roomSocketPath } from '@shared/live/relay-url';
 import { canCall, type LiveMethod } from '@shared/live/roles';
 import { GuestPreviewServer, redeemPreviewTicket, REMOTE_PREVIEW_HEADER, type RedeemResult } from './guest-preview';
+import { isChunkPayload, SnapshotAssembly } from './snapshot-chunks';
 import type { LiveSocketFactory } from './host';
 
 /**
@@ -62,6 +63,11 @@ export interface LiveGuestTimings {
   busyRetryMs: number;
   /** How long another collaborator's edit shows it as editing (#768). */
   activityMs: number;
+  /**
+   * How long a change sent in parts (#3888) may take to arrive whole, from its first part: one that does not is given
+   * up, and the project asked for again. A request answered in parts has its call's deadline instead.
+   */
+  partsMs: number;
 }
 
 export const LIVE_GUEST_TIMINGS: LiveGuestTimings = {
@@ -72,7 +78,8 @@ export const LIVE_GUEST_TIMINGS: LiveGuestTimings = {
   reconnectForMs: 150_000,
   presenceMs: 150,
   busyRetryMs: 1_000,
-  activityMs: 3_000
+  activityMs: 3_000,
+  partsMs: 30_000
 };
 
 /** What the guest manager needs that tests replace: the socket, the preview server and ticket redemption. */
@@ -120,7 +127,13 @@ export const ENDING_MESSAGES: Readonly<Record<RemoteEnding, string>> = {
   refused: 'The relay refused this connection to the live session.'
 };
 
-type PendingCall = { method: string; resolve: (answer: { ok: true; result: unknown } | { ok: false; error: RpcError }) => void; timer: ReturnType<typeof setTimeout> };
+type PendingCall = {
+  method: string;
+  resolve: (answer: { ok: true; result: unknown } | { ok: false; error: RpcError }) => void;
+  timer: ReturnType<typeof setTimeout>;
+  /** The snapshot this call is being answered with in parts (#3888), from the first part to the last. */
+  parts?: SnapshotAssembly;
+};
 
 interface Join {
   joinId: string;
@@ -180,6 +193,9 @@ interface Join {
   fetching: Promise<LiveProjectSnapshot | null> | null;
   refetch: boolean;
   busyTimer: ReturnType<typeof setTimeout> | null;
+  /** A change the host is sending in parts (#3888), and the deadline for its last part. */
+  pushParts: SnapshotAssembly | null;
+  pushTimer: ReturnType<typeof setTimeout> | null;
   /**
    * The host's pinned notes (#770) as last received, once the editor has asked for them (null before), and the request
    * for them under way: asked again whenever the host says they changed, and on coming back.
@@ -380,6 +396,8 @@ export class LiveGuestManager {
       fetching: null,
       refetch: false,
       busyTimer: null,
+      pushParts: null,
+      pushTimer: null,
       notes: null,
       notesWanted: false,
       notesFetch: null,
@@ -556,11 +574,20 @@ export class LiveGuestManager {
       case 'rpc:response': {
         const call = join.calls.get(frame.requestId);
         if (!call) return;
+        let answer: { ok: true; result: unknown } | { ok: false; error: RpcError } = frame.ok ? { ok: true, result: frame.result } : { ok: false, error: frame.error };
+        // The project in parts (#3888): the call waits for the last, within its own deadline, and is answered with the
+        // whole; a part out of turn, or one that does not add up, answers it as unavailable, so it is asked for again.
+        if (frame.ok && frame.method === call.method && call.method === 'project.snapshot' && isChunkPayload(frame.result)) {
+          call.parts ??= SnapshotAssembly.start(frame.result) ?? undefined;
+          const step = call.parts ? call.parts.add(frame.result) : { ok: false as const, reason: 'The first part of the project did not come first.' };
+          if (step.ok && !step.done) return;
+          answer = step.ok ? { ok: true, result: step.value } : { ok: false, error: unavailable('The host’s project arrived incomplete. Try again shortly.') };
+        }
         join.calls.delete(frame.requestId);
         clearTimeout(call.timer);
         // An answer for another method than was asked is no answer to this call.
         if (frame.method !== call.method) return call.resolve({ ok: false, error: { code: 'INTERNAL', message: 'The host’s answer could not be read. Check the page before trying again.', recoverable: false } });
-        return call.resolve(frame.ok ? { ok: true, result: frame.result } : { ok: false, error: frame.error });
+        return call.resolve(answer);
       }
       case 'rpc:event':
         return this.onEvent(join, frame);
@@ -704,13 +731,52 @@ export class LiveGuestManager {
       return;
     }
     const changed = frame.payload as LiveProjectChanged | null;
+    if (changed?.kind === 'chunk') return this.onPart(join, changed);
     if (changed?.kind === 'snapshot' && isSnapshot(changed.snapshot)) return this.accept(join, changed.snapshot);
     if (changed?.kind === 'too-large') {
       // Asking for it would fail the same way until a smaller one: the editor keeps showing the last that fitted.
       join.tooLarge = true;
       return this.publish();
     }
-    if (changed?.kind === 'missed') void this.fetchSnapshot(join);
+    if (changed?.kind === 'missed') {
+      // The relay passed on none of a change, or not all of it: what came of it is no use.
+      this.dropPush(join);
+      void this.fetchSnapshot(join);
+    }
+  }
+
+  /**
+   * A part of a change too large for one frame (#3888). Its first starts it, replacing any change still arriving; the
+   * rest must follow in order, and the last hands the whole to the editor as any change. One that does not add up, or
+   * a change that does not arrive whole in time, is given up and the project asked for instead; a later part of a change
+   * already given up is passed over.
+   */
+  private onPart(join: Join, payload: unknown): void {
+    const first = SnapshotAssembly.start(payload);
+    if (first) {
+      this.dropPush(join);
+      join.pushParts = first;
+      join.pushTimer = setTimeout(() => {
+        join.pushTimer = null;
+        if (join.pushParts !== first) return;
+        join.pushParts = null;
+        if (!join.ended && this.current === join) void this.fetchSnapshot(join);
+      }, this.timings.partsMs);
+    }
+    const parts = join.pushParts;
+    if (!parts) return;
+    const step = parts.add(payload);
+    if (step.ok && !step.done) return;
+    this.dropPush(join);
+    if (step.ok && isSnapshot(step.value)) return this.accept(join, step.value);
+    void this.fetchSnapshot(join);
+  }
+
+  /** Stop putting a change together: what came of it is let go, with its deadline. */
+  private dropPush(join: Join): void {
+    if (join.pushTimer) clearTimeout(join.pushTimer);
+    join.pushTimer = null;
+    join.pushParts = null;
   }
 
   /** Take a snapshot of the host's project, unless it is older than the one already shown. */
@@ -795,8 +861,12 @@ export class LiveGuestManager {
     });
   }
 
-  /** Every call still waiting is answered as unavailable: the relay answers nothing for a connection it let go. */
+  /**
+   * Every call still waiting is answered as unavailable: the relay answers nothing for a connection it let go. A change
+   * part way through arriving in parts is let go too: the rest of it is not coming.
+   */
   private failCalls(join: Join, message: string): void {
+    this.dropPush(join);
     const calls = [...join.calls.values()];
     join.calls.clear();
     for (const call of calls) {
