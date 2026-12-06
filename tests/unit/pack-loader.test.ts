@@ -707,7 +707,10 @@ describe('loading every installed pack', () => {
     const root = tmp();
     shipped(root, 'foundation');
     const { pack } = await loadPackDir(join(root, 'foundation'), { dir: root, source: 'bundled' });
-    expect(pack.components.find((c) => c.componentId === 'faq.list')!.outline?.root).toMatchObject({ kind: 'element', id: 'root', tag: 'section' });
+    // Kept whole, as the release declares it, down to the answers inside each row.
+    const outline = pack.components.find((c) => c.componentId === 'faq.list')!.outline!;
+    expect(outline).toEqual(JSON.parse(readFileSync(join(root, 'foundation', 'pack.json'), 'utf8')).components.find((c: ComponentDefinition) => c.componentId === 'faq.list').outline);
+    expect(JSON.stringify(outline)).toContain('"$item":"answer"');
     const cases: Array<[string, (def: ComponentDefinition) => void, RegExp]> = [
       ['a managed design', (def) => {
         delete def.copyFields;

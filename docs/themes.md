@@ -148,14 +148,17 @@ links, with the conditions that decide whether they show.
   doesn't make one (a step's title on a button); `shownWhenChosen` on an element in a repeat that the page keeps but
   hides until a visitor chooses its item (a tab's panel). `"buttonsOnly": true` beside `root` marks an outline of a
   section's buttons alone, for one the Markdown copies write another way (Foundation's plan comparison, a table).
-- Only a code section without slots declares one. The loader (`outlineProblems` in `src/shared/section-outline.ts`)
-  refuses a release whose outline names an unknown node kind, key, tag, appearance or property, reads an item outside
-  a repeat, or is larger than an outline needs. Leave out styles, pictures, icons, controls (tabs, toggles, filters) and
+- Only a code section without slots, and without a table it shows in full (its rows are written from the property,
+  #3443), declares one. The loader (`outlineProblems` in `src/shared/section-outline.ts`) refuses a release whose
+  outline names an unknown node kind, key, tag, appearance, property or item field, binds words, rich text, a
+  destination or a click to a property of another type, reads an item outside a repeat, or is larger than an outline
+  needs. Leave out styles, pictures, icons, controls (tabs, toggles, filters) and
   decoration (a window frame's title, a speaker's initials).
 - `tests/unit/shipped-outlines.test.ts` holds every bundled release's outlines to its markup: every word the markup
-  marks for the canvas (`data-so-text`) is in its outline, in order, inside the same parts, and nothing else is, except
-  the decoration left out and the unmarked words shown that are listed there for that release. A section with no
-  outline needs a reason listed there too.
+  marks for the canvas (`data-so-text`) is in its outline, in order, inside the same parts, read as the markup makes it
+  (a heading, an item of a list, a quote, a link and where it goes), and nothing else is, except what is listed there
+  for that release with a reason: decoration left out, unmarked words shown, and words read otherwise. A section with
+  no outline needs a reason listed there too.
 - The Markdown copies read every bundled theme's outlines (`bundledOutline` in `src/generator/shipped-outlines.ts`).
   Search and Project Health still read only Foundation's.
 

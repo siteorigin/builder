@@ -13,6 +13,8 @@ const problems = (outline: unknown, change: (def: ComponentDefinition) => void =
   change(def);
   return outlineProblems({ ...def, outline });
 };
+/** A link property of its own, `go`, for the cases that need a destination. */
+const withLink = (d: ComponentDefinition) => (d.properties.go = { type: 'link', label: 'Go', default: { type: 'none', target: '' } } as ComponentDefinition['properties'][string]);
 const root = (children: OutlineNode[]): SectionOutline => ({ root: { kind: 'element', id: 'root', tag: 'section', children } });
 const repeat = (children: OutlineNode[]): OutlineNode => ({ kind: 'repeat', id: 'rows', list: 'items', children });
 
@@ -44,7 +46,16 @@ describe('the outline a code section declares', () => {
     ['an item field the list has not', root([repeat([{ kind: 'text', id: 't', tag: 'p', text: { $item: 'nope' } }])]), /“items” items do not have/],
     ['a repeat over what is not a list', root([{ kind: 'repeat', id: 'r', list: 'heading', children: [] }]), /not a list property/],
     ['a repeat inside a repeat', root([repeat([{ kind: 'repeat', id: 'inner', list: 'items', children: [] }])]), /repeats inside another repeat/],
-    ['a link of no appearance', root([{ kind: 'link', id: 'l', link: { $prop: 'heading' }, label: 'Go', appearance: 'loud' } as never]), /appearance is not one a link has/],
+    ['a link of no appearance', root([{ kind: 'link', id: 'l', link: { $prop: 'go' }, label: 'Go', appearance: 'loud' } as never]), /appearance is not one a link has/, withLink],
+    ['a link to words', root([{ kind: 'link', id: 'l', link: { $prop: 'heading' }, label: 'Go', appearance: 'text' }]), /link reads a string, not link/],
+    ['a card going to words', root([{ kind: 'element', id: 'e', tag: 'div', link: { $prop: 'heading' }, children: [] }]), /link reads a string, not link/],
+    ['words from a destination', root([{ kind: 'text', id: 't', tag: 'p', text: { $prop: 'go' } }]), /text reads a link, not string or number or enum/, withLink],
+    ['a click that reads no choice of what it does', root([{ kind: 'element', id: 'e', tag: 'div', action: { $prop: 'headingLevel' }, children: [] }]), /action reads no choice it can use/],
+    ['rich text from plain words', root([{ kind: 'rich', id: 'r', text: { $prop: 'heading' } }]), /text reads a string, not richtext/],
+    ['a tag chosen from options that are not choices', root([{ kind: 'text', id: 't', tag: { $prop: 'headingLevel' }, text: 'Hi' }]), /tag reads no choice of text tags/, (d) => ((d.properties.headingLevel as { options: unknown[] }).options = [null])],
+    ['a tag chosen from no options', root([{ kind: 'text', id: 't', tag: { $prop: 'headingLevel' }, text: 'Hi' }]), /tag reads no choice of text tags/, (d) => ((d.properties.headingLevel as { options: unknown[] }).options = [])],
+    ['an item field a collection’s rows do not carry', root([repeat([{ kind: 'text', id: 't', tag: 'p', text: { $item: '__proto__' } }])]), /“items” items do not have/, (d) => ((d.properties.items as { feed?: string }).feed = 'entries')],
+    ['one on a section that shows a table in full', root([]), /shows its table “rates” in full/, (d) => (d.properties.rates = { type: 'table', label: 'Rates', published: true } as never)],
     ['rich text from words of its own', root([{ kind: 'rich', id: 'r', text: 'Hi' } as never]), /text is not a binding/],
     ['a flag not true', root([{ kind: 'text', id: 't', tag: 'p', text: 'Hi', itemHeading: 'yes' } as never]), /itemHeading is true or left out/],
     ['a panel shown when chosen outside a repeat', root([{ kind: 'element', id: 'p', tag: 'div', shownWhenChosen: true, children: [] }]), /outside a repeat/],
@@ -85,8 +96,14 @@ describe('the design an outline stands for', () => {
       more: { id: 'more', kind: 'link', link: { $prop: 'heading' }, label: 'More', appearance: 'text', unless: { $prop: 'lead' } }
     });
     expect(Object.fromEntries(flags)).toEqual({ panel: { shownWhenChosen: 'items' }, q: { itemHeading: true, headingInMarkdownOnly: true }, more: { itemHeading: true } });
-    // Its nodes are its own: the declaration they came from is not changed through them.
-    (tree.nodes.heading as { when: { $prop: string } }).when.$prop = 'lead';
-    expect((outline.root as { children: Array<{ when?: unknown }> }).children[0].when).toEqual({ $prop: 'heading' });
+    // Its nodes are its own: no binding of the declaration they came from is shared with them.
+    const declared = new Set<unknown>();
+    const collect = (v: unknown) => {
+      if (!v || typeof v !== 'object') return;
+      declared.add(v);
+      for (const c of Object.values(v)) collect(c);
+    };
+    collect(outline);
+    for (const node of Object.values(tree.nodes)) for (const [key, value] of Object.entries(node)) if (value && typeof value === 'object' && key !== 'children') expect(declared.has(value), `${node.id}.${key}`).toBe(false);
   });
 });

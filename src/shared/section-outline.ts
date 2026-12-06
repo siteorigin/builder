@@ -6,8 +6,9 @@
  * one this reads (outlineProblems); generator/shipped-outlines.ts reads it as a managed design (outlineTree), and only
  * from a definition a bundled theme ships.
  */
-import type { ComponentDefinition, GraphNode, NodeTree, OutlineBinding, OutlineNode, SectionOutline } from './types';
-import { ELEMENT_TAGS, TEXT_TAGS } from './types';
+import type { ComponentDefinition, GraphNode, NodeTree, OutlineBinding, OutlineNode, PropSchema, SectionOutline } from './types';
+import { ELEMENT_ACTIONS, ELEMENT_TAGS, TEXT_TAGS } from './types';
+import { publishesTable } from './table-cells';
 
 /** The most nodes, and the deepest nesting, an outline may have. */
 const MAX_NODES = 400;
@@ -15,6 +16,14 @@ const MAX_DEPTH = 24;
 const MAX_LITERAL = 200;
 const ID = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const APPEARANCES = ['primary', 'secondary', 'text', 'light', 'link', 'plain'];
+/** The types a binding may read for each use: words, rich text, a destination; a condition reads any. */
+const WORDS = ['string', 'number', 'enum'];
+const RICH = ['richtext'];
+const DESTINATION = ['link'];
+
+/** Whether an enum's options are all of `values`, and it has some. */
+const choiceOf = (schema: PropSchema | undefined, values: readonly string[]): boolean =>
+  schema?.type === 'enum' && Array.isArray(schema.options) && schema.options.length > 0 && schema.options.every((o) => isRecord(o) && typeof o.value === 'string' && values.includes(o.value));
 
 const KEYS: Record<OutlineNode['kind'], readonly string[]> = {
   element: ['kind', 'id', 'tag', 'when', 'unless', 'link', 'action', 'shownWhenChosen', 'children'],
@@ -38,32 +47,38 @@ export function outlineProblems(def: Pick<ComponentDefinition, 'kind' | 'propert
   const extra = Object.keys(outline).filter((k) => k !== 'root' && k !== 'buttonsOnly');
   if (extra.length) return [`outline has an unknown key “${short(extra[0])}”.`];
   if (outline.buttonsOnly !== undefined && outline.buttonsOnly !== true) return ['outline.buttonsOnly is true or left out.'];
+  // Its tables are written in full from their properties wherever its code is read (#3443), which an outline replaces.
+  const table = Object.keys(def.properties ?? {}).find((k) => publishesTable(def, k));
+  if (table) return [`a component that shows its table “${short(table)}” in full has it written from the property, which an outline cannot place.`];
   const out: string[] = [];
   const ids = new Set<string>();
   let count = 0;
   const props = def.properties ?? {};
 
-  /** Why `b` is not a binding a node can read here, or null. `list` is the repeat it sits in. */
-  const bindingProblem = (b: unknown, list: string | undefined): string | null => {
-    if (!isRecord(b)) return 'is not a binding.';
+  /**
+   * What `b` reads here (the schema of the property or field, or `id` for an item's own), or why it is not a binding a
+   * node can read. `list` is the repeat it sits in.
+   */
+  const resolve = (b: unknown, list: string | undefined): { schema: PropSchema | 'id' } | { problem: string } => {
+    if (!isRecord(b)) return { problem: 'is not a binding.' };
     if (typeof b.$item === 'string') {
-      if (Object.keys(b).length !== 1) return 'binds an item’s field with “$item” alone.';
-      if (!list) return `reads the item field “${short(b.$item)}” outside a repeat.`;
+      if (Object.keys(b).length !== 1) return { problem: 'binds an item’s field with “$item” alone.' };
+      if (!list) return { problem: `reads the item field “${short(b.$item)}” outside a repeat.` };
+      if (b.$item === 'id') return { schema: 'id' };
+      // A list filled from a collection or the site's pages declares the fields each row carries, as every list does.
       const schema = own(props, list);
-      if (!schema || schema.type !== 'list') return null;
-      // A list filled from a collection or the site's pages carries fields worked out for each row (its date's label, its byline).
-      if (!own(schema.fields, b.$item) && !schema.feed && !schema.pageTeaser && b.$item !== 'id') return `reads “${short(b.$item)}”, which “${list}” items do not have.`;
-      return null;
+      const field = schema?.type === 'list' ? own(schema.fields, b.$item) : undefined;
+      return field ? { schema: field } : { problem: `reads “${short(b.$item)}”, which “${list}” items do not have.` };
     }
-    if (typeof b.$prop !== 'string') return 'is not a binding.';
-    if (Object.keys(b).some((k) => k !== '$prop' && k !== 'field')) return 'binds a property with “$prop” and an optional “field”.';
+    if (typeof b.$prop !== 'string') return { problem: 'is not a binding.' };
+    if (Object.keys(b).some((k) => k !== '$prop' && k !== 'field')) return { problem: 'binds a property with “$prop” and an optional “field”.' };
     const schema = own(props, b.$prop);
-    if (!schema) return `reads “${short(b.$prop)}”, which is not one of the component’s properties.`;
-    if (b.field === undefined) return null;
-    if (typeof b.field !== 'string') return 'names a field that is not text.';
-    if (schema.type !== 'object') return `reads the field “${short(b.field)}” of “${b.$prop}”, which is not an object.`;
-    if (!own(schema.fields, b.field)) return `reads “${b.$prop}.${short(b.field)}”, which is not one of its fields.`;
-    return null;
+    if (!schema) return { problem: `reads “${short(b.$prop)}”, which is not one of the component’s properties.` };
+    if (b.field === undefined) return { schema };
+    if (typeof b.field !== 'string') return { problem: 'names a field that is not text.' };
+    if (schema.type !== 'object') return { problem: `reads the field “${short(b.field)}” of “${b.$prop}”, which is not an object.` };
+    const field = own(schema.fields, b.field);
+    return field ? { schema: field } : { problem: `reads “${b.$prop}.${short(b.field)}”, which is not one of its fields.` };
   };
 
   const walk = (n: unknown, depth: number, list: string | undefined, where: string): void => {
@@ -80,15 +95,19 @@ export function outlineProblems(def: Pick<ComponentDefinition, 'kind' | 'propert
     ids.add(n.id);
     const unknown = Object.keys(n).find((k) => !keys.includes(k));
     if (unknown) return void out.push(`outline: ${at} has an unknown key “${short(unknown)}”.`);
-    const bound = (key: string, required = false) => {
+    /** Check the binding at `key`, of one of `types` when given (an item's `id` is words), or of a choice of `choice`. */
+    const bound = (key: string, required = false, types?: readonly string[], choice?: readonly string[]) => {
       if (n[key] === undefined) return void (required && out.push(`outline: ${at} has no ${key}.`));
-      const problem = bindingProblem(n[key], list);
-      if (problem) out.push(`outline: ${at}’s ${key} ${problem}`);
+      const found = resolve(n[key], list);
+      if ('problem' in found) return void out.push(`outline: ${at}’s ${key} ${found.problem}`);
+      const { schema } = found;
+      const type = schema === 'id' ? 'string' : schema.type;
+      if (choice ? schema === 'id' || !choiceOf(schema, choice) : types && !types.includes(type)) out.push(`outline: ${at}’s ${key} reads ${choice ? 'no choice it can use' : `a ${type}, not ${types!.join(' or ')}`}.`);
     };
     const words = (key: string) => {
       const v = n[key];
       if (typeof v === 'string') return void (!v.trim() || v.length > MAX_LITERAL ? out.push(`outline: ${at}’s ${key} is empty or longer than ${MAX_LITERAL} characters.`) : undefined);
-      bound(key, true);
+      bound(key, true, WORDS);
     };
     const flag = (key: string) => {
       if (n[key] !== undefined && n[key] !== true) out.push(`outline: ${at}’s ${key} is true or left out.`);
@@ -99,8 +118,8 @@ export function outlineProblems(def: Pick<ComponentDefinition, 'kind' | 'propert
     let inner = list;
     if (kind === 'element') {
       if (!(ELEMENT_TAGS as readonly unknown[]).includes(n.tag)) out.push(`outline: ${at}’s tag is not one an element has.`);
-      bound('link');
-      bound('action');
+      bound('link', false, DESTINATION);
+      bound('action', false, undefined, ELEMENT_ACTIONS);
       flag('shownWhenChosen');
       if (n.shownWhenChosen && !list) out.push(`outline: ${at} is shown when its item is chosen, outside a repeat.`);
       children = n.children;
@@ -108,17 +127,15 @@ export function outlineProblems(def: Pick<ComponentDefinition, 'kind' | 'propert
       const tag = n.tag;
       if (isRecord(tag)) {
         const schema = typeof tag.$prop === 'string' && Object.keys(tag).length === 1 ? own(props, tag.$prop) : undefined;
-        if (!schema || schema.type !== 'enum' || !schema.options.every((o) => (TEXT_TAGS as readonly string[]).includes(o.value))) {
-          out.push(`outline: ${at}’s tag reads no choice of text tags.`);
-        }
+        if (!choiceOf(schema, TEXT_TAGS)) out.push(`outline: ${at}’s tag reads no choice of text tags.`);
       } else if (!(TEXT_TAGS as readonly unknown[]).includes(tag)) out.push(`outline: ${at}’s tag is not one text has.`);
       words('text');
       flag('itemHeading');
       flag('headingInMarkdownOnly');
     } else if (kind === 'rich') {
-      bound('text', true);
+      bound('text', true, RICH);
     } else if (kind === 'link') {
-      bound('link', true);
+      bound('link', true, DESTINATION);
       words('label');
       if (!APPEARANCES.includes(n.appearance as string)) out.push(`outline: ${at}’s appearance is not one a link has.`);
       flag('itemHeading');
@@ -131,7 +148,7 @@ export function outlineProblems(def: Pick<ComponentDefinition, 'kind' | 'propert
     }
     if (kind !== 'element' && kind !== 'repeat') return;
     if (!Array.isArray(children)) return void out.push(`outline: ${at} has no list of children.`);
-    children.forEach((c, i) => walk(c, depth + 1, inner, `child ${i + 1} of “${n.id}”`));
+    for (let i = 0; i < children.length && !out.length; i++) walk(children[i], depth + 1, inner, `child ${i + 1} of “${n.id}”`);
   };
   walk(outline.root, 1, undefined, 'the root');
   return out;
