@@ -5,7 +5,7 @@
  */
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { DumpError, DumpPrefixError, DumpReader, readDump, type DumpReadOptions, type DumpRow } from '../../src/main/posts-import/sql-dump';
+import { DumpError, DumpPrefixError, DumpReader, readDump, type DumpReadOptions, type DumpRow, type DumpValue } from '../../src/main/posts-import/sql-dump';
 
 // ---------------------------------------------------------------------------
 // The site
@@ -165,9 +165,13 @@ const quoted = (v: string | Buffer, q = "'") => Buffer.concat([Buffer.from(q), e
 /** Join SQL text and raw byte pieces into one dump. */
 const dump = (...parts: (string | Buffer)[]) => Buffer.concat(parts.map(bytesOf));
 
+/** A text column's index takes a prefix length; a number's does not. */
+const keyOf = ([c, , kind]: Table['columns'][number]) => (kind === 'num' ? `\`${c}\`` : `\`${c}\`(191)`);
+
+/** `keys` false: phpMyAdmin's, whose keys and AUTO_INCREMENT come in ALTERs after the rows. */
 const createTable = (name: string, t: Table, keys = true, nl = '\n') =>
-  `CREATE TABLE \`${name}\` (${nl}${t.columns.map(([c, type]) => `  \`${c}\` ${type}`).join(`,${nl}`)}${
-    keys ? `,${nl}  PRIMARY KEY (\`${t.columns[0][0]}\`),${nl}  KEY \`second\` (\`${t.columns[1][0]}\`(191))` : ''
+  `CREATE TABLE \`${name}\` (${nl}${t.columns.map(([c, type]) => `  \`${c}\` ${keys ? type : type.replace(' AUTO_INCREMENT', '')}`).join(`,${nl}`)}${
+    keys ? `,${nl}  PRIMARY KEY (\`${t.columns[0][0]}\`),${nl}  KEY \`second\` (${keyOf(t.columns[1])})` : ''
   }${nl}) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci COMMENT='a (comment), with; a -- dash'`;
 
 /** All-in-One WP Migration: SERVMASK_PREFIX_, one INSERT per row, numbers bare, binary as 0x… (or '' when empty). */
@@ -197,7 +201,7 @@ const DUPLICATOR_HEADER =
   "/* DUPLICATOR-PRO (PHP BUILD MODE) MYSQL SCRIPT CREATED ON : 2026-12-01 10:00:00 */\n\n/*!40101 SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='NO_AUTO_VALUE_ON_ZERO' */;\n/*!40014 SET @OLD_FOREIGN_KEY_CHECKS=@@FOREIGN_KEY_CHECKS, FOREIGN_KEY_CHECKS=0 */;\n/*!40014 SET @OLD_UNIQUE_CHECKS=@@UNIQUE_CHECKS, UNIQUE_CHECKS=0 */;\n\n";
 const DUPLICATOR_FOOTER = '\n\n/* Duplicator WordPress Timestamp: 2026-12-01 10:00:00*/\n/* DUPLICATOR_MYSQLDUMP_EOF */\n';
 
-/** Duplicator's own rows: INSERT IGNORE, several rows each, every value in double quotes. */
+/** Duplicator's own rows: INSERT IGNORE, several rows each, every value but NULL in double quotes. */
 function duplicatorRows(t: Table, prefix: string, rowsPerInsert = 2): (string | Buffer)[] {
   const name = prefix + t.name;
   const parts: (string | Buffer)[] = [`\n/* INSERT TABLE DATA: ${name} */\n`];
@@ -243,7 +247,7 @@ function mysqldump(prefix = 'wp_'): Buffer {
         const kind = t.columns[k][2];
         if (v === null) parts.push('NULL');
         else if (kind === 'num') parts.push(String(v));
-        else if (kind === 'bin') parts.push('_binary ', quoted(v as Buffer));
+        else if (kind === 'bin') parts.push((v as Buffer).length ? Buffer.concat([Buffer.from('_binary '), quoted(v as Buffer)]) : "''");
         else parts.push(quoted(v as string));
       });
       parts.push(')');
@@ -259,7 +263,7 @@ function mysqldump(prefix = 'wp_'): Buffer {
   return dump(...parts);
 }
 
-/** phpMyAdmin: CRLF lines, column lists (here in another order than the table's), hex for binary columns, indexes after the rows. */
+/** phpMyAdmin: CRLF lines, column lists, hex for binary columns, then the keys and AUTO_INCREMENT in ALTERs after every table's rows. */
 function phpmyadmin(prefix = 'wp_'): Buffer {
   const nl = '\r\n';
   const parts: (string | Buffer)[] = [
@@ -271,7 +275,7 @@ function phpmyadmin(prefix = 'wp_'): Buffer {
     const name = prefix + t.name;
     parts.push(`${nl}-- --------------------------------------------------------${nl}${nl}--${nl}-- Table structure for table \`${name}\`${nl}--${nl}${nl}`);
     parts.push(createTable(name, t, false, nl), `;${nl}${nl}--${nl}-- Dumping data for table \`${name}\`${nl}--${nl}${nl}`);
-    const order = t.columns.map((_, k) => k).reverse();
+    const order = t.columns.map((_, k) => k);
     parts.push(`INSERT INTO \`${name}\` (${order.map((k) => `\`${t.columns[k][0]}\``).join(', ')}) VALUES${nl}`);
     t.rows.forEach((row, r) => {
       parts.push(r ? `,${nl}(` : '(');
@@ -289,7 +293,11 @@ function phpmyadmin(prefix = 'wp_'): Buffer {
     parts.push(`;${nl}`);
   }
   parts.push(`${nl}--${nl}-- Indexes for dumped tables${nl}--${nl}`);
-  for (const t of TABLES) parts.push(`ALTER TABLE \`${prefix + t.name}\`${nl}  ADD PRIMARY KEY (\`${t.columns[0][0]}\`);${nl}`);
+  for (const t of TABLES) parts.push(`ALTER TABLE \`${prefix + t.name}\`${nl}  ADD PRIMARY KEY (\`${t.columns[0][0]}\`),${nl}  ADD KEY \`second\` (${keyOf(t.columns[1])});${nl}`);
+  parts.push(`${nl}--${nl}-- AUTO_INCREMENT for dumped tables${nl}--${nl}`);
+  for (const t of TABLES.filter((t) => t.columns[0][1].includes('AUTO_INCREMENT'))) {
+    parts.push(`ALTER TABLE \`${prefix + t.name}\`${nl}  MODIFY \`${t.columns[0][0]}\` ${t.columns[0][1]}, AUTO_INCREMENT=${t.rows.length + 1};${nl}`);
+  }
   parts.push(`COMMIT;${nl}${nl}/*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;${nl}`);
   return dump(...parts);
 }
@@ -360,6 +368,29 @@ describe('reading a database dump', () => {
     expect(results.mysqldump.summary.completed).toBe(true);
     expect(results.ai1wm.summary.completed).toBe(false);
     expect(results.phpmyadmin.summary.completed).toBe(false);
+    // The marker on a last line with no line break after it.
+    expect((await read(mysqldump().subarray(0, -1))).summary.completed).toBe(true);
+  });
+
+  it('reads a source that reuses one buffer for every chunk', async () => {
+    async function* reusing(data: Uint8Array, size: number) {
+      const buf = new Uint8Array(size);
+      for (let at = 0; at < data.length; at += size) {
+        const n = Math.min(size, data.length - at);
+        buf.set(data.subarray(at, at + n));
+        yield buf.subarray(0, n);
+      }
+    }
+    for (const [data, sizes] of [
+      [mysqldump(), [7, 4096]],
+      [gzipSync(mysqldump()), [1, 7, 4096]]
+    ] as const) {
+      for (const size of sizes) {
+        const rows: DumpRow[] = [];
+        await readDump(reusing(data, size), { tables: ASKED, onRow: (r) => rows.push(r) });
+        expect(plain(rows), `chunks of ${size}`).toEqual(expected);
+      }
+    }
   });
 
   it('keeps only the columns asked for, so a user\'s login or email is never read into a row', async () => {
@@ -385,11 +416,28 @@ describe('reading a database dump', () => {
     const summary = reader.finish();
     expect(plain(rows)).toEqual(expected);
     expect(summary.completed).toBe(true);
-    // One file without its end marker was cut short somewhere.
+    // One file without its end marker was cut short somewhere, first or last.
     const cut = new DumpReader({ tables: ASKED, onRow: () => {} });
     await cut.read(chunked(schema));
     await cut.read(chunked(dump(...duplicatorRows(TABLES[1], 'wp_'))));
     expect(cut.finish().completed).toBe(false);
+    const cutFirst = new DumpReader({ tables: ASKED, onRow: () => {} });
+    await cutFirst.read(chunked(schema.subarray(0, schema.lastIndexOf('/* DUPLICATOR_MYSQLDUMP_EOF */'))));
+    await cutFirst.read(chunked(dump(...duplicatorRows(TABLES[1], 'wp_'), '/* DUPLICATOR_MYSQLDUMP_EOF */\n')));
+    expect(cutFirst.finish().completed).toBe(false);
+    // The files are one session: the database, character set, SQL mode and delimiter one sets hold in the next.
+    const carried: DumpValue[] = [];
+    const session = new DumpReader({ tables: { options: ['option_name'] }, onRow: (r) => carried.push(r.values.option_name) });
+    await session.read(chunked(dump("USE `shop`;\n/*!40101 SET NAMES latin1 */;\n/*!40101 SET SQL_MODE='NO_BACKSLASH_ESCAPES' */;\nDELIMITER $$\n", 'CREATE TABLE `wp_options` (`option_id` int, `option_name` text, `option_value` text, `autoload` text)$$\n')));
+    await session.read(chunked(dump("INSERT INTO `wp_options` VALUES (1,'", Buffer.from([0x43, 0x3a, 0x5c, 0xe9]), "','v','yes')$$\n")));
+    expect(session.finish()).toMatchObject({ prefix: 'wp_', rows: { options: 1 } });
+    expect(carried).toEqual(['C:\\é']);
+    // A read that failed handed out rows of a file it never finished: the reader reads no more.
+    const broken = new DumpReader({ tables: ASKED, onRow: () => {} });
+    await broken.read(chunked(schema));
+    await expect(broken.read(chunked(dump("INSERT INTO `wp_options` VALUES (1,'a','b','c');\nINSERT INTO `wp_options` VALUES (2,'cut")))).rejects.toBeInstanceOf(DumpError);
+    await expect(broken.read(chunked(schema))).rejects.toThrow(/failed a read/);
+    expect(() => broken.finish()).toThrow(/failed a read/);
   });
 
   it('reads a value of several MB with newlines and semicolons through chunks of any size', async () => {
@@ -397,8 +445,17 @@ describe('reading a database dump', () => {
     expect(big.length).toBeGreaterThan(4_000_000);
     const bytes = dump(createTable('wp_postmeta', TABLES[2]), ';\nINSERT INTO `wp_postmeta` VALUES (1,10,', quoted('_elementor_data'), ',', quoted(big), '),(2,10,', quoted('k'), ',', quoted('v'), ');\n');
     for (const sizes of [undefined, randomSizes(1, 500, 70_000), randomSizes(2, 500, 900)]) {
-      const { rows } = await read(bytes, { tables: { postmeta: ['meta_id', 'meta_value'] }, prefix: 'wp_' }, sizes);
+      const { rows, summary } = await read(bytes, { tables: { postmeta: ['meta_id', 'meta_value'] }, prefix: 'wp_' }, sizes);
       expect(rows.map((r) => r.values.meta_value)).toEqual([big, 'v']);
+      expect(summary.peakHeldBytes).toBeGreaterThanOrEqual(big.length);
+    }
+    // Line breaks (LF and CRLF) as they are inside the quotes, with only quotes and backslashes escaped.
+    const lines = ELEMENTOR.repeat(8).replace(/\\n/g, '\n').replace(/\\r/g, '\r');
+    expect(lines).toContain('\r\n');
+    const raw = dump(createTable('wp_postmeta', TABLES[2]), ";\nINSERT INTO `wp_postmeta` VALUES (1,10,'k','", lines.replace(/\\/g, '\\\\').replace(/'/g, "''"), "');\n");
+    for (const sizes of [undefined, randomSizes(3, 500, 9_000)]) {
+      const { rows } = await read(raw, { tables: { postmeta: ['meta_value'] }, prefix: 'wp_' }, sizes);
+      expect(rows[0].values.meta_value === lines).toBe(true);
     }
   });
 
@@ -413,6 +470,8 @@ describe('reading a database dump', () => {
       "INSERT INTO `wp_options` VALUES (1,'café ☕','a\\'b\\\\c\\nd\\0e\\Zf\\%g\\_h','yes'),(2,'x','it''s','no') , ( 3 , 0x4142 , X'43' , NULL )\r\n,(4,-1.5e3,'-- no /* comment */ # here ; nor;; here',\"dq \"\"x\"\" \\\" y\");\r\n",
       'DELIMITER ;;\r\nCREATE PROCEDURE p() BEGIN INSERT INTO wp_options VALUES (9,\'no\',\'no\',\'no\'); END;;\r\nDELIMITER ;\r\n',
       "INSERT INTO wp_options (option_value, option_id, autoload, option_name) VALUES ('v5', 5, 'yes', 'n5') ON DUPLICATE KEY UPDATE option_value = VALUES(option_value);\r\n",
+      `DELIMITER '$$'\r\nINSERT INTO wp_options VALUES${' '.repeat(40)}(6,'six','v6','no')$$\r\nDELIMITER ;\r\n`,
+      "INSERT INTO wp_options VALUES /* a comment */ -- and a line\r\n (7,'seven','v7','no');\r\n",
       '/* the end */'
     );
     const tables = { options: ['option_id', 'option_name', 'option_value', 'autoload'] };
@@ -422,7 +481,9 @@ describe('reading a database dump', () => {
       { option_id: '2', option_name: 'x', option_value: "it's", autoload: 'no' },
       { option_id: '3', option_name: 'AB', option_value: 'C', autoload: null },
       { option_id: '4', option_name: '-1.5e3', option_value: '-- no /* comment */ # here ; nor;; here', autoload: 'dq "x" " y' },
-      { option_id: '5', option_name: 'n5', option_value: 'v5', autoload: 'yes' }
+      { option_id: '5', option_name: 'n5', option_value: 'v5', autoload: 'yes' },
+      { option_id: '6', option_name: 'six', option_value: 'v6', autoload: 'no' },
+      { option_id: '7', option_name: 'seven', option_value: 'v7', autoload: 'no' }
     ]);
     expect(whole.summary.tables).toEqual(['wp_options', 'wp_od`d']);
     for (let at = 1; at < bytes.length; at++) {
@@ -439,16 +500,34 @@ describe('reading a database dump', () => {
     const bytes = dump(
       'CREATE TABLE t (a text, b text, c text, d text, e text, f text, g text, h text, i text, j text, k text, l text);\n',
       "INSERT INTO t VALUES (NULL, null, 12, -3.5, 1e3, 0x416, x'', b'01000001', 0b0100001001000011, _binary'A\\0', _utf8mb4 'é', TRUE),\n",
-      "(FALSE, 0x, '', \"\", N'n', _binary 0x41, +7, .5, 'a''''b', '\\x\\y', X'C3A9', 0xC3A9);\n",
+      "(FALSE, 0x, '', \"\", N'n', _binary 0x41, +7, .5, 'a''''b', '\\x\\y', X'C3A9', 0xC3A9),\n",
+      `(b'10000000', b'10000001', 0b11111111, b'', 1.5E-3, -.5e+2, 0x${'41'.repeat(100)}, 'h', 'i', 'j', 'k', 'l');\n`,
       "INSERT INTO t VALUES ROW('r1','','','','','','','','','','',''), ROW('r2','','','','','','','','','','','');\n",
-      "INSERT INTO t () VALUES ();\n".replace('t ()', 'u') // an empty row of a table not asked for
+      'CREATE TABLE e (a text);\nINSERT INTO e () VALUES (), ();\n',
+      'INSERT INTO u VALUES ();\n', // an empty row of a table not asked for
+      'CREATE TABLE s (a text, b text);\n',
+      "REPLACE s VALUES ('replace', 'no INTO');\n",
+      "INSERT LOW_PRIORITY IGNORE s PARTITION (p0, p1) (b, a) VALUE ('partition', 'value');\n",
+      "INSERT INTO s VALUES ('alias', 'x') AS new ON DUPLICATE KEY UPDATE b = new.b;\n",
+      "CREATE TABLE `values` (a text);\nINSERT INTO `values` (`a`) VALUES ('a table named values');\n"
     );
     const columns = 'abcdefghijkl'.split('');
-    const { rows } = await read(bytes, { tables: { t: columns }, prefix: '' });
-    const at = (n: number) => columns.map((c) => rows[n].values[c]);
-    expect(at(0)).toEqual([null, null, '12', '-3.5', '1e3', '\x04\x16', '', 'A', 'BC', 'A\0', 'é', '1']);
+    const { rows } = await read(bytes, { tables: { t: columns, e: ['a'], s: ['a', 'b'], values: ['a'] }, prefix: '' });
+    const of = (table: string) => rows.filter((r) => r.table === table).map((r) => ({ ...r.values }));
+    const t = rows.filter((r) => r.table === 't');
+    const at = (n: number) => columns.map((c) => t[n].values[c]);
+    expect(at(0)).toEqual([null, null, '12', '-3.5', '1e3', '\x04\x16', '', '65', '16963', 'A\0', 'é', '1']);
     expect(at(1)).toEqual(['0', '', '', '', 'n', 'A', '+7', '.5', "a''b", 'xy', 'é', 'é']);
-    expect(rows.slice(2).map((r) => r.values.a)).toEqual(['r1', 'r2']);
+    // Bit literals as the numbers they hold, so two with the high bit set stay apart; a long hex literal whole.
+    expect(at(2)).toEqual(['128', '129', '255', '', '1.5E-3', '-.5e+2', 'A'.repeat(100), 'h', 'i', 'j', 'k', 'l']);
+    expect(t.slice(3).map((r) => r.values.a)).toEqual(['r1', 'r2']);
+    expect(of('e')).toEqual([{}, {}]);
+    expect(of('s')).toEqual([
+      { a: 'replace', b: 'no INTO' },
+      { a: 'value', b: 'partition' },
+      { a: 'alias', b: 'x' }
+    ]);
+    expect(of('values')).toEqual([{ a: 'a table named values' }]);
   });
 
   it('reads strings as written under NO_BACKSLASH_ESCAPES, then with escapes again once the mode is restored', async () => {
@@ -464,6 +543,19 @@ describe('reading a database dump', () => {
     expect(whole.rows.map((r) => r.values.option_name)).toEqual(['C:\\', 'x', "a'b"]);
     expect(whole.rows[0].values.option_value).toBe("it's");
     for (let at = 1; at < bytes.length; at++) expect(plain((await read(bytes, { tables }, [at, bytes.length])).rows), `split at ${at}`).toEqual(plain(whole.rows));
+    // A mode saved in a variable comes back when it is set back. GLOBAL settings, and a string that only mentions the
+    // mode, change nothing for the session.
+    const saved = dump(
+      "SET sql_mode='NO_BACKSLASH_ESCAPES';\nSET @saved = @@SESSION.sql_mode, sql_mode = '';\n",
+      "SET GLOBAL sql_mode = 'NO_BACKSLASH_ESCAPES';\nSET @note = \"sql_mode='NO_BACKSLASH_ESCAPES'\";\n",
+      'CREATE TABLE `wp_options` (`option_id` int, `option_name` text, `option_value` text, `autoload` text);\n',
+      "INSERT INTO `wp_options` VALUES (1,'a\\nb','x','y');\n",
+      'SET sql_mode = @saved;\n',
+      "INSERT INTO `wp_options` VALUES (2,'C:\\new','x','y');\n"
+    );
+    expect((await read(saved, { tables })).rows.map((r) => r.values.option_name)).toEqual(['a\nb', 'C:\\new']);
+    const concat = dump("SET sql_mode = CONCAT(@@sql_mode, ',NO_BACKSLASH_ESCAPES');\n");
+    expect((await failure(concat, { tables })).message).toBe('it changes the SQL mode in a way the reader cannot follow (line 1).');
   });
 
   it("reads a dump's character set: latin1 text, and UTF-8 text in latin1 tables", async () => {
@@ -478,6 +570,8 @@ describe('reading a database dump', () => {
     const e = await failure(sjis, { tables: { options: ['option_name'] } });
     expect(e).toBeInstanceOf(DumpError);
     expect(e.message).toMatch(/`sjis` character set.*\(line 1\)/);
+    const later = await failure(dump("SET @note = 'NAMES sjis';\n\n/*!40101 SET NAMES sjis */;\n"), { tables: { options: ['option_name'] } });
+    expect(later.message).toMatch(/`sjis` character set.*\(line 3\)/);
   });
 
   it('forgets the columns of a table an ALTER, DROP or RENAME changes', async () => {
@@ -490,6 +584,19 @@ describe('reading a database dump', () => {
     // Turning keys off and on changes nothing, and a CREATE after a DROP says the columns again.
     const kept = await read(dump(create, 'ALTER TABLE `wp_options` DISABLE KEYS;\n', insert, 'DROP TABLE `wp_options`;\n', create, insert), { tables: { options: ['option_name'] }, prefix: 'wp_' });
     expect(kept.rows).toHaveLength(2);
+    const names = async (...parts: string[]) => (await read(dump(...parts), { tables: { options: ['option_name'] }, prefix: 'wp_' })).rows.map((r) => r.values.option_name);
+    const fails = async (...parts: string[]) => (await failure(dump(...parts), { tables: { options: ['option_name'] }, prefix: 'wp_' })).message;
+    // phpMyAdmin's keys and AUTO_INCREMENT leave every column where it was.
+    expect(await names(create, 'ALTER TABLE `wp_options` ADD PRIMARY KEY (`option_id`), ADD KEY `n` (`option_name`(191)), MODIFY `option_id` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=5;\n', insert)).toEqual(['a']);
+    // A version comment's ALTER is run, as MySQL runs it.
+    expect(await fails(create, '/*!40101 ALTER TABLE `wp_options` MODIFY `option_value` text FIRST */;\n', insert)).toMatch(/changed the table \(line 3\)/);
+    // CREATE TABLE IF NOT EXISTS leaves a table that is there, and makes one that was dropped.
+    const reordered = 'CREATE TABLE IF NOT EXISTS `wp_options` (`autoload` text, `option_value` text, `option_name` text, `option_id` int);\n';
+    expect(await names(create, reordered, insert)).toEqual(['a']);
+    expect(await names(create, 'DROP TABLE `wp_options`;\n', reordered, insert)).toEqual(['b']);
+    // A copy made with LIKE, and a definition that never closes, give no columns.
+    expect(await fails('CREATE TABLE `wp_options` LIKE `src`;\n', insert)).toMatch(/no CREATE TABLE for it came before them/);
+    expect(await fails('CREATE TABLE `wp_options` (`option_id` int, `option_name` text;\n', insert)).toMatch(/no CREATE TABLE for it came before them/);
   });
 });
 
@@ -516,7 +623,7 @@ describe("finding the dump's table prefix", () => {
   it('asks for the prefix when the only WordPress tables are numbered, or when there are none', async () => {
     const e = await failure(dump(options('client_2024_')), { tables });
     expect(e).toBeInstanceOf(DumpPrefixError);
-    expect((e as DumpPrefixError).candidates).toEqual(['client_2024_']);
+    expect((e as DumpPrefixError).candidates).toEqual([{ prefix: 'client_2024_', schema: null }]);
     expect(e.message).toMatch(/prefix shaped like a network site's \(`client_2024_`\)/);
     expect((await read(dump(options('client_2024_')), { tables, prefix: 'client_2024_' })).rows).toHaveLength(1);
     const none = await failure(dump('CREATE TABLE `t` (`a` int);\n'), { tables });
@@ -525,15 +632,41 @@ describe("finding the dump's table prefix", () => {
 
   it('asks which to read when a dump holds two sites, by prefix or by database', async () => {
     const twoPrefixes = await failure(dump(options('wp_'), options('blog_')), { tables });
-    expect((twoPrefixes as DumpPrefixError).candidates).toEqual(['wp_', 'blog_']);
+    expect((twoPrefixes as DumpPrefixError).candidates).toEqual([
+      { prefix: 'wp_', schema: null },
+      { prefix: 'blog_', schema: null }
+    ]);
     expect(twoPrefixes.message).toMatch(/more than one WordPress site \(`wp_` and `blog_`\)/);
     const twoDatabases = await failure(dump('USE `shop`;\n', options('wp_'), 'USE `blog`;\n', options('wp_')), { tables });
-    expect((twoDatabases as DumpPrefixError).candidates).toEqual(['shop.wp_', 'blog.wp_']);
+    expect((twoDatabases as DumpPrefixError).candidates).toEqual([
+      { prefix: 'wp_', schema: 'shop' },
+      { prefix: 'wp_', schema: 'blog' }
+    ]);
+    expect(twoDatabases.message).toMatch(/\(`shop.wp_` and `blog.wp_`\)/);
+    // Which is read is given by its database, and every other is passed over.
+    const blog = dump('USE `shop`;\n', options('wp_'), 'USE `blog`;\n', options('wp_').replace(/'wp_'/g, "'blog'"));
+    expect((await read(blog, { tables, schema: 'blog' })).rows.map((r) => r.values.option_value)).toEqual(['blog']);
+    expect((await read(blog, { tables, schema: 'blog', prefix: 'wp_' })).rows.map((r) => r.values.option_value)).toEqual(['blog']);
     // A table named with its database is that database's.
     const qualified = await failure(dump(options('wp_'), 'INSERT INTO `other`.`wp_options` VALUES (1,2,3,4);\n'), { tables, prefix: 'wp_' });
     expect(qualified).toBeInstanceOf(DumpPrefixError);
     // One database chosen with USE is read as one site.
     expect((await read(dump('USE `shop`;\n', options('wp_'), 'INSERT INTO `shop`.`wp_options` VALUES (2,2,2,2);\n'), { tables })).rows).toHaveLength(2);
+  });
+
+  it('refuses two tables named alike but for case, and finds All-in-One WP Migration’s prefix with no WordPress table', async () => {
+    const e = await failure(dump(options('wp_'), options('wp_').replace(/wp_options/g, 'wp_Options')), { tables });
+    expect(e).toBeInstanceOf(DumpError);
+    expect(e.message).toBe("it holds tables named alike but for case (`wp_options` and `wp_Options`), and which is the site's cannot be told.");
+    const custom = 'CREATE TABLE `SERVMASK_PREFIX_custom` (`a` text);\nINSERT INTO `SERVMASK_PREFIX_custom` VALUES (\'x\');\n';
+    const { rows, summary } = await read(dump(custom), { tables: { custom: ['a'] } });
+    expect(summary.prefix).toBe('SERVMASK_PREFIX_');
+    expect(rows.map((r) => r.values.a)).toEqual(['x']);
+  });
+
+  it("never takes a table copied with LIKE for a site's", async () => {
+    const { summary } = await read(dump(options('wp_'), 'CREATE TABLE `wp_backup_options` LIKE `wp_options`;\n'), { tables });
+    expect(summary.prefix).toBe('wp_');
   });
 
   it('asks for the prefix when rows asked for went past before the dump showed it', async () => {
@@ -542,6 +675,14 @@ describe("finding the dump's table prefix", () => {
     expect(e).toBeInstanceOf(DumpPrefixError);
     expect(e.message).toMatch(/rows of `wp_snippets` come before the dump shows its tables' prefix/);
     expect((await read(dump(early, options('wp_')), { tables: { snippets: ['id'] }, prefix: 'wp_' })).rows).toHaveLength(1);
+    // More such tables than the reader keeps track of: it cannot tell whether one was the site's.
+    const many = Array.from({ length: 10_001 }, (_, n) => `INSERT INTO \`junk${n}_options\` (\`a\`) VALUES (1);\n`).join('');
+    const lost = await failure(dump(many, options('wp_')), { tables });
+    expect(lost).toBeInstanceOf(DumpPrefixError);
+    expect(lost.message).toMatch(/rows of more tables than the reader keeps track of come before/);
+    // A network's numbered sites are never the site's, however many there are.
+    const network = Array.from({ length: 10_001 }, (_, n) => `INSERT INTO \`wp_${n + 2}_options\` (\`a\`) VALUES (1);\n`).join('');
+    expect((await read(dump(network, options('wp_')), { tables })).rows).toHaveLength(1);
   });
 });
 
@@ -553,16 +694,22 @@ describe('a damaged dump', () => {
   const cases: [string, Buffer, RegExp][] = [
     ['cut inside a value', dump(users, privateRow.slice(0, 38)), /^it ends before row 1 of the INSERT into `wp_users` on line 2 is finished\.$/],
     ['cut inside a value it skips', dump(users, privateRow.slice(0, 50)), /^it ends before row 1 of the INSERT into `wp_users` on line 2 is finished\.$/],
+    ['cut inside a value it keeps', dump(users, privateRow.slice(0, -6)), /^it ends before row 1 of the INSERT into `wp_users` on line 2 is finished\.$/],
+    ['cut inside ROW', dump(users, "INSERT INTO `wp_users` VALUES (1,'a','b','c','d'),R"), /^row 2 of the INSERT into `wp_users` on line 2 has something other than a row where one should start \(line 2\)\.$/],
     ['cut between values', dump(users, "INSERT INTO `wp_users` VALUES (1,'a',"), /row 1 of the INSERT into `wp_users` on line 2 is finished/],
     ['cut after VALUES', dump(users, 'INSERT INTO `wp_users` VALUES '), /^it ends before the INSERT into `wp_users` on line 2 is finished\.$/],
     ['cut after a whole row', dump(users, privateRow.slice(0, -2)), /row 1 of the INSERT into `wp_users` on line 2 is finished/],
     ['cut inside a table it skips', dump(users, `INSERT INTO \`wp_other\` VALUES ('${PRIVATE[2]}`), /the INSERT into `wp_other` on line 2 is finished/],
-    ['cut inside a comment', dump(users, privateRow, '/* half'), /^it ends inside a comment that is never closed\.$/],
+    ['cut inside a comment', dump(users, privateRow, '/* half'), /^it ends inside a comment that is never closed \(line 3\)\.$/],
     ['a value no dump writes', dump(users, privateRow, `INSERT INTO \`wp_users\` VALUES (2,'x',${PRIVATE[2].replace(/_/g, '')},'y','z');\n`), /^row 1 of the INSERT into `wp_users` on line 3 has a value that is not one a dump writes \(line 3\)\.$/],
     ['too few values', dump(users, '\n\n', `INSERT INTO \`wp_users\` VALUES (1,'a','${PRIVATE[0]}','b','c'),\n(2,'${PRIVATE[1]}','c','d');\n`), /^row 2 of the INSERT into `wp_users` on line 4 has 4 values for 5 columns \(line 5\)\.$/],
     ['rows without columns', dump(privateRow), /^the rows of `wp_users` come without their columns: no CREATE TABLE for it came before them \(line 1\)\.$/],
     ['something after a row', dump(users, `INSERT INTO \`wp_users\` VALUES (1,'a','${PRIVATE[0]}','b','c') + ('x');\n`), /has something after a row that should not be there \(line 2\)/],
-    ['a hex value that is not', dump(users, `INSERT INTO \`wp_users\` VALUES (1,'a','b','c',X'4G');\n`), /has a hex value that is not well formed/]
+    ['a hex value that is not', dump(users, `INSERT INTO \`wp_users\` VALUES (1,'a','b','c','d'),\n(2,'a','b','c',X'4G');\n`), /^row 2 of the INSERT into `wp_users` on line 2 has a hex value that is not well formed \(line 3\)\.$/],
+    ['something other than a row', dump(users, `INSERT INTO \`wp_users\` VALUES (1,'a','${PRIVATE[0]}','c','d'),\nX;\n`), /^row 2 of the INSERT into `wp_users` on line 2 has something other than a row where one should start \(line 3\)\.$/],
+    ['another INSERT after a row', dump(users, `INSERT INTO \`wp_users\` VALUES (1,'a','${PRIVATE[0]}','c','d') INSERT INTO \`wp_users\` VALUES (2,'a','b','c','d');\n`), /has something after a row that should not be there \(line 2\)/],
+    ['words before VALUES', dump(users, "INSERT INTO `wp_users` garbage VALUES (1,'a','b','c','d');\n"), /^the INSERT into `wp_users` on line 2 could not be read \(line 2\)\.$/],
+    ['a long value it skips that is not one', dump(users, `INSERT INTO \`wp_users\` VALUES (1,0x${'ab'.repeat(100)}G,'c','d','e');\n`), /^row 1 of the INSERT into `wp_users` on line 2 has a value that is not one a dump writes \(line 2\)\.$/]
   ];
 
   for (const [what, bytes, message] of cases) {
@@ -577,6 +724,13 @@ describe('a damaged dump', () => {
     });
   }
 
+  it('fails fast on a long number that is not one', async () => {
+    const bytes = dump(users, 'INSERT INTO `wp_users` VALUES (', '1'.repeat(1_000_000), "x,'a','b','c','d');\n");
+    const started = Date.now();
+    expect((await failure(bytes, { tables, prefix: 'wp_' })).message).toMatch(/has a value that is not one a dump writes \(line 2\)/);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
   it('fails on a cut-off or damaged gzip', async () => {
     const gz = gzipSync(dump(users, privateRow));
     const cut = await failure(gz.subarray(0, gz.length - 6), { tables, prefix: 'wp_' });
@@ -587,6 +741,10 @@ describe('a damaged dump', () => {
     const e = await failure(damaged, { tables, prefix: 'wp_' });
     expect(e).toBeInstanceOf(DumpError);
     for (const value of PRIVATE) expect(e.message).not.toContain(value);
+    // A checksum that does not match.
+    const crc = Buffer.from(gz);
+    crc[crc.length - 8] ^= 0xff;
+    expect((await failure(crc, { tables, prefix: 'wp_' })).message).toMatch(/^its compressed data is cut off or damaged, after [\d,]+ bytes of the dump\.$/);
   });
 });
 
@@ -633,23 +791,59 @@ describe("the reader's memory and its source", () => {
     expect(state.closed).toBe(true);
   });
 
+  it("keeps a statement's opening within its limit, however it is written", async () => {
+    const state = { pulled: 0 };
+    async function* longSet() {
+      state.pulled++;
+      yield Buffer.from("SET @note = '");
+      for (let n = 0; n < 100; n++) {
+        state.pulled++;
+        yield Buffer.alloc(64 * 1024, 'x');
+      }
+      yield Buffer.from("';\n");
+    }
+    const e = await readDump(longSet(), { tables: { options: ['option_name'] }, prefix: 'wp_', onRow: () => {} }).catch((e: Error) => e);
+    expect(e).toBeInstanceOf(DumpError);
+    expect((e as Error).message).toBe('the statement on line 1 is longer than a setting can be (line 1).');
+    expect(state.pulled).toBeLessThan(30);
+    // Comments and whitespace in an opening are kept as one space.
+    const comments = dump('SET @a = 1', '/* x */ \n\t'.repeat(100_000), ';\n');
+    const { summary } = await read(comments, { tables: { options: ['option_name'] }, prefix: 'wp_', limits: { maxHeadBytes: 1024 } }, [4096]);
+    expect(summary.peakHeldBytes).toBeLessThan(8192);
+  });
+
+  it('fails on more tables that may be the site’s than it keeps track of', async () => {
+    const many = Array.from({ length: 10_001 }, (_, n) => `CREATE TABLE \`junk${n}_posts\` (\`a\` text);\n`).join('');
+    const e = await failure(dump(many), { tables: { posts: ['a'] } });
+    expect(e.message).toBe("it creates more tables that may be the site's than the reader keeps track of (line 10001).");
+  });
+
   it('fails on a row past the limit it keeps, and passes one it skips', async () => {
     const bytes = dump("CREATE TABLE `wp_options` (`option_id` int, `option_name` text, `option_value` longtext, `autoload` text);\nINSERT INTO `wp_options` VALUES (1,'n','", 'v'.repeat(5000), "','yes');\n");
     const e = await failure(bytes, { tables: { options: ['option_value'] }, prefix: 'wp_', limits: { maxRowBytes: 4096 } }, [100]);
     expect(e.message).toBe('row 1 of the INSERT into `wp_options` on line 2 holds more than the reader takes in one row (line 2).');
     const { rows } = await read(bytes, { tables: { options: ['option_name'] }, prefix: 'wp_', limits: { maxRowBytes: 4096 } }, [100]);
     expect(rows.map((r) => ({ ...r.values }))).toEqual([{ option_name: 'n' }]);
+    // The limit counts the dump's bytes: a thousand three-byte characters are 3,000.
+    const wide = dump("CREATE TABLE `wp_options` (`option_id` int, `option_name` text, `option_value` longtext, `autoload` text);\nINSERT INTO `wp_options` VALUES (1,'n','", '€'.repeat(1000), "','yes');\n");
+    expect((await failure(wide, { tables: { options: ['option_value'] }, prefix: 'wp_', limits: { maxRowBytes: 2048 } })).message).toMatch(/holds more than the reader takes in one row/);
   });
 
   it('closes its source however reading ends', async () => {
     const fail = async (options: Partial<DumpReadOptions>, gz = false) => {
-      const state = { pulled: 0, closed: false };
+      const state = { pulled: 0, closed: false, error: undefined as unknown };
       const source = gz ? gzipSource(state) : huge(state);
-      await expect(readDump(source, { tables: { options: ['option_name'] }, prefix: 'wp_', onRow: () => {}, ...options })).rejects.toThrow();
+      state.error = await readDump(source, { tables: { options: ['option_name'] }, prefix: 'wp_', onRow: () => {}, ...options }).then(
+        () => expect.unreachable('the read did not fail'),
+        (e: unknown) => e
+      );
       return state;
     };
     async function* gzipSource(state: { pulled: number; closed: boolean }) {
-      const rows = Array.from({ length: 2000 }, (_, k) => `(${k},'name${k}','${'v'.repeat(1000)}','yes')`).join(',');
+      // Values that hardly compress, so the compressed stream is many chunks long.
+      let seed = 1;
+      const noise = () => Array.from({ length: 1000 }, () => String.fromCharCode(97 + ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) % 26))).join('');
+      const rows = Array.from({ length: 2000 }, (_, k) => `(${k},'name${k}','${noise()}','yes')`).join(',');
       const gz = gzipSync(dump('CREATE TABLE `wp_options` (`option_id` int, `option_name` text, `option_value` longtext, `autoload` text);\nINSERT INTO `wp_options` VALUES ', rows, ';\n'));
       try {
         for (let at = 0; at < gz.length; at += 16 * 1024) {
@@ -660,32 +854,43 @@ describe("the reader's memory and its source", () => {
         state.closed = true;
       }
     }
-    const thrown = (state: { closed: boolean }) => expect(state.closed).toBe(true);
+    const thrown = (state: { closed: boolean; error: unknown }, error: unknown) => {
+      expect(state.closed).toBe(true);
+      if (typeof error === 'function') expect(state.error).toBeInstanceOf(error);
+      else expect(state.error).toBe(error);
+    };
+    const stop = new Error('stop');
+    const throwing = {
+      onRow: () => {
+        throw stop;
+      }
+    };
     // The callback throws.
-    thrown(
-      await fail({
-        onRow: () => {
-          throw new Error('stop');
-        }
-      })
-    );
+    thrown(await fail(throwing), stop);
     // The dump is wrong for the columns asked of it.
-    thrown(await fail({ tables: { options: ['option_value'] }, limits: { maxRowBytes: 10 } }));
-    // The read is stopped.
-    const controller = new AbortController();
-    const stopped = await fail({ signal: controller.signal, onRow: () => controller.abort() });
-    thrown(stopped);
-    expect(stopped.pulled).toBeLessThan(1700);
+    thrown(await fail({ tables: { options: ['option_value'] }, limits: { maxRowBytes: 10 } }), DumpError);
+    // The read is stopped: no row after the one that stopped it, and no more of the dump read.
+    for (const gz of [false, true]) {
+      const controller = new AbortController();
+      let rows = 0;
+      const stopped = await fail({
+        signal: controller.signal,
+        onRow: () => {
+          rows++;
+          controller.abort();
+        }
+      }, gz);
+      thrown(stopped, controller.signal.reason);
+      expect(rows).toBe(1);
+      expect(stopped.pulled).toBeLessThan(gz ? 30 : 1700);
+    }
+    // Stopped before it starts: nothing is read.
+    const before = new AbortController();
+    before.abort();
+    const early = await fail({ signal: before.signal });
+    expect(early.error).toBe(before.signal.reason);
+    expect(early.pulled).toBe(0);
     // And the same through gzip.
-    thrown(
-      await fail(
-        {
-          onRow: () => {
-            throw new Error('stop');
-          }
-        },
-        true
-      )
-    );
+    thrown(await fail(throwing, true), stop);
   });
 });
