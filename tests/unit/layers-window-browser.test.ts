@@ -61,8 +61,10 @@ async function bundle(): Promise<string> {
   return chunk.code;
 }
 
-/** Sections on a page of their own, each a stack holding one paragraph: 240 sections make 480 layers. */
+/** Sections on a page of their own, each a stack holding one paragraph: 240 sections make 480 layers. The last also
+ *  holds a long run of paragraphs, a branch far longer than the view. */
 const SECTIONS = 240;
+const DEEP = 60;
 function longPage() {
   let s: ProjectState = createStarterState('business', 'Test Studio', false);
   const pageId = 'pg_long';
@@ -78,10 +80,21 @@ function longPage() {
     s,
     sections.map((parentId, i) => ({ type: 'node.insert', owner, parentId, index: 0, primitive: 'paragraph', text: `Paragraph ${i}` }) as EditOperation)
   ).state;
+  const last = sections[SECTIONS - 1];
+  s = applyOperations(
+    s,
+    Array.from({ length: DEEP }, (_, i) => ({ type: 'node.insert', owner, parentId: last, index: i + 1, primitive: 'paragraph', text: `Deep ${i}` }) as EditOperation)
+  ).state;
   // One section far down named, for type-ahead to find.
   s = applyOperations(s, [{ type: 'node.rename', owner, nodeId: sections[200], name: 'Zebra crossing' } as EditOperation]).state;
   const paragraphs = sections.map((id) => (s.pages[pageId].nodes[id] as { children: string[] }).children[0]);
-  return { state: s, pageId, sections, paragraphs };
+  const deep = (s.pages[pageId].nodes[last] as { children: string[] }).children;
+  // The same page with sections added above all the others, as a live edit would.
+  const prepended = applyOperations(
+    s,
+    Array.from({ length: 20 }, () => ({ type: 'node.insert', owner, parentId: null, index: 0, primitive: 'stack' }) as EditOperation)
+  ).state;
+  return { state: s, pageId, sections, paragraphs, deep, prepended };
 }
 
 describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 60_000 }, () => {
@@ -102,6 +115,8 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
     page = await (await browser.newContext()).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
+    // React's warnings (two rows with one key, an update in the wrong phase) fail the test too.
+    page.on('console', (m) => void (m.type() === 'error' && errors.push(m.text())));
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
@@ -165,6 +180,8 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
     expect(await drawn()).toBeLessThanOrEqual(BOUND);
     await page.keyboard.press('Home');
     await expect.poll(focused).toBe(long.sections[0]);
+    // The row focused is the tree's one tab stop.
+    expect(await page.evaluate<number>(`document.activeElement.tabIndex`)).toBe(0);
     // Down, past the rows drawn at first: each step lands on the next section.
     for (let i = 1; i <= 40; i++) await page.keyboard.press('ArrowDown');
     await expect.poll(focused).toBe(long.sections[40]);
@@ -186,15 +203,18 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
     await expect.poll(focused).toBe(long.sections[41]);
   });
 
-  it('goes back up to a parent no longer drawn, and finds a far row by its name', async () => {
+  it('goes back up to a parent out of view, and finds a far row by its name', async () => {
     await row(long.sections[0]).locator('.layer-name').click();
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('ArrowRight');
     await expect.poll(focused).toBe(long.paragraphs[0]);
-    // The view scrolled far away, with focus left on the paragraph (kept drawn, its section not).
+    // The view scrolled far away, with focus left on the paragraph: it stays drawn, and so does its section, the row it
+    // sits in, though neither is in view; the sections after it are not.
     await page.evaluate(`document.querySelector('.layers-tree').scrollTop = 4000`);
-    await expect.poll(() => row(long.sections[0]).count()).toBe(0);
+    await expect.poll(() => row(long.sections[1]).count()).toBe(0);
     expect(await row(long.paragraphs[0]).count()).toBe(1);
+    expect(await row(long.sections[0]).count()).toBe(1);
+    expect(await inView(long.sections[0])).toBe(false);
     await page.keyboard.press('ArrowLeft');
     await expect.poll(focused).toBe(long.sections[0]);
     expect(await selected()).toBe(long.sections[0]);
@@ -207,14 +227,59 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
     expect(await drawn()).toBeLessThanOrEqual(BOUND);
   });
 
+  it('keeps the row with keyboard focus drawn, wherever the tree scrolls', async () => {
+    await page.evaluate(`document.querySelector('.layers-tree [data-node="${long.sections[3]}"]').focus()`);
+    expect(await selected()).toBeNull();
+    await page.evaluate(`document.querySelector('.layers-tree').scrollTop = 5000`);
+    await expect.poll(() => row(long.sections[0]).count()).toBe(0);
+    expect(await row(long.sections[3]).count()).toBe(1);
+    expect(await focused()).toBe(long.sections[3]);
+  });
+
+  it('draws the rows a far row sits inside, above it, though they are out of view', async () => {
+    const target = long.deep[50];
+    await page.evaluate(`window.store.setState({ selection: { owner: { kind: 'page', id: ${JSON.stringify(long.pageId)} }, instancePath: [], nodeId: ${JSON.stringify(target)} } })`);
+    await expect.poll(() => inView(target)).toBe(true);
+    // The branch's first rows are far above the view, and not drawn; its section's row is, just before them.
+    expect(await row(long.deep[0]).count()).toBe(0);
+    expect(await inView(long.sections[SECTIONS - 1])).toBe(false);
+    const order = await page.evaluate<string[]>(`[...document.querySelectorAll('.layers-tree [role="treeitem"]')].map((r) => r.dataset.node)`);
+    expect(order.indexOf(long.sections[SECTIONS - 1])).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf(long.sections[SECTIONS - 1])).toBeLessThan(order.indexOf(target));
+    expect(await drawn()).toBeLessThanOrEqual(BOUND);
+  });
+
+  it('keeps the rows in view where they are when rows are added above them', async () => {
+    await page.evaluate(`document.querySelector('.layers-tree').scrollTop = 3000`);
+    await expect.poll(() => row(long.sections[0]).count()).toBe(0);
+    const at = () =>
+      page.evaluate<{ node: string; top: number }>(`(() => {
+        const box = document.querySelector('.layers-tree').getBoundingClientRect();
+        const r = [...document.querySelectorAll('.layers-tree [role="treeitem"]')].find((x) => x.getBoundingClientRect().top >= box.top);
+        return { node: r.dataset.node, top: r.getBoundingClientRect().top - box.top };
+      })()`);
+    const before = await at();
+    await page.evaluate(`window.store.setState({ snapshot: { state: ${JSON.stringify(long.prepended).replace(/</g, '\\u003c')}, revision: 2, workspaceKey: 'w1' } })`);
+    await expect.poll(() => page.evaluate<number>(`document.querySelectorAll('.layers-tree [role="treeitem"][aria-setsize="${SECTIONS + 20}"]').length`)).toBeGreaterThan(0);
+    const after = await page.evaluate<number | null>(`(() => {
+      const r = document.querySelector('.layers-tree [data-node="${before.node}"]');
+      return r ? r.getBoundingClientRect().top - document.querySelector('.layers-tree').getBoundingClientRect().top : null;
+    })()`);
+    expect(after).not.toBeNull();
+    expect(Math.abs(after! - before.top)).toBeLessThanOrEqual(2);
+  });
+
   it('opens the branches around a selection made elsewhere and scrolls its row into view, leaving focus where it is', async () => {
     const target = long.paragraphs[180];
     expect(await row(target).count()).toBe(0);
+    // Focus is on a control outside the tree, and stays there.
+    await page.evaluate(`(() => { const b = document.createElement('button'); b.id = 'outside'; b.textContent = 'Outside'; document.body.appendChild(b); b.focus(); })()`);
     await page.evaluate(`window.store.setState({ selection: { owner: { kind: 'page', id: ${JSON.stringify(long.pageId)} }, instancePath: [], nodeId: ${JSON.stringify(target)} } })`);
     await expect.poll(() => inView(target)).toBe(true);
     expect(await row(long.sections[180]).getAttribute('aria-expanded')).toBe('true');
     expect(await row(target).getAttribute('aria-selected')).toBe('true');
     expect(await focused()).toBeNull();
+    expect(await page.evaluate<string>(`document.activeElement.id`)).toBe('outside');
     expect(await drawn()).toBeLessThanOrEqual(BOUND);
   });
 });

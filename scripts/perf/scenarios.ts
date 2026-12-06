@@ -2088,6 +2088,13 @@ export const layers: Scenario = {
       await showSidebar(win, 'Pages');
       await win.locator(`.side-panel-view:not([hidden]) [data-page="${page.pageId}"]`).first().click();
       await showSidebar(win, 'Layers');
+      // The tree may keep the last page's scroll offset, past this page's first rows (only the rows near the view are
+      // drawn, #3889): back to its top until this page's rows are there.
+      await win.waitForFunction(
+        `(() => { const box = document.querySelector('.layers-tree'); if (!box) return false; box.scrollTop = 0; return !!box.querySelector('[role="treeitem"][data-owner=${JSON.stringify(`page:${page.pageId}`)}]'); })()`,
+        undefined,
+        { timeout: 30_000 }
+      );
       await row(page.order[0]).waitFor({ timeout: 30_000 });
       await openEveryBranch(win);
       await row(page.order[0]).locator('.layer-name').click();

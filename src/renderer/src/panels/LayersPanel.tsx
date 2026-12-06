@@ -10,7 +10,7 @@ import { shownShellRoots } from '@shared/shell-languages';
 import { scopeForWidth } from '@shared/styles';
 import { resolveEntrance } from '@engine/entrance';
 import { childLists, codeTakesOverrides, displayName, findParent, subtreeIds } from '@engine/tree';
-import { aiActivity, api, applyOps, commitDraft, getState, markDraft, selectSlot, setOverlay, setState, showLayer, toast, useStore } from '../store';
+import { aiActivity, api, applyOps, commitDraft, getOverlay, getState, markDraft, selectSlot, setOverlay, setState, showLayer, toast, useStore } from '../store';
 import { MenuTriggers, Segmented, useMenu, useRovingTabStop, type MenuItem } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { WindowedRows, type RowBlock, type WindowedRowsApi } from '../components/WindowedRows';
@@ -487,6 +487,16 @@ export function LayersPanel() {
       return kept.length === prev.size ? prev : new Set(kept);
     });
   }, [ownerKeys]);
+  // A branch deleted is forgotten, so an undo brings it back closed, as it always has.
+  useEffect(() => {
+    setOpened((prev) => {
+      const kept = [...prev].filter((k) => {
+        const l = lists.find((x) => k.startsWith(`${x.owner.kind}:${x.owner.id}:`));
+        return !l || !!l.tree.nodes[k.slice(`${l.owner.kind}:${l.owner.id}:`.length)];
+      });
+      return kept.length === prev.size ? prev : new Set(kept);
+    });
+  }, [lists]);
   const flatRef = useRef(flat);
   const [dragKey, setDragKey] = useState<string | null>(null);
   const rowActions = useMemo(
@@ -509,7 +519,8 @@ export function LayersPanel() {
   useEffect(() => {
     const onFocus = (e: FocusEvent) => {
       const t = e.target instanceof Element ? e.target : null;
-      setFocusedKey(t && treeRef.current?.contains(t) ? keyOfRow(t) : null);
+      // Focus gone elsewhere (a menu opened from the row, the canvas) leaves the row drawn: focus comes back to it.
+      if (t && treeRef.current?.contains(t)) setFocusedKey(keyOfRow(t));
     };
     document.addEventListener('focusin', onFocus, true);
     return () => document.removeEventListener('focusin', onFocus, true);
@@ -534,6 +545,13 @@ export function LayersPanel() {
     });
   }, [items, selection, slotTarget, definitionMode, snap]);
   const keep = useMemo(() => [...primary, focusedKey, dragKey], [primary, focusedKey, dragKey]);
+  // A layer taken out of the tree while it is dragged (a live edit) ends the drag here: its dragend left with its row.
+  useEffect(() => {
+    if (!dragKey || items.some((it) => it.key === dragKey)) return;
+    dragging = null;
+    setDragKey(null);
+    for (const r of treeRef.current?.querySelectorAll('[data-dragging]') ?? []) r.removeAttribute('data-dragging');
+  }, [items, dragKey]);
   // The deepest open branch holding the selection draws its guide darker.
   const holder = useMemo(() => {
     const holding = new Set(holdKey ? holdKey.split('\n') : []);
@@ -1241,7 +1259,7 @@ export function LayersPanel() {
       <MenuTriggers.Provider value={menu.triggerProps}>
       <div id="layers-view-tree" className="panel-body layers-tree" role="tabpanel" aria-labelledby="layers-view-tree-tab" ref={treeRef} onKeyDown={onTreeKey} onPointerDown={(e) => e.currentTarget.removeAttribute('data-keys')} hidden={outline}>
         <RowActions.Provider value={rowActions}>
-          <WindowedRows role="tree" aria-label="Layers" aria-multiselectable="true" blocks={blocks} row={drawRow} keep={keep} api={rowsApi} />
+          <WindowedRows role="tree" aria-label="Layers" aria-multiselectable="true" data-group={groupNow && groupNow.ids.length > 1 ? '' : undefined} blocks={blocks} row={drawRow} keep={keep} api={rowsApi} />
         </RowActions.Provider>
       </div>
       </MenuTriggers.Provider>
@@ -1461,9 +1479,34 @@ type Drop = { where: 'before' | 'after' | 'inside' | 'first'; depth: number; lab
  */
 const LayerRow = memo(LayerRowBody);
 
+/**
+ * The canvas outline for the row pointed at. A row scrolled out of the drawn ones while pointed at leaves the page with
+ * no mouseleave (#3889): its outline goes with it, unless another row has taken it meanwhile.
+ */
+function useRowHover() {
+  const mine = useRef<ElementRef | null>(null);
+  useEffect(
+    () => () => {
+      if (mine.current && getOverlay().hover === mine.current) setOverlay({ hover: null });
+    },
+    []
+  );
+  return useMemo(
+    () => ({
+      enter: (r: ElementRef) => setOverlay({ hover: (mine.current = r) }),
+      leave: () => {
+        mine.current = null;
+        setOverlay({ hover: null });
+      }
+    }),
+    []
+  );
+}
+
 function LayerRowBody({ rowKey, ends, dark, setsize, posinset, open, parentKey, state, owner, tree, id, depth, onMenu, path, inSlot }: ListProps & Placed & { id: string; open: boolean; parentKey: string | null; inSlot?: string }) {
   // Each render of a row, for the performance harness (scripts/perf/README.md); nothing while timing marks are off.
   perfCount('layers.rows');
+  const hover = useRowHover();
   const definitionMode = useStore((s) => s.definitionMode);
   // A live session's viewer or copy editor drags, hides and renames no layer (#2778).
   const structure = useStore(structureOffered);
@@ -1697,8 +1740,8 @@ function LayerRowBody({ rowKey, ends, dark, setsize, posinset, open, parentKey, 
           showLayer(freshRef());
         }}
         onDoubleClick={(e) => !e.shiftKey && !additive(e) && startRename()}
-        onMouseEnter={() => setOverlay({ hover: ref })}
-        onMouseLeave={() => setOverlay({ hover: null })}
+        onMouseEnter={() => hover.enter(ref)}
+        onMouseLeave={hover.leave}
         onContextMenu={(e) => {
           e.preventDefault();
           onMenu({ x: e.clientX, y: e.clientY, returnTo: e.currentTarget }, ref, true, startRename);
@@ -1951,6 +1994,7 @@ function LayerRowBody({ rowKey, ends, dark, setsize, posinset, open, parentKey, 
 const PartRow = memo(PartRowBody);
 
 function PartRowBody({ rowKey, ends, dark, setsize, posinset, state, owner, tree, id, pid, name, path, depth, onMenu }: Placed & { state: ProjectState; owner: OwnerRef; tree: NodeTree; id: string; pid: string; name: string; path: string[]; depth: number; onMenu: MenuFn }) {
+  const hover = useRowHover();
   const trigger = useContext(MenuTriggers);
   const size = useStore((s) => scopeForWidth(s.viewport));
   const n = tree.nodes[id];
@@ -2004,8 +2048,8 @@ function PartRowBody({ rowKey, ends, dark, setsize, posinset, state, owner, tree
         e.preventDefault();
         onMenu({ x: e.clientX, y: e.clientY, returnTo: e.currentTarget }, pref, false);
       }}
-      onMouseEnter={() => setOverlay({ hover: pref })}
-      onMouseLeave={() => setOverlay({ hover: null })}
+      onMouseEnter={() => hover.enter(pref)}
+      onMouseLeave={hover.leave}
     >
       <Guides depth={depth} ends={ends} dark={dark} />
       <span className="tree-spacer" />

@@ -14,6 +14,12 @@ import { flushSync } from 'react-dom';
 export interface RowShape {
   key: string;
   kind: string;
+  /** Rows of one size share a height until drawn, and a row's measured height holds only while its size is the same
+   *  (default: its kind). */
+  size?: string;
+  /** The keys of the rows it sits inside, outermost first: drawn whenever it is, so a row is never in the page without
+   *  the rows it belongs to (assistive tech reads a row's parent from the rows before it). */
+  anc?: readonly string[];
 }
 
 /** A group of rows (`props` for its element: its role, label, class), or anything else drawn between groups. */
@@ -45,6 +51,9 @@ const ROW_GUESS = 30;
 const OVERSCAN = 240;
 /** Marks the spacers standing in for rows not drawn. */
 const GAP_ATTR = 'data-rows-gap';
+/** Layout passes in one frame before the list stops chasing its rows' heights (rows whose height depends on which
+ *  others are drawn would otherwise never settle). */
+const MAX_PASSES = 12;
 
 type Ranges = Array<[number, number]>;
 const isGroup = <T extends RowShape>(b: RowBlock<T>): b is Extract<RowBlock<T>, { rows: readonly T[] }> => 'rows' in b;
@@ -68,11 +77,17 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
   const own = useRef<HTMLDivElement>(null);
   const groups = useRef(new Map<string, HTMLDivElement>());
   const setGroup = useRef(new Map<string, (el: HTMLDivElement | null) => void>());
-  // Heights (each with the row's margins) by row, and the first measured of each kind for the rows not yet drawn.
-  const heights = useRef(new Map<string, number>());
+  // Heights (each with the row's margins) by row, with the size they were measured at, and the first measured of each
+  // size for the rows not yet drawn.
+  const heights = useRef(new Map<string, { h: number; size: string }>());
   const guesses = useRef(new Map<string, number>());
-  // Each group's gap between rows, as last laid out.
+  // Each group's gap between rows, as last laid out, and whether one has changed since the spacers were drawn.
   const gaps = useRef(new Map<string, number>());
+  const gapMoved = useRef(false);
+  // The first row in the view, its distance from the view's top and the scroll offset, as last seen: kept there when
+  // rows above it are added, removed or measured, as the browser's own scroll anchoring would were every row in the page.
+  const anchor = useRef<{ key: string; top: number; scroll: number } | null>(null);
+  const passes = useRef(0);
   // The rows drawn per group (null before the first layout), and a count that moves on when a height changes.
   const [win, setWin] = useState<{ ranges: Map<string, Ranges> | null; v: number }>({ ranges: null, v: 0 });
   // The row last revealed, kept in the page until another is.
@@ -82,7 +97,11 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
   for (const b of blocks) if (isGroup(b)) b.rows.forEach((r, i) => at.set(r.key, { group: b.key, index: i }));
   const now = useRef({ blocks, keep, win, at });
 
-  const heightOf = (r: T) => heights.current.get(r.key) ?? guesses.current.get(r.kind) ?? ROW_GUESS;
+  const sizeOf = (r: T) => r.size ?? r.kind;
+  const heightOf = (r: T) => {
+    const m = heights.current.get(r.key);
+    return m && m.size === sizeOf(r) ? m.h : (guesses.current.get(sizeOf(r)) ?? ROW_GUESS);
+  };
   /** Each row's top from the group's first, with the gap after it: `tops[i]`, and `tops[rows]` past the last row's gap. */
   const topsOf = (rows: readonly T[], gap: number) => {
     const tops = new Float64Array(rows.length + 1);
@@ -91,7 +110,7 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
   };
   const keptIn = (group: string, keys: ReadonlyArray<string | null | undefined>, where: Map<string, { group: string; index: number }>) => {
     const out: number[] = [];
-    for (const k of [...keys, revealed.current]) {
+    for (const k of [...keys, revealed.current, anchor.current?.key]) {
       const p = k ? where.get(k) : undefined;
       if (p && p.group === group) out.push(p.index);
     }
@@ -114,6 +133,8 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
       if (!el) continue;
       const cs = getComputedStyle(el);
       const gap = parseFloat(cs.rowGap) || 0;
+      const was = gaps.current.get(b.key);
+      if (was !== undefined && Math.abs(was - gap) > 0.01) gapMoved.current = true;
       gaps.current.set(b.key, gap);
       const top = el.getBoundingClientRect().top - boxTop + el.clientTop + (parseFloat(cs.paddingTop) || 0);
       const tops = topsOf(b.rows, gap);
@@ -126,37 +147,97 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
     return out;
   };
   const differs = (next: Map<string, Ranges>, ranges: Map<string, Ranges> | null) => !ranges || next.size !== ranges.size || [...next].some(([k, r]) => !sameRanges(r, ranges.get(k)));
-  const move = () => {
-    const next = windowNow();
-    if (next && differs(next, now.current.win.ranges)) setWin((w) => ({ ranges: next, v: w.v }));
+  /** The scroller, while it is laid out (not while the list is hidden). */
+  const shownBox = () => {
+    const box = own.current?.parentElement;
+    return box && box.isConnected && box.clientHeight ? box : null;
   };
 
-  // After every render: what was drawn is what the handlers read, its rows are measured and the window moves to the
-  // view, before the frame is painted.
-  useLayoutEffect(() => {
-    now.current = { blocks, keep, win, at };
+  /** Measure the rows drawn; whether a height the spacers were drawn with has changed. */
+  const measure = () => {
+    if (!shownBox()) return false;
     let changed = false;
-    const kinds = new Map<string, string>();
-    for (const b of blocks) if (isGroup(b)) for (const r of b.rows) kinds.set(r.key, r.kind);
+    const byKey = new Map<string, T>();
+    for (const b of now.current.blocks) if (isGroup(b)) for (const r of b.rows) byKey.set(r.key, r);
     for (const el of groups.current.values()) {
       for (const child of el.children) {
         const key = (child as HTMLElement).dataset.row;
-        const kind = key ? kinds.get(key) : undefined;
-        if (!key || kind === undefined) continue;
+        const r = key ? byKey.get(key) : undefined;
+        if (!key || !r) continue;
+        const rect = child.getBoundingClientRect();
+        // A row with no box is not laid out (hidden): its margins alone are not its height.
+        if (!rect.height) continue;
         const cs = getComputedStyle(child);
         // Its layout height and margins, to the fraction of a pixel.
-        const h = child.getBoundingClientRect().height + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
-        if (!h) continue;
-        const used = heights.current.get(key) ?? guesses.current.get(kind) ?? ROW_GUESS;
-        heights.current.set(key, h);
-        if (!guesses.current.has(kind)) guesses.current.set(kind, h);
+        const h = rect.height + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
+        const size = sizeOf(r);
+        const used = heightOf(r);
+        heights.current.set(key, { h, size });
+        if (!guesses.current.has(size)) {
+          guesses.current.set(size, h);
+          // Every row of its size not yet drawn moves with it, however slightly.
+          if (h !== ROW_GUESS) changed = true;
+        }
         if (Math.abs(used - h) >= 0.5) changed = true;
       }
     }
     // Rows long gone are forgotten.
-    if (heights.current.size > 2 * kinds.size + 200) for (const k of [...heights.current.keys()]) if (!kinds.has(k)) heights.current.delete(k);
+    if (heights.current.size > 2 * byKey.size + 200) for (const k of [...heights.current.keys()]) if (!byKey.has(k)) heights.current.delete(k);
+    return changed;
+  };
+
+  /** Note the first row in the view, and how far below the view's top it starts. */
+  const noteAnchor = () => {
+    const box = shownBox();
+    if (!box) return;
+    // At the very top the list stays at the top, whatever is added above the first row.
+    if (box.scrollTop <= 0) return void (anchor.current = null);
+    const top = box.getBoundingClientRect().top + box.clientTop;
+    for (const el of groups.current.values()) {
+      for (const child of el.children) {
+        const key = (child as HTMLElement).dataset.row;
+        if (!key) continue;
+        const r = child.getBoundingClientRect();
+        if (r.bottom > top) return void (anchor.current = { key, top: r.top - top, scroll: box.scrollTop });
+      }
+    }
+    anchor.current = null;
+  };
+  /** Scroll so the noted row is where it was, when rows above it have changed. A scroll since it was noted (focus, a
+   *  row scrolled into view) is where the view was meant to go: left as it is. */
+  const holdAnchor = () => {
+    const box = shownBox();
+    const a = anchor.current;
+    if (!box || !a || Math.abs(box.scrollTop - a.scroll) >= 1) return;
+    const el = own.current?.querySelector(`[data-row="${CSS.escape(a.key)}"]`);
+    if (!el) return;
+    const delta = el.getBoundingClientRect().top - (box.getBoundingClientRect().top + box.clientTop) - a.top;
+    if (Math.abs(delta) >= 1) box.scrollTop += delta;
+  };
+
+  const move = () => {
+    const changed = measure();
     const next = windowNow();
-    if (changed || (next && differs(next, win.ranges))) setWin((w) => ({ ranges: next ?? w.ranges, v: w.v + (changed ? 1 : 0) }));
+    const moved = changed || gapMoved.current;
+    gapMoved.current = false;
+    if (next && (moved || differs(next, now.current.win.ranges))) setWin((w) => ({ ranges: next, v: w.v + (moved ? 1 : 0) }));
+  };
+
+  // After every render: what was drawn is what the handlers read, its rows are measured, the first row in view is held
+  // where it was, and the window moves to the view, before the frame is painted.
+  useLayoutEffect(() => {
+    now.current = { blocks, keep, win, at };
+    const changed = measure();
+    holdAnchor();
+    const next = windowNow();
+    const moved = changed || gapMoved.current;
+    gapMoved.current = false;
+    noteAnchor();
+    if (!moved && !(next && differs(next, win.ranges))) return;
+    // Rows whose height depends on which others are drawn never settle: stop chasing them for the rest of the frame.
+    if (passes.current++ === 0) requestAnimationFrame(() => (passes.current = 0));
+    if (passes.current > MAX_PASSES) return;
+    setWin((w) => ({ ranges: next ?? w.ranges, v: w.v + (moved ? 1 : 0) }));
   });
 
   // Scrolling and resizing (the view, or what the list holds) move the window.
@@ -164,13 +245,19 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
     const box = own.current?.parentElement;
     const list = own.current;
     if (!box || !list) return;
+    // The list holds its first row in view itself (above): the browser's anchoring would move it twice.
+    box.style.overflowAnchor = 'none';
+    const onScroll = () => {
+      noteAnchor();
+      move();
+    };
     move();
-    box.addEventListener('scroll', move, { passive: true });
+    box.addEventListener('scroll', onScroll, { passive: true });
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(move);
     ro?.observe(box);
     ro?.observe(list);
     return () => {
-      box.removeEventListener('scroll', move);
+      box.removeEventListener('scroll', onScroll);
       ro?.disconnect();
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -179,6 +266,9 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
     reveal(key) {
       if (!now.current.at.has(key)) return null;
       revealed.current = key;
+      // Already drawn: kept from now on, with no render now.
+      const drawn = own.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"]`);
+      if (drawn) return drawn;
       const next = windowNow();
       flushSync(() => setWin((w) => ({ ranges: next ?? w.ranges, v: w.v + 1 })));
       return own.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"]`) ?? null;
@@ -189,7 +279,14 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
     const out: ReactNode[] = [];
     const n = b.rows.length;
     const gap = gaps.current.get(b.key) ?? 0;
-    const ranges = withKept(win.ranges ? (win.ranges.get(b.key) ?? []) : n ? [[0, Math.min(n, FIRST_ROWS)]] : [], keptIn(b.key, keep, at)).filter((r) => r[0] < n);
+    const base = withKept(win.ranges ? (win.ranges.get(b.key) ?? []) : n ? [[0, Math.min(n, FIRST_ROWS)]] : [], keptIn(b.key, keep, at)).filter((r) => r[0] < n);
+    // Each run's first row brings the rows it sits inside (every other row of the run sits inside those or the run's).
+    const above: number[] = [];
+    for (const [a] of base) for (const k of b.rows[a].anc ?? []) {
+      const p = at.get(k);
+      if (p && p.group === b.key && p.index < a) above.push(p.index);
+    }
+    const ranges = above.length ? withKept(base, above) : base;
     const tops = topsOf(b.rows, gap);
     let end = 0;
     const spacer = (to: number) => {

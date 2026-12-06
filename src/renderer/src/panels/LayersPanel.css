@@ -84,7 +84,7 @@
   /* A row with a size tag already wears the closed eye: an open one beside it on hover would contradict it (hiding at
      every size is in its menu). Rows selected together share one menu, which has no visibility command: no eye
      that would change one of them alone. */
-  .layers-tree .layer-row:has(.layer-sizes) .layer-eye:not(.on, .layer-hider), .layers-tree:has(.layer-row.member) .layer-row.selected .layer-eye:not(.on, .layer-hider) { display: none; }
+  .layers-tree .layer-row:has(.layer-sizes) .layer-eye:not(.on, .layer-hider), .layers-tree[data-group] .layer-row.selected .layer-eye:not(.on, .layer-hider) { display: none; }
   .layers-tree .layer-row .layer-eye[aria-pressed='true'] { background: transparent; color: var(--text-2); box-shadow: none; }
   .layers-tree .layer-row:hover .layer-eye[aria-pressed='true'] { background: var(--active); box-shadow: inset 0 0 0 1px var(--border-control); }
   .layers-tree .layer-row.selected .layer-eye { color: inherit; }
@@ -128,6 +128,8 @@
   .layers-tree .layer-slot .layer-kind { color: var(--text-3); }
   .layers-tree .layer-slot.spaced { margin-top: 8px; }
   .layers-tree .layer-slot.spaced > .layer-guide { top: -8px; }
+  /* A spaced slot selected or taking a drop still carries its guides across the space above it. */
+  .layers-tree .layer-slot.spaced:is(.selected, .drop-inside) > .layer-guide { display: block; bottom: 100%; }
   .layers-tree .layer-slot-empty { flex: none; padding-right: 6px; font-size: 12px; font-style: italic; color: var(--text-3); }
   .layers-tree .layer-slot.selected :is(.layer-name, .layer-kind, .layer-slot-empty) { color: inherit; }
   /* A truncated row reached by keys shows its full name and place in a card beside the sidebar, level with the row

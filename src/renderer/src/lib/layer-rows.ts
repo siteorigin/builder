@@ -61,6 +61,8 @@ export interface SlotItem extends ItemBase {
   dimmed: boolean;
   /** A little apart from the row before it in the same branch (not a sub-label). */
   spaced: boolean;
+  /** Its height class: the space above makes a spaced slot taller than another. */
+  size: 'slot' | 'slot-spaced';
 }
 
 export interface LabelRow extends RowBase {
@@ -168,36 +170,38 @@ export function flattenLayers({ state, owner, tree, ids, path, isOpen, size, pat
     const items: ItemRow[] = [];
     // The kind of the last row put straight into this branch, for the space a slot row keeps above it.
     let last: 'label' | 'row' | null = null;
-    const label = (text: string, hiddenTip?: string) => {
-      into.push({ kind: 'label', key: `${row.key}:label:${text}`, depth: d, anc, ends: 0, label: text, ...(hiddenTip ? { hiddenTip } : {}) });
+    // Keyed by what it heads, not its text: two slots can each say "Hidden by Wrapper".
+    const label = (what: string, text: string, hiddenTip?: string) => {
+      into.push({ kind: 'label', key: `${row.key}:label:${what}`, depth: d, anc, ends: 0, label: text, ...(hiddenTip ? { hiddenTip } : {}) });
       last = 'label';
     };
     // Everything in this branch is hidden here because this layer is: said once, at its top.
-    if (hidden && !vis.hiddenBy) label(`Hidden by ${name}`, vis.own.hiddenAt.length === 3 ? `Hidden at every size by ${name}` : `Hidden on ${size} by ${name}`);
-    if (parts.length) label('Parts');
+    if (hidden && !vis.hiddenBy) label('hidden', `Hidden by ${name}`, vis.own.hiddenAt.length === 3 ? `Hidden at every size by ${name}` : `Hidden on ${size} by ${name}`);
+    if (parts.length) label('parts', 'Parts');
     for (const [pid] of parts) {
       const item: PartItem = { kind: 'part', key: partKey(row.owner, id, pid), depth: d, anc, ends: 0, owner: row.owner, tree, setsize: 0, posinset: 0, id, pid, name, path: childPath };
       into.push(item);
       items.push(item);
       last = 'row';
     }
-    for (const l of slotLists) {
+    for (const [li, l] of slotLists.entries()) {
+      const list = l.slot ?? String(li);
       // Each slot the component shows heads its content, empty or not: a row to pick for Insert and to drop layers onto
       // (not in a shared header or footer, which Insert does not fill). A slot its design no longer shows still heads
       // what it holds, which is never seen.
       if (n.kind === 'instance' && l.slot && l.label) {
         if (l.shown && row.owner.kind !== 'shell') {
-          const item: SlotItem = { kind: 'slot', key: slotKey(row.owner, id, l.slot), depth: d, anc, ends: 0, owner: row.owner, tree, setsize: 0, posinset: 0, id, name, slot: l.slot, label: l.label, ids: l.ids, dimmed: hidden || !!vis.hiddenBy, spaced: last === 'row' };
+          const item: SlotItem = { kind: 'slot', key: slotKey(row.owner, id, l.slot), depth: d, anc, ends: 0, owner: row.owner, tree, setsize: 0, posinset: 0, id, name, slot: l.slot, label: l.label, ids: l.ids, dimmed: hidden || !!vis.hiddenBy, spaced: last === 'row', size: last === 'row' ? 'slot-spaced' : 'slot' };
           into.push(item);
           items.push(item);
           last = 'row';
-        } else label(l.shown ? (l.ids.length ? l.label : `${l.label} · Empty`) : `${l.label} · Not in the design`);
-      } else if ((parts.length > 0 || slotLists.length > 1) && l.label) label(l.label);
+        } else label(`slot:${list}`, l.shown ? (l.ids.length ? l.label : `${l.label} · Empty`) : `${l.label} · Not in the design`);
+      } else if ((parts.length > 0 || slotLists.length > 1) && l.label) label(`slot:${list}`, l.label);
       // Slot content hidden by a part of this component (a wrapper with no row of its own here), asked of the layers
       // above its first layer, so a first layer that also hides itself still finds the part.
       const first = !hidden && l.ids[0] ? tree.nodes[l.ids[0]] : undefined;
       const by = first ? hiddenAncestor(state, tree, first.id, size) : undefined;
-      if (by?.part && by.id === id) label(`Hidden by ${by.name}`, `Hidden on ${size} by ${by.name}`);
+      if (by?.part && by.id === id) label(`hidden:${list}`, `Hidden by ${by.name}`, `Hidden on ${size} by ${by.name}`);
       const childAt = l.slot && l.label && n.kind === 'instance' ? intern([...childPath, l.label]) : childPath;
       for (const cid of l.ids) {
         const child = layer(cid, d, childAt, anc, into, id, n.kind === 'instance' && slotLists.length > 1 ? l.label : undefined);

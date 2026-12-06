@@ -9,6 +9,28 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { flattenLayers, holdingKeys, insideKeys, isItem, layerKey, parentKeyOf, partKey, slotKey, type LayerRowItem } from '../../src/renderer/src/lib/layer-rows';
 import { contentSection, installThemeDesigns } from './fixtures/inspector-workflows-designs';
+import type { DesignSpec } from './fixtures/packs';
+
+/** A section whose Container part holds two slots, Left and Right, and is hidden at every size. */
+const twoSlots = (): DesignSpec => ({
+  componentId: 'test.two',
+  name: 'Two',
+  category: 'layout',
+  properties: {},
+  slots: { left: { label: 'Left', description: 'Left.' }, right: { label: 'Right', description: 'Right.' } },
+  parts: { root: { nodeId: 'root', label: 'Two', styleControls: [] }, container: { nodeId: 'inner', label: 'Container', styleControls: [] } },
+  build: (b) => b.el('root', 'section', { name: 'Two' }, [b.el('inner', 'div', { name: 'Container', styles: { base: { hidden: true } } }, [b.slot('left-slot', 'left', { name: 'Left' }), b.slot('right-slot', 'right', { name: 'Right' })])])
+});
+/** A section that is its slot alone: no parts. */
+const bare = (): DesignSpec => ({
+  componentId: 'test.bare',
+  name: 'Bare',
+  category: 'layout',
+  properties: {},
+  slots: { content: { label: 'Content', description: 'Content.' } },
+  parts: { root: { nodeId: 'root', label: 'Bare', styleControls: [] } },
+  build: (b) => b.el('root', 'section', { name: 'Bare' }, [b.slot('content-slot', 'content', { name: 'Content' })])
+});
 
 /** A page of `sections` stacks, each holding a stack of two paragraphs: Stack > Stack > Text, Text. */
 function stacks(sections: number) {
@@ -38,6 +60,7 @@ describe('Layers rows (#3889)', () => {
   it('lists only the top level while every branch is closed', () => {
     const t = stacks(3);
     const rows = flat(t.s, t.pageId, () => false);
+    expect(rows.map((r) => r.kind === 'layer' && r.id)).toEqual(t.s.pages[t.pageId].rootIds);
     expect(shape(rows)).toEqual([
       ['layer', 0, '1/3', 0],
       ['layer', 0, '2/3', 0],
@@ -60,6 +83,10 @@ describe('Layers rows (#3889)', () => {
       ['layer', 2, '1/2', 2],
       ['layer', 2, '2/2', 0]
     ]);
+    // In the page's order: each section, its stack, then the stack's two paragraphs.
+    const nodes = t.s.pages[t.pageId].nodes as Record<string, { children?: string[] }>;
+    const preorder = (id: string): string[] => [id, ...(nodes[id].children ?? []).flatMap(preorder)];
+    expect(rows.map((r) => r.kind === 'layer' && r.id)).toEqual(t.s.pages[t.pageId].rootIds.flatMap(preorder));
     const [outer, inner, first] = rows as Array<Extract<LayerRowItem, { kind: 'layer' }>>;
     expect(first.anc).toEqual([outer.key, inner.key]);
     expect(first.parentId).toBe(inner.id);
@@ -77,6 +104,7 @@ describe('Layers rows (#3889)', () => {
     expect(rows.map((r) => r.depth)).toEqual([0, 1, 2, 2, 0]);
     expect(insideKeys(rows, layerKey(t.owner, top[0]))).toEqual(rows.slice(1, 4).map((r) => r.key));
     expect(insideKeys(rows, layerKey(t.owner, top[1]))).toEqual([]);
+    expect(insideKeys(rows, 'page:nowhere:n_none')).toEqual([]);
   });
 
   it('opens every row holding the selection, and the placement whose part is selected', () => {
@@ -110,7 +138,7 @@ describe('Layers rows (#3889)', () => {
     const rows = flat(s, pageId, (k) => k === layerKey(owner, placed));
     const branch = rows.slice(1, rows.findIndex((r, i) => i > 0 && r.depth === 0));
     expect(branch.map((r) => [r.kind, r.key, r.depth, isItem(r) ? `${r.posinset}/${r.setsize}` : '-'])).toEqual([
-      ['label', `${layerKey(owner, placed)}:label:Parts`, 1, '-'],
+      ['label', `${layerKey(owner, placed)}:label:parts`, 1, '-'],
       ['part', partKey(owner, placed, 'container'), 1, '1/3'],
       ['slot', slotKey(owner, placed, 'content'), 1, '2/3'],
       ['layer', layerKey(owner, para), 1, '3/3']
@@ -120,6 +148,61 @@ describe('Layers rows (#3889)', () => {
     expect(slot).toMatchObject({ label: 'Content', ids: [para], spaced: true, dimmed: false });
     expect((branch[3] as Extract<LayerRowItem, { kind: 'layer' }>).path).toEqual(['Section', 'Content']);
     expect((branch[1] as Extract<LayerRowItem, { kind: 'part' }>).path).toEqual(['Section']);
+  });
+
+  it('keys each slot’s rows apart, though two slots say the same, and sizes a slot by the space above it', () => {
+    let s: ProjectState = createStarterState('business', 'Test Studio', false);
+    const [two, plain] = installThemeDesigns(s, twoSlots(), bare());
+    const pageId = s.site.homePageId;
+    const owner = { kind: 'page' as const, id: pageId };
+    s = applyOperations(s, [
+      { type: 'node.insert', owner, parentId: null, index: 0, definitionId: two.id },
+      { type: 'node.insert', owner, parentId: null, index: 1, definitionId: plain.id }
+    ]).state;
+    const [placed, alone] = s.pages[pageId].rootIds;
+    s = applyOperations(s, [
+      { type: 'node.insert', owner, parentId: placed, slot: 'left', primitive: 'paragraph', text: 'L' },
+      { type: 'node.insert', owner, parentId: placed, slot: 'right', primitive: 'paragraph', text: 'R' },
+      { type: 'node.insert', owner, parentId: alone, slot: 'content', primitive: 'paragraph', text: 'C' }
+    ]).state;
+    const slots = (s.pages[pageId].nodes[placed] as InstanceNode).slots!;
+    const [l, r] = [slots.left[0], slots.right[0]];
+    const rows = flat(s, pageId, (k) => k === layerKey(owner, placed) || k === layerKey(owner, alone));
+    const branch = rows.slice(1, rows.findIndex((x, i) => i > 0 && x.depth === 0));
+    expect(branch.map((x) => [x.kind, x.key])).toEqual([
+      ['label', `${layerKey(owner, placed)}:label:parts`],
+      ['part', partKey(owner, placed, 'container')],
+      ['slot', slotKey(owner, placed, 'left')],
+      ['label', `${layerKey(owner, placed)}:label:hidden:left`],
+      ['layer', layerKey(owner, l)],
+      ['slot', slotKey(owner, placed, 'right')],
+      ['label', `${layerKey(owner, placed)}:label:hidden:right`],
+      ['layer', layerKey(owner, r)]
+    ]);
+    // Both slots are hidden by the same part, and say so alike.
+    const [hl, hr] = [branch[3], branch[6]] as Array<Extract<LayerRowItem, { kind: 'label' }>>;
+    expect(hl.label).toMatch(/^Hidden by .*Container$/);
+    expect(hr.label).toBe(hl.label);
+    expect(new Set(rows.map((x) => x.key)).size).toBe(rows.length);
+    // Each child says which slot holds it, and its path runs through it.
+    const [cl, cr] = [branch[4], branch[7]] as Array<Extract<LayerRowItem, { kind: 'layer' }>>;
+    expect([cl.inSlot, cr.inSlot]).toEqual(['Left', 'Right']);
+    expect([cl.path, cr.path]).toEqual([
+      ['Two', 'Left'],
+      ['Two', 'Right']
+    ]);
+    // Slots after a row keep a space above; a slot first in its branch does not, and is sized apart.
+    const slotRows = rows.filter((x): x is Extract<LayerRowItem, { kind: 'slot' }> => x.kind === 'slot');
+    expect(slotRows.map((x) => [x.slot, x.spaced, x.size])).toEqual([
+      ['left', true, 'slot-spaced'],
+      ['right', true, 'slot-spaced'],
+      ['content', false, 'slot']
+    ]);
+    // A part selected opens its placement.
+    const lists = [{ owner, tree: s.pages[pageId] }];
+    expect(holdingKeys(s, lists, { owner, instancePath: [placed], nodeId: 'inner', partId: 'container' } as ElementRef, null)).toEqual([layerKey(owner, placed)]);
+    // A selection under another owner of the same id opens nothing here.
+    expect(holdingKeys(s, lists, { owner: { kind: 'component', id: pageId }, instancePath: [], nodeId: l }, null)).toEqual([]);
   });
 
   it('keeps the same path arrays from one flattening to the next while they say the same', () => {
