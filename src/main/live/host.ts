@@ -935,8 +935,11 @@ export class LiveHostManager {
     run.giveUpAt ??= now + Math.min(room.hostGraceMs, room.expiresAt - relayNow(room));
     if (now >= run.giveUpAt) return this.giveUp(run);
     const delay = Math.min(this.timings.backoffMaxMs, this.timings.backoffBaseMs * 2 ** Math.min(run.attempt, 16));
-    // The first try comes inside the window however short the relay's grace is: by halfway through it at the latest.
-    const left = first ? (run.giveUpAt - now) / 2 : run.giveUpAt - now;
+    const backoff = delay / 2 + (Math.random() * delay) / 2;
+    const left = run.giveUpAt - now;
+    // The first try comes inside the window however short the relay's grace is: halfway through it when the backoff
+    // would reach past it, and otherwise when the backoff says.
+    const wait = first && backoff >= left ? left / 2 : Math.min(backoff, left);
     run.attempt++;
     run.retryTimer = setTimeout(
       () => {
@@ -945,7 +948,7 @@ export class LiveHostManager {
         if (run.giveUpAt !== null && performance.now() >= run.giveUpAt) return this.giveUp(run);
         if (this.current(run)) this.connect(run, 'reclaim');
       },
-      Math.min(delay / 2 + (Math.random() * delay) / 2, left)
+      wait
     );
   }
 

@@ -344,8 +344,10 @@ describe('losing the relay connection', () => {
       const { run, state } = await started(h);
       // A guest waiting in the room sees the relay close it.
       const bea = await joinGuest(brief, state.roomId, 'Bea');
-      // From here the relay cannot be reached: the only retry, at the grace's end, fails, and the session ends.
+      // From here the relay cannot be reached: every retry within the grace fails, and the session ends at its end.
+      let tries = 0;
       h.manager.createSocket = () => {
+        tries++;
         throw new Error('offline');
       };
       const droppedAt = Date.now();
@@ -361,6 +363,7 @@ describe('losing the relay connection', () => {
       expect(gaveUpAfter).toBeGreaterThanOrEqual(590);
       expect(gaveUpAfter).toBeLessThan(1400);
       expect(h.manager.state).toEqual({ phase: 'idle', lastError: expect.stringContaining('could not get it back') });
+      expect(tries).toBeGreaterThanOrEqual(1);
       // And the relay closes the room on the same grace: no reconnect after the host gave up could have got it back.
       expect((await bea.guest.closed(1500)).code).toBe(LIVE_CLOSE_CODES.HOST_GONE);
       expect(Date.now() - droppedAt).toBeLessThan(2000);

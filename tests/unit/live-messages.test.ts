@@ -197,7 +197,7 @@ describe('refused frames', () => {
     const roomReady = { type: 'room:ready', version: 2, roomId, startedAt: T, expiresAt: T + HOUR, locked: false, now: T };
     expect(refused('relay-to-host', roomReady)).toMatchObject({ code: 'INVALID', path: 'hostGraceMs' });
     for (const hostGraceMs of [0, 1.5, MAX_HOST_GRACE_MS + 1, '120000']) expect(refused('relay-to-host', { ...roomReady, hostGraceMs }), String(hostGraceMs)).toMatchObject({ code: 'INVALID', path: 'hostGraceMs' });
-    expect(parseFrame('relay-to-host', JSON.stringify({ ...roomReady, hostGraceMs: MAX_HOST_GRACE_MS })).ok).toBe(true);
+    for (const hostGraceMs of [1, MAX_HOST_GRACE_MS]) expect(parseFrame('relay-to-host', JSON.stringify({ ...roomReady, hostGraceMs })).ok, String(hostGraceMs)).toBe(true);
   });
 
   it('hold a roster of at most eight and a resume token of real length', () => {

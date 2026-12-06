@@ -235,7 +235,7 @@ describe('eviction and restarts', () => {
     // Each guest takes its own place back with its token, the locked room notwithstanding, and keeps what it was granted.
     const annBack = await relay.socket(`/s/${room.roomId}/ws`);
     annBack.send('guest-to-relay', { type: 'guest:join', version: 2, displayName: 'Ann', resumeToken: ann.resumeToken });
-    expect(await annBack.next('guest:status')).toMatchObject({ status: 'admitted', guestId: ann.guestId, role: 'collaborator', sessionExpiresAt: room.ready.expiresAt });
+    expect(await annBack.next('guest:status')).toMatchObject({ status: 'admitted', guestId: ann.guestId, role: 'collaborator', sessionExpiresAt: room.ready.expiresAt, previewTicket: expect.any(String) });
     const beaBack = await relay.socket(`/s/${room.roomId}/ws`);
     beaBack.send('guest-to-relay', { type: 'guest:join', version: 2, displayName: 'Bea', resumeToken: bea.resumeToken });
     expect(await beaBack.next('guest:status')).toMatchObject({ status: 'pending', guestId: bea.guestId });

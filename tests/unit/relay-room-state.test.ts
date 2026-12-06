@@ -30,9 +30,10 @@ describe('a room read back after a restart', () => {
   const now = T + 10_000;
 
   it('takes whoever was on a connection that is no longer open as away from now: the host with the room’s own grace, guests with a kept place', () => {
-    const restored = room({}, [admitted('gone')]);
+    // The room's own grace, whatever the relay's setting is now.
+    const restored = room({ hostGraceMs: 7_000 }, [admitted('gone')]);
     expect(releaseVanished(restored, () => false, now, 4_000)).toEqual({ changed: true, host: true });
-    expect(restored).toMatchObject({ hostConnectionId: null, hostGraceUntil: now + 30_000 });
+    expect(restored).toMatchObject({ hostConnectionId: null, hostGraceUntil: now + 7_000 });
     expect(restored.guests[0]).toMatchObject({ connectionId: null, reconnectUntil: now + 4_000, status: 'admitted', grantVersion: 1 });
     // What a restart deals with as a whole: a deadline already passed due on top is the alarm's to apply.
     expect(nextDeadline(restored, [])).toBe(now + 4_000);
