@@ -50,7 +50,7 @@ const ENTRY = [
   '  opening: () => getState().openingProject,',
   '  set: (p) => setState(p),',
   '  layout: () => { const s = getState(); return { leftTab: s.leftTab, leftWidth: s.leftWidth, rightWidth: s.rightWidth, viewport: s.viewport, zoom: s.zoom }; },',
-  '  dock: () => { const s = getState(); return { workspace: s.workspace, dockOpen: s.dockOpen, dockSteppedAside: s.dockSteppedAside }; },',
+  '  dock: () => { const s = getState(); return { workspace: s.workspace, dockOpen: s.dockOpen, dockSteppedAside: s.dockSteppedAside, dockAwaitsPick: s.dockAwaitsPick }; },',
   // The project's snapshot arriving, with the layout its workspace file holds, as the main process sends it.
   "  openSnapshot: (localState) => openSnapshot({ workspaceKey: '/sites/opened#1', revision: 1, runtime: { state: 'idle' }, localState, state: { manifest: {}, site: { name: 'Coast Florist', homePageId: 'home' }, pages: { home: {} }, components: {}, tokens: {}, assets: { assets: {} }, collections: {} }, missingAssets: [] }),",
   '  status: (props) => flushSync(() => showStatus(props))',
@@ -261,9 +261,10 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
   it('draws the outline at the project’s own panel widths and page size from the click, so its snapshot moves nothing', async () => {
     await so('packsReady');
     expect((await clickAndLook('Coast Florist')).outline).toBe(true);
-    // Its saved sidebar and dock widths, and its page at half of its 768px preview width.
+    // Its saved sidebar width, and its page at half of its 768px preview width. The right panel waits for the first pick
+    // in a 1280px window (#3765).
     const clicked = await outlineSizes();
-    expect(clicked).toEqual({ side: 300, dock: 400, page: 384 });
+    expect(clicked).toEqual({ side: 300, dock: null, page: 384 });
     // Its own sidebar view too, which the editor opens on.
     expect(await so('layout')).toEqual({ leftTab: 'layers', leftWidth: 300, rightWidth: 400, viewport: 768, zoom: 0.5 });
     await expect.poll(opens).toEqual([['open', '/sites/coast', null]]);
@@ -275,6 +276,7 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     expect(await so('opening')).toBeNull();
     expect(await visible('.editor-skeleton')).toBe(true);
     expect(await outlineSizes()).toEqual(clicked);
+    expect(await so('dock')).toMatchObject({ dockOpen: false, dockAwaitsPick: true });
   });
 
   it('draws a project left with the AI at the right side’s one width, as the editor will (#3021)', async () => {
@@ -307,7 +309,8 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     await expect.poll(opens).toHaveLength(1);
     await answerOpen({ ok: true });
     await so('openSnapshot', { leftTab: 'seo' });
-    expect(await so('dock')).toEqual({ workspace: 'seo', dockOpen: false, dockSteppedAside: true });
+    // In a 1280px window the right panel waits for the first pick on the page (#3765), so it has nothing to step aside.
+    expect(await so('dock')).toEqual({ workspace: 'seo', dockOpen: false, dockSteppedAside: false, dockAwaitsPick: true });
   });
 
   it('draws a project with no saved layout at the defaults, not at the last project’s sizes', async () => {
@@ -316,9 +319,9 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     await so('set', { leftTab: null, dockOpen: true, leftWidth: 420, rightWidth: 560, viewport: 390, zoom: 1.25 });
     expect((await clickAndLook('Acme Bakery')).outline).toBe(true);
     const clicked = await outlineSizes();
-    // The default panels, the sidebar narrowed from 260px to leave a 640px canvas (CANVAS_COMFORT), and the 1280px
-    // desktop page at Fit, narrowed to the canvas between them and the two rails.
-    expect(clicked).toEqual({ side: 1280 - 96 - 640 - 320, dock: 320, page: 640 - 56 });
+    // The default sidebar, the right panel waiting for the first pick in a 1280px window (#3765), and the 1280px desktop
+    // page at Fit, narrowed to the canvas beside the sidebar and the two rails: 68%, not the 46% both panels leave it.
+    expect(clicked).toEqual({ side: 260, dock: null, page: 1280 - 96 - 260 - 56 });
     expect(await so('layout')).toEqual({ leftTab: 'pages', leftWidth: 260, rightWidth: 320, viewport: 1280, zoom: 'fit' });
     await expect.poll(opens).toHaveLength(1);
     await answerOpen({ ok: true });

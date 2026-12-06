@@ -11,6 +11,7 @@ import {
   ZOOM_LEVELS,
   clampViewport,
   compactSidePanels,
+  dockWaitsAtOpening,
   fitPanels,
   frameKeyResize,
   narrowLayout,
@@ -408,5 +409,36 @@ describe("the right side's one width (#3021)", () => {
     expect(restorePanelWidth("right", 400)).toBe(400);
     expect(restorePanelWidth("right", 9999)).toBe(PANEL_LIMITS.right.max);
     expect(restorePanelWidth("right", undefined)).toBe(PANEL_DEFAULTS.right);
+  });
+});
+
+describe("the right panel at a project's opening (#3765)", () => {
+  // The desktop preview's scale at Fit beside both panels at their default widths, as Canvas draws it.
+  const fit = (win: number) => {
+    const w = fitPanels(win, PANEL_DEFAULTS);
+    return (canvas(win, w) - 56) / DEFAULT_VIEWPORT;
+  };
+
+  it("waits for a pick wherever both panels would leave the desktop page under 60% at Fit", () => {
+    // 1280px: the issue's 584px page at 46%.
+    expect(Math.round(fit(1280) * 100)).toBe(46);
+    expect(dockWaitsAtOpening(1280)).toBe(true);
+    expect(dockWaitsAtOpening(1366)).toBe(true);
+    expect(dockWaitsAtOpening(1440)).toBe(true);
+    expect(dockWaitsAtOpening(1499)).toBe(true);
+    // A compact window too, where one panel shows: the sidebar, until the pick gives the right side its room.
+    expect(dockWaitsAtOpening(1100)).toBe(true);
+  });
+
+  it("opens with both panels from 1500px, where the page keeps 60%", () => {
+    expect(fit(1500)).toBeCloseTo(0.6);
+    expect(dockWaitsAtOpening(1500)).toBe(false);
+    expect(dockWaitsAtOpening(1920)).toBe(false);
+  });
+
+  it("leaves the page at a legible scale without the right panel at 1280px", () => {
+    const w = fitPanels(1280, { left: PANEL_DEFAULTS.left, right: null });
+    expect(w).toEqual({ left: PANEL_DEFAULTS.left, right: 0 });
+    expect(Math.round(((canvas(1280, w) - 56) / DEFAULT_VIEWPORT) * 100)).toBe(68);
   });
 });

@@ -61,7 +61,7 @@ import { clampViewport, frameKeyResize, VIEWPORT_LIMITS, type FrameSide } from '
 import { practiceSentNote, type FormSend, type PracticeResult, type PreviewForm } from '../lib/form-practice';
 import { FormPractice } from './FormPractice';
 import { aiChatOffered, editWithAiOffered, isRemoteShell, loadedRevision, structureOffered } from '../lib/remote-session';
-import { canvasPickPanel } from '../lib/right-rail';
+import { canvasPickPanel, PICK_OPENS_DOCK, pickOpensDock } from '../lib/right-rail';
 import { SpacingHandles } from './SpacingHandles';
 import { QuickInsert } from './QuickInsert';
 import { addPoints, offeredAt, pointLabel, resolvePoint, type AddPoint, type QuickItem } from '../lib/inline-insert';
@@ -3424,7 +3424,7 @@ export function Canvas() {
                                 : () => {
                                     overTag.current = false;
                                     pagePick();
-                                    if (hover) selectOnPage(hover, canvasPickPanel(getState()) ?? {});
+                                    if (hover) selectOnPage(hover, pickOpensDock(getState()) ? { ...PICK_OPENS_DOCK } : (canvasPickPanel(getState()) ?? {}));
                                   }
                             }
                             onPointerEnter={() => (overTag.current = true)}

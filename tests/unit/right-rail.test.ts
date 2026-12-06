@@ -13,6 +13,7 @@ type Rail = {
   shownDockView: (s: unknown) => string | null;
   aiShown: (s: unknown) => boolean;
   canvasPickPanel: (s: { aiOpen: boolean; rightTab: string }) => unknown;
+  pickOpensDock: (s: { aiOpen: boolean; dockOpen: boolean; dockAwaitsPick: boolean }) => boolean;
   inspectUnlessAi: (s: unknown) => unknown;
   doubleClickPanel: (s: unknown) => unknown;
   aiAimedAtSelection: (s: unknown) => boolean;
@@ -109,6 +110,18 @@ describe('pressing a right rail button', () => {
     expect(rail.canvasPickPanel({ aiOpen: true, rightTab: 'inspect' })).toBeNull();
     expect(rail.canvasPickPanel({ aiOpen: false, rightTab: 'styles' })).toEqual({ rightTab: 'inspect' });
     expect(rail.canvasPickPanel({ aiOpen: false, rightTab: 'inspect' })).toBeNull();
+  });
+
+  it('brings a right panel the project opened without forward for the first pick, and only while it still waits (#3765)', () => {
+    expect(rail.pickOpensDock({ aiOpen: false, dockOpen: false, dockAwaitsPick: true })).toBe(true);
+    // Hidden by the author, or never waiting: a pick leaves it hidden (#3357).
+    expect(rail.pickOpensDock({ aiOpen: false, dockOpen: false, dockAwaitsPick: false })).toBe(false);
+    // Showing already, or the AI column holding the right side.
+    expect(rail.pickOpensDock({ aiOpen: false, dockOpen: true, dockAwaitsPick: true })).toBe(false);
+    expect(rail.pickOpensDock({ aiOpen: true, dockOpen: false, dockAwaitsPick: true })).toBe(false);
+    // A double-click with nothing to type into brings it forward too, on the Inspector.
+    expect(rail.doubleClickPanel({ ...at({ dockOpen: false }), dockAwaitsPick: true })).toEqual({ rightTab: 'inspect', dockOpen: true });
+    expect(rail.doubleClickPanel({ ...at({ dockOpen: false }), dockAwaitsPick: false })).toEqual({ rightTab: 'inspect' });
   });
 
   it('brings the Inspector forward for an Outline row or a placed image, except over a showing AI (#3357)', () => {

@@ -448,6 +448,12 @@ export interface State {
   previewIssue: string | null;
   /** Whether the right dock (Inspector / Site styles) is shown. Never together with the AI column (oneRightPanel). */
   dockOpen: boolean;
+  /**
+   * The right panel was left hidden as the project opened in a narrow window, and the first element picked on the canvas
+   * brings it forward on the Inspector (#3765, lib/layout dockWaitsAtOpening). Gone once the right side is shown or hidden
+   * by anything else.
+   */
+  dockAwaitsPick: boolean;
   /** Whether the AI column at the window's right edge is shown (#2895). Never together with the dock (oneRightPanel). */
   aiOpen: boolean;
   /**
@@ -790,6 +796,7 @@ const live = create<State>((set) => ({
   leaving: false,
   previewIssue: null,
   dockOpen: true,
+  dockAwaitsPick: false,
   aiOpen: false,
   focusWriting: null,
   dockSteppedAside: false,
@@ -1170,6 +1177,8 @@ export const setState = (p: Partial<State>) => {
   // Kept for this update's subscribers, and given back to an outer update once a subscriber's own update is done.
   const outerAsked = aiAsked;
   aiAsked = 'aiOpen' in p;
+  // The right panel waiting for a pick (#3765) waits no more once anything shows or hides the right side.
+  if (before.dockAwaitsPick && !('dockAwaitsPick' in p) && ('dockOpen' in p || 'aiOpen' in p)) p = { ...p, dockAwaitsPick: false };
   // A panel the author asks for while focus writing mode hides them all ends the mode, so it shows (#3028). Not a move
   // the window's room makes, nor a write that says what becomes of the mode itself.
   if (before.focusWriting && !('focusWriting' in p) && !layoutDriven && asksForPanel(p)) p = { ...p, focusWriting: null };

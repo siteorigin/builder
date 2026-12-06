@@ -84,7 +84,7 @@ beforeAll(async () => {
 beforeEach(() => {
   win.innerWidth = 1728;
   focusInAi = false;
-  setState({ snapshot, pageId: home, modal: null, leaving: false, mode: 'edit', leftTab: 'pages', workspace: null, dockOpen: true, aiOpen: false, rightTab: 'inspect', selection: null, layerSet: null, definitionMode: null, templateMode: null, conversation: { id: 'c_1', messages: [] }, chatImages: {}, chatMode: 'ask', chatContextEnabled: { page: true, scope: 'selection' }, chatTargetSite: null, chatCommand: null, toasts: [] });
+  setState({ snapshot, pageId: home, modal: null, leaving: false, mode: 'edit', leftTab: 'pages', workspace: null, dockOpen: true, dockAwaitsPick: false, aiOpen: false, rightTab: 'inspect', selection: null, layerSet: null, definitionMode: null, templateMode: null, conversation: { id: 'c_1', messages: [] }, chatImages: {}, chatMode: 'ask', chatContextEnabled: { page: true, scope: 'selection' }, chatTargetSite: null, chatCommand: null, toasts: [] });
 });
 
 const panels = () => {
@@ -162,6 +162,30 @@ describe('one panel on the right (#3008)', () => {
     expect(oneRightPanel(ai, { aiOpen: true })).toEqual({ aiOpen: true });
     expect(oneRightPanel(dock, { dockOpen: true })).toEqual({ dockOpen: true });
     expect(oneRightPanel(dock, { leftTab: 'layers' })).toEqual({ leftTab: 'layers' });
+  });
+
+  it.each([1100, 1280, 1440])('keeps a right panel waiting for the first pick until anything shows or hides the right side, at %ipx (#3765)', (width) => {
+    win.innerWidth = width;
+    const waits = () => (getState() as unknown as { dockAwaitsPick: boolean }).dockAwaitsPick;
+    setState({ dockOpen: false, dockAwaitsPick: true });
+    // The sidebar, the selection and the right panel's view say nothing of the right side.
+    setState({ leftTab: 'layers' });
+    setState({ selection: ref, rightTab: 'styles' });
+    expect(waits()).toBe(true);
+    // Hidden again (its shortcut pressed twice): the author's, and a pick leaves it hidden from now on.
+    setState({ dockOpen: false });
+    expect(waits()).toBe(false);
+    setState({ dockOpen: false, dockAwaitsPick: true });
+    // The AI column brought forward and put away: the right side is the author's too.
+    setState({ aiOpen: true });
+    setState({ aiOpen: false });
+    expect(waits()).toBe(false);
+    expect(panels()).toMatchObject({ dock: false, ai: false });
+    // The pick that brings it forward ends the wait.
+    setState({ dockOpen: false, dockAwaitsPick: true });
+    actions.selectOnPage(ref, rail.doubleClickPanel({ ...getState(), dockAwaitsPick: true }) as Patch);
+    expect(panels()).toMatchObject({ dock: true, tab: 'inspect' });
+    expect(waits()).toBe(false);
   });
 
   it('is the right side’s one panel in the compact layout, taking the sidebar’s room as the right panel does', () => {

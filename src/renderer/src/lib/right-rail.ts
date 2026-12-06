@@ -62,11 +62,28 @@ export const rightSideKey = (s: Pick<State, 'aiOpen' | 'dockOpen' | 'rightTab'>)
  * Selecting is choosing a target, so the right side stays as the author left it (#3357): the AI column, its next message
  * now about the pick (store scopeFollows), the Inspector, or nothing at all. Site styles, which says nothing of an
  * element, gives way to the Inspector: in its place where it shows, and as the view the right panel comes back on where
- * the AI shows or the right side is hidden. Null when nothing changes.
+ * the AI shows or the right side is hidden. Null when nothing changes. A right panel the project opened without in a
+ * narrow window is the exception, which the first pick brings forward (pickOpensDock).
  */
 export function canvasPickPanel(s: Pick<State, 'rightTab'>): Partial<State> | null {
   return s.rightTab === 'styles' ? { rightTab: 'inspect' } : null;
 }
+
+/**
+ * Whether a pick on the canvas brings the right panel forward on the Inspector: the project opened without it in a
+ * narrow window, and nothing has shown or hidden the right side since (#3765, store dockAwaitsPick). Not a right-click,
+ * whose menu the narrower canvas would move the page out from under.
+ */
+export const pickOpensDock = (s: Pick<State, 'aiOpen' | 'dockOpen' | 'dockAwaitsPick'>): boolean => s.dockAwaitsPick && !s.dockOpen && !s.aiOpen;
+
+/** What the pick that brings the right panel forward asks (pickOpensDock). */
+export const PICK_OPENS_DOCK = { rightTab: 'inspect', dockOpen: true } as const satisfies Partial<State>;
+
+/**
+ * How long a click on the page waits before it brings the right panel forward (#3765): past a double-click's second
+ * press, which the narrower canvas would otherwise move the page under (a word typed into would be another one).
+ */
+export const PICK_DOCK_DELAY = 400;
 
 /**
  * What an element selected from elsewhere asks of the right side (an Outline row, an image placed from Assets): its
@@ -80,10 +97,10 @@ export function inspectUnlessAi(s: RailState): Partial<State> {
 /**
  * What a double-click on an element with nothing to type into (an image, a section) asks of the right side: its
  * Inspector, brought forward in the AI column's place where the AI shows (#3357), as a pick no longer does. A hidden
- * right side stays hidden, the right panel coming back on the Inspector.
+ * right side stays hidden, the right panel coming back on the Inspector, unless it is still waiting for a pick (#3765).
  */
-export function doubleClickPanel(s: RailState): Partial<State> {
-  return aiShown(s) ? { rightTab: 'inspect', dockOpen: true } : { rightTab: 'inspect' };
+export function doubleClickPanel(s: RailState & Pick<State, 'dockAwaitsPick'>): Partial<State> {
+  return aiShown(s) || pickOpensDock(s) ? { ...PICK_OPENS_DOCK } : { rightTab: 'inspect' };
 }
 
 /**

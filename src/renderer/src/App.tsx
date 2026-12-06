@@ -29,6 +29,7 @@ import { aiFeaturesOn } from './lib/ai-features';
 import { followNotes } from './lib/notes-feed';
 import { JoinLiveDialog } from './components/JoinLive';
 import { isRemoteOpening } from './lib/remote-snapshot';
+import { dockWaitsAtOpening } from './lib/layout';
 import { projectDisplayName, windowTitle } from '@shared/project-name';
 import { perfMarkAtCommit, perfOn, perfWork } from './lib/perf';
 import { editorModule, loadEditor } from './lib/editor-module';
@@ -376,6 +377,9 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
   // The host's project in a live session opens without the AI column: its AI is the host's (#766). So does any, with AI
   // features off (#3385).
   const aiOpen = !isRemoteOpening(snap.workspaceKey) && layout.aiOpen && aiFeaturesOn(getState());
+  // In a narrow window the page gets the right panel's room until an element is picked (#3765). A guest's opening keeps
+  // the host's Inspector beside it.
+  const dockWaits = !aiOpen && !isRemoteOpening(snap.workspaceKey) && dockWaitsAtOpening(window.innerWidth);
   setState({
     ...(was && was !== snap.workspaceKey ? detachedRun() : {}),
     // A notice from the project that was open (or from the welcome screen) is not this project's.
@@ -404,8 +408,10 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     aiOpen,
     // The right panel shows, as the last project's choice is not this one's, unless this project was left with the AI
     // column showing: the right side holds one of them (#3008), and a workspace it opens into owes no panel that never
-    // showed. The outline from the project's card draws it so (EditorSkeleton).
-    dockOpen: !aiOpen,
+    // showed. In a narrow window it waits for the first pick on the canvas (#3765). The outline from the project's card
+    // draws it so (EditorSkeleton).
+    dockOpen: !aiOpen && !dockWaits,
+    dockAwaitsPick: dockWaits,
     // Drafts and the open conversation are this project's own; the conversation follows once it is loaded.
     chatDrafts: cleanDrafts(local.chatDrafts),
     chatImages: cleanImages(local.chatImages),
