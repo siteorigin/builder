@@ -401,3 +401,65 @@ describe('importing Elementor layouts from a WordPress export (#2491)', () => {
     expect(body('Damaged')).toEqual(['h2:Copy Elementor keeps', 'p:Plain words.']);
   });
 });
+
+describe('a heading above a section of its own in an Elementor container (#3654)', () => {
+  const heading = (title: string, header_size = 'h2') => widget('heading', { title, header_size });
+  const GALLERY = () => widget('image-gallery', { wp_gallery: [OVEN, ADA] });
+  const VIDEO = () => widget('video', { youtube_url: 'https://www.youtube.com/watch?v=abc123def45' });
+  const QUESTIONS = (type: string) => widget(type, { tabs: [{ tab_title: 'Do you deliver?', tab_content: '<p>Within five miles.</p>' }] });
+  const TABS = () => widget('tabs', { tabs: [{ tab_title: 'Bread', tab_content: '<p>Sourdough.</p>' }, { tab_title: 'Cakes', tab_content: '<p>On Fridays.</p>' }] });
+  /** The sections a page laid out as `layout` comes in as, below its introduction. */
+  const imported = async (layout: unknown[], files = FILES) => {
+    const s = site();
+    const source = await read(wxr([entry('page', 20, 'Clinic', 'clinic', COPY, elementor(layout)), ...ATTACHMENTS], files), s);
+    const { after } = commit(s, source);
+    expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+    return sections(after, '/clinic/').slice(1);
+  };
+
+  it('heads the gallery under it, never a text section of the heading alone', async () => {
+    const shown = await imported([container({}, heading('Inside the clinic'), GALLERY())]);
+    expect(shown.map((x) => x.componentId)).toEqual(['media.gallery']);
+    expect(shown[0].props).toMatchObject({ heading: 'Inside the clinic', images: [{ image: { alt: 'The oven' } }, { image: { alt: 'Ada' } }] });
+  });
+
+  it('heads the video, the questions of an accordion or a toggle, and the tabs under it', async () => {
+    const shown = await imported([
+      container({}, heading('Watch us bake'), VIDEO()),
+      container({}, heading('Questions', 'h3'), QUESTIONS('accordion')),
+      container({}, heading('More questions'), QUESTIONS('toggle')),
+      container({}, heading('What we make'), TABS())
+    ]);
+    expect(shown.map((x) => [x.componentId, x.props.heading])).toEqual([
+      ['media.video', 'Watch us bake'],
+      ['faq.list', 'Questions'],
+      ['faq.list', 'More questions'],
+      ['tabs.showcase', 'What we make']
+    ]);
+    expect(shown[0].props).toMatchObject({ url: { url: 'https://www.youtube.com/watch?v=abc123def45' } });
+  });
+
+  it('keeps a heading with text between it and the gallery over that text, as before', async () => {
+    const shown = await imported([container({}, heading('Inside the clinic'), widget('text-editor', { editor: '<p>Our rooms.</p>' }), GALLERY())]);
+    expect(shown.map((x) => x.componentId)).toEqual(['content.text', 'media.gallery']);
+    expect(shown[0].props.heading).toBe('Inside the clinic');
+    expect(text(shown[0].props.body as RichText)).toEqual(['p:Our rooms.']);
+    expect(shown[1].props.heading).toBe('');
+  });
+
+  it('keeps the heading in the text with a gallery whose pictures were not found, or a widget in another container', async () => {
+    expect(await imported([container({}, heading('Inside the clinic'), GALLERY())], [])).toMatchObject([{ componentId: 'content.text', props: { heading: 'Inside the clinic' } }]);
+    const shown = await imported([container({}, heading('Watch us bake')), container({}, VIDEO())]);
+    expect(shown.map((x) => [x.componentId, x.props.heading])).toEqual([
+      ['content.text', 'Watch us bake'],
+      ['media.video', '']
+    ]);
+  });
+
+  it('keeps the heading as it was in a post’s text', async () => {
+    const s = site();
+    const layout = [container({}, heading('Inside the clinic', 'h3'), GALLERY()), container({}, heading('Questions', 'h4'), QUESTIONS('accordion')), container({}, heading('Watch us bake'), VIDEO())];
+    const source = await read(wxr([entry('post', 1, 'Clinic', 'clinic', COPY, elementor(layout)), ...ATTACHMENTS], FILES), s);
+    expect(text(source.posts[0].body).slice(0, 7)).toEqual(['h3:Inside the clinic', '[The oven]', '[Ada]', 'h4:Questions', 'h3:Do you deliver?', 'p:Within five miles.', 'h2:Watch us bake']);
+  });
+});
