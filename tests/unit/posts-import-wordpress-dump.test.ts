@@ -476,14 +476,15 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
     const loaf = site.items.find((i) => i.id === '5')!;
     expect(loaf).toMatchObject({ attachmentUrl: 'https://riverside.example/site/wp/wp-content/uploads/2019/03/loaf.jpg', mimeType: 'image/jpeg' });
     expect([...loaf.meta.keys()]).toEqual(['_wp_attached_file', '_wp_attachment_metadata', '_wp_attachment_image_alt']);
-    expect(Object.fromEntries(site.items.find((i) => i.id === '40')!.meta)).toMatchObject({ _menu_item_object_id: '20', _menu_item_type: 'post_type' });
+    expect(Object.fromEntries(site.items.find((i) => i.id === '40')!.meta)).toEqual({ _menu_item_type: 'post_type', _menu_item_object: 'page', _menu_item_object_id: '20', _menu_item_menu_item_parent: '0' });
   });
 
   it('addresses a post by its category with the lowest ID when the SEO plugin that marked another primary is no longer active', async () => {
     const link = async (plugins: unknown) => (await readDumpSite(chunks(dumpOf(SITES[4], 'wp_', [['active_plugins', ser(plugins)]])))).items.find((i) => i.id === '10')!.link;
     expect(await link(['woocommerce/woocommerce.php'])).toBe('https://riverside.example/news/winter-workshop/');
     // A plugin turned off before Yoast leaves a gap in the list's keys: Yoast is still active.
-    expect(await link({ 1: 'wordpress-seo/wp-seo.php' })).toBe('https://riverside.example/news/events/winter-workshop/');
+    const gap = (await readDumpSite(chunks(dumpOf(SITES[4], 'wp_', [['active_plugins', 'a:1:{i:1;s:24:"wordpress-seo/wp-seo.php";}']])))).items.find((i) => i.id === '10')!.link;
+    expect(gap).toBe('https://riverside.example/news/events/winter-workshop/');
   });
 
   it('addresses what WordPress addresses differently: a product, a numbered attachment, attachments of each other, a file by its place on the server', async () => {
@@ -508,6 +509,9 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
     const plain = await readDumpSite(chunks(dumpOf(at, 'wp_', [['upload_url_path', 'https://cdn.riverside.example/files/']])));
     expect(['10', '20', '22', '30', '5'].map((id) => link(plain, id))).toEqual(['https://riverside.example/?p=10', 'https://riverside.example/?page_id=20', 'https://riverside.example/', 'https://riverside.example/?project=bridge', 'https://riverside.example/?attachment_id=5']);
     expect(plain.items.find((i) => i.id === '5')!.attachmentUrl).toBe('https://cdn.riverside.example/files/2019/03/loaf.jpg');
+    // Uploads in a folder of the site's own choosing, under its address.
+    const folder = await readDumpSite(chunks(dumpOf(at, 'wp_', [['upload_path', 'files']])));
+    expect(folder.items.find((i) => i.id === '5')!.attachmentUrl).toBe('https://riverside.example/files/2019/03/loaf.jpg');
     // An author's slug is never read: their posts are known by their ID.
     const byAuthor = await readDumpSite(chunks(dumpOf({ ...at, structure: '/%author%/%postname%/' })));
     expect([link(byAuthor, '10'), link(byAuthor, '20')]).toEqual(['https://riverside.example/?p=10', 'https://riverside.example/about/']);
@@ -544,6 +548,11 @@ describe('what a dump keeps private (#3700)', () => {
     expect(leaks(serialize(site).toString('latin1'))).toEqual([]);
     expect(leaks(JSON.stringify(site, (_, v) => (v instanceof Map ? Object.fromEntries(v) : v)))).toEqual([]);
     expect(site.items.map((i) => i.id)).toEqual(['5', '10', '11', '12', '13', '20', '21', '22', '23', '30', '40']);
+    // An order written over a post's ID takes the ID with it: nothing filed under it is kept.
+    const over: Post = { id: 11, type: 'shop_order', status: 'wc-completed', slug: 'order-2', title: `Order for ${PRIVATE.email}`, date: '2019-03-02 11:00:00', excerpt: PRIVATE.order, meta: [['footnotes', PRIVATE.order]] };
+    const overwritten = await readDumpSite(chunks(dumpOf(SITES[0], 'wp_', [], [over])));
+    expect(overwritten.items.map((i) => i.id)).not.toContain('11');
+    expect(leaks(JSON.stringify(overwritten, (_, v) => (v instanceof Map ? Object.fromEntries(v) : v)))).toEqual([]);
 
     const dir = uploadsFolder();
     const source = await wordpressSource(site, { label: 'site.sql', pictures: folderLookup(dir, realpathSync(dir)), pages, withPages: true, postTypes: ['post', 'project'] });
@@ -604,6 +613,9 @@ describe('what a dump keeps private (#3700)', () => {
     expect(e).toBeInstanceOf(DumpPrefixError);
     expect((e as DumpPrefixError).candidates.map((c) => c.prefix).sort()).toEqual(['blog_', 'wp_']);
     expect((await readDumpSite(chunks(two), { prefix: 'blog_' })).items).toHaveLength(11);
+    // A dump whose second read holds an item its first never did has changed in between.
+    const reads = [dumpOf(SITES[0]), dumpOf(SITES[0], 'wp_', [], [{ id: 90, type: 'page', status: 'publish', slug: 'new', title: 'New', date: '2019-09-01 00:00:00' }])];
+    await expect(readDumpSite(() => chunks(reads.shift()!)())).rejects.toThrow('it changed while it was being read.');
     const dir = mkdtempSync(join(scratch, 'not-'));
     writeFileSync(join(dir, 'other.sql'), 'CREATE TABLE `orders` (`id` int);\nINSERT INTO `orders` VALUES (1);\n');
     await expect(readWordPressDump(join(dir, 'other.sql'), pages)).rejects.toThrow(/^other\.sql is not a WordPress database that can be read: /);

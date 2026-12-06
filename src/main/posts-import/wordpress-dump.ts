@@ -100,13 +100,25 @@ class Kept {
   /** Each theme's mods that are kept, by its stylesheet, until the active one is known. */
   readonly themeMods = new Map<string, ThemeMods>();
 
-  /** `items`: the IDs of the items kept, from the dump's first read. */
-  constructor(private readonly items: ReadonlySet<string>) {}
+  /** A kept item the first read never saw: the dump changed between its reads. */
+  changed = false;
+
+  /** `items`: the IDs of the items kept, from the dump's first read; `excluded`, those it found a dropped item under. */
+  constructor(
+    private readonly items: ReadonlySet<string>,
+    private readonly excluded: ReadonlySet<string>
+  ) {}
 
   row({ table, values }: DumpRow): void {
     switch (table) {
       case 'posts': {
-        if (!this.items.has(trimmed(values, 'ID'))) return;
+        const id = trimmed(values, 'ID');
+        const dropped = isDropped(trimmed(values, 'post_type'), trimmed(values, 'post_status'));
+        if (!this.items.has(id)) {
+          if (!dropped && !this.excluded.has(id)) this.changed = true;
+          return;
+        }
+        if (dropped) return;
         // Whether it has a password, never what it is.
         values.post_password = text(values, 'post_password') ? '1' : '';
         this.posts.push(values);
@@ -186,19 +198,21 @@ export interface DumpSiteOptions {
  * be read or holds no WordPress site, never quoting what a row held.
  */
 export async function readDumpSite(open: () => AsyncIterable<Uint8Array>, { prefix, schema, signal }: DumpSiteOptions = {}): Promise<WordPressSite> {
-  const at = { ...(schema !== undefined ? { schema } : {}), ...(signal ? { signal } : {}) };
-  // First, which items are kept: their IDs alone.
+  // Both reads find the site's tables alike, from the same bytes.
+  const at = { ...(prefix !== undefined ? { prefix } : {}), ...(schema !== undefined ? { schema } : {}), ...(signal ? { signal } : {}) };
+  // First, which items are kept: their IDs alone. An ID any dropped row has (an order written over a post) is never
+  // kept, so nothing filed under it is.
   const items = new Set<string>();
-  const first = await readDump(open(), {
+  const dropped = new Set<string>();
+  await readDump(open(), {
     tables: { posts: ['ID', 'post_type', 'post_status'] },
-    ...(prefix !== undefined ? { prefix } : {}),
     ...at,
-    onRow: ({ values }) => {
-      if (!isDropped(trimmed(values, 'post_type'), trimmed(values, 'post_status'))) items.add(trimmed(values, 'ID'));
-    }
+    onRow: ({ values }) => (isDropped(trimmed(values, 'post_type'), trimmed(values, 'post_status')) ? dropped : items).add(trimmed(values, 'ID'))
   });
-  const kept = new Kept(items);
-  await readDump(open(), { tables: TABLES, ...(first.prefix !== null ? { prefix: first.prefix } : prefix !== undefined ? { prefix } : {}), ...at, onRow: (row) => kept.row(row) });
+  for (const id of dropped) items.delete(id);
+  const kept = new Kept(items, dropped);
+  await readDump(open(), { tables: TABLES, ...at, onRow: (row) => kept.row(row) });
+  if (kept.changed) throw new DumpError('it changed while it was being read.');
   // Rows stand only once the whole dump has been read: a damaged one fails above, with nothing of it put together.
   return assemble(kept);
 }
@@ -544,6 +558,7 @@ export async function readWordPressDump(file: string, pages: RichPages, emit?: (
     // Both reads must have read one file.
     const after = await handle.stat();
     if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs) throw new DumpError('it changed while it was being read.');
+    signal?.throwIfAborted();
   } catch (e) {
     if (signal?.aborted && e === signal.reason) throw e;
     // A dump's own errors say where it went wrong and never what it held; anything else is never quoted, in case it does.
