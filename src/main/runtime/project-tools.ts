@@ -86,11 +86,12 @@ export function placeTools(dir: string, root: string): () => void {
   };
 }
 
-/** Whether a project, or a private copy of one, is served by the install at `root` now (placeTools). */
-export function toolsInUse(root: string): boolean {
+/** How many placements (placeTools) of projects, or private copies of them, are on the install at `root` now. */
+export function toolsUses(root: string): number {
   const at = placeKey(root);
-  for (const entries of placed.values()) if (entries.some((e) => placeKey(e.root) === at)) return true;
-  return false;
+  let uses = 0;
+  for (const entries of placed.values()) uses += entries.filter((e) => placeKey(e.root) === at).length;
+  return uses;
 }
 
 /** Where `project`'s website tools are. Reads nothing, so every path may ask it. */

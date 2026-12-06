@@ -1958,9 +1958,12 @@ describe('one store of website tools shared by every project (#3826)', () => {
       lock.packages['node_modules/zod'] = { version: '4.0.0', resolved: 'https://registry.npmjs.org/zod/-/zod-4.0.0.tgz', integrity: zod.integrity };
     });
   const owner = { mayWrite: async () => true, whileOwner: async (fn: () => Promise<unknown>) => (await fn(), true) };
+  /** The projects open now: their entries are never removed from under them. */
+  let open: string[] = [];
   beforeEach(() => {
     fill(userCache());
-    setToolsStore(store());
+    open = [];
+    setToolsStore(store(), () => open);
   });
   afterEach(() => setToolsStore(null));
 
@@ -2079,14 +2082,68 @@ describe('one store of website tools shared by every project (#3826)', () => {
     expect(npm.cwds).toEqual([project]);
     expect(toolsLocation(project).placement).toBe('project');
     expect(entries()).toEqual([]);
+    // A shrinkwrap is what npm installs from, and no part of what the author trusts: never a store's entry.
+    const shrinkwrapped = another('shrinkwrapped');
+    copyFileSync(join(shrinkwrapped, 'package-lock.json'), join(shrinkwrapped, 'npm-shrinkwrap.json'));
+    await prepareDependencies(shrinkwrapped, () => undefined);
+    expect(npm.cwds[1]).toBe(shrinkwrapped);
+    expect(toolsLocation(shrinkwrapped).placement).toBe('project');
+    expect(entries()).toEqual([]);
+    // Nor one that patches a package from a file of its own (npm reads it from the project), or overrides one.
+    for (const [name, field] of [['patched', 'patchedDependencies'], ['overridden', 'overrides']]) {
+      const dir = another(name);
+      editPackages(dir, (pkg) => (pkg[field] = { svelte: field === 'overrides' ? '5.0.0' : 'patches/svelte.patch' }));
+      await dependenciesReady(dir);
+      expect(toolsLocation(dir).placement).toBe('project');
+    }
     const linked = another('harbour-cafe');
     editPackages(linked, (pkg, lock) => {
       pkg.dependencies = { ...pkg.dependencies, lib: 'file:../lib' };
       lock.packages[''].dependencies = { ...(lock.packages[''].dependencies as Record<string, string>), lib: 'file:../lib' };
     });
     await prepareDependencies(linked, () => undefined).catch(() => undefined);
-    expect(npm.cwds[1]).toBe(linked);
+    expect(npm.cwds[2]).toBe(linked);
     expect(entries()).toEqual([]);
+  });
+
+  it('never takes an install the app made in the project for its own once the author has added a package to it', async () => {
+    setToolsStore(null);
+    await install();
+    setToolsStore(store(), () => open);
+    mkdirSync(join(project, 'node_modules', 'my-helpers'));
+    writeFileSync(join(project, 'node_modules', 'my-helpers', 'package.json'), '{"name":"my-helpers"}');
+    // Still the project's own install, set up as it was: nothing of it is removed for the store's.
+    expect(await dependenciesReady(project)).toBe(true);
+    expect(toolsLocation(project).placement).toBe('project');
+    expect(existsSync(join(project, 'node_modules', 'my-helpers', 'package.json'))).toBe(true);
+    expect(entries()).toEqual([]);
+  });
+
+  it('never takes another package manager’s links in node_modules for a view of the store', async () => {
+    const pnpm = another('pnpm-site');
+    const real = join(pnpm, 'node_modules', '.pnpm', 'kit@2', 'node_modules', '@sveltejs', 'kit');
+    mkdirSync(real, { recursive: true });
+    writeFileSync(join(real, 'package.json'), '{"name":"@sveltejs/kit"}');
+    mkdirSync(join(pnpm, 'node_modules', '@sveltejs'));
+    symlinkSync(real, join(pnpm, 'node_modules', '@sveltejs', 'kit'), process.platform === 'win32' ? 'junction' : 'dir');
+    await dependenciesReady(pnpm);
+    expect(toolsLocation(pnpm).placement).toBe('project');
+    expect(realpathSync(join(pnpm, 'node_modules', '@sveltejs', 'kit'))).toBe(realpathSync(real));
+  });
+
+  it('sets a project up for its package files as they are once they change while the store installs for them', async () => {
+    let release!: () => void;
+    npm.hold = new Promise<void>((r) => (release = r));
+    const setting = prepareDependencies(project, () => undefined);
+    await vi.waitFor(() => expect(npm.runs).toHaveLength(1));
+    addZod(project);
+    npm.atSpawn = () => (npm.install = installer([...needed, zod]));
+    release();
+    await setting;
+    expect(npm.runs).toHaveLength(2);
+    expect(entries()).toHaveLength(2);
+    expect(existsSync(join(project, 'node_modules', 'zod', 'package.json'))).toBe(true);
+    expect(await dependenciesReady(project)).toBe(true);
   });
 
   it('says a new project needs no download once the store has its lock, even with the npm cache emptied', async () => {
@@ -2098,23 +2155,34 @@ describe('one store of website tools shared by every project (#3826)', () => {
     expect(await starterTools(starter)).toBe('local');
   });
 
-  it('installs the entry again on repair when nothing else uses it, and leaves it to a project that does', async () => {
+  it('installs the entry again on repair unless a copy is built from it, whatever closed projects were linked to it', async () => {
+    open = [project];
     await install();
     const [key] = entries();
+    // Another project with the lock was opened and closed since: it holds nothing.
+    const closed = another('harbour-cafe');
+    await prepareDependencies(closed, () => undefined);
     expect(await retireStoreTools(project)).toBe(true);
     expect(entries()).toEqual([]);
     expect(await dependenciesReady(project)).toBe(false);
     await install();
     expect(npm.runs).toHaveLength(2);
     expect(entries()).toEqual([key]);
-    const second = another('harbour-cafe');
-    await prepareDependencies(second, () => undefined);
-    expect(await retireStoreTools(project)).toBe(false);
-    expect(entries()).toEqual([key]);
-    expect(await dependenciesReady(second)).toBe(true);
+    // A build's copy is.
+    const copy = another('build-copy');
+    const release = placeTools(copy, toolsLocation(project).root);
+    try {
+      expect(await retireStoreTools(project)).toBe(false);
+      expect(entries()).toEqual([key]);
+    } finally {
+      release();
+    }
+    // The closed project is set up again at its next opening, from the entry installed again.
+    expect(await dependenciesReady(closed)).toBe(true);
   });
 
-  it('removes only entries no project has used for the grace period, never one a project is served by', async () => {
+  it('removes only entries no project has used for the grace period, never the open project’s', async () => {
+    open = [project];
     await install();
     const second = another('harbour-cafe');
     addZod(second);
@@ -2132,6 +2200,12 @@ describe('one store of website tools shared by every project (#3826)', () => {
     expect(await sweepToolsStore()).toEqual([zodKey]);
     expect(entries()).toHaveLength(1);
     expect(await dependenciesReady(project)).toBe(true);
+    // Closed, the project holds its entry no longer: the app may run for a month after.
+    const [starterKey] = entries();
+    open = [];
+    utimesSync(join(store(), 'entries', starterKey, '.siteorigin-store-entry'), then, then);
+    expect(await sweepToolsStore()).toEqual([starterKey]);
+    expect(await dependenciesReady(project)).toBe(false);
   });
 
   it('sets up a read-only project’s copy from the store, writing nothing into the project', async () => {

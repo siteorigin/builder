@@ -2337,7 +2337,8 @@ export class ProjectLifecycle {
     try {
       this.status({ state: 'preparing', message: 'Setting up website tools…' });
       if (await prepareSharedTools(session.dir, line, abort.signal)) return { ok: true };
-      unset();
+      // Closed or called off meanwhile: the editor has been told already, and is told nothing more.
+      if (!abort.signal.aborted && this.context.session === session) unset();
       return { ok: false };
     } catch (e) {
       if (abort.signal.aborted) return { ok: false };

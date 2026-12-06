@@ -52,9 +52,13 @@ export interface ToolsStoreHooks {
   now?(): number;
 }
 
-/** An entry made ready for a project: where it is, and the native modules installed for it just now (none when found). */
+/**
+ * An entry made ready for a project: where it is, whether it was installed just now (or found), and the native modules
+ * installed for it just now (none when found).
+ */
 export interface Acquired {
   root: string;
+  installed: boolean;
   natives: string[];
 }
 
@@ -152,7 +156,7 @@ export class ToolsStore {
       const dir = this.entry(key);
       if (await this.hooks.serves(dir, key)) {
         await this.touch(key, true);
-        return { root: dir, natives: [] };
+        return { root: dir, installed: false, natives: [] };
       }
       if (signal.aborted) throw canceled();
       const stage = join(this.root, 'staging', `${process.pid}-${randomBytes(6).toString('hex')}`);
@@ -163,13 +167,15 @@ export class ToolsStore {
         const natives = await this.hooks.install(stage, (line) => acquisition.lines.forEach((to) => to(line)), signal);
         if (signal.aborted) throw canceled();
         if (!(await this.hooks.serves(stage, key))) throw new Error('The website tools could not be set up: npm finished without installing every package the project’s lock names.');
+        // No project waits on it any more (the last gave up during that check): nothing is published.
+        if (signal.aborted) throw canceled();
         await fs.writeFile(join(stage, ENTRY_STAMP), JSON.stringify({ key }));
         await fs.mkdir(join(this.root, 'entries'), { recursive: true });
         // An entry there that is not whole (damaged, or emptied outside the app) goes to the trash first.
         await this.discard(dir);
         await this.move(stage, dir);
         this.touched.set(key, this.now());
-        return { root: dir, natives };
+        return { root: dir, installed: true, natives };
       } finally {
         this.staging.delete(stage);
         await fs.rm(stage, { recursive: true, force: true }).catch(() => undefined);

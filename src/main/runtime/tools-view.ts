@@ -15,7 +15,7 @@
  * Nothing here depends on Electron, so it is unit tested directly.
  */
 import { promises as fs, realpathSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import type { ToolsLocation } from './project-tools';
 
 /** What the view leaves out: npm's own files and folders (`.bin`, `.package-lock.json`), tools' caches, SvelteKit's `$app`. */
@@ -131,17 +131,26 @@ export async function toolsViewCurrent(tools: ToolsLocation): Promise<boolean> {
 }
 
 /**
- * Whether the folder `view` holds nothing but links (and, in a scope's folder, links), beside what tools write there
- * (`.vite-temp`, `$app`): a view of an install kept elsewhere, or an empty folder, never packages of the project's own.
+ * Whether the folder `view` holds nothing but links leading into one of the folders `within` (and, in a scope's
+ * folder, such links), beside what tools write there (`.vite-temp`, `$app`): a view of installs kept there, or an
+ * empty folder, never packages of the project's own nor links of another package manager's (pnpm's lead into the
+ * project's own `.pnpm`). A folder that cannot be read throws: it says nothing either way.
  */
-export async function isToolsView(view: string): Promise<boolean> {
-  const entries = await fs.readdir(view, { withFileTypes: true }).catch(() => null);
-  if (!entries) return false;
-  for (const entry of entries) {
-    if (ownName(entry.name) || entry.isSymbolicLink()) continue;
+export async function isToolsView(view: string, within: readonly string[]): Promise<boolean> {
+  const roots = within.map((root) => spelled(root));
+  const leadsIn = async (path: string) => {
+    const target = spelled(resolve(dirname(path), (await fs.readlink(path)).replace(/^\\\\\?\\/, '')));
+    return roots.some((root) => target.startsWith(root.endsWith(sep) ? root : root + sep));
+  };
+  for (const entry of await fs.readdir(view, { withFileTypes: true })) {
+    if (ownName(entry.name)) continue;
+    const path = join(view, entry.name);
+    if (entry.isSymbolicLink()) {
+      if (!(await leadsIn(path))) return false;
+      continue;
+    }
     if (!entry.isDirectory() || !entry.name.startsWith('@')) return false;
-    const inside = await fs.readdir(join(view, entry.name), { withFileTypes: true }).catch(() => null);
-    if (!inside || inside.some((child) => !ownName(child.name) && !child.isSymbolicLink())) return false;
+    for (const child of await fs.readdir(path, { withFileTypes: true })) if (!ownName(child.name) && (!child.isSymbolicLink() || !(await leadsIn(join(path, child.name))))) return false;
   }
   return true;
 }

@@ -16,7 +16,7 @@ const DAY = 24 * 60 * 60 * 1000;
 let root = '';
 let now = 0;
 /** Each install the store asked for: the folder it ran in, and what ends it (`finish`, or `fail`). */
-let installs: Array<{ dir: string; signal: AbortSignal; finish: () => void; fail: (e: Error) => void }> = [];
+let installs: Array<{ dir: string; signal: AbortSignal; finish: () => void; fail: (e: Error) => void; say: (line: string) => void }> = [];
 /** Folders a project is served from now. */
 let used = new Set<string>();
 /** Whether the next installs leave a whole install (their stand-in check passes). */
@@ -34,7 +34,7 @@ const hooks: ToolsStoreHooks = {
         resolve(['node_modules/native/binding.node']);
       };
       signal.addEventListener('abort', () => reject(new Error('Canceled')), { once: true });
-      installs.push({ dir, signal, finish, fail: reject });
+      installs.push({ dir, signal, finish, fail: reject, say: onLine });
     }),
   serves: async (dir, key) => existsSync(join(dir, 'node_modules', 'whole')) && readFileSync(join(dir, 'node_modules', 'whole'), 'utf8') === key,
   inUse: (dir) => used.has(dir),
@@ -65,7 +65,7 @@ describe('the shared store of website tools', () => {
     await asked(1);
     installs[0].finish();
     const [one, two] = await Promise.all([first, second]);
-    expect(one).toEqual({ root: join(root, 'entries', A), natives: ['node_modules/native/binding.node'] });
+    expect(one).toEqual({ root: join(root, 'entries', A), installed: true, natives: ['node_modules/native/binding.node'] });
     expect(two).toEqual(one);
     // Both waiting projects are told how it goes.
     expect(lines[0]).toEqual([`installing in ${installs[0].dir}`]);
@@ -74,8 +74,8 @@ describe('the shared store of website tools', () => {
     expect(existsSync(join(root, 'entries', A, ENTRY_STAMP))).toBe(true);
     expect(folder('staging')).toEqual([]);
     // Found there by a later project, and by the store of the next launch: nothing installed, nothing native to load.
-    expect(await store.acquire(A, files(A), () => undefined)).toEqual({ root: one.root, natives: [] });
-    expect(await make().acquire(A, files(A), () => undefined)).toEqual({ root: one.root, natives: [] });
+    expect(await store.acquire(A, files(A), () => undefined)).toEqual({ root: one.root, installed: false, natives: [] });
+    expect(await make().acquire(A, files(A), () => undefined)).toEqual({ root: one.root, installed: false, natives: [] });
     expect(await make().lookup(A)).toBe(one.root);
     expect(installs).toHaveLength(1);
   });
@@ -86,6 +86,8 @@ describe('the shared store of website tools', () => {
     const b = store.acquire(B, files(B), () => undefined);
     await asked(2);
     expect(installs.map((i) => JSON.parse(readFileSync(join(i.dir, 'package-lock.json'), 'utf8')).key).sort()).toEqual([A, B]);
+    // Each from the manifest it was asked with too.
+    expect(installs.map((i) => readFileSync(join(i.dir, 'package.json'), 'utf8'))).toEqual(['{"name":"site"}', '{"name":"site"}']);
     installs.forEach((i) => i.finish());
     expect((await a).root).not.toBe((await b).root);
     expect(entries()).toEqual([A, B]);
@@ -96,12 +98,17 @@ describe('the shared store of website tools', () => {
   it('keeps installing for the projects still waiting when one stops waiting', async () => {
     const store = make();
     const stop = new AbortController();
-    const leaving = store.acquire(A, files(A), () => undefined, stop.signal);
-    const staying = store.acquire(A, files(A), () => undefined);
+    const told: string[][] = [[], []];
+    const leaving = store.acquire(A, files(A), (l) => told[0].push(l), stop.signal);
+    const staying = store.acquire(A, files(A), (l) => told[1].push(l));
     await asked(1);
     stop.abort();
     await expect(leaving).rejects.toThrow('Canceled');
     expect(installs[0].signal.aborted).toBe(false);
+    // Only those still waiting are told how it goes from then on.
+    installs[0].say('added 120 packages');
+    expect(told[0]).not.toContain('added 120 packages');
+    expect(told[1]).toContain('added 120 packages');
     installs[0].finish();
     expect((await staying).root).toBe(join(root, 'entries', A));
     expect(entries()).toEqual([A]);
@@ -122,6 +129,22 @@ describe('the shared store of website tools', () => {
     installs[1].finish();
     expect((await again).root).toBe(join(root, 'entries', A));
     await vi.waitFor(() => expect(folder('staging')).toEqual([]));
+  });
+
+  it('publishes nothing once the last project waiting gives up while the install is checked', async () => {
+    let checked: ((whole: boolean) => void) | null = null;
+    const slow: ToolsStoreHooks = { ...hooks, serves: (dir, key) => (dir.includes('staging') ? new Promise<boolean>((r) => (checked = r)) : hooks.serves(dir, key)) };
+    const store = new ToolsStore(root, slow);
+    const stop = new AbortController();
+    const only = store.acquire(A, files(A), () => undefined, stop.signal);
+    await asked(1);
+    installs[0].finish();
+    await vi.waitFor(() => expect(checked).not.toBeNull());
+    stop.abort();
+    await expect(only).rejects.toThrow('Canceled');
+    checked!(true);
+    await vi.waitFor(() => expect(folder('staging')).toEqual([]));
+    expect(entries()).toEqual([]);
   });
 
   it('never publishes an install that failed or is not whole, and installs again when next asked', async () => {
@@ -176,8 +199,9 @@ describe('the shared store of website tools', () => {
 
     it('removes entries unused for the grace period, keeps recent ones and those a project or copy is served by', async () => {
       const store = make();
-      const old = await entry(store, A, STORE_UNUSED_MS + DAY);
-      const recent = await entry(store, B, STORE_UNUSED_MS - DAY);
+      // A month: 31 days unused goes, 29 days stays.
+      const old = await entry(store, A, 31 * DAY);
+      const recent = await entry(store, B, 29 * DAY);
       const busy = await entry(store, 'c'.repeat(64), 90 * DAY);
       used.add(busy);
       // Left by installs and removals a crash interrupted.

@@ -2782,8 +2782,9 @@ app.whenReady().then(async () => {
   // What a new project's website tools need is worked out in a process of its own, never on this one (#961).
   setToolsCheck((req, signal) => toolsChecker.check(req, signal));
   // Every project's website tools are kept in one store in the app's data folder, each install shared by the projects
-  // with its lock (#3826). What no project has used for a while is removed once the app has settled, and daily after.
-  setToolsStore(join(app.getPath('userData'), STORE_FOLDER));
+  // with its lock (#3826). What no project has used for a while is removed once the app has settled, and daily after;
+  // never the entry of the project open now.
+  setToolsStore(join(app.getPath('userData'), STORE_FOLDER), () => (controller.session ? [controller.session.dir] : []));
   const sweepTools = () => void sweepToolsStore().catch(() => undefined);
   setTimeout(sweepTools, TOOLS_SWEEP_DELAY_MS).unref();
   setInterval(sweepTools, TOOLS_SWEEP_EVERY_MS).unref();
