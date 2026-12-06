@@ -278,6 +278,11 @@ describe('trying a request again after the AI setup failed (#83)', () => {
     expect(retryableId([user('u1'), failed('a1', { resend: true })])).toBe('a1');
     expect(retryableId([user('u1'), failed('a1', { resend: true, status: 'cancelled' })])).toBeUndefined();
     expect(retryableId([user('u1'), failed('a1', { resend: true }), user('u2'), failed('a2')])).toBeUndefined();
+    expect(retryableId([user('u1'), failed('a1', { resend: true, status: 'conflicted' })])).toBeUndefined();
+    // A collaborator's request, sent again from here, would be the host's: never offered.
+    const guest = { name: 'Sam', id: 'g1' };
+    expect(retryableId([{ ...user('u1'), guest }, { ...failed('a1', { resend: true }), guest }])).toBeUndefined();
+    expect(retryableId([{ ...user('u1'), guest }, { ...failed('a1', { repair: 'settings' }), guest }])).toBeUndefined();
   });
 
   it('sends it with the original target, and says to edit it when that target has gone', () => {

@@ -382,6 +382,14 @@ describe('agent orchestrator', () => {
     expect((await stuck.run('Rename the site')).result?.resend).toBeUndefined();
   });
 
+  it('does not offer a request again unchanged once it saved a version a rollback keeps (#3974)', async () => {
+    const offline = () => [{ type: 'error' as const, code: 'network' as const, message: 'Could not reach the provider.', retryAfterMs: 0 }];
+    const env = await setup([() => [call('v', 'save_version', { name: 'Kept', when: 'now' })], offline, offline, offline, offline]);
+    const { result } = await env.run('Save a version called Kept, then rename the site');
+    expect(result).toMatchObject({ status: 'failed', versionsSaved: ['Kept'] });
+    expect(result?.resend).toBeUndefined();
+  });
+
   it('completes a multi-tool run as one history group that can be undone (A02, A09)', async () => {
     const { session, run } = await setup([
       () => [call('c1', 'read_project', {})],

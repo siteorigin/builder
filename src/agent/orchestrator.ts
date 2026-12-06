@@ -2713,11 +2713,12 @@ export class Orchestrator extends ConversationStore {
       // A setup failure says plainly whether the site changed, since the request is about to be sent again. Changes
       // that could not be confirmed undone are checked first, so the request is not offered again until they are. One
       // the provider could not take is offered again as it was only when the run left nothing a rollback cannot take
-      // back (a version saved, a component kept in the library), which sending it again would make twice (#3974).
+      // back (a version saved, a component kept in the library, a file changed outside it), which sending it again
+      // would make twice, and was not stopped meanwhile (#3974).
       // A request that ends changing nothing (#2838) says so only once its changes are confirmed undone.
       const unconfirmed = status === 'no-changes' && mutated && !r.restored;
       const outcome = mutated && r.restored ? ' The project was restored to how it was before this request.' : mutated && keptFiles.length ? ' The rest of its changes were undone.' : unconfirmed ? ' Its changes could not be confirmed undone. Check the project before going on.' : repair && !mutated ? ` ${UNCHANGED}` : '';
-      await finish(unconfirmed ? 'failed' : status, `${summary}${outcome}`, { error, usage, ...sendAgain(mutated && !r.restored ? undefined : repair === 'resend' && (savedVersions.size || keptOutside) ? undefined : repair), ...(lost.length ? { checks: lost } : {}) });
+      await finish(unconfirmed ? 'failed' : status, `${summary}${outcome}`, { error, usage, ...sendAgain(mutated && !r.restored ? undefined : repair === 'resend' && (savedVersions.size || keptOutside || keptFiles.length || signal.aborted) ? undefined : repair), ...(lost.length ? { checks: lost } : {}) });
     };
 
     /** Connect links whose page now exists, recording the change like any other step of the run. */

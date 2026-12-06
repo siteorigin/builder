@@ -270,11 +270,12 @@ export function reviewNote(m: Pick<ChatMessage, 'runId' | 'result' | 'text'>, hi
 /**
  * The result that offers Try again: the conversation's last message, when its request failed because of the AI
  * setup (the server, the model or the key), or because the provider could not take it (offline, overloaded, rate
- * limiting: #3974), rather than anything in the request, so it can be sent again unchanged.
+ * limiting: #3974), rather than anything in the request, so it can be sent again unchanged. Never a collaborator's
+ * turn: sent from here it would be the host's request, with what only the host may do.
  */
 export function retryableId(messages: ChatMessage[]): string | undefined {
   const last = messages.at(-1);
-  return last?.role === 'assistant' && last.result?.status === 'failed' && (!!last.result.repair || !!last.result.resend) ? last.id : undefined;
+  return last?.role === 'assistant' && !last.guest && last.result?.status === 'failed' && (!!last.result.repair || !!last.result.resend) ? last.id : undefined;
 }
 
 /**
