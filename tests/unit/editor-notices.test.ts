@@ -136,11 +136,11 @@ describe.skipIf(!browserInstalled)('notices (#827)', { timeout: 30_000 }, () => 
     await page.evaluate(`openModal(true)`);
     await awayFromNotices();
     await say('Raised by the dialog');
-    const opacity = (text: string) => page.evaluate<string>(`getComputedStyle([...document.querySelectorAll('.toast')].find((n) => n.textContent.includes(${JSON.stringify(text)}))).opacity`);
+    const filter = (text: string) => page.evaluate<string>(`getComputedStyle([...document.querySelectorAll('.toast')].find((n) => n.textContent.includes(${JSON.stringify(text)}))).filter`);
     expect(await notice('Not a project folder').getAttribute('data-stale')).toBe('');
-    await expect.poll(() => opacity('Not a project folder')).toBe('0.45');
+    await expect.poll(() => filter('Not a project folder')).not.toBe('none');
     expect(await notice('Raised by the dialog').getAttribute('data-stale')).toBeNull();
-    await expect.poll(() => opacity('Raised by the dialog')).toBe('1');
+    await expect.poll(() => filter('Raised by the dialog')).toBe('none');
     await page.evaluate(`openModal(false)`);
     await expect.poll(() => notice('Not a project folder').getAttribute('data-stale')).toBeNull();
   });
@@ -152,7 +152,7 @@ describe.skipIf(!browserInstalled)('notices (#827)', { timeout: 30_000 }, () => 
     await say('Saved', 'success');
     // The installed clock also moves with real time, so the checks leave most of a second to spare.
     await wait(3_000);
-    // In the page the errors' alert region follows the status one; each notice keeps its place by arrival (CSS order).
+    // Errors sit in their own alert region, after the status one.
     expect(await shown()).toEqual(['Copied Gallery', 'Saved', long]);
     await wait(1_100);
     await expect.poll(shown).toEqual([long]);

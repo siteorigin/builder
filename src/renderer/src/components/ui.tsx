@@ -2451,7 +2451,7 @@ function CopyOffer({ t, text }: { t: ToastItem; text: string }) {
   return (
     <>
       <span className="grow toast-body">
-        <span className="toast-text" id={`toast-text-${t.id}`} role={t.kind === 'error' ? 'alert' : undefined}>
+        <span className="toast-text" id={`toast-text-${t.id}`}>
           {t.text}
         </span>
         {shown && <q className="toast-quote">{text}</q>}
@@ -2920,8 +2920,6 @@ export function Toasts() {
             className={`toast ${t.kind}`}
             data-notice={t.id}
             data-stale={stale.has(t.id) && dialogOpen ? '' : undefined}
-            // The two regions are display: contents, so each notice keeps its place by arrival, above the decisions.
-            style={{ order: shownToasts.indexOf(t) - shownToasts.length }}
             onMouseEnter={() => times.engage(t, 'hover', true)}
             onMouseLeave={() => times.engage(t, 'hover', false)}
             onFocus={() => times.engage(t, 'focus', true)}
