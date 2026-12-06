@@ -11013,7 +11013,7 @@ describe('the site motion style and each section\'s entrance (#3499)', () => {
     env = await setup([
       (req) => {
         offered = (req.tools.find((t) => t.name === 'update_site_brand')!.parameters as { properties: Record<string, unknown> }).properties;
-        // None on a site without a style is what it has already.
+        // None on a site following its theme's style, which has no page transition, is what it has already.
         return [call('p0', 'update_site_brand', { pageTransition: 'none' })];
       },
       next('p1', { pageTransition: 'cross-fade' }),
@@ -11028,21 +11028,22 @@ describe('the site motion style and each section\'s entrance (#3499)', () => {
     expect(offered.pageTransition).toMatchObject({ enum: ['none', 'cross-fade'] });
     expect(replies[0]).toMatchObject({ ok: true, note: 'The brand already matches.' });
     expect(states[0]).toBeUndefined();
-    // A transition alone gives the site a style with no entrance; the same again is no change.
+    // A transition alone gives the site a style of its own, keeping Foundation's entrance and speed (#3510); the same
+    // again is no change.
     expect(replies[1]).toMatchObject({ ok: true, changed: 1 });
-    expect(states[1]).toEqual({ entrance: 'none', speed: 'standard', pageTransition: 'cross-fade' });
+    expect(states[1]).toEqual({ entrance: 'lift', speed: 'standard', pageTransition: 'cross-fade' });
     expect(replies[2]).toMatchObject({ ok: true, note: 'The brand already matches.' });
     // A speed alone keeps it.
-    expect(states[3]).toEqual({ entrance: 'none', speed: 'brisk', pageTransition: 'cross-fade' });
+    expect(states[3]).toEqual({ entrance: 'lift', speed: 'brisk', pageTransition: 'cross-fade' });
     // Removing the whole style while setting its transition is refused whole.
     expect(replies[4]).toMatchObject({ ok: false });
     expect(JSON.stringify(replies[4])).toMatch(/pageTransition/);
-    expect(states[4]).toEqual({ entrance: 'none', speed: 'brisk', pageTransition: 'cross-fade' });
+    expect(states[4]).toEqual({ entrance: 'lift', speed: 'brisk', pageTransition: 'cross-fade' });
     // None takes the transition out and keeps the rest.
-    expect(states[5]).toEqual({ entrance: 'none', speed: 'brisk' });
+    expect(states[5]).toEqual({ entrance: 'lift', speed: 'brisk' });
     expect(result?.changes.map((c) => c.label)).toEqual([
       "Made the site's pages cross-fade into one another",
-      "Set the site's default section entrance to none, at a brisk speed, with pages that cross-fade",
+      "Set the site's default section entrance to lift-in, at a brisk speed, with pages that cross-fade",
       "Made the site's pages change at once"
     ]);
   });

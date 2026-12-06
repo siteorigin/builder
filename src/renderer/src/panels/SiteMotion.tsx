@@ -52,8 +52,9 @@ function choose(change: Partial<SiteMotion> | null, label: string): Promise<bool
 /** Remove the site's own motion style, so it follows its theme's again: queued behind any choice still saving. */
 export const resetSiteMotion = () => choose(null, 'Use the theme’s motion');
 
-/** A motion style as Site styles words it ("Lift, Standard speed"). */
-export const describe = (m: SiteMotion) => (m.entrance === 'none' ? `None, ${SPEED_LABELS[m.speed]} speed` : `${APPEAR_LABELS[m.entrance]}, ${SPEED_LABELS[m.speed]} speed`);
+/** A motion style as Site styles words it ("Lift, Standard speed", then ", Cross-fade pages" when its pages cross-fade). */
+export const describe = (m: SiteMotion) =>
+  `${m.entrance === 'none' ? 'None' : APPEAR_LABELS[m.entrance]}, ${SPEED_LABELS[m.speed]} speed${m.pageTransition && m.pageTransition !== 'none' ? `, ${TRANSITION_LABELS[m.pageTransition]} pages` : ''}`;
 
 /** The reset mark Site styles puts on a changed value, as it draws it there. */
 export type MotionReset = (props: { label: string; theme: string; onReset: () => Promise<boolean> }) => ReactNode;

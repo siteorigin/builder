@@ -242,6 +242,7 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
       await expect.poll(() => select().inputValue()).toBe(value);
     }
     expect(session.historyInfo().entries.length).toBe(start + 4);
+    expect(await source().getAttribute('data-motion-source')).toBe('site');
     expect((await session.undo()).ok).toBe(true);
     await show(session.state, session.revision);
     await expect.poll(() => transition().inputValue()).toBe('cross-fade');
