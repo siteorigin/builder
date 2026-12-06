@@ -322,8 +322,9 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
   // else they choose; Make it my own asked from here remembers this placement for that switch.
   const placedHere = !shell && !selection.instancePath.length && !selection.partId && (owner.kind === 'page' || owner.kind === 'template' || owner.kind === 'archive');
   const startedHere = placedHere ? { owner, nodeId: node.id } : undefined;
-  // Not where Content mode protects the site's design, which a switch changes.
-  const ownVersions = placedHere && !readOnly && !contentModeOn(state) ? switchVersions(state, def) : [];
+  // Not where Content mode protects the site's design, which a switch changes, nor for a live session's guest, whose
+  // grant may not reach every placement and who can't undo the host's history.
+  const ownVersions = placedHere && !readOnly && !guest && !contentModeOn(state) ? switchVersions(state, def) : [];
   // A section holding content of its own (not a copy of its design, which Make unique makes) becomes a component
   // with that content. Not while other layers are selected with it: the menu's other commands act on them all.
   const create = plan?.several ? null : createComponentTarget({ state, readOnly, workspaceKey }, selection);

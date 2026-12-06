@@ -162,7 +162,7 @@ export const remoteRightTabs = (role: GuestRole | null | undefined): ReadonlySet
  * offering only what the guest's role reaches (guestCommand, guestReaches). Every other dialog (export, code, history
  * and versions, components, imports) is the host's, and is never shown in the remote shell.
  */
-export const REMOTE_MODALS: ReadonlySet<string> = new Set(['settings', 'find', 'delete-page', 'set-home', 'swap-component', 'switch-placements', 'paste-style', 'cmdk', 'health']);
+export const REMOTE_MODALS: ReadonlySet<string> = new Set(['settings', 'find', 'delete-page', 'set-home', 'swap-component', 'paste-style', 'cmdk', 'health']);
 /** The guest's role while the editor shows the host's project; null over this computer's own project. */
 export const shellRole = (s: Pick<State, 'remote' | 'snapshot'>): GuestRole | null => (isRemoteShell(s) && s.remote.phase === 'admitted' ? s.remote.role : null);
 /**

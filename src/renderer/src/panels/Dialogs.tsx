@@ -1644,12 +1644,6 @@ export function SwitchPlacementsModal({ from, to, start, openedIn }: { from: str
                   { kind: 'note', icon: <Undo2 />, text: 'One Undo switches them all back.' }
                 ]}
               />
-              {lapseNote && (
-                <div className="scope-note info" data-switch-lapsed>
-                  <Info aria-hidden="true" />
-                  <span>{lapseNote}</span>
-                </div>
-              )}
               {designHeld && (
                 <div className="scope-note info" data-switch-held>
                   <Info aria-hidden="true" />
@@ -1665,6 +1659,13 @@ export function SwitchPlacementsModal({ from, to, start, openedIn }: { from: str
             </>
           ) : (
             <p className="muted">{original.name} isn’t placed anywhere you can switch.</p>
+          )}
+          {/* Outside the list, so it is still seen when the last placement chosen has gone from it. */}
+          {lapseNote && (
+            <div className="scope-note info" data-switch-lapsed>
+              <Info aria-hidden="true" />
+              <span>{lapseNote}</span>
+            </div>
           )}
           {hold && <BlockedNote block={hold} id={`${id}-held`} live={false} />}
         </div>

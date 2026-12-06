@@ -5,6 +5,7 @@ import { api, getState, setState, toast, useStore } from '../../store';
 import { comparable, openComparison } from '../../lib/theme-rebuild';
 import { SWITCH_LABEL, openSwitch, placementRef } from '../../lib/switch-placements';
 import { instancesOf } from '@engine/tree';
+import { isRemoteShell } from '../../lib/remote-session';
 import { turnRecipient } from '../../lib/chatRecipient';
 import { type TurnModel } from '@shared/turn-model';
 import { storedGeneratedFiles } from '@shared/chat-downloads';
@@ -69,7 +70,8 @@ export function ResultCard({
   const canCompare = useStore((s) => !!rebuilt && !!s.snapshot && comparable(s.snapshot.state, rebuilt.from, rebuilt.definitionId));
   // Its placements switch to the design from here (#3479), while the original is placed anywhere, the one the request
   // was asked from first: read from the request, and carried into the comparison too.
-  const canSwitch = useStore((s) => canCompare && !!rebuilt && !!s.snapshot && instancesOf(s.snapshot.state, rebuilt.from).length > 0);
+  // Not for a live session's guest, whose grant may not reach every placement and who can't undo the host's history.
+  const canSwitch = useStore((s) => canCompare && !!rebuilt && !!s.snapshot && !isRemoteShell(s) && instancesOf(s.snapshot.state, rebuilt.from).length > 0);
   const startOf = () => {
     const conv = getState().conversation;
     const request = conv?.messages[conv.messages.findIndex((x) => x.id === m.id) - 1];
