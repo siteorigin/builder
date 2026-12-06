@@ -10,7 +10,7 @@
  * be driven with a fake updater and fake timers in a test.
  */
 import { spawn } from 'node:child_process';
-import { chmodSync, constants, copyFileSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, closeSync, constants, copyFileSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 
 /** Whether this launch checks for updates: only a packaged app a person launched. */
@@ -95,8 +95,9 @@ export interface AppUpdatesOptions {
   prompts: UpdatePrompts;
   /** Quit the app through its own quit, which saves and closes the project before it asks `takeInstall()`. */
   quit: () => void;
-  /** Start `file` once this process has gone (startAfterExit): how a replaced AppImage starts again. */
-  relaunch?: (file: string) => void;
+  /** Start `file` once this process has gone (startAfterExit): how a replaced AppImage starts again. Settles once
+   *  the process that will start it is running. */
+  relaunch?: (file: string) => void | Promise<void>;
   /** Linux: put the downloaded AppImage in place of the running one (replaceAppImage), returning where it now is. */
   installAppImage?: (downloaded: string) => string;
   /** macOS: Electron's autoUpdater, which must have staged a download before a restart can install it. */
@@ -200,21 +201,98 @@ export function replaceAppImage(image: string, downloaded: string): string {
     chmodSync(staged, (statSync(target).mode & 0o777) | 0o100);
     renameSync(staged, target);
   } finally {
-    rmSync(folder, { recursive: true, force: true });
+    try {
+      rmSync(folder, { recursive: true, force: true });
+    } catch {
+      // A leftover empty folder; the replacement (or the error that stopped it) is what counts.
+    }
   }
   return target;
 }
 
 /**
+ * The descriptors above stdio this process would hand to a child (those without close-on-exec), read from Linux's
+ * /proc. An AppImage's runtime leaves its mount's keep-alive pipe open in the app: a child holding it keeps the old
+ * image mounted for as long as the child runs.
+ */
+export function inheritedDescriptors(proc = '/proc/self'): number[] {
+  const found: number[] = [];
+  let entries: string[];
+  try {
+    entries = readdirSync(`${proc}/fd`);
+  } catch {
+    return found;
+  }
+  for (const entry of entries) {
+    const fd = Number(entry);
+    if (!Number.isInteger(fd) || fd < 3) continue;
+    try {
+      const flags = /^flags:\s*([0-7]+)/m.exec(readFileSync(`${proc}/fdinfo/${fd}`, 'utf8'));
+      // O_CLOEXEC is 02000000 on Linux.
+      if (flags && (parseInt(flags[1]!, 8) & 0o2000000) === 0) found.push(fd);
+    } catch {
+      // Gone already (the listing's own descriptor).
+    }
+  }
+  return found.sort((a, b) => a - b);
+}
+
+/** `value`, a list of paths, without those inside `dir` (the old AppImage's mount, about to go). */
+function withoutPathsIn(value: string | undefined, dir: string | undefined, separator = ':'): string | undefined {
+  if (value === undefined || !dir) return value;
+  const prefix = dir.endsWith('/') ? dir : `${dir}/`;
+  return value
+    .split(separator)
+    .filter((entry) => entry !== dir && !entry.startsWith(prefix))
+    .join(separator);
+}
+
+
+/**
  * Start `file` with `args` once process `pid` (this one) has exited, from a shell of its own that outlives it: the new
  * version then finds no running copy holding the single-instance lock. Started straight from this process, as a plain
- * child, so it can gain privileges as this one can (an AppImage mounts itself through the setuid fusermount).
+ * child, so it can gain privileges as this one can (an AppImage mounts itself through the setuid fusermount). The old
+ * AppImage's open descriptors are replaced with /dev/null and its mount's paths left out of the environment, so
+ * nothing keeps the old image mounted. Resolves once the shell is running.
  */
-export function startAfterExit(file: string, args: string[], pid: number = process.pid, run: typeof spawn = spawn): void {
+export function startAfterExit(
+  file: string,
+  args: string[],
+  pid: number = process.pid,
+  run: typeof spawn = spawn,
+  env: NodeJS.ProcessEnv = process.env,
+  inherited: number[] = inheritedDescriptors()
+): Promise<void> {
   const wait = 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; shift; exec "$@"';
-  const child = run('/bin/sh', ['-c', wait, 'siteorigin-relaunch', String(pid), file, ...args], { detached: true, stdio: 'ignore' });
-  child.on('error', () => undefined);
-  child.unref();
+  const old = env.APPDIR;
+  const cleaned: NodeJS.ProcessEnv = { ...env };
+  for (const name of ['LD_LIBRARY_PATH', 'PATH', 'XDG_DATA_DIRS', 'GSETTINGS_SCHEMA_DIR']) {
+    const value = withoutPathsIn(env[name], old);
+    if (value === undefined) delete cleaned[name];
+    else cleaned[name] = value;
+  }
+  const blank = inherited.length ? openSync('/dev/null', 'r') : null;
+  const stdio: ('ignore' | number)[] = ['ignore', 'ignore', 'ignore'];
+  for (const fd of inherited) {
+    while (stdio.length < fd) stdio.push('ignore');
+    stdio[fd] = blank!;
+  }
+  return new Promise<void>((resolve, reject) => {
+    try {
+      const child = run('/bin/sh', ['-c', wait, 'siteorigin-relaunch', String(pid), file, ...args], {
+        detached: true,
+        stdio,
+        env: cleaned
+      });
+      child.once('spawn', () => resolve());
+      child.once('error', reject);
+      child.unref();
+    } catch (error) {
+      reject(error);
+    } finally {
+      if (blank !== null) closeSync(blank);
+    }
+  });
 }
 
 /**
@@ -482,8 +560,14 @@ export function createAppUpdates(options: AppUpdatesOptions): AppUpdates {
           // The new AppImage replaces this one without being started: started now, it would meet this one's
           // single-instance lock and quit. It starts once this process has gone.
           if (!downloaded || !options.installAppImage) throw new Error('This copy of SiteOrigin Builder cannot update itself.');
-          relaunch(options.installAppImage(downloaded));
-          quit();
+          const file = options.installAppImage(downloaded);
+          // Quit only once something is there to start the new version: else the app would close and stay closed.
+          void Promise.resolve(relaunch(file)).then(
+            () => {
+              if (!settled && !disposed) quit();
+            },
+            (error: unknown) => finish(error)
+          );
         } else {
           // Not silent, so Windows shows the installer's progress; the new version starts once it is in.
           updater.quitAndInstall(false, true);

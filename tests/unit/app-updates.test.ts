@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 const realpathSyncNative = realpathSync;
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { createAppUpdates, replaceAppImage, startAfterExit, startAppUpdates, updateErrorText, updatesEnabled, type AppUpdatesOptions, type UpdateCheck, type UpdateState } from '../../src/main/app-updates';
+import { createAppUpdates, inheritedDescriptors, replaceAppImage, startAfterExit, startAppUpdates, updateErrorText, updatesEnabled, type AppUpdatesOptions, type UpdateCheck, type UpdateState } from '../../src/main/app-updates';
 import { launchMode } from '../../src/main/headless-desktop';
 
 /** A promise to settle by hand. */
@@ -635,6 +635,9 @@ describe('in-app updates (#3870)', () => {
     expect(s.updater.installs).toEqual([]);
     expect(install).toHaveBeenCalledWith('/cache/pending/siteorigin-builder-1.1.0-linux-x86_64.AppImage');
     expect(s.relaunch).toHaveBeenCalledWith('/home/a/Apps/siteorigin-builder-1.1.0-linux-x86_64.AppImage');
+    // The quit waits for the process that starts the new version to be running.
+    expect(s.quit).not.toHaveBeenCalled();
+    await flush();
     expect(s.quit).toHaveBeenCalledOnce();
     expect(s.relaunch.mock.invocationCallOrder[0]).toBeLessThan(s.quit.mock.invocationCallOrder[0]!);
 
@@ -655,6 +658,16 @@ describe('in-app updates (#3870)', () => {
     const failedToo = vi.fn();
     unsupported.updates.install(failedToo);
     expect(failedToo).toHaveBeenCalledWith('This copy of SiteOrigin Builder cannot update itself.');
+
+    // Nothing could be started to bring the new version up: the app stays open and says why.
+    const stranded = await ready({ platform: 'linux', installAppImage: (d: string) => d });
+    stranded.relaunch.mockRejectedValueOnce(new Error('spawn /bin/sh EAGAIN'));
+    const failedThird = vi.fn();
+    stranded.updates.install(failedThird);
+    await flush();
+    expect(stranded.quit).not.toHaveBeenCalled();
+    expect(failedThird).toHaveBeenCalledWith('spawn /bin/sh EAGAIN');
+    expect(stranded.time.pending()).toEqual(expect.not.arrayContaining([30_000]));
   });
 
   it('installs nothing without a downloaded update', async () => {
@@ -763,27 +776,101 @@ describe('starting the new version once this one has gone (#3870)', () => {
     try {
       const marker = join(dir, 'started');
       const script = join(dir, 'app');
-      writeFileSync(script, `#!/bin/sh\nprintf '%s' "$*" > "${marker}"\n`);
+      writeFileSync(script, `#!/bin/sh\nprintf '[%s]' "$@" > "${marker}"\n`);
       chmodSync(script, 0o755);
       const running = spawn('sleep', ['0.6']);
       const exited = new Promise((r) => running.on('exit', r));
-      startAfterExit(script, ['--flag', 'two words'], running.pid!);
+      await startAfterExit(script, ['--flag', 'two words'], running.pid!, spawn, process.env, []);
       await new Promise((r) => setTimeout(r, 300));
       expect(existsSync(marker)).toBe(false);
       await exited;
       for (let i = 0; i < 50 && !existsSync(marker); i++) await new Promise((r) => setTimeout(r, 100));
-      expect(readFileSync(marker, 'utf8')).toBe('--flag two words');
+      // Each argument arrives whole.
+      expect(readFileSync(marker, 'utf8')).toBe('[--flag][two words]');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it('starts the waiter as a detached plain child, never Electron’s relauncher', () => {
-    const child = { on: vi.fn(), unref: vi.fn() };
+  const fakeChild = () => {
+    const child = new EventEmitter() as EventEmitter & { unref: ReturnType<typeof vi.fn> };
+    child.unref = vi.fn();
+    return child;
+  };
+
+  it('starts the waiter as a detached plain child, never Electron’s relauncher, and settles once it runs', async () => {
+    const child = fakeChild();
     const run = vi.fn(() => child);
-    startAfterExit('/home/a/SiteOrigin.AppImage', ['--x'], 42, run as never);
-    expect(run).toHaveBeenCalledWith('/bin/sh', ['-c', expect.stringContaining('kill -0'), 'siteorigin-relaunch', '42', '/home/a/SiteOrigin.AppImage', '--x'], { detached: true, stdio: 'ignore' });
+    let started = false;
+    const starting = startAfterExit('/home/a/SiteOrigin.AppImage', ['--x'], 42, run as never, { HOME: '/home/a' }, []).then(() => (started = true));
+    expect(run).toHaveBeenCalledWith('/bin/sh', ['-c', expect.stringContaining('kill -0'), 'siteorigin-relaunch', '42', '/home/a/SiteOrigin.AppImage', '--x'], {
+      detached: true,
+      stdio: ['ignore', 'ignore', 'ignore'],
+      env: { HOME: '/home/a' }
+    });
     expect(child.unref).toHaveBeenCalled();
+    await flush();
+    expect(started).toBe(false);
+    child.emit('spawn');
+    await starting;
+
+    const failing = fakeChild();
+    const refused = startAfterExit('/x', [], 42, (() => failing) as never, {}, []);
+    failing.emit('error', new Error('spawn /bin/sh EAGAIN'));
+    await expect(refused).rejects.toThrow('EAGAIN');
+  });
+
+  it('hands the waiter none of the old AppImage’s descriptors or mount paths', async () => {
+    const child = fakeChild();
+    const run = vi.fn((..._args: unknown[]) => child);
+    const env = {
+      APPDIR: '/tmp/.mount_SiteOrabc',
+      LD_LIBRARY_PATH: '/tmp/.mount_SiteOrabc/usr/lib:/opt/lib',
+      PATH: '/tmp/.mount_SiteOrabc:/tmp/.mount_SiteOrabc/usr/bin:/usr/bin:/tmp/.mount_SiteOrabcdef/bin',
+      XDG_DATA_DIRS: '/tmp/.mount_SiteOrabc/usr/share',
+      HOME: '/home/a'
+    };
+    const starting = startAfterExit('/home/a/SiteOrigin.AppImage', [], 42, run as never, env, [3, 5]);
+    child.emit('spawn');
+    await starting;
+    const options = run.mock.calls[0]![2] as { stdio: unknown[]; env: Record<string, string> };
+    // Descriptors 3 and 5 are covered over (with /dev/null) in the child; 4, close-on-exec here, is left to go.
+    expect(options.stdio).toHaveLength(6);
+    expect(options.stdio.slice(0, 3)).toEqual(['ignore', 'ignore', 'ignore']);
+    expect(typeof options.stdio[3]).toBe('number');
+    expect(options.stdio[4]).toBe('ignore');
+    expect(options.stdio[5]).toBe(options.stdio[3]);
+    expect(options.env).toEqual({
+      APPDIR: '/tmp/.mount_SiteOrabc',
+      LD_LIBRARY_PATH: '/opt/lib',
+      PATH: '/usr/bin:/tmp/.mount_SiteOrabcdef/bin',
+      XDG_DATA_DIRS: '',
+      HOME: '/home/a'
+    });
+  });
+
+  it('finds the descriptors a child would inherit from Linux’s fdinfo', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'proc-'));
+    try {
+      mkdirSync(join(dir, 'fd'));
+      mkdirSync(join(dir, 'fdinfo'));
+      const fds: [number, string][] = [
+        [0, '02'],
+        [3, '02000002'],
+        [7, '0100002'],
+        [12, '01'],
+        [13, '']
+      ];
+      for (const [fd, flags] of fds) {
+        writeFileSync(join(dir, 'fd', String(fd)), '');
+        if (flags) writeFileSync(join(dir, 'fdinfo', String(fd)), `pos:\t0\nflags:\t${flags}\nmnt_id:\t1\n`);
+      }
+      // 0 is stdio, 3 is close-on-exec, 13 vanished before it was read.
+      expect(inheritedDescriptors(dir)).toEqual([7, 12]);
+      expect(inheritedDescriptors(join(dir, 'missing'))).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
