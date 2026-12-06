@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { AssetRecord, ComponentDefinition, ElementRef, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { CHOICE_DESCRIPTION_MAX, CHOICE_LABEL_MAX, EDITOR_VIEWS, type ChatCopiedComponent, type ChatGeneratedFile, type ChatImageRef, type ChatTextFile, type EditorOpening, type EditorView, type FieldLocation, type InspectLayoutOptions, type LocatedDestination, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult } from '@shared/api';
 import { findCollectionToOpen, findComponentToOpen, findEntryToOpen, findLayoutToOpen, findSectionToOpen, GO_TO, namedIn } from './editor-nav';
-import type { EditOperation, ToolError } from '@shared/ops';
+import type { ApplyResult, EditOperation, ToolError } from '@shared/ops';
 import { CODE_PROPERTIES_HELP, EditOperationSchema, LAYOUT_BINDING, MODEL_BINDING, OPERATION_SCHEMAS, PROP_DEFAULT_VALUE, propertiesHash, type OperationType } from '@shared/ops';
 import { BLUR_LIMITS, MAX_GRID_TRACKS, STYLE_PROPS, TRANSLATE_LIMITS, type StylePropDef } from '@shared/styles';
 import { addressSlug, normalizeRoute } from '@shared/routes';
@@ -903,6 +903,12 @@ export function wireOrder(tools: ToolDefinition[]): { tools: ToolDefinition[]; s
 }
 
 /** Tools that take a revision or hash the model read earlier: only one of these can run per turn. */
+/**
+ * What the code check warned the assistant's saved code of about its motion (#3512): told with the result that saved it,
+ * so the next step can put it right. Nothing when there was nothing to warn of.
+ */
+const codeWarnings = (res: { codeWarnings?: ApplyResult['codeWarnings'] }) => (res.codeWarnings?.length ? { codeWarnings: res.codeWarnings } : {});
+
 export const REVISION_BOUND_TOOLS = new Set<ToolName>(['apply_operations', 'apply_source_patch', 'edit_collection_layout', 'insert_saved_component', 'place_attached_component', 'replace_site_text']);
 const MACRO_TOOLS: ToolName[] = ['upsert_page_with_sections', 'update_site_brand', 'update_page_seo', 'update_site_seo', 'update_archive_seo', 'delete_page', 'manage_pages', 'manage_redirects', 'upsert_managed_component', 'upsert_collection_entry', 'reorder_collection_entries', 'update_collection_term', 'define_collection', 'connect_collection_list'];
 /** Reads of a collection's entries, offered with the tools of a run that has collections to read. */
@@ -988,6 +994,11 @@ export interface RunTools {
   /** A page run: Developer mode is on, so a new component it asks to widen for may be written in code. A source run:
    *  Developer mode is on, so the code component's source may change. */
   code?: boolean;
+  /**
+   * Whether the author's Developer mode is on, whatever the run's reach or Content mode leaves it (#3512): unset for a
+   * collaborator's run, whose host's setting is not theirs to change.
+   */
+  developerMode?: boolean;
 }
 
 /**
@@ -1269,7 +1280,7 @@ export function toolsForRun(
   // The export's measurements are the author's: never a collaborator's to read. A small window keeps its room for the
   // edit itself unless the request is about speed (as Project health's Improve with AI is).
   const dropped = opts.delegated || (all.focused && all.mode !== 'ask' && !opts.performanceRequest);
-  const run = withShopifyTools(withEndpointTools(dropped ? { ...all, tools: all.tools.filter((t) => t.name !== 'audit_performance') } : all, opts), opts);
+  const run = { ...withShopifyTools(withEndpointTools(dropped ? { ...all, tools: all.tools.filter((t) => t.name !== 'audit_performance') } : all, opts), opts), ...(opts.delegated ? {} : { developerMode: opts.codeEnabled !== false }) };
   if (!run.focused || !run.tools.some((t) => t.name === 'validate_project')) return run;
   const schema = z.toJSONSchema(z.object({ profile: VALIDATE_ARGS.shape.profile.unwrap().extract(['schema', 'component']).optional() }), { unrepresentable: 'any', io: 'input' }) as Record<string, unknown>;
   delete schema.$schema;
@@ -1993,7 +2004,7 @@ export interface ToolHost {
    * `grants`: what the calling tool may also change for a run limited to one page (see scope.ts), never set by the model.
    * `requested`: the scope the model asked for; one wider than the run's is refused, and a narrower one limits the call.
    */
-  apply(operations: EditOperation[], expectedRevision: number, label: string, idempotencyKey: string, grants?: AuthorityGrants, requested?: RequestedScope): Promise<{ ok: boolean; revision: number; results?: unknown[]; error?: ToolError }>;
+  apply(operations: EditOperation[], expectedRevision: number, label: string, idempotencyKey: string, grants?: AuthorityGrants, requested?: RequestedScope): Promise<{ ok: boolean; revision: number; results?: unknown[]; codeWarnings?: ApplyResult['codeWarnings']; error?: ToolError }>;
   compileAll(): Promise<Diagnostic[]>;
   /** What update_project_brief may do in this run: what the author's own message asked of the brief (#1407), or null. */
   briefWrite?(): BriefWriteAllowance | null;
@@ -2909,7 +2920,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       // model still has its node IDs to hand.
       const reuse = componentWarnings(introducedReusability(before, host.diagnostics(), () => changedComponents(state, host.state())));
       const added = fonts.families.length ? { fontsAdded: fonts.families } : {};
-      return { ok: true, mutated: true, ops: [...fonts.ops, ...ops], results: [...fonts.ops.map(() => ({})), ...(res.results ?? [])], content: { ok: true, revision: res.revision, results: res.results, ...added, ...reuse } };
+      return { ok: true, mutated: true, ops: [...fonts.ops, ...ops], results: [...fonts.ops.map(() => ({})), ...(res.results ?? [])], content: { ok: true, revision: res.revision, results: res.results, ...added, ...reuse, ...codeWarnings(res) } };
     }
     case 'read_source': {
       const a = args as z.infer<(typeof TOOL_ARGS)['read_source']>;
@@ -2951,7 +2962,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const res = await host.apply(ops, a.expectedRevision, `Edit ${def.name} source`, callId, undefined, a.scope);
       if (!res.ok) return applyFailure(res);
       const compile = (await host.compileAll()).filter((d) => d.severity === 'error');
-      return { ok: true, mutated: true, ops, content: { ok: true, revision: res.revision, hash: sourceHash(src), compileErrors: compile.map((d) => d.message) } };
+      return { ok: true, mutated: true, ops, content: { ok: true, revision: res.revision, hash: sourceHash(src), compileErrors: compile.map((d) => d.message), ...codeWarnings(res) } };
     }
     case 'inspect_layout': {
       const a = args as z.infer<(typeof TOOL_ARGS)['inspect_layout']>;

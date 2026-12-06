@@ -23,12 +23,15 @@ import { richTextToParagraphs, toRichText } from '@shared/richtext';
 import { tokenVar, tokenVarNames } from '@shared/styles';
 import { COPYRIGHT_PROP, copyrightYearParts } from '@shared/site-name';
 import { itemHeadingNames } from '@shared/item-heading';
+import { motionWarnings, type MotionWarningCode } from './motion-codecheck';
 
 export interface CodeProblem {
   severity: 'error' | 'warning';
   message: string;
   line?: number;
   column?: number;
+  /** A warning about the assistant's motion (motion-codecheck.ts), which its edit's result names (#3512). */
+  code?: MotionWarningCode;
 }
 
 /** Where project code components live; relative imports resolve from here and must stay inside src/lib. */
@@ -602,12 +605,12 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
   }
   const lineAt = (offset: number | undefined) => (offset === undefined ? undefined : source.slice(0, offset).split('\n').length);
   const seen = new Set<string>();
-  const add = (severity: CodeProblem['severity'], message: string, node?: Node) => {
+  const add = (severity: CodeProblem['severity'], message: string, node?: Node, code?: MotionWarningCode) => {
     const line = lineAt(node?.start);
     const key = `${severity}|${message}|${line}`;
     if (seen.has(key)) return;
     seen.add(key);
-    problems.push({ severity, message, ...(line ? { line } : {}) });
+    problems.push({ severity, message, ...(line ? { line } : {}), ...(code ? { code } : {}) });
   };
   const author = opts.author ?? 'Code written by the assistant';
   const forbid = (what: string, node: Node) => add('error', `${author} may not use ${what}.`, node);
@@ -938,6 +941,8 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
   if (opts.contract) for (const p of contractProblems(ast, { ...opts.contract, properties: opts.contract.properties ?? opts.manifest?.properties })) add(p.severity, p.message, p.node);
   if (opts.manifest) for (const p of manifestProblems(ast, source, opts.manifest, strict)) add(p.severity, p.message, p.node);
   if (opts.tokens) for (const p of unknownTokenProblems(source, opts.tokens, strict ? 'error' : 'warning')) add(p.severity, p.message, { type: 'Text', start: p.offset });
+  // The assistant's motion: animated with no reduced-motion path, or content hidden until a script shows it (#3512).
+  if (strict) for (const w of motionWarnings(ast, source)) add('warning', w.message, { type: 'Text', start: w.start }, w.code);
   return { problems, sinks };
 }
 

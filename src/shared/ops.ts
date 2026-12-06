@@ -1757,6 +1757,12 @@ export interface ApplyResult {
    * before they moved. The rest of the change was made.
    */
   kept?: string[];
+  /**
+   * What the code check warned the assistant's new or changed code of about its motion (#3512): code that animates
+   * with no reduced-motion path, or hides content until a script shows it. The code was saved; the warnings are
+   * for the model to act on.
+   */
+  codeWarnings?: Array<{ definitionId: string; code: 'MOTION_UNGUARDED' | 'MOTION_HIDDEN'; message: string; line?: number }>;
   error?: ToolError;
 }
 

@@ -27,6 +27,8 @@ import { developerModeReason } from '@engine/developer-mode';
 import { drafts } from '@engine/draft';
 import { COMPONENT_BLUEPRINTS } from '@agent/examples';
 import { tableOccurrences } from '@generator/table-content';
+import { importsMotion, usesMotion } from '@generator/motion';
+import type { MotionAt, MotionCheckResult } from '@shared/motion-check';
 import { styleToCss, validateStyleValue } from '@shared/styles';
 import { ICONS } from '@shared/icons';
 import { diagnosticKey, validateState, type Diagnostic } from '@engine/validate';
@@ -104,6 +106,8 @@ interface SetupOptions {
   library?: AgentLibrary;
   /** The asset library, as the main process lets a request add an image from the web to it (#3272). */
   images?: (session: ProjectSession) => AgentImages;
+  /** The preview check of a changed code component's motion, as the main process runs it in a hidden window (#3512). */
+  checkMotion?: ConstructorParameters<typeof Orchestrator>[0]['checkMotion'];
 }
 
 async function setup(turns: Turn[], opts: SetupOptions = {}) {
@@ -126,7 +130,8 @@ async function setup(turns: Turn[], opts: SetupOptions = {}) {
     ...(opts.performance ? { performance: opts.performance } : {}),
     ...opts.review,
     ...(opts.library ? { library: () => opts.library! } : {}),
-    ...(opts.images ? { images: () => opts.images!(session) } : {})
+    ...(opts.images ? { images: () => opts.images!(session) } : {}),
+    ...(opts.checkMotion ? { checkMotion: opts.checkMotion } : {})
   });
   const ctx: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
   const run = async (text: string, extra: Partial<ChatContext> = {}) => {
@@ -3224,7 +3229,8 @@ describe('page scope (#513)', () => {
     // Under the focused tools' window (FOCUSED_WINDOW_TOKENS), with room for the theme catalogue's property signatures and the site
     // and page settings the focused macro tools carry (#1950), request_tools' menu of what the request may ask for (#2342),
     // the brand tool's site motion fields (#3499), the heroes' Heading entrance in their signatures (#3503), the Gallery's
-    // image entrance (#3502) and the contact form's name the analytics count submissions by (#3613).
+    // image entrance (#3502), the contact form's name the analytics count submissions by (#3613) and the short note on motion
+    // in code a widened run writes with (#3512).
     ['a native model with a small window', { contextWindowTokens: 28_200 }],
     ['a small model asked for Svelte by name', { toolCalling: 'constrained-json' as const }, 'Write a custom Svelte countdown']
   ])('lets %s write the code component a page run asked to widen for (#1143)', async (_, capabilities, asks = 'Create a countdown as a custom code component') => {
@@ -3234,8 +3240,9 @@ describe('page scope (#513)', () => {
     // How code draws a table (#3444) is only a large model's: a focused run has no room for it in its window.
     const drawsTables = (req: CanonicalModelRequest) => req.system.includes('Table.svelte') || JSON.stringify(req.tools).includes('Table.svelte');
     for (const answer of ['yes', 'no'] as const) {
-      const seen: Array<{ offered: boolean; runes: boolean; table: boolean }> = [];
-      const note = (req: CanonicalModelRequest) => seen.push({ offered: createsCode(req), runes: req.system.includes('Svelte 5 runes mode'), table: drawsTables(req) });
+      const seen: Array<{ offered: boolean; runes: boolean; table: boolean; motion: boolean }> = [];
+      // How code moves (#3512) comes with the code it may write, in brief for a small model.
+      const note = (req: CanonicalModelRequest) => seen.push({ offered: createsCode(req), runes: req.system.includes('Svelte 5 runes mode'), table: drawsTables(req), motion: req.system.includes("'../runtime/motion.js'") });
       const env = await setup(
         [
           (req) => {
@@ -3259,8 +3266,8 @@ describe('page scope (#513)', () => {
       while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
       const result = env.events.findLast((e) => e.message?.result)?.message?.result;
       expect(seen, JSON.stringify(result)).toEqual([
-        { offered: false, runes: false, table: false },
-        { offered: answer === 'yes', runes: answer === 'yes', table: answer === 'yes' && !capabilities }
+        { offered: false, runes: false, table: false, motion: false },
+        { offered: answer === 'yes', runes: answer === 'yes', table: answer === 'yes' && !capabilities, motion: answer === 'yes' }
       ]);
       expect(Object.values(env.session.state.components).some((d) => d.name === 'Countdown' && d.kind === 'code')).toBe(answer === 'yes');
     }
@@ -9114,7 +9121,11 @@ describe('source patches bound to a revision and a scope (#740)', () => {
       () => [call('r1', 'read_source', { definitionId: id })],
       (req) => {
         const r = resultOf(req);
-        long = `${sourceOf(session.state, id)}\n<!-- ${'x'.repeat(60_000)} -->\n`;
+        // One character over the 60,000 a source may hold, and no more: the run's instructions and tools leave a
+        // 100,000-token window little room beside a longer one.
+        const src = sourceOf(session.state, id);
+        long = `${src}\n<!-- ${'x'.repeat(60_001 - src.length - 11)} -->\n`;
+        expect(long).toHaveLength(60_001);
         return [call('p1', 'apply_source_patch', { definitionId: id, scope: site, expectedRevision: r.revision, expectedHash: r.hash, source: long })];
       },
       () => [call('r2', 'read_source', { definitionId: id })],
@@ -10959,6 +10970,191 @@ describe('the site motion style and each section\'s entrance (#3499)', () => {
     await env.run('Make the animation livelier');
     expect(refused).toMatch(/update_site_brand motionEntrance and motionSpeed/);
     expect(env.session.state.tokens.motion).toBeUndefined();
+  });
+});
+
+describe('bespoke motion written in code components (#3512)', () => {
+  const lastResult = (req: CanonicalModelRequest) => JSON.parse((req.items.at(-1) as { content: string }).content);
+  const offeredOps = (req: CanonicalModelRequest) => JSON.stringify(req.tools.find((t) => t.name === 'apply_operations')?.parameters ?? {});
+  const text = (label: string, value: string) => ({ type: 'string', label, default: value });
+  /** A hero whose heading comes in word by word, then its text and its button, with the motion helpers. */
+  const HERO = `<script>
+\timport { reveal, revealWords } from '../runtime/motion.js';
+\tlet { heading = 'Quiet rooms by the sea', intro = 'Six cabins, one long shore.', cta = 'Get in touch' } = $props();
+</script>
+
+<section class="hero">
+\t<h1 use:revealWords>{heading}</h1>
+\t<p use:reveal={{ effect: 'fade', delay: 1 }}>{intro}</p>
+\t<a href="/contact/" use:reveal={{ delay: 2 }}>{cta}</a>
+</section>
+`;
+  const HERO_PROPS = { heading: text('Heading', 'Quiet rooms by the sea'), intro: text('Intro', 'Six cabins, one long shore.'), cta: text('Button', 'Get in touch') };
+  const insert = (s: ProjectState, definitionId: string) => ({ type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, parentId: null, index: 0, definitionId });
+
+  it('builds a hero sequenced with the motion helpers, places it, and checks its content shows with motion and with reduced motion', async () => {
+    let system = '';
+    let made: Record<string, unknown> & { results?: Array<{ definitionId?: string }> } = {};
+    const checked: MotionAt[] = [];
+    const env = await setup(
+      [
+        (req) => {
+          system = req.system;
+          return [call('h1', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'component.createCode', name: 'Sequenced hero', source: HERO, properties: HERO_PROPS }] })];
+        },
+        (req) => {
+          made = lastResult(req);
+          return [call('h2', 'apply_operations', { expectedRevision: made.revision, operations: [insert(env.session.state, made.results![0].definitionId!)] })];
+        },
+        () => finish('Built a hero whose heading comes in word by word, then its text and its button. The timing of the motion was not checked.')
+      ],
+      { codeEnabled: true, checkMotion: async (at) => (checked.push(at), { status: 'shown', count: 3 }) }
+    );
+    const { result } = await env.run('Build a hero whose heading, text and button come in one after another, as a code component');
+    expect(result?.status).toBe('completed');
+    // The guidance reaches for the helpers first, with the rulebook, and says what the check leaves out.
+    expect(system).toContain("import { reveal, revealWords, scrollProgress, marquee } from '../runtime/motion.js'");
+    expect(system).toMatch(/Never write your own IntersectionObserver, hide content until a script shows it/);
+    expect(system).toMatch(/leave the header, footer, navigation and long-form text still/);
+    expect(system).toMatch(/when you write motion, say that its timing was not checked/);
+    // A first screen comes in on load with CSS the helpers leave alone, at the epic's ease.
+    expect(system).toMatch(/leave what is on screen when the page loads as it is/);
+    expect(system).toContain('@media screen and (prefers-reduced-motion: no-preference)');
+    expect(system).toContain('cubic-bezier(0.22, 1, 0.36, 1)');
+    // Written with the helpers: saved with nothing to warn of, and the site's runtime takes the module.
+    expect(made).toMatchObject({ ok: true });
+    expect(made).not.toHaveProperty('codeWarnings');
+    const def = Object.values(env.session.state.components).find((d) => d.name === 'Sequenced hero')!;
+    expect(importsMotion(def)).toBe(true);
+    expect(usesMotion(env.session.state)).toBe(true);
+    // Checked once, where it is placed, and the card says the timing was not.
+    const home = env.session.state.site.homePageId;
+    expect(checked).toEqual([{ pageId: home, targets: [{ ctx: `page:${home}`, node: env.session.state.pages[home].rootIds[0] }] }]);
+    expect(result?.checks).toContainEqual({ status: 'pass', text: '“Sequenced hero” shows its content on Home once its motion settles, and with reduced motion. The timing of its motion was not checked.' });
+  });
+
+  it('tells the model what the code check warned of, and sends content the preview check found hidden back to it', async () => {
+    const BAD = `<script>\n\timport { onMount } from 'svelte';\n\timport { fly } from 'svelte/transition';\n\tlet { heading = 'Welcome' } = $props();\n\tlet shown = $state(false);\n\tonMount(() => {\n\t\tshown = true;\n\t});\n</script>\n\n{#if shown}\n\t<h1 in:fly={{ y: 12 }}>{heading}</h1>\n{/if}\n`;
+    const GOOD = `<script>\n\timport { revealWords } from '../runtime/motion.js';\n\tlet { heading = 'Welcome' } = $props();\n</script>\n\n<h1 use:revealWords>{heading}</h1>\n`;
+    const replies: Array<Record<string, unknown>> = [];
+    const answers: MotionCheckResult[] = [{ status: 'hidden', moving: [], reduced: ['“Welcome”'] }, { status: 'shown', count: 1 }];
+    let repair = '';
+    let id = '';
+    const env = await setup(
+      [
+        () => [call('w1', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'component.createCode', name: 'Welcome', source: BAD, properties: { heading: text('Heading', 'Welcome') } }] })],
+        (req) => {
+          const r = lastResult(req);
+          replies.push(r);
+          id = r.results[0].definitionId;
+          return [call('w2', 'apply_operations', { expectedRevision: r.revision, operations: [insert(env.session.state, id)] })];
+        },
+        () => finish('Added a welcome heading that flies in.'),
+        (req) => {
+          repair = (req.items.at(-1) as { text: string }).text;
+          return [call('w3', 'read_source', { definitionId: id })];
+        },
+        (req) => {
+          const r = lastResult(req);
+          // First with a CSS animation of its own beside the helper: the patch's result warns of it too.
+          return [call('w4', 'apply_source_patch', { definitionId: id, scope: { kind: 'site' }, expectedRevision: r.revision, expectedHash: r.hash, source: `${GOOD}<style>\n\th1 { animation: rise 0.4s both; }\n\t@keyframes rise { from { transform: translateY(12px); } }\n</style>\n` })];
+        },
+        (req) => {
+          const r = lastResult(req);
+          replies.push(r);
+          return [call('w5', 'apply_source_patch', { definitionId: id, scope: { kind: 'site' }, expectedRevision: r.revision, expectedHash: r.hash, source: GOOD })];
+        },
+        (req) => {
+          replies.push(lastResult(req));
+          return finish('The heading now comes in word by word with the motion helpers. Its timing was not checked.');
+        }
+      ],
+      { codeEnabled: true, checkMotion: async () => answers.shift()! }
+    );
+    const { result } = await env.run('Add a welcome heading that flies in, as code');
+    expect(result?.status).toBe('completed');
+    // The code was saved, with what the check warned of named at its lines.
+    expect(replies[0]).toMatchObject({
+      ok: true,
+      codeWarnings: [
+        { definitionId: id, code: 'MOTION_UNGUARDED', line: 12, message: expect.stringContaining("'../runtime/motion.js'") },
+        { definitionId: id, code: 'MOTION_HIDDEN', line: 11, message: expect.stringContaining('use:reveal') }
+      ]
+    });
+    expect(Object.values(env.session.state.components).find((d) => d.id === id)?.kind).toBe('code');
+    // What the preview check found went back to the model, which rewrote it with the helpers: a patch's result warns
+    // too, and the last has nothing to warn of.
+    expect(repair).toContain('On Home, “Welcome” hides “Welcome” from a visitor who asks for reduced motion.');
+    expect(replies[1], JSON.stringify(replies[1])).toMatchObject({ ok: true, codeWarnings: [{ definitionId: id, code: 'MOTION_UNGUARDED', line: 8 }] });
+    expect(replies[2], JSON.stringify(replies[2])).toMatchObject({ ok: true });
+    expect(replies[2]).not.toHaveProperty('codeWarnings');
+    expect(answers).toEqual([]);
+    expect(result?.checks).toContainEqual({ status: 'pass', text: '“Welcome” shows its content on Home once its motion settles, and with reduced motion. The timing of its motion was not checked.' });
+  });
+
+  it('with Developer mode off, says bespoke code needs it and builds the motion from the entrance fields', async () => {
+    let system = '';
+    let ops = '';
+    let applied: Record<string, unknown> = {};
+    const checked: MotionAt[] = [];
+    const homeOf = (s: ProjectState) => s.pages[s.site.homePageId];
+    const gallery = (s: ProjectState) => homeOf(s).rootIds.find((n) => s.components[(homeOf(s).nodes[n] as InstanceNode).definitionId]?.componentId === 'media.gallery')!;
+    const env = await setup(
+      [
+        (req) => {
+          system = req.system;
+          ops = offeredOps(req);
+          const s = env.session.state;
+          return [call('d1', 'apply_operations', { expectedRevision: 0, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'node.setContent', owner: { kind: 'page', id: s.site.homePageId }, nodeId: gallery(s), field: 'appear', value: 'lift' }] })];
+        },
+        (req) => {
+          applied = lastResult(req);
+          return finish('Writing that reveal as code needs Developer mode, which is off, so the gallery now lifts in as it scrolls into view instead.');
+        }
+      ],
+      { codeEnabled: false, checkMotion: async (at) => (checked.push(at), { status: 'shown', count: 1 }) }
+    );
+    const { result } = await env.run('Reveal the gallery images in a custom sequence as they scroll in');
+    // Code is not offered, and the run is told what to say and what to use instead.
+    expect(ops).not.toContain('"component.createCode"');
+    expect(system).not.toContain('Motion in code');
+    expect(system).toMatch(/writing it as code needs a code component, which needs Developer mode, and that is off\. Say so, and build it with the entrance fields instead: appear \(fade, lift, scale-subtle\), appearFrom \("above" for a lift that comes down\), appearDelay 1 to 3 \(steps\)/);
+    for (const field of ['a heading\'s appear "words" or "lines"', 'an image\'s appear ("settle", or "reveal"', 'appearStagger: true on a design\'s repeat whose item has an entrance', 'a gallery\'s imageEntrance "settle"', 'upsert_managed_component']) expect(system).toContain(field);
+    expect(applied).toMatchObject({ ok: true });
+    expect((homeOf(env.session.state).nodes[gallery(env.session.state)] as InstanceNode).appear).toBe('lift');
+    // The entrance landed; the bespoke part waits on the setting, which the result offers. No code, so no motion check.
+    expect(result).toMatchObject({ status: 'partial', needs: 'developer-mode' });
+    expect(checked).toEqual([]);
+    // Content mode leaves code out too, but Developer mode is on: nothing says it is off.
+    const content = await setup([() => finish('Done.')], { codeEnabled: true, prepare: (s) => void (s.manifest.editingMode = 'content') });
+    await content.run('Reveal the gallery images in a custom sequence as they scroll in');
+    expect(content.adapter.requests[0].system).not.toContain('needs Developer mode, and that is off');
+  });
+
+  it('checks a component on no page in its own preview, and lists what stays hidden after one repair without undoing it', async () => {
+    const FADE = `<script>\n\timport { reveal } from '../runtime/motion.js';\n\tlet { heading = 'Welcome' } = $props();\n</script>\n\n<h1 use:reveal={{ effect: 'fade' }}>{heading}</h1>\n`;
+    const checked: MotionAt[] = [];
+    let nudge = '';
+    const env = await setup(
+      [
+        () => [call('n1', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'component.createCode', name: 'Welcome', source: FADE, properties: { heading: text('Heading', 'Welcome') } }] })],
+        () => finish('Made a welcome heading that fades in.'),
+        (req) => {
+          nudge = (req.items.at(-1) as { text: string }).text;
+          return finish('It shows as written.');
+        }
+      ],
+      { codeEnabled: true, checkMotion: async (at) => (checked.push(at), { status: 'hidden', moving: ['“Welcome”'], reduced: [] }) }
+    );
+    const { result } = await env.run('Make a welcome heading component that fades in, as code');
+    const def = Object.values(env.session.state.components).find((d) => d.name === 'Welcome')!;
+    // Alone in its isolated preview, once for the revision: the second finish changed nothing.
+    expect(checked).toEqual([{ definitionId: def.id }]);
+    expect(nudge).toContain('In its preview, “Welcome” still hides “Welcome” once its motion has settled.');
+    // Sent back once; what is left is listed, and the component kept.
+    expect(result?.checks).toContainEqual({ status: 'issue', text: 'In its preview, “Welcome” still hides “Welcome” once its motion has settled. The timing of its motion was not checked.' });
+    expect(result?.canUndo).toBe(true);
+    expect(def.kind).toBe('code');
   });
 });
 

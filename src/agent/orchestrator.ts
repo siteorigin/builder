@@ -63,6 +63,8 @@ import { authorityCheck, authorityLabel, canEditContracts, checkAuthority, layou
 import { connectPendingLinks, newMacroMemory } from './macros';
 import { untilStopped } from './validation';
 import { SAYS_DEVELOPER_MODE, developerModeCheck } from '@engine/developer-mode';
+import type { MotionAt, MotionCheckResult } from '@shared/motion-check';
+import { changedMotionCode, MAX_MOTION_CHECKS, motionFindings, motionPlacement } from './motion-check';
 import { hasLocks } from '@engine/locks';
 import { contentModeOn, contentModeRefusal } from '@engine/content-mode';
 import { formRoutingPrompt, formRoutingQuestion, formRoutingReview, type FormRoutingGrant, type FormRoutingReview } from '@engine/form-routing';
@@ -317,6 +319,12 @@ export interface OrchestratorDeps {
   performance?(): PerformanceStatus | null;
   /** Show and measure a component in isolated previews (see inspect_component); without it the tool says it cannot run. */
   inspectComponent?(steps: ComponentPreviewStep[], signal?: AbortSignal, scheme?: PaletteScheme): Promise<ComponentPreviewResult[]>;
+  /**
+   * Load a page of the preview with motion welcome and with reduced motion, and say whether the content of the
+   * placements `targets` shows in each once its motion settles (#3512), ended with `signal`. Without it, a run that
+   * changes a code component's source makes no such check.
+   */
+  checkMotion?(at: MotionAt, signal: AbortSignal): Promise<MotionCheckResult>;
   /**
    * Open a public website's page in a hidden window and read its design, with a picture of it when `picture` is set
    * (inspect_website, #3273), ended with `signal`. Without it the tool is never offered.
@@ -1138,7 +1146,7 @@ const componentBuildGuidance = (inspect: boolean): string => `Making a new reusa
 - A subcomponent meant for slots or columns (a card, say) has a div root, not a section, and insertAs "element" in upsert_managed_component.
 - A table (a comparison, schedule, opening hours, specifications or a price list) is a table property shown by placing the theme's Table block bound to it: an "instance" node with componentId "block.table" and props [{ "name": "table", "value": { "$prop": its name } }]. Never build a table from divs or a repeat.
 - When it is built from a component the site already has (a card, a badge, a button group), place that one in the design as an "instance" node with its definitionId rather than rebuilding it from elements, so a later change to it shows everywhere it is used.
-- It is a managed component. Only when the user asks for code, and component.createCode is offered (Developer mode), write a code component instead.${inspect ? `\n- Check it with inspect_component { definitionId } once it is built: every variant option at phone and desktop width, with long text, empty links and few or many items. Fix what it finds and check again.` : ''}
+- It is a managed component. Only when the user asks for code, or for motion the entrance fields cannot express (a hero whose parts come in on a sequence of its own, images revealed in a custom gallery, a project list that previews each project on hover), and component.createCode is offered (Developer mode), write a code component instead.${inspect ? `\n- Check it with inspect_component { definitionId } once it is built: every variant option at phone and desktop width, with long text, empty links and few or many items. Fix what it finds and check again.` : ''}
 - Place it on a page (placeOnPage, or node.insert { definitionId }) only when the user asks for it there; otherwise it waits in Insert, under Your components. Finish by saying what you made and what an author can change on each placement.`;
 
 /**
@@ -1146,8 +1154,16 @@ const componentBuildGuidance = (inspect: boolean): string => `Making a new reusa
  * learned from a refused one (#1113). In the instructions, since a grammar-constrained model reads no schema descriptions.
  */
 const CODE_SOURCE_BASICS = `Writing a code component's source (component.createCode): it compiles in Svelte 5 runes mode. Take props with let { title = 'Hello' } = $props(); export let, $$props, $$restProps and $: statements are rejected. Keep state that changes in $state(), computed values in $derived() and side effects in $effect(). Handle events with attributes such as onclick={...}, not on:click.`;
+/**
+ * Motion written in code (#3512): the motion rulebook (#3499) as it applies to code, and the helpers (#3508,
+ * generator/motion.ts) to reach for before an observer, a transition or an animation of its own. Screenshots show
+ * motion at rest, so the run's report says its timing was not checked.
+ */
+const CODE_MOTION = `Motion in code: reach first for the motion helpers, Svelte actions from import { reveal, revealWords, scrollProgress, marquee } from '../runtime/motion.js'. use:reveal brings an element in as it first scrolls into view: { effect: 'fade' | 'lift' | 'scale', from: 'above', delay: 1 to 3 } (steps, so parts that scroll in together come in one after another); use:reveal={{ stagger: true }} on a short list brings its items in one after another; use:revealWords brings a plain-text heading in word by word; use:scrollProgress sets --so-scroll-progress (0 to 1) for gentle parallax, read by a child's transform (var(--so-scroll-progress, 0)); use:marquee={{ paused }} moves a row of logos past, with a button to pause it. reveal and revealWords play once, at the site's motion speed, and leave what is on screen when the page loads as it is; all four hold still without JavaScript, in print and for a visitor who asks for reduced motion. A first screen that comes in as the page opens (a hero's heading, then its text, then its button) is a CSS animation of opacity and transform written inside @media screen and (prefers-reduced-motion: no-preference), each part's animation-delay about 0.1s after the last, with the site's ease, cubic-bezier(0.22, 1, 0.36, 1). Never write your own IntersectionObserver, hide content until a script shows it (opacity: 0, visibility: hidden, an {#if} set once mounted), or use a Svelte transition, a tween or a CSS animation without a reduced-motion path (@media (prefers-reduced-motion: reduce), or prefersReducedMotion from svelte/motion). Animate opacity and transforms only, travel about 12px, keep fades well under a second, and leave the header, footer, navigation and long-form text still. Fix what codeWarnings in a change's result name. The app checks that a changed component's content shows once its motion settles and with reduced motion, never the timing: when you write motion, say that its timing was not checked.`;
+/** CODE_MOTION in brief, for a small site run widened for a component. */
+const CODE_MOTION_SHORT = `Motion in code: use the helpers from '../runtime/motion.js' (use:reveal with effect, from and delay 1 to 3, or stagger: true for a short list; use:revealWords; use:scrollProgress; use:marquee), never an observer of your own, content hidden until a script shows it, or a transition or animation with no prefers-reduced-motion path. Say that the motion's timing was not checked.`;
 /** How code draws a table property (#3444, #3453) and what data-so-text is for: left out of a small site run widened for a component, which has no room for it. */
-const CODE_SOURCE_GUIDANCE = `${CODE_SOURCE_BASICS} ${TABLE_CODE_CONTRACT} ${CODE_TEXT_NOTE}`;
+const CODE_SOURCE_GUIDANCE = `${CODE_SOURCE_BASICS} ${TABLE_CODE_CONTRACT} ${CODE_TEXT_NOTE} ${CODE_MOTION}`;
 
 /**
  * A code component open in Component Studio (#1410): its source and properties are the whole design, changed for every
@@ -1421,8 +1437,22 @@ function editorGuidance(run: RunTools): string {
 /** The instructions for a run, by what it may do and the model it goes to. */
 function instructions(state: ProjectState, run: RunTools, constrained: boolean, destination: string): string {
   const offered = (name: string) => run.tools.some((t) => t.name === name);
-  return modeInstructions(state, run, constrained, destination) + (run.mode !== 'ask' && projectHasLocks(state) ? LOCK_GUIDANCE : '') + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? openEditorGuidance(opensSourceViews(run)) : '') + (offered('connect_external_source') ? CONNECT_SOURCE_GUIDANCE : '') + (run.importAsked ? IMPORT_AGAIN_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('list_versions') ? VERSION_READ_GUIDANCE : '') + (offered('restore_version') ? RESTORE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '') + (offered('replace_site_text') ? CONTENT_REPLACE_GUIDANCE : offered('search_site_content') ? CONTENT_SEARCH_GUIDANCE : '') + (offered('list_notes') ? noteGuidance(offered('resolve_notes') || offered('pin_note')) : '') + (run.webPageAsked && !offered('fetch_web_page') ? WEB_PAGE_ADDRESS_GUIDANCE : '') + (run.mode !== 'ask' && offered('update_site_brand') ? MOTION_GUIDANCE : '');
+  return modeInstructions(state, run, constrained, destination) + (run.mode !== 'ask' && projectHasLocks(state) ? LOCK_GUIDANCE : '') + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? openEditorGuidance(opensSourceViews(run)) : '') + (offered('connect_external_source') ? CONNECT_SOURCE_GUIDANCE : '') + (run.importAsked ? IMPORT_AGAIN_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('list_versions') ? VERSION_READ_GUIDANCE : '') + (offered('restore_version') ? RESTORE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '') + (offered('replace_site_text') ? CONTENT_REPLACE_GUIDANCE : offered('search_site_content') ? CONTENT_SEARCH_GUIDANCE : '') + (offered('list_notes') ? noteGuidance(offered('resolve_notes') || offered('pin_note')) : '') + (run.webPageAsked && !offered('fetch_web_page') ? WEB_PAGE_ADDRESS_GUIDANCE : '') + (run.mode !== 'ask' && offered('update_site_brand') ? MOTION_GUIDANCE : '') + (codeOff(run) && !(constrained && run.mode === 'selection') && !contentModeOn(state) && ['apply_operations', 'upsert_page_with_sections', 'update_selected_props'].some(offered) ? noCodeMotion(offered('upsert_managed_component')) : '');
 }
+
+/**
+ * Whether the run builds the site without code components because the author's Developer mode is off (never because
+ * Content mode or the run's reach leaves code out), so bespoke motion is built from the entrance fields (#3512). A
+ * small local model's selection run keeps its budget for the edit itself.
+ */
+const codeOff = (run: RunTools): boolean => run.developerMode === false && (run.mode === 'site' || run.mode === 'general' || run.mode === 'page' || run.mode === 'selection');
+
+/**
+ * Bespoke motion without code (#3512): what to say, and the declarative controls that do what they can. A theme design
+ * that cannot take them is rebuilt as a managed design where the run can build one (#3478).
+ */
+const noCodeMotion = (managed: boolean): string =>
+  `\n\nBespoke motion (a hero whose parts come in one after another, images revealed as a gallery scrolls in, a heading's words): writing it as code needs a code component, which needs Developer mode, and that is off. Say so, and build it with the entrance fields instead: appear (fade, lift, scale-subtle), appearFrom ("above" for a lift that comes down), appearDelay 1 to 3 (steps) so a design's parts come in one after another, a heading's appear "words" or "lines", an image's appear ("settle", or "reveal" to uncover it from an edge), appearStagger: true on a design's repeat whose item has an entrance, and a gallery's imageEntrance "settle".${managed ? ' A theme design that cannot take them can be rebuilt as a managed design of your own with upsert_managed_component, when the request allows it.' : ''}`;
 
 /**
  * The motion rulebook (#3499): how requests about animation map onto entrances and the site's motion style. Told to a
@@ -1501,7 +1531,7 @@ function basePrompt(state: ProjectState, run: RunTools, constrained: boolean): s
   if (run.focused) {
     const text = focusedPrompt(state, run.mode, run.tools.some((t) => t.name === 'search_assets'), constrained, run.mode === 'definition' && run.tools.some((t) => t.name === 'inspect_element'), run.tools.some((t) => t.name === 'upsert_managed_component'), !!run.code);
     // A small site run offered code (widened from a page for a component) is told how new source must be written.
-    return run.mode === 'site' && offersCreateCode(run.tools) ? `${text}\n\nOnly when the user asks for code, write the component with apply_operations component.createCode. ${CODE_SOURCE_BASICS}` : text;
+    return run.mode === 'site' && offersCreateCode(run.tools) ? `${text}\n\nOnly when the user asks for code, or for motion the entrance fields cannot express, write the component with apply_operations component.createCode. ${CODE_SOURCE_BASICS} ${CODE_MOTION_SHORT}` : text;
   }
   const theme = getTheme(state.site.themeId);
   const preferred =
@@ -3464,6 +3494,8 @@ export class Orchestrator {
     let reuseNudged = false;
     /** Whether the run was sent back to choose a product or collection for a shop section it left showing nothing (#3604). */
     let shopNudged = false;
+    // Content the motion check found hidden was sent back to the model (#3512): once a run.
+    let motionNudged = false;
     /** Sent back once for a reply that says it changed the site when nothing changed (#2762). */
     let claimNudged = false;
     /** Whether the run had any change refused, to the site or off it, such as its notes (#2762). */
@@ -4365,6 +4397,57 @@ export class Orchestrator {
       return { broke: preview.introduced(session.state, latest), unresolved: [...preview.unresolved(session.state, latest), ...unchecked] };
     };
 
+    /** Each motion check's answer by component and project revision: a repair that changed nothing is not loaded again. */
+    const motionChecked = new Map<string, ReturnType<typeof motionFindings>>();
+    /**
+     * The app's own check of the motion in the code this run wrote (#3512): each changed code component that may move or
+     * hide something, loaded with motion welcome and with reduced motion on a page that shows it, or alone in its isolated
+     * preview when no page does. `rows` go on the card; `problems` are the content it leaves hidden, for the model to fix.
+     */
+    const motionCheck = async (deadline?: number): Promise<{ rows: ChatCheck[]; problems: string[] }> => {
+      const check = this.deps.checkMotion;
+      const ids = check ? changedMotionCode(executedOps, opResults, session.state) : [];
+      if (!check || !ids.length) return { rows: [], problems: [] };
+      const prefer = [...new Set(preview.plan(session.state).targets.map((t) => t.pageId))];
+      const rows: ChatCheck[] = [];
+      const problems: string[] = [];
+      const p = addActivity('Checking the changed components’ motion in the preview', 'inspect_layout');
+      for (const id of ids.slice(0, MAX_MOTION_CHECKS)) {
+        if (signal.aborted) throw new Error('Canceled');
+        const def = session.state.components[id];
+        const placed = motionPlacement(session.state, id, prefer);
+        const at: MotionAt = placed ?? { definitionId: id };
+        const key = `${id}\n${session.revision}`;
+        let found = motionChecked.get(key);
+        if (!found) {
+          // A checker that throws, at once or later, leaves the component unchecked; it never ends the run. One with a
+          // deadline (a run stopped at its limit) is called off when it passes.
+          const time = new AbortController();
+          const stop = () => time.abort();
+          signal.addEventListener('abort', stop, { once: true });
+          const timer = deadline === undefined ? undefined : setTimeout(stop, Math.max(0, deadline - Date.now()));
+          const result = await untilStopped(
+            Promise.resolve().then(() => check(at, time.signal)),
+            time.signal
+          )
+            .catch((e: unknown): MotionCheckResult => ({ status: 'unchecked', why: time.signal.aborted && !signal.aborted ? 'There was no time left to check it.' : e instanceof Error ? e.message : String(e) }))
+            .finally(() => {
+              clearTimeout(timer);
+              signal.removeEventListener('abort', stop);
+            });
+          if (signal.aborted) throw new Error('Canceled');
+          found = motionFindings(def.name, placed ? session.state.pages[placed.pageId].title : null, result);
+          motionChecked.set(key, found);
+        }
+        rows.push(found.row);
+        problems.push(...found.problems);
+      }
+      const left = ids.length - MAX_MOTION_CHECKS;
+      if (left > 0) rows.push({ status: 'unverified', text: `The motion of ${left} more changed component${left === 1 ? ' was' : 's was'} not checked.` });
+      p.status = 'done';
+      return { rows, problems };
+    };
+
     /**
      * The run reached a budget. Valid work so far is checked like a finished run's, the preview included, then kept as
      * one undoable step and the run ends partial, so the user can ask to continue. Work that does not validate, build
@@ -4404,6 +4487,9 @@ export class Orchestrator {
         return;
       }
       v.status = 'done';
+      // The motion of the code it wrote is listed too, within the final check's time: kept with the rest, with no turn
+      // left to fix what it found.
+      const motion = await motionCheck(Date.now() + LIMITS.finalCheckMs);
       const changes = [...describeOps(executedOps, startState, session.state, opResults), ...(endpointHost?.changes() ?? []).map((label) => ({ label })), ...(shopifyHost?.changes() ?? []).map((label) => ({ label })), ...noteChangeLabels(noteStage.changes()).map((label) => ({ label }))];
       // A shop section it placed with nothing chosen yet (#3604), read against the run's checkpoint before it is cleared.
       const unchosen = emptyShopifyChoices(session.runStartState?.() ?? startState, session.state);
@@ -4419,6 +4505,7 @@ export class Orchestrator {
         changes: [...stepChanges(), ...changes],
         checks: [
           ...buildChecks(diags, unresolved),
+          ...motion.rows,
           ...links.missing.map((r): ChatCheck => ({ status: 'issue', text: `Links to ${r} do not go anywhere yet.` })),
           ...missing().map((w): ChatCheck => ({ status: 'issue', text: notCreated(w) })),
           ...unchosen.map((e): ChatCheck => ({ status: 'issue', text: emptyShopifyIssue(e, !!session.state.site.shopify) })),
@@ -4951,7 +5038,19 @@ export class Orchestrator {
               msg.text = '';
               continue outer;
             }
-            const checks: ChatCheck[] = [...buildChecks(diags, unresolved), ...(canChoose ? [] : unchosen.map((e): ChatCheck => ({ status: 'issue', text: emptyShopifyIssue(e, !!session.state.site.shopify) }))), ...unfinished.map((text): ChatCheck => ({ status: 'issue', text }))];
+            // So is the motion of the code it wrote (#3512). Content it leaves hidden goes back to the model once, on a
+            // budget of its own (never the repairs a broken page needs); what is left after that is listed, never rolled
+            // back: the check may misread a page, and nothing measured it before the run.
+            const motion = await motionCheck();
+            if (motion.problems.length && !motionNudged && roomToFix()) {
+              motionNudged = true;
+              this.setStatus('repairing');
+              addActivity('Fixing a problem', 'repair');
+              items.push({ kind: 'user', text: `The app loaded the changed code in the preview with motion allowed and with reduced motion, and found content it keeps hidden. Keep the content visible as written (use the motion helpers), then finish:\n${motion.problems.map((m) => `- ${m}`).join('\n')}` });
+              msg.text = '';
+              continue outer;
+            }
+            const checks: ChatCheck[] = [...buildChecks(diags, unresolved), ...(canChoose ? [] : unchosen.map((e): ChatCheck => ({ status: 'issue', text: emptyShopifyIssue(e, !!session.state.site.shopify) }))), ...motion.rows, ...unfinished.map((text): ChatCheck => ({ status: 'issue', text }))];
             // What it did to the site's endpoints and variables (#1974) is listed with its document changes.
             const changes = [...describeOps(executedOps, startState, session.state, opResults), ...(endpointHost?.changes() ?? []).map((label) => ({ label })), ...(shopifyHost?.changes() ?? []).map((label) => ({ label })), ...noteChangeLabels(noteStage.changes()).map((label) => ({ label }))];
             const label = turnName(finalText, userMsg.text);

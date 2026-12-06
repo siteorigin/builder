@@ -9,7 +9,7 @@ import { perf } from './perf';
 import { PERF_ARG, PERF_GLOBAL } from '@shared/perf';
 import type { Appearance, ChatContext, ConflictChoice, ExportNotesConsent, ImportChoices, InspectLayoutOptions, LocalWorkspaceState, ProviderConnectResult, ProviderId, SourceManifest, SourceSettingsDraft } from '@shared/api';
 import type { LibraryFontRef } from '@catalogue/font-library';
-import type { ComponentPreviewMeasure, ComponentPreviewResult, ComponentPreviewStep } from '@shared/component-preview';
+import { PREVIEW_NODE_ID, previewCtx, type ComponentPreviewMeasure, type ComponentPreviewResult, type ComponentPreviewStep } from '@shared/component-preview';
 import type { PreviewControlRequest, PreviewControlResult, PreviewControlSettings } from '@shared/preview-control';
 import { editorBackground, editorScheme } from '@shared/appearance';
 import { externalLink } from '@shared/links';
@@ -61,6 +61,7 @@ import { stopPhotoDecoders } from './project/photo-convert';
 import { createThumbCapturer } from './thumb-capture';
 import { createReviewShooter } from './review-capture';
 import { createKeptPageCamera } from './kept-page-capture';
+import { createMotionChecker } from './motion-check-window';
 import { KeptPageStore } from './kept-page-store';
 import { buildIdentity } from './kept-page-inputs';
 import { createPageChecker } from './page-check-window';
@@ -210,6 +211,8 @@ controller.pageCheck = (url, signal, measureUntil, status, cookie) => (win && !w
 const websiteInspector = createWebsiteInspector({ site: () => controller.session?.state.site });
 /** Pictures each project's page for its next opening (#1766), in a hidden window of its own, kept in the app's data folder. */
 const keptCamera = createKeptPageCamera();
+/** Loads a page the AI's changed code component shows, with motion and with reduced motion (#3512), in a hidden window of its own. */
+const motionChecker = createMotionChecker();
 controller.keepPages({
   store: new KeptPageStore(join(app.getPath('userData'), 'kept-pages')),
   shoot: (server, route, frame, signal) => (win && !win.isDestroyed() ? keptCamera.shoot(server, route, frame, signal) : Promise.resolve({ ok: false as const, why: 'The editor is closed.' })),
@@ -220,6 +223,7 @@ controller.onSessionClosed = () => {
   // The next project's preview starts as this computer's setting says, before its first frame can be told otherwise (#3491).
   if (win && !win.isDestroyed()) void motionPreviews.get(win.webContents)?.set(false);
   keptCamera.dispose();
+  motionChecker.dispose();
   thumbCapturer.dispose();
   reviewShooter.dispose();
   pageChecker.dispose();
@@ -676,6 +680,34 @@ const orchestrator = new Orchestrator({
   captureReviewEdition: (runId, request, signal) => controller.captureReviewEdition(request, { runId, signal }),
   notes: { list: () => controller.notesForAi(), make: (draft) => controller.noteForAi(draft) },
   inspectComponent: (steps, signal, scheme) => previewComponents(steps, { readability: true, gaps: true, budgetMs: INSPECT_COMPONENT_BUDGET_MS, ...(scheme ? { scheme } : {}) }, signal),
+  checkMotion: async (at, signal) => {
+    const session = controller.session;
+    if (!win || win.isDestroyed()) return { status: 'unchecked', why: 'The editor is closed.' };
+    if (!session) return { status: 'unchecked', why: 'No project is open.' };
+    if ('definitionId' in at) {
+      // On no page yet: its isolated preview (Component Studio's), once the preview has what the run left.
+      if (!(await controller.previewPublished(session.revision, 10_000)) || signal.aborted) return { status: 'unchecked', why: signal.aborted ? 'The check was called off.' : 'The preview has not caught up with the latest changes.' };
+      const made = await controller.prepareComponentPreview({ definitionId: at.definitionId });
+      const server = controller.previewServerUrl();
+      if (!made.ok || !server) {
+        if (made.ok) void controller.releaseComponentPreview(made.key);
+        return { status: 'unchecked', why: made.ok ? 'The preview is not running.' : made.message };
+      }
+      try {
+        return await motionChecker.check(server, made.path, [{ ctx: previewCtx(at.definitionId), node: PREVIEW_NODE_ID }], signal);
+      } finally {
+        void controller.releaseComponentPreview(made.key);
+      }
+    }
+    const { pageId, targets } = at;
+    const page = Object.hasOwn(session.state.pages, pageId) ? session.state.pages[pageId] : undefined;
+    if (!page) return { status: 'unchecked', why: 'There is no such page on the site.' };
+    // Loaded once the preview serves the page as the run left it.
+    const ready = await controller.previewRouteReady(page.route, session.revision);
+    const server = controller.previewServerUrl();
+    if (!ready || !server || signal.aborted) return { status: 'unchecked', why: signal.aborted ? 'The check was called off.' : 'The preview is not running, or has not caught up with the latest changes.' };
+    return motionChecker.check(server, page.route, targets, signal);
+  },
   inspectWebsite: (url, opts) => (win && !win.isDestroyed() ? websiteInspector.inspect(url, opts) : Promise.resolve({ ok: false as const, reason: 'stopped' as const, message: 'The editor is closed.' })),
   sources: (signal, runId) => controller.agentSources(signal, runId),
   endpoints: (session, runId, signal) => controller.agentEndpoints(session, runId, signal),
@@ -2124,6 +2156,7 @@ async function createWindow() {
     thumbCapturer.dispose();
     // So does the window kept between pictures of the page (#1766): a closed editor takes no more of them.
     keptCamera.dispose();
+    motionChecker.dispose();
     // A review edition being captured is called off first: pictures the closed editor could not take are not kept.
     controller.cancelReviewCapture();
     // So is a website export not yet being saved (#1891): nobody is left to see where it went.
