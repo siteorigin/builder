@@ -161,8 +161,9 @@
        a local number; anything that stands over a neighbour takes a layer. Menus and popovers stand above dialogs
        because dialogs open them too; the notices stand above both, so a notice stays readable and dismissable while
        a dialog is open; a dragged thing is above everything it is dragged over. */
-    --z-canvas-bar: 5; /* over the canvas and the panel edges: the canvas's foot stack, a layout's band, the seams */
+    --z-canvas-bar: 5; /* over the canvas and the panel edges: the canvas's foot stack, a layout's band, the loading skeleton */
     --z-canvas-state: 6; /* the canvas's state card, over the foot stack it keeps clear of */
+    --z-seam: 7; /* a panel's seam, its splitter and grip: over everything the canvas draws, the skeleton included, so the grip stays whole */
     --z-chrome: 20; /* the toolbar */
     --z-peek: 50; /* the previews beside a panel: hover in Insert and Layers, a focused row in the Pages and Content lists */
     --z-under-dialog: 850; /* something kept open under a dialog's scrim (Share, while it asks a question) */
