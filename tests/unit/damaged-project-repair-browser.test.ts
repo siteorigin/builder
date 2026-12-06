@@ -108,8 +108,9 @@ describe.skipIf(!browserInstalled)('the damaged project dialog restores a saved 
   const dialog = () => page.getByRole('dialog');
   const restoreButton = () => dialog().getByRole('button', { name: 'Restore and open' });
   const repairs = () => page.evaluate<Array<{ dir: string; version: string }>>('window.repairs.map(({ dir, version }) => ({ dir, version }))');
-  const answer = (r: object) => page.evaluate((r) => (window as unknown as { repairs: Array<{ resolve: (r: object) => void }> }).repairs.shift()!.resolve(r), r);
-  const say = (versions: typeof VERSIONS) => page.evaluate((d) => (window as unknown as { say: (d: object) => void }).say(d), damaged(versions));
+  const answer = (r: object) => page.evaluate(`window.repairs.shift().resolve(${JSON.stringify(r)})`);
+  const say = (versions: typeof VERSIONS) => page.evaluate(`window.say(${JSON.stringify(damaged(versions))})`);
+  const focused = () => page.evaluate<string | undefined>('document.activeElement?.textContent');
 
   it('lists the versions with their dates, the newest chosen, and restores the one chosen once, then opens the project', async () => {
     await say(VERSIONS);
@@ -117,7 +118,7 @@ describe.skipIf(!browserInstalled)('the damaged project dialog restores a saved 
     await expect.poll(() => radios.count()).toBe(2);
     await expect.poll(() => dialog().getByRole('group', { name: 'Restore a saved version' }).innerText()).toMatch(/Before the redesign\s*Nov 20(, 2026)?, 10:30 AM\s*Starting version\s*Nov 2(, 2026)?, 9:00 AM/);
     expect(await radios.nth(0).isChecked()).toBe(true);
-    await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toBe('Restore and open');
+    await expect.poll(focused).toBe('Restore and open');
 
     await dialog().getByRole('radio', { name: /Starting version/ }).check();
     await restoreButton().click();
@@ -149,6 +150,6 @@ describe.skipIf(!browserInstalled)('the damaged project dialog restores a saved 
     await dialog().getByText('No saved version of this project can be read. Restore the file from a backup or an earlier version, then open the project again.').waitFor();
     expect(await restoreButton().count()).toBe(0);
     expect(await dialog().getByRole('radio').count()).toBe(0);
-    await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toBe('Show in folder');
+    await expect.poll(focused).toBe('Show in folder');
   });
 });
