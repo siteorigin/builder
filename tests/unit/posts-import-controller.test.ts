@@ -213,8 +213,12 @@ describe('importing a Duplicator backup (#3704)', { timeout: 60_000 }, () => {
       if (!again.ok) throw new Error(again.message);
       expect(env.exportReads).toBe(reads);
       expect(again.preview).toMatchObject({ kind: 'wordpress', pictures: 2 });
+      // And again from that one: a review read again is still the backup's.
+      const twice = await c.refreshPostImport(again.preview.id, key(), ['post']);
+      if (!twice.ok) throw new Error(twice.message);
+      expect(twice.preview).toMatchObject({ kind: 'wordpress', pictures: 2 });
 
-      const done = await c.commitPostImport(again.preview.id, key(), false);
+      const done = await c.commitPostImport(twice.preview.id, key(), false);
       expect(done).toMatchObject({ ok: true, imported: 2, importedPages: 1 });
       const assets = Object.values(c.snapshot()!.state.assets.assets);
       expect(assets.map((a) => a.originalName).sort()).toEqual(['loaf.jpg', 'snow.jpg']);

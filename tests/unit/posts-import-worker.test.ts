@@ -53,4 +53,18 @@ describe('the import reader process (#3701)', () => {
     expect(await ask({ kind: 'wordpress', path: join(dir, 'export.xml'), dump: true })).toMatchObject({ ok: false, error: expect.stringMatching(/^export\.xml is (?:a database dump, but )?not/) });
     expect(await ask({ kind: 'wordpress', path: join(dir, 'site.sql') })).toMatchObject({ ok: false, error: expect.stringMatching(/^site\.sql is not a WordPress export/) });
   });
+
+  it('reads a Duplicator backup with the backup reader, only as Import recognised it (#3704)', async () => {
+    const { duplicatorZip } = await import('./duplicator-fixture');
+    const { identifyImport } = await import('../../src/main/import-kind');
+    const file = join(dir, 'riverside_archive.zip');
+    writeFileSync(file, await duplicatorZip());
+    const kind = await identifyImport(file);
+    if (kind.kind !== 'wordpress' || !kind.backup) throw new Error(JSON.stringify(kind));
+    const r = await ask({ kind: 'wordpress', path: file, withPages: true, backup: kind.backup });
+    expect(r).toMatchObject({ ok: true, source: { kind: 'wordpress', label: 'riverside_archive.zip' } });
+    expect((r as Extract<ReadReply, { ok: true }>).source.posts.length).toBeGreaterThan(0);
+    // Asked for as an export, it is not one.
+    expect(await ask({ kind: 'wordpress', path: file })).toMatchObject({ ok: false });
+  });
 });

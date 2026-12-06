@@ -198,7 +198,8 @@ async function zipKind(path: string): Promise<ImportKind> {
       if (!problem) return { kind: 'wordpress', backup: { format: 'duplicator', stamp } };
       // A description left behind without any database: an export beside it is what the ZIP file was made for (#3702).
       if (backup !== 'ambiguous' && !backup.dumps.length) {
-        const exported = await zipContents(name, archive, stamp);
+        // Duplicator's own files are never opened here: its description holds the site's keys and passwords.
+        const exported = await zipContents(name, archive, stamp, (m) => m.path.startsWith('dup-installer/'));
         if (exported.kind === 'wordpress') return exported;
       }
       return { kind: 'other', ...problem };
@@ -315,14 +316,15 @@ const fileName = (m: ZipMember) => `“${m.path.slice(m.path.lastIndexOf('/') + 
 /**
  * What a ZIP file that opened holds, for Import (#3702): the WordPress export it holds with the site's uploads (one
  * WXR file at its top or inside one folder, told by its start, never its name), or what it holds instead. `stamp` is
- * what the ZIP file was when it was looked at, which the review's read takes it to be still.
+ * what the ZIP file was when it was looked at, which the review's read takes it to be still. `unopened`: members never
+ * opened to find an export (a Duplicator backup's description, which holds the site's keys and passwords, #3704).
  */
-async function zipContents(name: string, archive: ZipArchive, stamp: string): Promise<ImportKind> {
+async function zipContents(name: string, archive: ZipArchive, stamp: string, unopened?: (m: ZipMember) => boolean): Promise<ImportKind> {
   const files = archive.members.filter((m) => !m.directory && !m.special && !isSystemClutter(m.path));
   if (!files.length) return { kind: 'other', looks: `${name} ${archive.members.length ? 'holds no files' : 'is an empty ZIP file'}.`, instead: ZIP_TAKES };
   // An export is at the top, or inside the one folder a computer's Compress command puts a folder's files in. Those
   // named as XML are read; only when none is an export, any other that may be text (an export renamed).
-  const near = files.filter((m) => m.path.split('/').length <= 2);
+  const near = files.filter((m) => m.path.split('/').length <= 2 && !unopened?.(m));
   const named = (m: ZipMember) => /\.(?:xml|wxr)$/i.test(m.path);
   const xml = near.filter(named);
   const exports: ZipMember[] = [];

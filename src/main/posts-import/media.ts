@@ -149,7 +149,10 @@ export class MediaTable {
     return segments.slice(at.segments.length);
   }
 
-  /** Where an upload at `rest` under the site's uploads address may be: in their folders first, then as any upload may be (`resized`: uploadNames'). */
+  /**
+   * Where an upload at `rest` under the site's uploads address, or under any `wp-content/uploads`, may be: in the site's
+   * own uploads folders first (a backup's, #3704), then as any upload may be (`resized`: uploadNames').
+   */
   private inUploads(rest: string[], resized: boolean): string[][] {
     const folders = this.uploads?.folders ?? [];
     const out = uploadNames(rest, resized).flatMap((r) => folders.map((f) => [...f, ...r]));
@@ -203,7 +206,6 @@ export class MediaTable {
   }
 
   private locate(ref: string, dir: string[], file = false): ({ candidates: string[][]; file: string } | { problem: string }) & { download?: string; offSite?: true } {
-    const uploads = (rel: string[]) => uploadPlaces(rel, !file);
     if (!ref) return { problem: 'it names no file' };
     let path = ref;
     const web = /^(https?:)?\/\//i.test(ref);
@@ -222,7 +224,7 @@ export class MediaTable {
       if (rest) return { candidates: this.inUploads(rest, !file), file: ['uploads', ...rest].join('/'), download };
       const segs = segmentsWithin([], path);
       const at = segs ? segs.findIndex((s, i) => s === 'wp-content' && segs[i + 1] === 'uploads') : -1;
-      if (segs && at >= 0) return { candidates: uploads(segs.slice(at + 2)), file: ['uploads', ...segs.slice(at + 2)].join('/'), download };
+      if (segs && at >= 0) return { candidates: this.inUploads(segs.slice(at + 2), !file), file: ['uploads', ...segs.slice(at + 2)].join('/'), download };
       if (!this.siteOrigin || url.origin !== this.siteOrigin) return { problem: `it is on the web (${url.host}), and only pictures in ${this.lookup.place} are imported`, download, offSite: true };
     } else if (/^[a-z][a-z0-9+.-]*:/i.test(ref)) return { problem: `it is not a file in ${this.lookup.place}` };
     // A path from the site's root (`/wp-content/uploads/...`) is on the old site too.
@@ -240,7 +242,7 @@ export class MediaTable {
     const segs = segmentsWithin(dir, path.split(/[?#]/)[0]);
     if (!segs) return { problem: `its address leads outside ${this.lookup.place}`, download };
     const at = segs.findIndex((s, i) => s === 'wp-content' && segs[i + 1] === 'uploads');
-    if (at >= 0) return { candidates: uploads(segs.slice(at + 2)), file: ['uploads', ...segs.slice(at + 2)].join('/'), download };
+    if (at >= 0) return { candidates: this.inUploads(segs.slice(at + 2), !file), file: ['uploads', ...segs.slice(at + 2)].join('/'), download };
     // A path from the site's root: the folder itself, or a static site's static/ or public/ folder.
     return { candidates: path.startsWith('/') ? [segs, ['static', ...segs], ['public', ...segs]] : [segs], file: segs.join('/'), download };
   }

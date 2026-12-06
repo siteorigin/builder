@@ -551,7 +551,9 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
     ] as Array<[Array<[string, string]>, string]>) {
       const site = await readDumpSite(chunks(dumpOf(SITES[0], 'wp_', options)));
       expect(site.uploads, JSON.stringify(options)).toEqual({ url, folders: [] });
-      expect(site.items.filter((i) => i.attachmentUrl).map((i) => i.attachmentUrl).join(' ')).not.toContain(PRIVATE.option);
+      const attachments = site.items.filter((i) => i.attachmentUrl).map((i) => i.attachmentUrl!);
+      expect(attachments.length, JSON.stringify(options)).toBeGreaterThan(0);
+      for (const a of attachments) expect(a, JSON.stringify(options)).toMatch(new RegExp(`^${url.replace(/[.]/g, '\\.')}/`));
     }
   });
 
