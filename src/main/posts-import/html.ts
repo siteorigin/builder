@@ -31,7 +31,7 @@ export interface HtmlReport {
   /** WordPress shortcodes removed, by name. */
   shortcodes: string[];
   /** Galleries some of whose pictures were left out: how many each named, and how many of those the export lacks. */
-  galleries: Array<{ pictures: number; missing: number }>;
+  galleries: Array<{ pictures: number; missing: number; lost: string[] }>;
   /** Gallery pictures left out because the post's galleries already brought as many as a post may. */
   galleryOverflow: number;
   /** Links whose address could not be kept (a script, or an address on the old site that is not a post): their words stay. */
@@ -249,11 +249,11 @@ function galleryFigures(attrs: string, gallery: GalleryPictures, report: HtmlRep
     const exclude = new Set(attachmentIds(a.get('exclude') ?? null));
     ids = exclude.size ? attached.filter((id) => !exclude.has(id)) : attached;
   }
-  let missing = 0;
+  const lost: string[] = [];
   let out = '';
   for (const id of ids) {
     const pic = gallery.picture(id);
-    if (!pic) missing++;
+    if (!pic) lost.push(id);
     else if (budget.left <= 0) report.galleryOverflow++;
     else {
       budget.left--;
@@ -262,7 +262,7 @@ function galleryFigures(attrs: string, gallery: GalleryPictures, report: HtmlRep
       out += `<figure><img src="${escapeAttr(pic.src)}" alt="${escapeAttr(pic.alt.replace(/[\uE000\uE001]/g, ''))}">${caption ? `<figcaption>${escapeAttr(caption)}</figcaption>` : ''}</figure>`;
     }
   }
-  if (missing || !ids.length) report.galleries.push({ pictures: ids.length, missing });
+  if (lost.length || !ids.length) report.galleries.push({ pictures: ids.length, missing: lost.length, lost });
   return out;
 }
 

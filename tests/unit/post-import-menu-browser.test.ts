@@ -73,6 +73,7 @@ const preview = (create: boolean, more: Partial<PostImportPreview> = {}): PostIm
   existing: 0,
   pictures: 0,
   missing: [],
+  missingCount: 0,
   newTerms: { categories: [], tags: [] },
   redirects: 0,
   redirectsPending: 0,
@@ -190,11 +191,45 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
 
   it('does not call a picture left out at the review missing (#2243)', async () => {
     const svg = { post: 'Bread', ref: 'diagram.svg', problem: 'it is an SVG drawing, which is added in Assets rather than with posts' };
-    await mount(site, preview(true, { pictures: 1, missing: [svg, { post: 'Bread', ref: 'gone.jpg', problem: 'it is not in the chosen folder' }] }), { ok: true, imported: 1, notes: [{ file: 'oven.png', posts: ['Bread'], reason: 'it is damaged.' }] });
+    await mount(site, preview(true, { pictures: 1, missing: [svg, { post: 'Bread', ref: 'gone.jpg', problem: 'it is not in the chosen folder' }], missingCount: 2 }), { ok: true, imported: 1, notes: [{ file: 'oven.png', posts: ['Bread'], reason: 'it is damaged.' }] });
     expect(await page.locator('.import-summary-loss .import-summary-jump').innerText()).toBe('2 left out');
     await importing();
     await page.getByRole('dialog').getByText('oven.png').waitFor();
     expect(await page.locator('.import-result-lead').innerText()).toContain('and 2 more were left out during review');
+  });
+
+  it('counts pictures, not the places they go, before and after the import (#3647)', async () => {
+    const missing = ['Bread', 'Rolls', 'Buns', 'Tarts'].map((p) => ({ post: p, ref: 'gone.jpg', problem: 'it is not in the chosen folder' }));
+    await mount(site, preview(true, { missing, missingCount: 1, downloads: { offered: 1, hosts: ['old.example'], from: 'posts', downloaded: 0, failed: 0 } }));
+    expect(await page.locator('.import-summary-loss .import-summary-jump').innerText()).toBe('1 missing');
+    const dialog = page.getByRole('dialog');
+    const said = await dialog.textContent();
+    expect(said).toContain('it may be downloaded from old.example');
+    expect(said).toContain('1 picture will be left out');
+    expect(said).toContain('Show where the picture goes');
+    expect(said).toContain('It may still be on old.example');
+    // Every place stays listed.
+    for (const m of missing) expect(said).toContain(`${m.post} · gone.jpg`);
+    await importing();
+    await expect.poll(toasts).toEqual([expect.stringContaining('1 picture was left out, as the review said.')]);
+  });
+
+  it('says one picture that goes in several places as one on the screen after the import (#3647)', async () => {
+    const missing = ['Bread', 'Rolls'].map((p) => ({ post: p, ref: 'gone.jpg', problem: 'it is not in the chosen folder' }));
+    await mount(site, preview(true, { missing, missingCount: 1 }), { ok: true, imported: 1, notes: [{ file: 'oven.png', posts: ['Bread'], reason: 'it is damaged.' }] });
+    await importing();
+    await page.getByRole('dialog').getByText('oven.png').waitFor();
+    expect(await page.locator('.import-result-lead').innerText()).toContain('and 1 was missing, so 2 posts show without them.');
+    const said = await page.getByRole('dialog').textContent();
+    expect(said).toContain('1 missing picture left out');
+    expect(said).toContain('Find the picture, add it to Assets, then place it in each post it names.');
+  });
+
+  it('calls one failed picture “it”, however many posts show without it (#3647)', async () => {
+    const missing = ['Bread', 'Rolls'].map((p) => ({ post: p, ref: 'gone.jpg', problem: 'it could not be downloaded: old.example answered 404' }));
+    await mount(site, preview(true, { missing, missingCount: 1, downloads: { offered: 0, hosts: [], from: 'posts', downloaded: 0, failed: 1 } }));
+    await importing();
+    await expect.poll(() => page.locator('.import-result-lead').innerText()).toContain('1 picture was left out during review, as it could not be downloaded from the old site, so 2 posts show without it.');
   });
 
   it('is not offered when the blog is already there', async () => {

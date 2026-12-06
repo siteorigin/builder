@@ -173,6 +173,8 @@ export interface SourceMedia {
   key: string;
   /** The reference as the post wrote it. */
   ref: string;
+  /** Which picture a reference with no usable file names: two naming one picture share it, for counting each once. */
+  picture?: string;
   /** The file, absolute, checked to be inside the chosen folder (or, `downloaded`, inside the review's downloads folder). */
   path?: string;
   problem?: string;
