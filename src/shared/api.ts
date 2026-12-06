@@ -770,9 +770,10 @@ export type DamagedProject = { dir: string; reason: string; reveal: string; rece
 export type RepairVersion = { id: string; name: string; time: string };
 /**
  * Restoring a project that won't open from one of its saved versions (#3837): the version's name and the folder the
- * project's own documents were kept in, or why it could not be restored (nothing was changed but what `message` says).
+ * project's own documents were kept in, and `closed` when it was the project open here and was closed for it; or why
+ * it could not be restored (nothing was changed but what `message` says).
  */
-export type RepairProjectResult = { ok: true; name: string; archive: string } | { ok: false; message: string };
+export type RepairProjectResult = { ok: true; name: string; archive: string; closed?: boolean } | { ok: false; message: string };
 
 /**
  * A project ZIP file being unpacked: into a new folder in `dir`, named `folder` unless that name is taken (then a

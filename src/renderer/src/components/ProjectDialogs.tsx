@@ -418,7 +418,8 @@ export function DamagedProjectModal() {
     if (getState().damagedProject !== project) return toast(`${kept} Open it from Recent projects.`);
     setState({ damagedProject: null });
     toast(kept);
-    (project.reopen ?? reopenRepaired)(project.dir);
+    // The editor that asked went with the project it closed: Welcome's own open takes over.
+    (r.closed ? reopenRepaired : (project.reopen ?? reopenRepaired))(project.dir);
   };
   return (
     <Modal
@@ -440,7 +441,7 @@ export function DamagedProjectModal() {
             Show in folder
           </button>
           {versions.length > 0 && (
-            <button className="btn btn-primary" disabled={restoring || !selected} onClick={() => void restore()}>
+            <button className="btn btn-primary" disabled={restoringFor !== null || !selected} onClick={() => void restore()}>
               {restoring && <Spinner decorative />}
               {restoring ? 'Restoring…' : 'Restore and open'}
             </button>

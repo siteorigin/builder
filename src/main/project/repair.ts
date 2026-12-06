@@ -15,7 +15,7 @@ import { formatRefusal, isOtherFormat } from '@shared/format';
 import { validateState } from '@engine/validate';
 import { ASSETS_DOC, DOC_DIR, MANIFEST_FILE, isCanonicalPath, readProject } from './documents';
 import { assetSearchText } from './asset-files';
-import { atomicWrite, ensureParents, removeDurable, safeJoin, sha, syncDir } from './fsutil';
+import { atomicWrite, ensureDir, ensureParents, removeDurable, safeJoin, sha, syncDir } from './fsutil';
 import { FATAL_CODES, LOCAL_DIR } from './session-shared';
 import { GENERATED_MANIFEST } from './snapshot-inventory';
 import { type SavedVersion, VERSION_DAMAGED, VersionStore, claimedFiles, heldAsMedia, heldHere } from './versions';
@@ -160,10 +160,11 @@ export type RepairResult = { ok: true; name: string; archive: string } | { ok: f
 /** A name for this repair's folder that sorts by when it was made: 2026-12-06T10-30-00Z-3f2a. */
 const archiveName = () => `repair-${new Date().toISOString().replace(/\.\d+Z$/, 'Z').replace(/:/g, '-')}-${randomBytes(2).toString('hex')}`;
 
-/** Copy the file at `rel` into `archive` under the same path, durably: the hash of what was copied. */
+/** Copy the file at `rel` into `archive` under the same path, durably and readable by no one it wasn't: the hash of what was copied. */
 async function keep(dir: string, archive: string, rel: string): Promise<string> {
-  const bytes = await fs.readFile(safeJoin(dir, rel));
-  await atomicWrite(join(archive, rel), bytes);
+  const abs = safeJoin(dir, rel);
+  const [bytes, st] = await Promise.all([fs.readFile(abs), fs.stat(abs)]);
+  await atomicWrite(join(archive, rel), bytes, { mode: st.mode & 0o777 });
   return sha(bytes);
 }
 
@@ -230,7 +231,8 @@ export async function restoreForRepair(dir: string, id: string, damaged?: string
       if (await linkOnTheWay(dir, at)) throw new Error(`${at} is reached through a link, so it was left where it is`);
       const from = safeJoin(dir, at);
       const to = join(archive, at);
-      await fs.mkdir(dirname(to), { recursive: true });
+      // Made durably, every folder on the way recorded in its parent, so the only copy is never left unreachable.
+      await ensureDir(dirname(to), { durable: true });
       await fs.rename(from, to);
       await syncDir(dirname(from));
       await syncDir(dirname(to));
@@ -238,19 +240,36 @@ export async function restoreForRepair(dir: string, id: string, damaged?: string
     // A live file is replaced or removed only while it still holds what was copied.
     // On a disk that ignores case, a file copied as SITE.json is the one written as site.json.
     const keptFolded = new Map([...kept].map(([rel, h]) => [rel.toLowerCase(), h]));
-    const unchanged = async (rel: string) => {
+    const holdsCopy = async (rel: string) => {
       const bytes = await fs.readFile(safeJoin(dir, rel)).catch(() => null);
-      if (bytes === null ? kept.has(rel) : sha(bytes) !== (kept.get(rel) ?? keptFolded.get(rel.toLowerCase()))) throw new Error(`${rel} changed while the project was being restored, so it was left as it is`);
+      return bytes === null ? !kept.has(rel) : sha(bytes) === (kept.get(rel) ?? keptFolded.get(rel.toLowerCase()));
     };
-    const folded = new Set([...docs.keys()].map((p) => p.toLowerCase()));
+    const changed = (rel: string) => new Error(`${rel} changed while the project was being restored, so it was left as it is`);
+    // A live file named as a version's document but for case is that document's own file only where the disk ignores case.
+    const byCase = new Map([...docs.keys()].map((p) => [p.toLowerCase(), p]));
+    const sameFile = async (a: string, b: string) => {
+      const [x, y] = await Promise.all([a, b].map((p) => fs.stat(join(dir, p)).catch(() => null)));
+      return !!x && !!y && x.ino === y.ino && x.dev === y.dev;
+    };
+    const obsolete: string[] = [];
+    for (const rel of live) {
+      if (docs.has(rel)) continue;
+      const twin = byCase.get(rel.toLowerCase());
+      if (!twin || !(await sameFile(rel, twin))) obsolete.push(rel);
+    }
     const last = (rel: string) => (rel === MANIFEST_FILE ? 2 : rel === damaged ? 1 : 0);
-    const steps = [...[...docs.keys()].map((rel) => ({ rel, write: true })), ...live.filter((rel) => !docs.has(rel) && !folded.has(rel.toLowerCase())).map((rel) => ({ rel, write: false }))];
+    const steps = [...[...docs.keys()].map((rel) => ({ rel, write: true })), ...obsolete.map((rel) => ({ rel, write: false }))];
     steps.sort((a, b) => last(a.rel) - last(b.rel));
     for (const { rel, write } of steps) {
       if (await linkOnTheWay(dir, rel)) throw new Error(`${rel} is reached through a link, so it can’t be restored`);
-      await unchanged(rel);
-      if (write) await atomicWrite(safeJoin(dir, rel), docs.get(rel)!);
-      else await removeDurable(safeJoin(dir, rel));
+      if (!(await holdsCopy(rel))) throw changed(rel);
+      if (!write) {
+        await removeDurable(safeJoin(dir, rel));
+        continue;
+      }
+      // Checked again the moment before the new file takes its place (and before each retry Windows needs).
+      const replaced = await atomicWrite(safeJoin(dir, rel), docs.get(rel)!, { beforeReplace: () => holdsCopy(rel), retryCheck: () => holdsCopy(rel) });
+      if (!replaced) throw changed(rel);
     }
   } catch (e) {
     return { ok: false, message: `The saved version could not be restored: ${(e as Error).message.replace(/[.\s]+$/, '')}. Everything the project held is kept in ${REPAIR_DIR}/${name}.` };
@@ -287,7 +306,8 @@ async function keepUnnamedImports(dir: string, archive: string, docs: Map<string
   if (!(await fs.lstat(folder).catch(() => null))?.isDirectory()) return;
   const search = assetSearchText(docs.get(ASSETS_DOC) ?? '');
   const text = [...docs].map(([p, t]) => (p === ASSETS_DOC && search ? search.text : t)).join('\n');
-  for (const e of await fs.readdir(folder, { withFileTypes: true }).catch(() => [])) {
+  // A folder that can't be listed stops the repair: History, which may be all that keeps an import, stays.
+  for (const e of await fs.readdir(folder, { withFileTypes: true })) {
     if (!e.isFile() || namesFile(text, e.name) || search?.sources.has(`static/assets/${e.name}`.toLowerCase())) continue;
     await keep(dir, archive, `static/assets/${e.name}`);
   }

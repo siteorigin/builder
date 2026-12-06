@@ -2176,7 +2176,8 @@ export class Controller {
   async repairDamaged(dir: unknown, version: unknown): Promise<RepairProjectResult> {
     const offer = typeof dir === 'string' ? this.repairable.get(dir) : undefined;
     if (typeof dir !== 'string' || typeof version !== 'string' || !offer?.versions.has(version)) return { ok: false, message: 'This project can’t be restored from here. Open it again, then choose a version.' };
-    if (this.session && canonicalDir(this.session.dir) === dir) {
+    const closed = !!this.session && canonicalDir(this.session.dir) === dir;
+    if (closed) {
       if (!(await this.mayLeave())) return { ok: false, message: 'Nothing was restored: the project stays open while a change in it can’t be saved.' };
       await this.close();
     }
@@ -2199,6 +2200,7 @@ export class Controller {
     if (r.done.ok) {
       this.repairable.delete(dir);
       this.repairNotes.set(dir, `This project was restored from “${r.done.name}”. Its files as they were before are kept in ${r.done.archive}.`);
+      if (closed) return { ...r.done, closed };
     }
     return r.done;
   }

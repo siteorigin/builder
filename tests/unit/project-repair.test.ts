@@ -214,10 +214,13 @@ describe('from the damaged project dialog', () => {
     await c.close();
   });
 
-  it('says so, changing nothing, while another app holds the project', async () => {
-    const { dir, one } = await project();
+  it('says so, changing nothing, for a version it didn’t offer or while another app holds the project', async () => {
+    const { dir, one, two } = await project();
+    damageObject(dir, two, SITE);
     const c = new Controller(() => null);
-    expect((await c.trustAndOpen(dir)).damaged?.versions.length).toBe(2);
+    expect((await c.trustAndOpen(dir)).damaged?.versions.map((v) => v.id)).toEqual([one]);
+    // In the list of versions, but not offered: it can't be read.
+    expect(await c.repairDamaged(dir, two)).toEqual({ ok: false, message: 'This project can’t be restored from here. Open it again, then choose a version.' });
     lock(dir, { pid: process.pid, instance: 'another-app' });
     const r = await c.repairDamaged(dir, one);
     expect(r.ok).toBe(false);
