@@ -218,13 +218,19 @@ export type SoWidget =
    * link is its title's (#2491), never a link of its own under its words.
    */
   | { kind: 'features'; title: string; items: Array<{ title: string; html: string; more: SoButton | null; picture: SoPicture | null }>; pictures?: true; titleLinks?: true }
-  /** `tabs`: shown as tabs on the old site, each panel's title its tab's label (#2491). */
-  | { kind: 'accordion'; title: string; items: Array<{ title: string; html: string }>; tabs?: true }
+  /**
+   * `tabs`: shown as tabs on the old site, each panel's title its tab's label (#2491). `heading`: the HTML of a heading
+   * right above it on the old site (#3654), its section's heading, or above it in the text.
+   */
+  | { kind: 'accordion'; title: string; items: Array<{ title: string; html: string }>; tabs?: true; heading?: string }
   | { kind: 'testimonials'; title: string; items: Array<{ name: string; role: string; html: string; picture: SoPicture | null; href: string }> }
   | { kind: 'prices'; title: string; columns: Array<{ title: string; sub: string; price: string; per: string; featured: boolean; features: string[]; button: SoButton | null }> }
   /** `caption`: its own; `libraryCaption`: its picture's in the media library, which the export lists (#2491). */
   | { kind: 'image'; title: string; picture: SoPicture; href: string; newTab: boolean; caption?: string; libraryCaption?: true }
-  | { kind: 'video'; title: string; url: string; file: string }
+  /** `heading`: as an accordion's. */
+  | { kind: 'video'; title: string; url: string; file: string; heading?: string }
+  /** Pictures shown together under the heading right above them on the old site (#3654): its HTML. */
+  | { kind: 'gallery'; heading: string; pictures: Array<Extract<SoWidget, { kind: 'image' }>> }
   /** A line across the text (#2491). */
   | { kind: 'rule' }
   /** A widget the import can't bring: its class, as WordPress named it. */
@@ -615,7 +621,7 @@ export function widgetHtml(w: SoWidget, src: PictureSource, autop: (html: string
           .join('')
       );
     case 'accordion':
-      return heading(2, w.title) + w.items.map((p) => heading(3, p.title) + text(p.html)).join('');
+      return (w.heading ?? '') + heading(2, w.title) + w.items.map((p) => heading(3, p.title) + text(p.html)).join('');
     case 'testimonials':
       return heading(2, w.title) + w.items.map((t) => `<blockquote>${text(t.html)}</blockquote>${t.name || t.role ? `<p>${esc([t.name, t.role].filter(Boolean).join(', '))}</p>` : ''}`).join('');
     case 'prices':
@@ -635,8 +641,10 @@ export function widgetHtml(w: SoWidget, src: PictureSource, autop: (html: string
     case 'video': {
       // Its own file when the export lists it, else its address.
       const url = (w.file ? (src({ id: w.file, url: '', alt: '' })?.src ?? '') : '') || w.url;
-      return url ? `<p><a href="${esc(url)}">${esc(w.title || url)}</a></p>` : '';
+      return url ? `${w.heading ?? ''}<p><a href="${esc(url)}">${esc(w.title || url)}</a></p>` : '';
     }
+    case 'gallery':
+      return w.heading + w.pictures.map((p) => widgetHtml(p, src, autop)).join('');
     case 'rule':
       return '<hr>';
     case 'unsupported':
@@ -700,6 +708,8 @@ function headingOf(html: string): { heading: string; rest: string } {
  */
 export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[] | null {
   const link = (b: SoButton | null) => (b?.href ? r.link(b.href, b.newTab) : null);
+  // The words of a heading above it on the old site (#3654), its section's heading.
+  const above = 'heading' in w && typeof w.heading === 'string' ? r.plain(w.heading) : '';
   const action = (b: SoButton | null, label: string, to: string) => (b && b.label ? { [label]: b.label, ...(link(b) ? { [to]: link(b) } : {}) } : {});
   switch (w.kind) {
     case 'cta': {
@@ -746,9 +756,10 @@ export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[]
       }));
     case 'accordion': {
       // Tabs as tabs (#2491): each with its label, its text kept whole.
+      const title = w.title || above;
       if (w.tabs && w.items.length >= 2 && w.items.length <= 6 && w.items.every((p) => p.title)) {
         const copies = w.items.map((p) => r.rich(p.html));
-        if (copies.every((c): c is RichText => !!c && c.length > 0)) return [{ componentId: 'tabs.showcase', props: { heading: w.title, tabs: w.items.map((p, i) => ({ label: p.title, copy: copies[i] })) } }];
+        if (copies.every((c): c is RichText => !!c && c.length > 0)) return [{ componentId: 'tabs.showcase', props: { heading: title, tabs: w.items.map((p, i) => ({ label: p.title, copy: copies[i] })) } }];
       }
       // A question needs its answer, and an answer its question, as the site's list of them shows them, each answer with
       // its formatting and links; one with a picture, or anything else a section can't hold, keeps it all in the page's text.
@@ -756,7 +767,7 @@ export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[]
       const drawer = (html: string): RichText => (r.rich(html) ?? []).map((b) => (b.type === 'h2' ? { ...b, type: 'h3' } : b));
       const items = w.items.map((p) => ({ question: p.title, answer: drawer(p.html) }));
       if (items.some((p) => !p.question || !p.answer.length)) return null;
-      return chunks(items, SECTION_ITEMS.faq).map((list, i) => ({ componentId: 'faq.list', props: { heading: i ? '' : w.title, items: list, structuredData: false } }));
+      return chunks(items, SECTION_ITEMS.faq).map((list, i) => ({ componentId: 'faq.list', props: { heading: i ? '' : title, items: list, structuredData: false } }));
     }
     case 'testimonials': {
       const items = w.items.map((t) => ({ quote: r.plain(t.html), name: t.name, role: t.role, ...(r.image(t.picture) ? { portrait: r.image(t.picture) } : {}) }));
@@ -780,7 +791,7 @@ export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[]
       }));
     case 'video':
       // A video on the old site alone is never fetched: it goes into the text as a link to it.
-      return w.url && !w.file && /^https:\/\//i.test(w.url) && parseVideoUrl(w.url) ? [{ componentId: 'media.video', props: { title: w.title, url: { url: w.url } } }] : null;
+      return w.url && !w.file && /^https:\/\//i.test(w.url) && parseVideoUrl(w.url) ? [{ componentId: 'media.video', props: { ...(above ? { heading: above } : {}), title: w.title, url: { url: w.url } } }] : null;
     default:
       return null;
   }

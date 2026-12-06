@@ -271,8 +271,8 @@ describe('importing Elementor layouts from a WordPress export (#2491)', () => {
     const visit = pageAt(after, '/visit/');
     const shown = sections(after, '/home-bakery/');
     expect(JSON.stringify(shown)).not.toContain('Copy Elementor keeps');
-    expect(shown.map((x) => x.componentId)).toEqual(['intro.page', 'hero.split', 'features.grid', 'content.text', 'faq.list', 'testimonials.grid', 'tabs.showcase', 'media.video', 'media.gallery', 'features.alternating', 'cta.banner', 'content.text']);
-    const [, hero, features, questions, faq, testimonials, tabs, video, picture, boxes, cta, embed] = shown;
+    expect(shown.map((x) => x.componentId)).toEqual(['intro.page', 'hero.split', 'features.grid', 'faq.list', 'testimonials.grid', 'tabs.showcase', 'media.video', 'media.gallery', 'features.alternating', 'cta.banner', 'content.text']);
+    const [, hero, features, faq, testimonials, tabs, video, picture, boxes, cta, embed] = shown;
     expect(hero.props).toMatchObject({ heading: 'Fresh from the oven', headingLevel: 'h2', lead: 'Every morning.', primaryLabel: 'Visit us', primaryLink: { type: 'page', target: visit.id }, image: { assetId: expect.stringMatching(/^a_el/), alt: 'The oven' } });
     expect(features.props).toMatchObject({
       heading: '',
@@ -282,8 +282,8 @@ describe('importing Elementor layouts from a WordPress export (#2491)', () => {
         { title: 'Fresh', description: '', linkLabel: '' }
       ]
     });
-    expect(text(questions.props.body as RichText)).toEqual(['h3:Questions']);
-    expect(faq.props).toMatchObject({ items: [{ question: 'Do you deliver?', answer: [{ type: 'p', spans: [{ text: 'Within five miles.' }] }] }], structuredData: false });
+    // The heading above its questions heads them (#3654).
+    expect(faq.props).toMatchObject({ heading: 'Questions', items: [{ question: 'Do you deliver?', answer: [{ type: 'p', spans: [{ text: 'Within five miles.' }] }] }], structuredData: false });
     expect(testimonials.props).toMatchObject({ items: [{ quote: 'Best rye in town.', name: 'Ada', role: 'Neighbour', portrait: { assetId: expect.stringMatching(/^a_el/), alt: 'Ada' } }, { quote: 'Worth the queue.', name: 'Ben', role: '' }] });
     // Each tab's text kept whole, its link to the imported page.
     const tabItems = tabs.props.tabs as Array<{ label: string; copy: RichText }>;
@@ -454,6 +454,22 @@ describe('a heading above a section of its own in an Elementor container (#3654)
       ['content.text', 'Watch us bake'],
       ['media.video', '']
     ]);
+  });
+
+  it('keeps in the text a heading that links somewhere, one with a spacer under it, and one over a video the text holds', async () => {
+    const shown = await imported([
+      container({}, widget('heading', { title: 'Inside the clinic', link: { url: 'https://old.example/clinic/' } }), GALLERY()),
+      container({}, heading('Watch us bake'), widget('spacer'), VIDEO()),
+      container({}, heading('Our clip'), widget('video', { video_type: 'hosted', insert_url: 'yes', external_url: { url: 'http://old.example/clip.mp4' } }))
+    ]);
+    expect(shown.map((x) => [x.componentId, x.props.heading])).toEqual([
+      ['content.text', 'Inside the clinic'],
+      ['media.gallery', ''],
+      ['content.text', 'Watch us bake'],
+      ['media.video', ''],
+      ['content.text', 'Our clip']
+    ]);
+    expect(text(shown[4].props.body as RichText)).toEqual(['p:http://old.example/clip.mp4']);
   });
 
   it('keeps the heading as it was in a post’s text', async () => {
