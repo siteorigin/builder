@@ -1,7 +1,8 @@
 /** What the project's preview server may do. Kept apart from the worker so it can be tested. */
-import { realpathSync } from 'node:fs';
+import { createReadStream, realpathSync, statSync } from 'node:fs';
 import { isPreviewTarget } from '@shared/live/preview';
-import { sep } from 'node:path';
+import { extname, isAbsolute, join, relative, sep } from 'node:path';
+import type { Plugin, ResolvedConfig } from 'vite';
 
 /**
  * Folders of the project the dev server does not watch (nor a cloud drive's conflict copies of them), and the build
@@ -73,6 +74,139 @@ export function canonicalDir(dir: string): string {
 }
 
 /**
+ * The installed packages of website tools at `root` (project-tools.ts), by their real path, when they are outside the
+ * project `dir` (a real path): what the preview may serve of them (previewFsPolicy). Null for tools in the project,
+ * which its own folder already covers. Never the path as given: only packages that are really there may be served.
+ */
+export function externalTools(dir: string, root: string): string | null {
+  let modules: string;
+  try {
+    modules = realpathSync.native(join(root, 'node_modules'));
+  } catch {
+    // Nothing there to serve: loading Vite from them says what is wrong.
+    return null;
+  }
+  const rel = relative(dir, modules);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)) ? null : modules;
+}
+
+/** The drive a Windows path is on (`C`), upper case; null for a path with none. */
+const driveOf = (path: string) => /^([A-Za-z]):[\\/]/.exec(path)?.[1].toUpperCase() ?? null;
+
+/**
+ * The file an import names when it is really a whole path on another drive than the project `dir`'s (Windows), which
+ * SvelteKit writes for a component it supplies itself (a root layout or error page the project has none of): relative
+ * to its generated files in the browser's import (`./C:/tools/…`), and from the project's root in its server's
+ * (`/C:/tools/…`). Null for any other import, a path on the project's own drive among them.
+ */
+export function crossDriveImport(id: string, dir: string): string | null {
+  const file = /^(?:(?:\.\.?\/)+|\/)([A-Za-z]:\/.*)$/.exec(id)?.[1] ?? null;
+  const drive = driveOf(dir);
+  return file && drive && driveOf(file) !== drive ? file : null;
+}
+
+/**
+ * The file a request for a file outside the project (`/@fs/C:/tools/…`) asks for when it is on another drive than the
+ * project `dir`'s (Windows): Vite serves such a request from the drive the preview runs on, where it is not. Null for
+ * any other request.
+ */
+export function crossDriveFile(url: string, dir: string): string | null {
+  const path = /^\/@fs\/([A-Za-z]:\/[^?#]*)/.exec(url)?.[1];
+  if (!path) return null;
+  let file: string;
+  try {
+    file = decodeURIComponent(path);
+  } catch {
+    return null;
+  }
+  // Only a plain path, spelled one way: no step up or aside (`..`, `.`, an empty step, a backslash, which Windows reads
+  // as a separator too), and nothing a name never holds; Vite's rules are only sure of a path written so.
+  if (/[\\\0:*?"<>|]/.test(file.slice(2)) || file.split('/').slice(1).some((part) => part === '' || part === '..' || part === '.')) return null;
+  const drive = driveOf(dir);
+  return drive && driveOf(file) !== drive ? file : null;
+}
+
+/** What a package's file the browser loads as it is (a font, a picture) is served as, by its extension. */
+const RAW_TYPES: Record<string, string> = {
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ttf': 'font/ttf',
+  '.otf': 'font/otf',
+  '.eot': 'application/vnd.ms-fontobject',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.avif': 'image/avif',
+  '.ico': 'image/x-icon',
+  '.json': 'application/json',
+  '.wasm': 'application/wasm',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.txt': 'text/plain',
+  '.css': 'text/css',
+  '.js': 'text/javascript',
+  '.mjs': 'text/javascript'
+};
+
+/**
+ * What runs a project on one drive from tools on another (Windows), where Vite resolves neither SvelteKit's imports of
+ * its own components (crossDriveImport) nor the browser's requests for a package's files (crossDriveFile): each is
+ * taken as the file it names, and a file is served only where Vite's own rules serve it (`allowed`: Vite's
+ * isFileLoadingAllowed, its allow list and deny patterns). `allowed` is null for a build, which serves nothing.
+ * Nothing on any other platform.
+ */
+export function crossDrivePlugin(dir: string, allowed: ((config: ResolvedConfig, file: string) => boolean) | null, platform: NodeJS.Platform = process.platform): Plugin {
+  const windows = platform === 'win32';
+  return {
+    name: 'siteorigin-cross-drive',
+    enforce: 'pre',
+    resolveId(id, importer, options) {
+      // The server's form (`/C:/…`) is only ever SvelteKit's own load of a component, which no module imports: Vite
+      // gives such a load the index.html of its root (the project's, unless its config says otherwise) as its importer.
+      const loaded = !importer || /[\\/]index\.html$/i.test(importer);
+      const file = windows && (loaded || !id.startsWith('/')) ? crossDriveImport(id, dir) : null;
+      return file ? this.resolve(file, importer, { ...options, skipSelf: true }) : null;
+    },
+    configureServer(server) {
+      if (!windows || !allowed) return;
+      // After Vite's own middlewares and before SvelteKit's pages: only a request Vite found no file for reaches it.
+      return () => {
+        server.middlewares.use((req, res, next) => {
+          // The address as asked, which Vite has rewritten by now, without the site's base path.
+          const asked = (req as { originalUrl?: string }).originalUrl ?? req.url ?? '';
+          const base = server.config.base || '/';
+          const url = base !== '/' && asked.startsWith(base) ? asked.slice(base.length - 1) : asked;
+          const file = req.method === 'GET' || req.method === 'HEAD' ? crossDriveFile(url, dir) : null;
+          if (!file || !allowed(server.config, file)) return next();
+          let size: number;
+          try {
+            // Where it really is, too: a link in an allowed folder never serves what is outside it, or denied.
+            if (!allowed(server.config, realpathSync.native(file).replaceAll('\\', '/'))) return next();
+            const st = statSync(file);
+            if (!st.isFile()) return next();
+            size = st.size;
+          } catch {
+            return next();
+          }
+          res.setHeader('Content-Type', RAW_TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream');
+          res.setHeader('Content-Length', size);
+          for (const [name, value] of Object.entries(server.config.server.headers ?? {})) if (value !== undefined) res.setHeader(name, value);
+          if (req.method === 'HEAD') return void res.end();
+          const stream = createReadStream(file);
+          res.on('close', () => stream.destroy());
+          stream.on('error', () => res.destroy()).pipe(res);
+        });
+      };
+    }
+  };
+}
+
+/**
  * Is `file` really inside `root`, after resolving links? A link planted in the editor's cache must never make
  * the preview serve a file from elsewhere on the computer.
  */
@@ -101,6 +235,8 @@ export function frameAncestorsCsp(packaged: boolean): string {
  * sources' settings and any copy of a credential file (#676), nor the modules SvelteKit writes with the endpoints'
  * private environment variables in them as the dev server reads them from .env (#1481), in its output folder whatever
  * it is named (`.svelte-kit/generated/dev/env/…` by default): its public ones, which pages do load, hold none. Vite's own defaults are repeated because setting `deny` replaces them.
+ * `tools`: the installed packages of website tools kept outside the project (externalTools), and nothing else of where
+ * they are: the modules Vite and SvelteKit serve from them (SvelteKit's runtime, the packages a page imports).
  */
 /**
  * The header the host's live session tunnel marks every guest's preview request with (src/main/live/preview-proxy.ts).
@@ -237,8 +373,8 @@ export function liveGuestPlugin() {
   };
 }
 
-export function previewFsPolicy(dir: string) {
-  return { strict: true, allow: [dir], deny: ['.env', '.env.*', '.dev.vars', '.dev.vars.*', '**/.wrangler/**', '**/.vercel/**', '**/.netlify/**', '**/.svelte-kit/cloudflare/**', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**', '**/.siteorigin/**', '**/siteorigin/brief.json*', '**/siteorigin/.brief.json*', '**/siteorigin/#brief.json#', '**/siteorigin/*handover*.json*', '**/siteorigin/*tasks*.json*', '**/siteorigin/sources/**', '**/*source-secrets*.json*', '**/*api-keys*.json*', '**/*remote-credentials*.json*', '**/*hosting-credentials*.json*', '**/*web-server-credentials*.json*', '**/*siteorigin-ai-session*.json*', '**/generated/*/env/config.js', '**/generated/*/env/private/**'] };
+export function previewFsPolicy(dir: string, tools?: string) {
+  return { strict: true, allow: [dir, ...(tools ? [tools] : [])], deny: ['.env', '.env.*', '.dev.vars', '.dev.vars.*', '**/.wrangler/**', '**/.vercel/**', '**/.netlify/**', '**/.svelte-kit/cloudflare/**', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**', '**/.siteorigin/**', '**/siteorigin/brief.json*', '**/siteorigin/.brief.json*', '**/siteorigin/#brief.json#', '**/siteorigin/*handover*.json*', '**/siteorigin/*tasks*.json*', '**/siteorigin/sources/**', '**/*source-secrets*.json*', '**/*api-keys*.json*', '**/*remote-credentials*.json*', '**/*hosting-credentials*.json*', '**/*web-server-credentials*.json*', '**/*siteorigin-ai-session*.json*', '**/generated/*/env/config.js', '**/generated/*/env/private/**'] };
 }
 
 type HeaderValue = string | number | readonly string[];

@@ -2,7 +2,9 @@
  * Private copies of a project for a preview this app may not write to (spec 16.6, 18.1). A project's own build tools
  * write where they run (Vite's config bundle beside its installed packages, .svelte-kit and Vite's cache in it), so a
  * project open read-only is previewed from a copy this app owns: its source, the editor's dev variants and its own copy
- * of the installed tools, from wherever the project's are (project-tools.ts) to where the copy's are.
+ * of the installed tools, from wherever the project's are (project-tools.ts) to where the copy's are. Tools kept outside
+ * the project are never copied: the copy uses the same install, through links of its own (tools-view.ts), so what they
+ * write goes into the copy all the same.
  * Nothing here depends on Electron, so it is unit tested directly.
  */
 import { type BigIntStats, existsSync, lstatSync, mkdtempSync, readlinkSync, realpathSync, promises as fs } from 'node:fs';
@@ -13,7 +15,8 @@ import { stampOf, statTrusted } from '../project/stable-read';
 import { realFileInside } from '../../runtime/policy';
 import { ISOLATED_DIR } from '@shared/component-preview';
 import { shareNatives } from './native-store';
-import { toolsLocation } from './project-tools';
+import { placeTools, toolsLocation } from './project-tools';
+import { linkTools } from './tools-view';
 
 const DEV_CACHE = ['.siteorigin', 'cache', 'dev'];
 /** Caches Vite has written among the tools (its config bundle; its cache, before it had a place of its own), which the copy builds for itself instead of carrying them over. */
@@ -28,9 +31,14 @@ const STAGE_RE = /^preview-(\d+)-/;
 /** Every copy carries this mark: only a folder with it is ever cleared as a copy. */
 const STAGE_MARK = ['.siteorigin', 'preview-copy.json'];
 
+/** The copies served by tools kept outside their project (placeTools), by folder, with what ends that. */
+const placedStages = new Map<string, () => void>();
+
 /**
  * Make a private copy of `project` inside `root` to run its preview from, its native modules linked to the copies in
- * `natives` (the store every project shares, macOS only: copyProjectTools). Nothing is left behind on failure.
+ * `natives` (the store every project shares, macOS only: copyProjectTools). A project whose tools are kept outside it
+ * shares them with the copy, which is served by them until it is removed (removePreviewStage). Nothing is left behind
+ * on failure.
  */
 export async function createPreviewStage(project: string, root: string, natives: string | null = null): Promise<string> {
   await fs.mkdir(root, { recursive: true });
@@ -40,7 +48,11 @@ export async function createPreviewStage(project: string, root: string, natives:
     await fs.writeFile(join(stage, ...STAGE_MARK), JSON.stringify({ pid: process.pid }));
     await copyProjectSource(project, stage);
     await copyDevCache(project, stage);
-    await copyProjectTools(project, stage, natives);
+    const tools = toolsLocation(project);
+    if (tools.placement === 'external') {
+      placedStages.set(stage, placeTools(stage, tools.root));
+      await linkTools(toolsLocation(stage));
+    } else await copyProjectTools(project, stage, natives);
     return stage;
   } catch (e) {
     await removePreviewStage(stage);
@@ -381,7 +393,10 @@ async function mirror(src: string | null, dest: string, keep: (root: string, pat
   return changed;
 }
 
+/** Remove a copy, and with it its links to tools kept outside the project (never what they lead to). */
 export async function removePreviewStage(stage: string): Promise<void> {
+  placedStages.get(stage)?.();
+  placedStages.delete(stage);
   await fs.rm(stage, { recursive: true, force: true, maxRetries: 3 });
 }
 
