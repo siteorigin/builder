@@ -130,8 +130,9 @@ describe.skipIf(!browserInstalled)('Switch placements in the editor (#3479)', { 
     expect(await row(home, homeNode).textContent()).toContain('Drops Eyebrow');
     expect(await row(about, aboutNode).textContent()).toContain('Keeps all its content');
     // What can't carry over is listed before the switch, by where it is, and the button says what it drops.
-    expect(await dialog().locator('[data-switch-drops]').textContent()).toContain('Home: Eyebrow');
-    expect(await confirm().textContent()).toBe('Switch and drop 1 field');
+    const drops = await dialog().locator('[data-switch-drops] .swap-field').allTextContents();
+    expect(drops).toEqual(['Home: Eyebrow', 'Home: Button link']);
+    expect(await confirm().textContent()).toBe('Switch and drop 2 fields');
     await confirm().click();
     await expect.poll(() => stored<unknown>('modal')).toBeNull();
     const [[batch, opts]] = await applied();
@@ -174,7 +175,7 @@ describe.skipIf(!browserInstalled)('Switch placements in the editor (#3479)', { 
     expect(await everywhere.textContent()).toBe('Choose every one that can switch');
     await everywhere.click();
     expect(await dialog().locator('input:checked').count()).toBe(1);
-    expect(await confirm().textContent()).toBe('Switch and drop 1 field');
+    expect(await confirm().textContent()).toBe('Switch and drop 2 fields');
   });
 
   it('lets go of a chosen placement that no longer shows the original, and says so', async () => {

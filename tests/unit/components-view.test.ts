@@ -258,14 +258,14 @@ describe('a Components card’s Copy (#3473)', () => {
     // Kept by a Make it my own run, which records the AI made it.
     state.components[mine] = { ...state.components[mine], provenance: { ...state.components[mine].provenance, createdBy: 'ai' } };
     const lib = componentLibrary(state);
-    const card = lib.find((e) => e.key === `theme:${cta}`)!;
+    const card = lib.find((e) => e.key === `def:${cta}`)!;
     const versions = versionIndex(state.components);
     expect(cardCopy(card, versions)).toEqual({ kind: 'choose', original: { definitionId: cta, name: card.name }, versions: [{ definitionId: mine, name: 'My call to action' }] });
     expect(editedNote(card, versions)).toBe('Your edited copy: My call to action');
     // Its placements switched to it, the original still lists it, and still copies either.
     const switched = structuredClone(state);
     for (const page of Object.values(switched.pages)) for (const n of Object.values(page.nodes)) if (n.kind === 'instance' && n.definitionId === cta) n.definitionId = mine;
-    expect(cardCopy(componentLibrary(switched).find((e) => e.key === `theme:${cta}`)!, versionIndex(switched.components))).toMatchObject({ kind: 'choose', versions: [{ definitionId: mine }] });
+    expect(cardCopy(componentLibrary(switched).find((e) => e.key === `def:${cta}`)!, versionIndex(switched.components))).toMatchObject({ kind: 'choose', versions: [{ definitionId: mine }] });
   });
 
   it('copies nothing from the header and footer, or the personal library, and says why', () => {
