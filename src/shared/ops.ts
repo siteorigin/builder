@@ -594,7 +594,7 @@ const REDIRECT_PATH_MAX = 2000;
 const REDIRECT_TARGET = {
   pageId: z.string().optional().describe('A page, by ID: the redirect follows it to wherever it moves.'),
   entryId: z.string().optional().describe('A collection entry (a post), by ID: the redirect follows it to wherever it moves.'),
-  to: z.string().max(REDIRECT_PATH_MAX).optional().describe('Another address of the site, as a route ("/services/", or "/" for Home): whatever has it then. It may end in a query and a section ("/pricing/?term=annual", "/docs/#sign-in"). Or another site\u2019s full https:// address ("https://shop.example.com/"), for a store or booking page that moved elsewhere.')
+  to: z.string().max(REDIRECT_PATH_MAX).optional().describe('Another address of the site, as a route ("/services/", or "/" for Home): whatever has it then. Or "/rss.xml", the site\u2019s RSS feed, while the site has it (a public URL and a published post in its feed). It may end in a query and a section ("/pricing/?term=annual", "/docs/#sign-in"). Or another site\u2019s full https:// address ("https://shop.example.com/"), for a store or booking page that moved elsewhere.')
 };
 
 /**

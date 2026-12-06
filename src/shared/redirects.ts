@@ -10,6 +10,9 @@
  * itself (a loop), or to an address nothing has. A chain is followed to its end, so every old address sends visitors
  * straight to where they will land; a loop, and an address that leads nowhere, sends them nowhere and is left out.
  *
+ * An address of the site can also be the site's feed (`/rss.xml`, #3660), where a WordPress site's old `/feed/` leads:
+ * the end of the way while the website has its feed (siteFeedGap), and waiting for it (`pending`) until then.
+ *
  * An address of the site is looked up by its path alone (splitRedirectTarget): a query or section after it goes with
  * the visitor. Along a chain the last query named wins, and so does the last section, and one temporary redirect makes
  * the whole way temporary.
@@ -17,6 +20,7 @@
 import { archivePages, termArchiveAwaiter } from './archives';
 import { isDraftEntry, keptPublishedAddresses, siteEntries, type SiteEntry } from './collections';
 import { fileAddressProblem, isFileAddress, validateRoute, validateSegment } from './routes';
+import { RSS_HREF, siteFeedGap } from './rss-files';
 import type { AssetRecord, PageDoc, ProjectState, SiteRedirect } from './types';
 
 /** The most old addresses a chain names on the way (`via`); `hops` counts them all. */
@@ -43,6 +47,7 @@ export type LiveRedirect = { from: string; to: string; query: string; hash: stri
  * redirect), or through other old addresses (`chain`, which still works: the website goes straight to the end). One a
  * collection keeps for its archive (`archiveOf`) that leads to a term's archive only drafts are filed under waits for
  * it (`pending`, with that address): the website leaves it out until a post there is published, and that is no fault.
+ * So does one leading to the site's feed (RSS_HREF) while the website has none yet (siteFeedGap).
  */
 export type RedirectProblem =
   | { kind: 'self'; from: string }
@@ -63,13 +68,14 @@ export function loopText(cycle: string[], from: string): string {
 }
 
 /**
- * Why `to` cannot be where a redirect sends visitors, or null: Home ("/"), or an address spelled as routes are. It
- * may be deeper than a page can be, since a category archive's later pages are (/blog/category/news/page/2/).
+ * Why `to` cannot be where a redirect sends visitors, or null: Home ("/"), the site's feed (RSS_HREF), or an address
+ * spelled as routes are. It may be deeper than a page can be, since a category archive's later pages are
+ * (/blog/category/news/page/2/).
  */
 export function redirectTargetProblem(to: string): string | null {
   if (isExternalRedirect(to)) return externalRedirectProblem(to);
   const { path, query, hash } = splitRedirectTarget(to);
-  return routeTargetProblem(path) ?? suffixProblem(query, hash);
+  return (path === RSS_HREF ? null : routeTargetProblem(path)) ?? suffixProblem(query, hash);
 }
 
 /**
@@ -272,6 +278,8 @@ export function resolveRedirects(state: ProjectState, view: RedirectView = 'prev
   };
   // A term's archive that waits for a published post, worked out only when a redirect leads nowhere else.
   let awaited: ReturnType<typeof termArchiveAwaiter> | undefined;
+  // Whether the website has its feed, worked out only when a redirect leads there.
+  let feed: boolean | undefined;
   // The redirects kept, by their old address in lowercase, as case-insensitive file systems compare them.
   const rules = new Map<string, SiteRedirect>();
   for (const r of list) {
@@ -300,6 +308,8 @@ export function resolveRedirects(state: ProjectState, view: RedirectView = 'prev
     Object.assign(own, { query, hash });
     const at = path.toLowerCase();
     if (at === key) return { ok: false, kind: 'self' };
+    // The site's feed is a file no old address can be (it is reserved), so the way ends there, once there is one.
+    if (path === RSS_HREF) return (feed ??= siteFeedGap(state) === null) ? { ok: true, ...own, to: RSS_HREF, title: 'RSS feed' } : { ok: false, kind: 'pending', to };
     const page = pageAt.get(at);
     const entry = entryAt.get(at);
     // A draft at an archive page's address is kept back, and the archive page is what the website has there.
