@@ -37,7 +37,7 @@ import { perfCount, perfMark, perfOn, perfWork } from '../../lib/perf';
 import { copyEditing, copyGrant } from '../../lib/copy-only';
 import { leavingForPage, visitWanted, visitWantedReload } from './navigation';
 import { editDescKey, frameTextFocus } from './inline-edit-state';
-import { dismissTooltip } from '../../components/Tooltip';
+import { dismissTooltip, pointerInFrame } from '../../components/Tooltip';
 
 /** Whether two reports measured the same element (or both nothing). */
 const sameMeasured = (a: BridgeDesc | null, b: BridgeDesc | null) => a === b || (!!a && !!b && a.ctx === b.ctx && a.node === b.node && (a.items || '') === (b.items || '') && (a.part || '') === (b.part || '') && a.slot === b.slot);
@@ -801,7 +801,10 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       const m = acceptMessage(e, frameRef.current, origin, session, known);
       if (!m) return;
       // The person is working in the page: a tooltip the editor's chrome still shows gives way, whatever the canvas does with it.
-      if (inPage(m)) dismissTooltip();
+      if (inPage(m)) {
+        if (m.type === 'hover') pointerInFrame();
+        else dismissTooltip();
+      }
       // A page loaded, moved on in place or caught up with a change: what it reports from here on is about that.
       frameView.current = { session, view: viewAfter(m, known) };
       // A measurement the editor waits on, taken from a page or revision since left (or asked of one the frame had

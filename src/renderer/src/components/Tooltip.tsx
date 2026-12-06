@@ -11,6 +11,8 @@ export const TOOLTIP_DELAY = 375;
 export const TOOLTIP_HANDOFF = 300;
 /** A scroll this soon after a tooltip shows is the one that brought its newly focused control into view. */
 const SETTLE_MS = 200;
+/** How long the pointer stays in a frame before the tooltip gives way: not for one crossing a sliver of it on its way to the bubble. */
+const FRAME_GRACE = 120;
 
 const Shared = createContext(false);
 
@@ -63,9 +65,33 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
     },
     true
   );
-  // The pointer going into a frame (the preview) closes it: the frame keeps the pointer's moves from the window, so the
-  // tooltip would never hear it leave the control and stay on screen over the page (#3762).
-  window.addEventListener('pointerover', (e) => e.target instanceof HTMLIFrameElement && dismissTooltip(), true);
+  // Where the pointer is, as far as the window last heard: in a frame (the preview) or on the window's own controls.
+  window.addEventListener(
+    'pointerover',
+    (e) => {
+      inFrame = e.target instanceof HTMLIFrameElement;
+      if (inFrame) pointerInFrame();
+    },
+    true
+  );
+}
+
+/** Whether the pointer is in a frame: so until the window hears it anywhere, as when it rests on the page from the start. */
+let inFrame = true;
+let frameTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * The pointer is in a frame (the preview's own report of a hover says so too): the tooltip on screen closes once it has
+ * stayed there a moment. The frame keeps the pointer's moves from the window, so the tooltip would never hear it leave
+ * the control and would stay over the page (#3762). A report that arrives once the pointer is back on the window's
+ * controls closes nothing: the tooltip there may be the one it has just opened.
+ */
+export function pointerInFrame() {
+  if (!inFrame || frameTimer || !open.size) return;
+  frameTimer = setTimeout(() => {
+    frameTimer = null;
+    if (inFrame) dismissTooltip();
+  }, FRAME_GRACE);
 }
 
 /**
