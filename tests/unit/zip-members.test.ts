@@ -141,7 +141,7 @@ function layout(specs: Spec[], opts: { zip64End?: boolean; comment?: Buffer; cla
     header.writeUInt16LE(name.length, 28);
     if (wide.has('disk')) header.writeUInt16LE(0xffff, 34);
     // In the order the format gives: size, compressed size, offset, disk.
-    const values = [wide.has('size') ? u64(size) : null, wide.has('csize') ? u64(csize) : null, wide.has('offset') ? u64(at) : null];
+    const values: Array<Buffer | null> = [wide.has('size') ? u64(size) : null, wide.has('csize') ? u64(csize) : null, wide.has('offset') ? u64(at) : null];
     if (wide.has('disk')) {
       const disk = Buffer.alloc(4);
       disk.writeUInt32LE(s.disk ?? 0);
@@ -268,6 +268,15 @@ describe('reading members of a ZIP file in place', () => {
       expect(dump.compressedSize).toBeLessThan(dump.size);
       expect(archive.unreadable(archive.get('dup-installer')!)).toMatch(/is a folder/);
       expect(archive.get('nothing.txt')).toBeUndefined();
+    } finally {
+      await archive.close();
+    }
+  });
+
+  it('reads empty members, stored and deflated', async () => {
+    const archive = await open([{ name: 'empty.txt' }, { name: 'empty.sql', deflate: true }]);
+    try {
+      expect(await texts(archive)).toEqual({ 'empty.txt': '', 'empty.sql': '' });
     } finally {
       await archive.close();
     }
