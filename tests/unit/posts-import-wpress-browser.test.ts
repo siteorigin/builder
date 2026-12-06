@@ -32,6 +32,7 @@ vi.mock('../../src/main/posts-import/process', async () => {
 });
 
 const { Controller } = await import('../../src/main/controller');
+const { partOf } = await import('./controller-parts');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const sharp = (await import('sharp')).default;
@@ -237,7 +238,9 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
     const choice = await page.evaluate(() => (globalThis as unknown as { so: { choice(): string | null } }).so.choice());
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect.poll(() => page.evaluate(() => (globalThis as unknown as { so: { modal(): string | null } }).so.modal())).toBeNull();
-    await expect.poll(() => c.chooseImportSite(c.snapshot()!.workspaceKey, choice!, '2')).toEqual({ ok: false, message: 'This import was already finished or canceled. Choose Import… again.' });
+    // The choice is let go of in the main process, not only closed on screen.
+    await expect.poll(() => partOf<{ siteChoice: unknown }>(c, 'posts').siteChoice).toBeNull();
+    expect(await c.chooseImportSite(c.snapshot()!.workspaceKey, choice!, '2')).toEqual({ ok: false, message: 'This import was already finished or canceled. Choose Import… again.' });
     expect(c.snapshot()!.state.collections.posts).toBeUndefined();
   });
 });

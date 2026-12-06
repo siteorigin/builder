@@ -319,7 +319,7 @@ export class PostsImport {
     const before = gone();
     if (before) return before;
     // One site read at a time: the first decides what the review becomes.
-    if (choice.reading) return { ok: false, message: 'A site of this backup is already being read.' };
+    if (choice.reading !== undefined) return { ok: false, message: 'A site of this backup is already being read.' };
     if (!choice.sites.some((site) => site.id === siteId)) return { ok: false, message: 'That site can’t be imported. Choose Import… again.' };
     // Taken over by an import begun since: that one stands.
     if (choice.generation !== this.postReviews) return { ok: false, message: 'Another import has begun since. Choose Import… again.' };

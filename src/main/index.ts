@@ -1401,7 +1401,7 @@ function registerIpc() {
   handle('project:chooseImportSite', (opening: unknown, choiceId: unknown, siteId: unknown, requestId: unknown) =>
     typeof siteId !== 'string' || !/^[1-9]\d{0,18}$/.test(siteId)
       ? { ok: false, message: 'That site can’t be imported. Choose Import… again.' }
-      : controller.chooseImportSite(String(opening ?? ''), String(choiceId ?? ''), siteId, typeof requestId === 'string' && requestId.length <= 100 ? requestId : undefined)
+      : controller.chooseImportSite(String(opening ?? ''), String(choiceId ?? ''), siteId, typeof requestId === 'string' && requestId.length > 0 && requestId.length <= 100 ? requestId : undefined)
   );
   handle('project:refreshPostImport', (id: unknown, opening: unknown, postTypes: unknown, download: unknown, intoHome: unknown, replaceStarter: unknown, customFields: unknown, choices: unknown) =>
     // Post types by their WordPress keys only: the controller takes those the review offered. A download names the

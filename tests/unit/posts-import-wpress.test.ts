@@ -19,7 +19,7 @@ import type { NetworkRead, ParsedSource, WordPressBackup } from '../../src/main/
 import { archiveStamp } from '../../src/main/posts-import/files';
 import { siteFolder } from '../../src/main/posts-import/review-store';
 import { WPRESS_HEADER, scanWpress, type WpressMember } from '../../src/main/wpress';
-import { KITCHEN, NETWORK, PRIVATE, ai1wmDump, multisiteSite, networkFiles, siteFiles, siteTables, wpress, type SiteShape, type WpressFile, type WpressShape } from './fixtures/wpress';
+import { KITCHEN, KITCHEN_SITE, MAIN_SITE, NETWORK, PRIVATE, ai1wmDump, multisiteSite, networkFiles, siteFiles, siteTables, wpress, type SiteShape, type WpressFile, type WpressShape } from './fixtures/wpress';
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'posts-import-wpress-')));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -498,6 +498,19 @@ describe('a backup of a WordPress network, one of its sites chosen (#3710)', () 
     const { source } = await read(backup(networkFiles(MAIN, OWN, { multisite: { Network: false, Sites: [multisiteSite(2, KITCHEN)], Plugins: [], Admins: [] } })));
     expect(source).toMatchObject({ siteKey: KITCHEN });
     expect(source.posts.map((p) => p.title)).toEqual(['Soup of the day', 'Spring menu']);
+    // A backup of the network, though it lists one site, still offers it.
+    expect((await readSites(backup(networkFiles(MAIN, OWN, { multisite: { Network: true, Sites: [multisiteSite(2, KITCHEN)] } })))).sites).toEqual([{ id: '2', name: 'Kitchen Notes', address: KITCHEN }]);
+  });
+
+  it('offers a site whose settings don’t name it, at the address the backup lists it by', async () => {
+    const unnamed = siteTables(KITCHEN_SITE).map((t) => (t.name === 'options' ? { ...t, rows: t.rows.filter((r) => !['blogname', 'home', 'siteurl'].includes(r[1] as string)) } : t));
+    const files = networkFiles(MAIN, OWN).map((f) => (f.name === 'database.sql' ? { ...f, bytes: ai1wmDump([...siteTables(MAIN_SITE), ...unnamed.map((t) => ({ ...t, name: `2_${t.name}` }))]) } : f));
+    const file = backup(files);
+    expect((await readSites(file)).sites).toEqual([
+      { id: '1', name: 'Riverside Bakery', address: NETWORK, main: true },
+      { id: '2', name: '', address: KITCHEN }
+    ]);
+    expect((await read(file, { site: '2' })).source).toMatchObject({ siteKey: KITCHEN });
   });
 
   it('reads a review of a site again from what it kept, still taking only its own pictures', async () => {
@@ -509,6 +522,8 @@ describe('a backup of a WordPress network, one of its sites chosen (#3710)', () 
     const again = await read(file, { from, stamp, site: '2' });
     const { kept: _, ...fresh } = first.source;
     expect(again.source).toEqual(fresh);
+    // From what was kept: the database is not read again.
+    expect(again.progress.some((p) => p.phase === 'database')).toBe(false);
   });
 
   it('says the site chosen is gone from a backup that no longer lists it', async () => {

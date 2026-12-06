@@ -240,20 +240,22 @@ export async function zipReader(origin: ZipOrigin): Promise<PictureReader> {
 
 /**
  * `lookup` with only the pictures of network site `place` (#3710): a backup of a whole WordPress network holds every
- * site's uploads, and a site takes none of another's, whatever address its posts name a picture at. Among the uploads
- * (`uploads/…` and an old network's `blogs.dir/…`, in the folder `content` names: the site's `wp-content`, as path
- * segments from where the lookup looks), a site past the main one takes only its own folders (`uploads/sites/<id>/`,
- * `blogs.dir/<id>/`), and the main site none of those of the others. Anything outside them (a theme's file) is no
- * site's of its own, and is looked up as before.
+ * site's uploads, and a site takes none of another's, whatever address its posts name a picture at. A folder marked as a
+ * site's (`…/sites/<id>/`, as WordPress names a site's uploads in whatever folder they are kept, or an old network's
+ * `blogs.dir/<id>/`) is that site's alone, the main site's included. The network's own uploads (`uploads/…` in the folder
+ * `content` names: the site's `wp-content`, as path segments from where the lookup looks) are the main site's. Anything
+ * else (a theme's file) is no site's of its own, and is looked up as before.
  */
 export function networkScoped(lookup: PictureLookup, place: NetworkPlace, content: readonly string[]): PictureLookup {
   const mine = (segments: string[]) => {
-    if (content.some((s, i) => segments[i] !== s)) return true;
-    const [top, next, id] = segments.slice(content.length);
-    // Whose folder it is in: a site's by its ID, or the main site's own uploads (null).
-    const site = top === 'uploads' ? (next === 'sites' ? (id ?? '') : null) : top === 'blogs.dir' ? (next ?? '') : undefined;
-    if (site === undefined) return true;
-    return place.main ? site === null || (top === 'blogs.dir' && site === place.id) : site === place.id;
+    // Whose folder it is in, when a site's: the first mark of one, as the site's own address would name it.
+    for (let i = 0; i + 1 < segments.length; i++) {
+      if ((segments[i] === 'sites' || segments[i] === 'blogs.dir') && /^\d+$/.test(segments[i + 1])) return segments[i + 1].replace(/^0+(?=\d)/, '') === place.id;
+    }
+    if (place.main) return true;
+    // Unmarked, in the network's own uploads: the main site's.
+    const inContent = content.every((s, i) => segments[i] === s);
+    return !(inContent && (segments[content.length] === 'uploads' || segments[content.length] === 'blogs.dir'));
   };
   return {
     ...lookup,

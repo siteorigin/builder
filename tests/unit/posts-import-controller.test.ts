@@ -293,11 +293,16 @@ describe('importing a Duplicator backup (#3704)', { timeout: 60_000 }, () => {
 
 describe('a backup of a WordPress network: one site chosen, then reviewed and imported alone (#3710)', { timeout: 60_000 }, () => {
   const jpeg = (r: number) => sharp({ create: { width: 16, height: 16, channels: 3, background: { r, g: 80, b: 60 } } }).jpeg().toBuffer();
-  /** A Duplicator backup of a network of two sites, each with a loaf of its own, and snow only the main site's. */
-  async function networkBackup(): Promise<string> {
+  /** The choice a network's backup is waiting on, if any: none once it is let go of. */
+  const waiting = (c: InstanceType<typeof Controller>) => partOf<{ siteChoice: unknown }>(c, 'posts').siteChoice;
+  /**
+   * A Duplicator backup of a network of two sites, each with a loaf of its own, and snow only the main site's. `subsites`:
+   * what its description lists in their place.
+   */
+  async function networkBackup(subsites?: unknown): Promise<string> {
     const { duplicatorZip } = await import('./duplicator-fixture');
     const file = join(temp('network'), 'network_archive.zip');
-    writeFileSync(file, await duplicatorZip({ network: {}, pictures: { 'wp-content/uploads/2026/03/loaf.jpg': await jpeg(120), 'wp-content/uploads/2026/03/snow.jpg': await jpeg(40), 'wp-content/uploads/sites/2/2026/03/loaf.jpg': await jpeg(200) } }));
+    writeFileSync(file, await duplicatorZip({ network: subsites ? { subsites } : {}, pictures: { 'wp-content/uploads/2026/03/loaf.jpg': await jpeg(120), 'wp-content/uploads/2026/03/snow.jpg': await jpeg(40), 'wp-content/uploads/sites/2/2026/03/loaf.jpg': await jpeg(200) } }));
     return file;
   }
   const sites = async (c: InstanceType<typeof Controller>, file: string) => {
@@ -382,13 +387,22 @@ describe('a backup of a WordPress network: one site chosen, then reviewed and im
     expect(await c.reviewContentImport(key(), { collectionId: null }, { path: join(temp('nothing'), 'missing.xml') })).toMatchObject({ ok: false });
     expect(await c.chooseImportSite(key(), newer.id, '2')).toEqual({ ok: false, message: 'Another import has begun since. Choose Import… again.' });
 
-    // A site that can't be read says why, and the choice stays for another try.
-    const choice = await sites(c, file);
+    // A site that can't be read says why, and the choice stays for another.
+    const { KITCHEN } = await import('./duplicator-fixture');
+    const listed = (id: number, home: string) => ({ id, blogname: `Site ${id}`, fullHomeUrl: home, fullSiteUrl: home });
+    const choice = await sites(c, await networkBackup([listed(2, KITCHEN), listed(3, 'https://riverside.example/gone')]));
+    expect(await c.chooseImportSite(key(), choice.id, '3')).toMatchObject({ ok: false, message: expect.stringContaining('holds no WordPress tables named with the prefix "wp_3_"') });
+    const kitchen = await c.chooseImportSite(key(), choice.id, '2');
+    expect(kitchen).toMatchObject({ ok: true, kind: 'posts' });
+    expect(waiting(c)).toBeNull();
+
+    // A backup changed since its sites were offered is not read.
+    const changed = await sites(c, file);
     const { duplicatorZip } = await import('./duplicator-fixture');
     writeFileSync(file, await duplicatorZip({ network: {}, describedPrefix: 'none_' }));
-    const failed = await c.chooseImportSite(key(), choice.id, '2');
+    const failed = await c.chooseImportSite(key(), changed.id, '2');
     expect(failed).toMatchObject({ ok: false, message: expect.stringContaining('changed') });
-    expect(await c.chooseImportSite(key(), choice.id, '1')).toEqual(failed);
+    expect(await c.chooseImportSite(key(), changed.id, '1')).toEqual(failed);
   });
 
   it('says a network backup reviewed without Import is one, keeping nothing of it', async () => {
@@ -402,6 +416,7 @@ describe('a backup of a WordPress network: one site chosen, then reviewed and im
       ok: false,
       message: 'network_archive.zip is a backup of a WordPress network. Choose Import… to choose which of its sites to import.'
     });
+    expect(waiting(c)).toBeNull();
   });
 
   it('ends the read of a site chosen when the choice is canceled, and reads one site of it at a time', async () => {
@@ -417,6 +432,35 @@ describe('a backup of a WordPress network: one site chosen, then reviewed and im
     expect(await reading).toMatchObject({ ok: false });
     env.hold = undefined;
     expect(await c.chooseImportSite(key(), choice.id, '2')).toEqual(GONE);
+
+    // Stopped by its own read's ID (the status bar's Cancel), the read ends and the choice stays.
+    const again = await sites(c, await networkBackup());
+    release = undefined;
+    env.hold = () => new Promise<void>((resolve) => (release = resolve));
+    let settled = false;
+    const stopped = c.chooseImportSite(key(), again.id, '2', 'read-again').finally(() => (settled = true));
+    await vi.waitFor(() => expect(release).toBeDefined());
+    // Another read's ID stops nothing of it.
+    c.stopPostRead(again.id);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(settled).toBe(false);
+    c.stopPostRead('read-again');
+    expect(await stopped).toMatchObject({ ok: false });
+    env.hold = undefined;
+    expect(await c.chooseImportSite(key(), again.id, '2')).toMatchObject({ ok: true, kind: 'posts' });
+
+    // Another import begun while a site is read ends that read: only the first read is held.
+    const held = await sites(c, await networkBackup());
+    release = undefined;
+    env.hold = () => {
+      env.hold = undefined;
+      return new Promise<void>((resolve) => (release = resolve));
+    };
+    const overtaken = c.chooseImportSite(key(), held.id, '2', 'read-held');
+    await vi.waitFor(() => expect(release).toBeDefined());
+    const newer = await sites(c, await networkBackup());
+    expect(await overtaken).toMatchObject({ ok: false });
+    expect(await c.chooseImportSite(key(), newer.id, '2')).toMatchObject({ ok: true, kind: 'posts' });
   });
 
   it('lets go of the choice when the project closes', async () => {
@@ -424,6 +468,7 @@ describe('a backup of a WordPress network: one site chosen, then reviewed and im
     const key = c.snapshot()!.workspaceKey;
     const choice = await sites(c, await networkBackup());
     await c.close();
+    expect(waiting(c)).toBeNull();
     expect(await c.chooseImportSite(key, choice.id, '2')).toMatchObject({ ok: false });
   });
 });

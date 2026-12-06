@@ -345,7 +345,7 @@ describe('reading a Duplicator backup saved as a DupArchive (#3707)', () => {
     // Its description or database encrypted by their own flags, though the archive's header has no password.
     for (const encrypted of [(p: string) => p.endsWith('.txt'), (p: string) => p.endsWith('.sql')])
       await expect(read(daf({ layout: 'hashed' }, { fileFlags: (p) => (encrypted(p) ? 3 : undefined) }))).rejects.toThrow(/is a Duplicator backup protected by a password\. .* then import its \.daf file\.$/);
-    await expect(read(daf({ multisite: 1 }))).rejects.toThrow(/is a Duplicator backup of a WordPress multisite network\./);
+    await expect(read(daf({ network: { subsites: [] } }))).rejects.toThrow(/is a Duplicator backup of a WordPress multisite network that doesn’t list its sites in a way Import can read\./);
     const unique = (files: Array<{ name: string; data: Buffer }>) => [...new Map(files.map((f) => [f.name, f])).values()];
     const two = join(scratch, 'two-backups.daf');
     writeFileSync(two, dupArchive(unique([...backupFiles({ layout: 'hashed' }), ...backupFiles({ layout: 'foldered', perTable: true })])));
@@ -422,7 +422,12 @@ describe('a Duplicator backup of a WordPress network, one of its sites chosen (#
       ]
     });
     // The site the network names its main one, whichever it is.
-    expect((await readAny(await backup({ network: { mainSite: 2 } }))).source).toMatchObject({ sites: [{ id: '1' }, { id: '2', main: true }] });
+    expect((await readAny(await backup({ network: { mainSite: 2 } }))).source).toEqual({
+      sites: [
+        { id: '1', name: 'Riverside Bakery', address: SITE },
+        { id: '2', name: 'Kitchen Notes', address: KITCHEN, main: true }
+      ]
+    });
   });
 
   it('reads the site chosen alone: its own tables and pictures, with the network’s authors, and nothing of the main site’s', async () => {
@@ -467,6 +472,27 @@ describe('a Duplicator backup of a WordPress network, one of its sites chosen (#
     const { source } = await read(await backup({ multisite: 1 }));
     expect(source).toMatchObject({ site: SITE, siteKey: SITE });
     expect(source.posts.map((p) => p.title).sort()).toEqual(['Gone', 'Summer loaf']);
+    // Whichever site it is.
+    const kitchen = await read(await backup({ network: { subsites: [{ id: 2, blogname: 'Kitchen Notes', fullHomeUrl: KITCHEN, fullSiteUrl: KITCHEN }] } }));
+    expect(kitchen.source).toMatchObject({ siteKey: KITCHEN });
+    expect(kitchen.source.posts.map((p) => p.title).sort()).toEqual(['Gone', 'Soup of the day']);
+  });
+
+  it('reads a site of a network whose main site is not its first, with the uploads it kept as a site of its own', async () => {
+    const { source } = await read(await backup({ network: { mainSite: 2 }, pictures: NETWORK_PICTURES }), { site: '2' });
+    expect(source).toMatchObject({ siteKey: KITCHEN });
+    // The network's uploads are the main site's now, and so are those it kept as a site of its own.
+    expect(found(source)).toEqual(['wp-content/uploads/2026/03/snow.jpg', 'wp-content/uploads/sites/2/2026/03/loaf.jpg']);
+  });
+
+  it('reads the site chosen from a network’s DupArchive (.daf) alone', async () => {
+    const file = join(scratch, `${++n}-network_archive.daf`);
+    writeFileSync(file, duplicatorDaf({ network: {}, pictures: NETWORK_PICTURES }));
+    expect((await readAny(file)).source).toMatchObject({ sites: [{ id: '1', main: true }, { id: '2', name: 'Kitchen Notes' }] });
+    const { source } = await read(file, { site: '2' });
+    expect(source.posts.map((p) => p.title).sort()).toEqual(['Gone', 'Soup of the day']);
+    expect(found(source)).toEqual(['wp-content/uploads/sites/2/2026/03/loaf.jpg']);
+    expect(snow(source)).toMatchObject({ notFound: true });
   });
 
   it('reads a review of a site again from what it kept, still taking only its own pictures', async () => {

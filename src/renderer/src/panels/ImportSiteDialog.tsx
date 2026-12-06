@@ -28,7 +28,9 @@ export function ImportSiteDialog({ id, opening, choice, target, opener }: { id: 
     return s.modal?.kind === 'import-site' && s.modal.id === id && s.snapshot?.workspaceKey === opening;
   };
   const close = () => {
-    if (!mine()) return;
+    // Closes whatever project is open now: the choice was only ever its own opening's.
+    const m = getState().modal;
+    if (m?.kind !== 'import-site' || m.id !== id) return;
     // Its read goes with it, and the choice: nothing of the backup is kept.
     if (request.current && getState().postRead?.requestId === request.current) cancelPostRead();
     void api.project.cancelPostImport(choice.id);
@@ -53,12 +55,12 @@ export function ImportSiteDialog({ id, opening, choice, target, opener }: { id: 
       busy.current = false;
       request.current = null;
     }
+    const letGo = () => r.ok && r.kind === 'posts' && void api.project.cancelPostImport(r.preview.id);
     // Closed while it was read: its review is no one's.
-    if (!mine() || getState().leaving) {
-      if (r.ok && r.kind === 'posts') void api.project.cancelPostImport(r.preview.id);
-      return;
-    }
+    if (!mine()) return void letGo();
     setReading(false);
+    // Read while the project was being left: nothing goes on from it, though the author may stay.
+    if (getState().leaving) return void letGo();
     if (!r.ok) return void (r.message && setMessage(r.message));
     // The site's review takes the dialog's place in one change, and gives focus back to what opened Import when it closes.
     if (r.kind === 'posts') setState({ modal: { kind: 'post-import', opening, preview: r.preview, target, opener: opener ?? null } });

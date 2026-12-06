@@ -32,7 +32,8 @@ export function siteAddress(v: unknown): string | undefined {
   try {
     const url = new URL(v.trim());
     if (!/^https?:$/.test(url.protocol) || url.username || url.password) return undefined;
-    return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
+    const address = `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
+    return address.length <= MAX_ADDRESS ? address : undefined;
   } catch {
     return undefined;
   }
@@ -66,7 +67,8 @@ export function isOfferedSites(v: unknown, max: number): v is ImportSite[] {
   for (const s of v as unknown[]) {
     if (!s || typeof s !== 'object') return false;
     const { id, name, address, main } = s as Record<string, unknown>;
-    if (typeof id !== 'string' || blogId(id) !== id || ids.has(id) || typeof name !== 'string' || name.length > MAX_NAME * 2 || typeof address !== 'string' || address.length > MAX_ADDRESS || (main !== undefined && main !== true)) return false;
+    // An address only as siteAddress gives one: nothing more of it than its scheme, host, port and path.
+    if (typeof id !== 'string' || blogId(id) !== id || ids.has(id) || typeof name !== 'string' || name.length > MAX_NAME * 2 || typeof address !== 'string' || (address !== '' && siteAddress(address) !== address) || (main !== undefined && main !== true)) return false;
     ids.add(id);
   }
   return true;

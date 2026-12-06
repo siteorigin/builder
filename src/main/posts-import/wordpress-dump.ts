@@ -285,13 +285,13 @@ export async function readNetworkNames(open: () => DumpFiles, sites: ReadonlyArr
     named,
     ...(signal ? { signal } : {}),
     onRow: ({ table, values }) => {
-      const option = NAME_OPTIONS.find((n) => n === text(values, 'option_name'));
-      if (!option) return;
+      // A site with any options has tables to read, whether or not it names itself.
       const id = table.slice('site_'.length);
       const site = out.get(id) ?? {};
-      // WordPress keeps one of each: a second row of one is never taken over the first.
-      site[option] ??= text(values, 'option_value');
       out.set(id, site);
+      const option = NAME_OPTIONS.find((n) => n === text(values, 'option_name'));
+      // WordPress keeps one of each: a second row of one is never taken over the first.
+      if (option) site[option] ??= text(values, 'option_value');
     }
   });
   return out;
