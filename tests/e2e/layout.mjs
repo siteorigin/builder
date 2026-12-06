@@ -486,6 +486,12 @@ assert.ok(opened.ok, `the project opens again (${opened.message ?? ''})`);
 await win.waitForSelector('.editor');
 await win.frameLocator('.frame-box iframe').locator('body *').first().waitFor({ timeout: 90000 });
 l = await settled(1100);
+// Narrower than the window the app opens at, the project opens with the sidebar alone: the right panel waits for the
+// first pick on the page (#3765). Asked for, it shows at its saved width.
+assert.ok(l.side && !l.dock, 'the sidebar opens alone');
+await win.keyboard.press(`${MOD}+Shift+Backslash`);
+await eventually(async () => assert.ok((await layout()).dock, 'the right panel shows when asked for'));
+l = await settled(1100);
 assert.ok(l.side && l.dock, 'both panels are open');
 assert.deepEqual(await panels(), { side: 200, dock: 364 }, 'the saved widths are fitted to the small window');
 assert.equal(l.canvas.width, CANVAS_MIN, 'the reopened canvas keeps its minimum');
@@ -524,8 +530,11 @@ step('a new project starts with the default widths, not the last project’s');
 await win.evaluate(() => window.builder.projects.close());
 await win.waitForSelector('.welcome');
 await createProject(win, { name: 'Second Shelf', parentDir: join(WORK, 'sites'), starter: 'blank', sampleImages: false });
-await settled(1440);
-assert.deepEqual(await panels(), { side: 260, dock: 320 });
+l = await settled(1440);
+// A 1440px window is narrower than the one the app opens at: the sidebar at its default width shows alone, and the
+// right panel waits for the first pick (#3765).
+assert.ok(l.side && !l.dock, 'the right panel waits for a pick');
+assert.equal(l.side.width, 260, 'the sidebar at its default width');
 await eventually(async () => assert.equal(await widthField.inputValue(), '1280', 'the new project previews at the desktop width'));
 await eventually(async () => {
   assert.match(await toolbar.locator('.zoom-btn').getAttribute('aria-label'), /^Zoom: fit to window, \d+%$/, 'the new project fits the preview to the window');
