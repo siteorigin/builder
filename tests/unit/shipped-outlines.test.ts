@@ -15,7 +15,7 @@ import { findTheme, listThemes, registerPacks } from '@catalogue/index';
 import type { ThemePack } from '@catalogue/pack';
 import { bundledOutline, headingInMarkdownOnly, itemHeadingTag, outlineOf, shippedButtonsOutline, shippedOutline } from '@generator/shipped-outlines';
 import { documentMarkdown } from '@generator/llms';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { repeatedPartList } from '@shared/item-styles';
 import { outlineProblems } from '@shared/section-outline';
 import { bundledRendering, rendersAsShipped } from '@engine/shipped-copy';
