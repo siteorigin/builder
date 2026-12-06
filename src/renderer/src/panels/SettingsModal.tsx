@@ -12,7 +12,7 @@ import { aiFeaturesOn } from '../lib/ai-features';
 import { setAiFeatures as switchAiFeatures } from '../lib/ai-switch';
 import { Tooltip } from '../components/Tooltip';
 import { InlineRow, LocalModelSettings, StackedRow, type LocalServerStatus } from './LocalModelSettings';
-import { checkLocalBaseURL, keyDoubt, localKeyProblem, localModelName } from '@shared/local';
+import { checkLocalBaseURL, keyDoubt, localKeyProblem, localModelName, localUntouched } from '@shared/local';
 import { PROVIDER_LABELS } from '@shared/turn-model';
 import { MyThemes } from './MyThemes';
 import { AskAiShortcut, SendKeyChoice, SHORTCUT_REFERENCE_HEADING, ShortcutReference } from './ShortcutSettings';
@@ -1043,6 +1043,9 @@ export function SettingsModal() {
       // The words and the step are the chat menu's for the same answer.
       const needed = chosen === 'local';
       const why = localProblem(localListing);
+      // Nothing answering at the untouched default, with no key saved for it and another provider in use, is a server
+      // nobody has set up yet: a first run says so, as a hosted provider with no key does (#3769).
+      if (why === 'offline' && !needed && !p.source && localUntouched(settings.ai.local)) return { text: 'Not set up', action: 'Set up' };
       if (why) return { text: LOCAL_REASON[why], problem: needed, action: why === 'auth' ? 'Add key' : 'Set up' };
       return { text: localListing.models.length === 1 ? '1 model' : `${localListing.models.length} models`, action: 'Edit' };
     }
