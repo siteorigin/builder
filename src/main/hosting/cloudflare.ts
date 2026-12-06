@@ -627,13 +627,14 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
    */
   async function listDeployments(token: string, target: EnvTarget, signal?: AbortSignal): Promise<{ deployments: HostingDeployment[]; live: AdapterLiveDeployment | null }> {
     if (target.kind !== 'pages') throw new HostingError('unsupported-target', NO_WORKER_ROLLBACK);
-    const live = await liveDeployment(token, target, signal);
     let raw: unknown;
     try {
       raw = (await retried<unknown>(`${projectPath(target.accountId, target.siteId)}/deployments?env=production&page=1&per_page=${HOSTING_HISTORY_MAX}`, { auth: token, signal })).result;
     } catch (e) {
       throw hostingErrorOf(e, 'read Cloudflare Pages deployments', PROJECT_GONE);
     }
+    // What the project serves, read after its list: a deployment that went live while the list was read is the one compared.
+    const live = await liveDeployment(token, target, signal);
     if (!Array.isArray(raw)) throw new HostingError('failed', 'Cloudflare’s list of the project’s deployments could not be read. Try again.');
     const deployments = raw.flatMap((v): HostingDeployment[] => {
       const d = deploymentOf(v);
@@ -666,7 +667,7 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
       await call<unknown>(path, { auth: token, method: 'POST', signal, timeoutMs: REQUEST_MS });
     } catch (e) {
       if (e instanceof CloudflareRefused && e.status === 404) throw new HostingError('failed', DEPLOYMENT_GONE);
-      if (!(e instanceof CloudflareUnreachable || e instanceof Stopped || (e instanceof CloudflareRefused && e.status >= 500))) throw hostingErrorOf(e, 'roll back Cloudflare Pages projects', PROJECT_GONE);
+      if (!(e instanceof CloudflareUnreachable || e instanceof Stopped || (e instanceof CloudflareRefused && (e.status === 408 || e.status >= 500)))) throw hostingErrorOf(e, 'roll back Cloudflare Pages projects', PROJECT_GONE);
       unsure = true;
     }
     return rollbackConfirmed(

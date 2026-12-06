@@ -559,13 +559,15 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
    * were published once. Never a draft, a deploy preview or a branch deploy, which were never the live site.
    */
   async function listDeployments(token: string, target: EnvTarget, signal?: AbortSignal): Promise<{ deployments: HostingDeployment[]; live: AdapterLiveDeployment | null }> {
-    const live = await liveOf(token, target, signal);
     let list: unknown;
     try {
-      list = await api(token, `/sites/${encodeURIComponent(target.siteId)}/deploys?page=1&per_page=${HOSTING_HISTORY_MAX}`, signal);
+      // Filtered by Netlify too, so deploy previews and branch deploys don't crowd production's off the page.
+      list = await api(token, `/sites/${encodeURIComponent(target.siteId)}/deploys?production=true&state=ready&page=1&per_page=${HOSTING_HISTORY_MAX}`, signal);
     } catch (e) {
       throw failure(e);
     }
+    // What the site serves, read after its list: a deploy that went live while the list was read is the one compared.
+    const live = await liveOf(token, target, signal);
     if (!Array.isArray(list)) throw new HostingError('failed', MESSAGES.noHistory);
     const time = (v: unknown) => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null);
     const deployments = list.flatMap((d): HostingDeployment[] => {

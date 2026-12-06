@@ -360,7 +360,7 @@ export class HostingPublishing {
    * serves that deployment, while the receipt is still that one. Kept only while the app runs: after that, the target
    * reads as serving something this project didn't put there, and a publish asks before replacing it.
    */
-  private hostingRollbacks = new Map<string, { owner: DeployOwner; deployId: string; before: string | null; receipt: string | null }>();
+  private hostingRollbacks = new Map<string, { owner: DeployOwner; bindingId: string; deployId: string; before: string | null; receipt: string | null }>();
 
   /** Connecting and disconnecting go one after another, so a token checked is the token kept. */
   private hostingQueue: Promise<unknown> = Promise.resolve();
@@ -2628,8 +2628,10 @@ export class HostingPublishing {
     // serves what it was to put back. One over another receipt (a publish since) is no longer the target's to record.
     const rollbackKey = `${owner.projectId}:${HostingPublishing.targetKey(bound)}`;
     const rolled = this.hostingRollbacks.get(rollbackKey);
-    if (rolled && (rolled.owner.dir !== owner.dir || rolled.receipt !== (bound.receipt?.deployId ?? null))) this.hostingRollbacks.delete(rollbackKey);
-    else if (rolled && live.deployId === rolled.deployId) {
+    // Only the target the rollback was asked for looks for it: the same site bound for the other mode leaves it be.
+    const ours = rolled && rolled.bindingId === bound.id && rolled.owner.dir === owner.dir ? rolled : undefined;
+    if (ours && ours.receipt !== (bound.receipt?.deployId ?? null)) this.hostingRollbacks.delete(rollbackKey);
+    else if (ours && live.deployId === ours.deployId) {
       const secrets = [access.token, ...tokens];
       const address = await this.readHostAddress(access.adapter, access.token, bound, secrets).catch((e: unknown) => (e instanceof UnconfirmedAddressError ? siteAddress(e.hostUrl) : null));
       const url = (address && !holdsSecretValue(address, secrets) ? address : null) ?? live.url ?? bound.receipt?.url ?? null;
@@ -2640,6 +2642,8 @@ export class HostingPublishing {
         const same = (b: HostingBinding | null) => !!b && b.id === bound.id && sameHostingTarget(b, bound) && (b.receipt?.deployId ?? null) === was;
         if (!(await this.recordHostingReceipt(s, owner, same, receipt))) return { ok: false, code: s.readOnly ? 'read-only' : 'failed', message: `The rollback went through on ${label}, but the project could not record it. Publishing again will ask before replacing it.` };
         this.hostingRollbacks.delete(rollbackKey);
+        // The receipt says what the site serves now: a publish looked for before is no longer what it would record.
+        this.hostingUnknown.delete(rollbackKey);
         await this.exports.refreshPublishing(s);
         return { ok: true, status: 'recorded', message: `The rollback went through on ${label} after all, and the earlier deployment is recorded as what the site serves. Its home page wasn’t checked: open the site to check it.`, live, binding: { ...bound, receipt, replaces: null } };
       }
@@ -3151,21 +3155,26 @@ export class HostingPublishing {
       if (live?.deployId === deployId) return fail('invalid', `${bound.siteName} already serves that deployment.`);
       if ((live?.deployId ?? null) !== expectedLive) return fail('failed', `${bound.siteName} has changed at ${label} since its deployments were listed, so nothing was changed. Look at them again, then choose.`);
       if (!listed.deployments.some((d) => d && d.deployId === deployId)) return fail('failed', `${label} no longer offers that deployment to roll back to, so nothing was changed. Look at the deployments again, then choose another.`);
+      // Asked again just before the host is: a project closing, or made Password protected, while the list was read.
+      if (this.context.closing || this.context.session !== s) return stopped();
+      if (passwordProtected(s.state.site)) return fail('invalid', 'Rolling back isn’t offered while the site is Password protected: an earlier deployment may not ask for the password. Publish instead.');
       // Asked of the host from here: only the project closing stops what follows, and the rollback is looked for by
       // Check what's live if its outcome is unknown.
       run.finalizing = true;
       say('rollback');
       const before = bound.receipt?.deployId ?? null;
-      this.hostingRollbacks.set(key, { owner, deployId, before: live?.deployId ?? null, receipt: before });
+      this.hostingRollbacks.set(key, { owner, bindingId: bound.id, deployId, before: live?.deployId ?? null, receipt: before });
       let confirmed: HostingLiveDeployment | null | undefined;
       try {
         confirmed = HostingPublishing.shownLive(await adapter.rollbackDeployment!(token, target, deployId, run.closed.signal), secrets);
       } catch (e) {
         const f = this.hostingFailed(e, secrets);
+        // Stopped once the host was asked may have been done there, as an answer that didn't come may.
+        const code = f.code === 'cancelled' ? 'outcome-unknown' : f.code;
         // The host's definite answer: nothing changed there, so there is nothing to look for.
-        if (f.code !== 'outcome-unknown') this.hostingRollbacks.delete(key);
+        if (code !== 'outcome-unknown') this.hostingRollbacks.delete(key);
         if (this.context.session !== s) return fail('closed', `The project was closed as ${label} was asked to roll back. Check what’s live once it is open again.`);
-        return fail(f.code === 'cancelled' ? 'outcome-unknown' : f.code, f.code === 'cancelled' ? `The rollback was stopped after ${label} was asked, so it may be live. Check what’s live.` : f.message);
+        return fail(code, f.code === 'cancelled' ? `The rollback was stopped after ${label} was asked, so it may be live. Check what’s live.` : f.message);
       }
       if (this.context.session !== s) return fail('closed', `The project was closed as ${label} rolled back. Check what’s live once it is open again.`);
       if (!confirmed) return fail('outcome-unknown', `${label} rolled back, but what it serves now could not be read. Check what’s live.`);
@@ -3177,7 +3186,11 @@ export class HostingPublishing {
       const receipt = HostingPublishing.rollbackReceipt(bound, confirmed.deployId, url);
       const same = (b: HostingBinding | null) => !!b && b.id === bound.id && sameHostingTarget(b, bound) && (b.receipt?.deployId ?? null) === before;
       const kept = await this.recordHostingReceipt(s, owner, same, receipt);
-      if (kept) this.hostingRollbacks.delete(key);
+      // Kept, the receipt says what the site serves now: neither the rollback nor a publish looked for before is still to find.
+      if (kept) {
+        this.hostingRollbacks.delete(key);
+        this.hostingUnknown.delete(key);
+      }
       say('smoke');
       // The same check a static site's publish has (#2815), of the home page at the address visitors use: what the site
       // was then is not known, so nothing else of it is asked.
@@ -3186,7 +3199,12 @@ export class HostingPublishing {
       say('finalize');
       const checked: HostingReceipt = { ...receipt, smoke };
       const sameRollback = (b: HostingBinding | null) => !!b && b.id === bound.id && sameHostingTarget(b, bound) && b.receipt?.deployId === receipt.deployId && b.receipt.publishedAt === receipt.publishedAt;
-      const receiptSaved = kept && (await this.recordHostingReceipt(s, owner, sameRollback, checked));
+      // Over the rollback's receipt kept above; or, when that could not be kept, over the one it would have replaced.
+      const receiptSaved = await this.recordHostingReceipt(s, owner, kept ? sameRollback : same, checked);
+      if (receiptSaved && !kept) {
+        this.hostingRollbacks.delete(key);
+        this.hostingUnknown.delete(key);
+      }
       await this.exports.refreshPublishing(s);
       const unrecorded = receiptSaved ? [] : [{ message: `${label} serves the earlier deployment again, but the project could not record it, so publishing again will ask before replacing it.` }];
       const done = { receipt: checked, receiptSaved, firstPublish: false, formTests: [], warnings: unrecorded.map((n) => n.message), notes: unrecorded };

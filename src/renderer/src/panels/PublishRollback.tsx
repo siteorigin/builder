@@ -6,7 +6,7 @@
  * again after each publish's result, and on Refresh. Not offered for a Password protected website, nor one that was
  * when last published: an earlier deployment may not ask for the password.
  */
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ExternalLink, LoaderCircle } from 'lucide-react';
 import type { HostingBinding, HostingDeployment, HostingLiveDeployment } from '@shared/hosting';
 import { passwordProtected } from '@shared/site-visibility';
@@ -23,8 +23,15 @@ export function deployedOn(iso: string | null): string {
 /** Whether a rollback is offered for `binding` while the website's own setting is `protectedSite`. */
 export const rollbackOffered = (binding: HostingBinding, protectedSite: boolean): boolean => !protectedSite && !binding.receipt?.hostProtected && binding.receipt?.smoke?.expect !== 'locked';
 
-export function PublishRollback({ binding, host, disabled, published, onRollback }: { binding: HostingBinding; /** The host by name, with the account when known. */ host: string; disabled: boolean; /** The last publish's result shown: the list is asked again when it changes. */ published?: string; onRollback: (deployId: string, expectedLive: string | null) => Promise<void> }) {
+type FoldProps = { binding: HostingBinding; /** The host by name, with the account when known. */ host: string; disabled: boolean; /** The last publish's result shown: the list is asked again when it changes. */ published?: string; onRollback: (deployId: string, expectedLive: string | null) => Promise<void> };
+
+/** The fold, while a rollback is offered: one no longer offered is put away whole, its list and question with it. */
+export function PublishRollback(props: FoldProps) {
   const protectedSite = useStore((s) => passwordProtected(s.snapshot?.state.site));
+  return rollbackOffered(props.binding, protectedSite) ? <RollbackFold {...props} /> : null;
+}
+
+function RollbackFold({ binding, host, disabled, published, onRollback }: FoldProps) {
   const [open, setOpen] = useState(false);
   const [asks, setAsks] = useState(0);
   const [list, setList] = useState<{ deployments: HostingDeployment[]; live: HostingLiveDeployment | null } | null>(null);
@@ -33,7 +40,10 @@ export function PublishRollback({ binding, host, disabled, published, onRollback
   // The deployment whose Roll back was pressed, asked about once before anything goes to the host.
   const [confirming, setConfirming] = useState<string | null>(null);
   const confirmId = useId();
+  const confirmGo = useRef<HTMLButtonElement>(null);
   const { id } = binding;
+  // The question takes the focus as it opens, beside the deployment it asks about.
+  useEffect(() => confirmGo.current?.focus(), [confirming]);
 
   useEffect(() => {
     if (!open) return;
@@ -56,7 +66,6 @@ export function PublishRollback({ binding, host, disabled, published, onRollback
     return () => void (current = false);
   }, [id, open, published, asks]);
 
-  if (!rollbackOffered(binding, protectedSite)) return null;
   const live = list?.live ?? null;
   const chosen = confirming ? list?.deployments.find((d) => d.deployId === confirming) : undefined;
   return (
@@ -89,39 +98,49 @@ export function PublishRollback({ binding, host, disabled, published, onRollback
                   </a>
                 )}
                 {!isLive && (
-                  <button type="button" className="btn publish-rollback-go" aria-disabled={disabled || loading || undefined} aria-expanded={confirming === d.deployId} aria-controls={confirming === d.deployId ? confirmId : undefined} onClick={() => !disabled && !loading && setConfirming((c) => (c === d.deployId ? null : d.deployId))}>
+                  <button type="button" className="btn publish-rollback-go" aria-disabled={disabled || loading || undefined} aria-expanded={confirming === d.deployId} aria-controls={confirming === d.deployId ? confirmId : undefined} aria-label={`Roll back to the deployment from ${deployedOn(d.createdAt)}`} onClick={() => !disabled && !loading && setConfirming((c) => (c === d.deployId ? null : d.deployId))}>
                     Roll back
                   </button>
+                )}
+                {chosen && confirming === d.deployId && (
+                  <div className="publish-rollback-confirm" id={confirmId} data-testid="publish-rollback-confirm">
+                    <p>
+                      Roll {binding.siteName} back to the deployment from {deployedOn(chosen.createdAt)}? Visitors get it in place of what {host} serves now, and its home page is checked.
+                    </p>
+                    <span className="publish-rollback-actions">
+                      <button
+                        type="button"
+                        ref={confirmGo}
+                        className="btn btn-primary"
+                        aria-disabled={disabled || undefined}
+                        data-testid="publish-rollback-confirm-go"
+                        onClick={() => {
+                          if (disabled) return;
+                          setConfirming(null);
+                          void onRollback(chosen.deployId, live?.deployId ?? null);
+                        }}
+                      >
+                        Roll back
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={(e) => {
+                          // Back to the Roll back it answers, which stays where it was.
+                          const row = e.currentTarget.closest('li');
+                          setConfirming(null);
+                          row?.querySelector<HTMLButtonElement>('.publish-rollback-go')?.focus();
+                        }}
+                      >
+                        Don’t roll back
+                      </button>
+                    </span>
+                  </div>
                 )}
               </li>
             );
           })}
         </ul>
-      )}
-      {chosen && (
-        <div className="publish-rollback-confirm" id={confirmId} data-testid="publish-rollback-confirm">
-          <p>
-            Roll {binding.siteName} back to the deployment from {deployedOn(chosen.createdAt)}? Visitors get it in place of what {host} serves now, and its home page is checked.
-          </p>
-          <span className="publish-rollback-actions">
-            <button
-              type="button"
-              className="btn btn-primary"
-              aria-disabled={disabled || undefined}
-              data-testid="publish-rollback-confirm-go"
-              onClick={() => {
-                if (disabled) return;
-                setConfirming(null);
-                void onRollback(chosen.deployId, live?.deployId ?? null);
-              }}
-            >
-              Roll back
-            </button>
-            <button type="button" className="btn" onClick={() => setConfirming(null)}>
-              Don’t roll back
-            </button>
-          </span>
-        </div>
       )}
       {(list || problem) && (
         <button type="button" className="link-btn publish-rollback-refresh" aria-disabled={loading || undefined} onClick={() => !loading && setAsks((n) => n + 1)}>

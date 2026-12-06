@@ -903,7 +903,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   // Where the site at this target stands, as the toolbar says it (#2649): only while it is the one Publish changes goes to.
   const siteNow = hostTarget && binding && hostTarget.bindingId === binding.id ? (hostTarget.state === 'live' && hostTarget.checkFailed ? 'check-failed' : hostTarget.state) : null;
   // While it publishes, the card says how far along it is, under its own head, in place of where it stands.
-  const stageSaid = hosting.busy ? hostingStageText(hosting.finalizing && hosting.progress?.stage !== 'smoke' ? { stage: 'finalize' } : hosting.progress, hosting.host || label, hosting.stopping) : null;
+  const stageSaid = hosting.busy ? hostingStageText(hosting.finalizing && hosting.progress?.stage !== 'smoke' && hosting.progress?.stage !== 'rollback' ? { stage: 'finalize' } : hosting.progress, hosting.host || label, hosting.stopping) : null;
   // Where the site stands, before when it was last published (said whole, beside it).
   const receiptPrefix = live?.bindingId === binding?.id ? '' : siteNow === 'changes' ? 'You have edits that aren’t live yet. ' : siteNow === 'live' ? 'Up to date. ' : '';
   const targetState = !binding

@@ -843,7 +843,10 @@ describe('earlier deployments of a Pages project, and rolling back to one (#3880
       { deployId: ids.b, createdAt: '2026-11-11T10:00:00.000Z', url: null },
       { deployId: ids.a, createdAt: '2026-11-10T10:00:00.000Z', url: 'https://aaaaaaaa.bookshop-4xk.pages.dev/' }
     ]);
-    expect(cf.requests.some((r) => r.path === `${base}/deployments?env=production&page=1&per_page=20`)).toBe(true);
+    // What the project serves is read after the list, so a deployment that went live meanwhile is the one compared.
+    const list = cf.requests.findIndex((r) => r.path === `${base}/deployments?env=production&page=1&per_page=20`);
+    expect(list).toBeGreaterThan(-1);
+    expect(cf.requests.findLastIndex((r) => r.method === 'GET' && r.path === base)).toBeGreaterThan(list);
     expect(adapter.capabilities.targets.pages).toMatchObject({ rollback: true });
     expect(adapter.capabilities.targets.worker?.rollback).toBeUndefined();
   });
@@ -875,6 +878,22 @@ describe('earlier deployments of a Pages project, and rolling back to one (#3880
     expect((await failure(adapter.rollbackDeployment!(TOKEN, target, ids.a, new AbortController().signal))).message).toMatch(/no longer has that deployment/);
     history(cf, [], { rollback: () => refusal(403, 10000, 'Authentication error'), follows: false });
     expect((await failure(adapter.rollbackDeployment!(TOKEN, target, ids.a, new AbortController().signal))).code).toMatch(/auth-rejected|permission-required/);
+    // One POST for each refusal, none of them sent twice.
+    expect(cf.requests.filter((r) => r.method === 'POST').length).toBe(3);
+  });
+
+  it('reads what the project serves until it is the deployment rolled back to, without asking again', async () => {
+    const { cf, adapter } = setup();
+    const asked = history(cf, [], { follows: false });
+    const serve = cf.hook!;
+    let reads = 0;
+    cf.hook = (r) => {
+      if (r.method === 'GET' && r.path === base && ++reads === 3) cf.canonical.set('bookshop', ids.a);
+      return serve(r);
+    };
+    expect(await adapter.rollbackDeployment!(TOKEN, target, ids.a, new AbortController().signal)).toMatchObject({ deployId: ids.a });
+    expect(reads).toBe(3);
+    expect(asked).toEqual([ids.a]);
   });
 
   it('asks what the project serves after a rollback whose answer did not come, and leaves it unknown when it is not that', async () => {
@@ -882,6 +901,10 @@ describe('earlier deployments of a Pages project, and rolling back to one (#3880
     // Taken, its answer a server error: it is what the project serves, so it went.
     history(cf, [], { rollback: () => refusal(502, 10013, 'Bad gateway') });
     expect(await adapter.rollbackDeployment!(TOKEN, target, ids.a, new AbortController().signal)).toMatchObject({ deployId: ids.a });
+    // A request Cloudflare timed out may have been done as well: taken, it is found, and not sent again.
+    const timedOut = history(cf, [], { rollback: () => refusal(408, 10000, 'Request timeout') });
+    expect(await adapter.rollbackDeployment!(TOKEN, target, ids.a, new AbortController().signal)).toMatchObject({ deployId: ids.a });
+    expect(timedOut).toEqual([ids.a]);
     // Not served after it: unknown, naming the deployment.
     history(cf, [], { rollback: () => refusal(502, 10013, 'Bad gateway'), follows: false });
     const unknown = await failure(adapter.rollbackDeployment!(TOKEN, target, ids.a, new AbortController().signal));

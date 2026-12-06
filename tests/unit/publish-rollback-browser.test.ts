@@ -26,6 +26,7 @@ const ENTRY = [
 /** The preload bridge: the deployments the host lists (or its refusal, while window.refuse is set); anything else answers nothing. */
 const BRIDGE = `
   window.asked = 0;
+  window.live = 'dpl_3';
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
     apply: () => any('')
@@ -34,7 +35,7 @@ const BRIDGE = `
     get: (_, key) => key === 'hostingDeployments'
       ? async (bindingId) => (window.asked++, window.refuse
         ? { ok: false, code: 'auth-rejected', message: 'Netlify refused the token.' }
-        : { ok: true, bindingId, live: { deployId: 'dpl_3', deployedAt: null, url: 'https://books.example/' }, deployments: [
+        : { ok: true, bindingId, live: { deployId: window.live, deployedAt: null, url: 'https://books.example/' }, deployments: [
           { deployId: 'dpl_3', createdAt: '2026-11-12T10:00:00.000Z', url: 'https://dpl_3--bookshop.netlify.app/' },
           { deployId: 'dpl_2', createdAt: '2026-11-11T10:00:00.000Z', url: null },
           { deployId: 'dpl_1', createdAt: '2026-11-10T10:00:00.000Z', url: 'https://dpl_1--bookshop.netlify.app/' }
@@ -100,18 +101,32 @@ describe.skipIf(!browserInstalled)('Earlier deployments on the Publish card', { 
     expect(await rows.nth(1).getByRole('link').count()).toBe(0);
 
     await rows.nth(2).getByRole('button', { name: 'Roll back' }).click();
-    const confirm = page.getByTestId('publish-rollback-confirm');
+    // The question opens in the row it asks about, with the focus on it, and fits the narrowest dialog.
+    const confirm = rows.nth(2).getByTestId('publish-rollback-confirm');
     await confirm.waitFor();
     expect(await confirm.textContent()).toContain('Roll bookshop back');
+    expect(await page.evaluate("document.activeElement?.dataset.testid")).toBe('publish-rollback-confirm-go');
+    expect(await rows.nth(2).getByRole('button', { name: /^Roll back to the deployment from/ }).getAttribute('aria-expanded')).toBe('true');
+    expect(await page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')).toBe(true);
     expect(await page.evaluate('window.rolledBack')).toEqual([]);
     // Don't roll back puts the question away, and starts nothing.
     await confirm.getByRole('button', { name: 'Don’t roll back' }).click();
     expect(await confirm.count()).toBe(0);
+    expect(await page.evaluate("document.activeElement?.getAttribute('aria-label')")).toMatch(/^Roll back to the deployment from/);
     await rows.nth(2).getByRole('button', { name: 'Roll back' }).click();
     await page.getByTestId('publish-rollback-confirm-go').click();
     expect(await page.evaluate('window.rolledBack')).toEqual([['dpl_1', 'dpl_3']]);
-    // Nothing reaches past the panel's width at the narrowest dialog.
-    expect(await page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')).toBe(true);
+  });
+
+  it('marks the deployment live as the host says, and hands that on with the rollback', async () => {
+    await page.evaluate("window.live = 'dpl_2'");
+    await page.getByText('Earlier deployments', { exact: true }).click();
+    const rows = page.getByTestId('publish-rollback-list').locator('li');
+    await expect.poll(() => rows.count()).toBe(3);
+    expect(await page.evaluate("[...document.querySelectorAll('[data-live]')].map((r) => r.dataset.deploy)")).toEqual(['dpl_2']);
+    await rows.nth(0).getByRole('button', { name: /^Roll back/ }).click();
+    await page.getByTestId('publish-rollback-confirm-go').click();
+    expect(await page.evaluate('window.rolledBack')).toEqual([['dpl_3', 'dpl_2']]);
   });
 
   it('says a list the host refused, and asks again on Refresh', async () => {

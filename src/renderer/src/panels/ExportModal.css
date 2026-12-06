@@ -606,7 +606,7 @@
   .publish-rollback-open:hover { color: var(--text); }
   .publish-rollback-open > svg { width: 12px; height: 12px; }
   .publish-rollback-go { min-height: 28px; }
-  .publish-rollback-confirm { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-ring); }
+  .publish-rollback-confirm { display: flex; flex-direction: column; flex-basis: 100%; gap: 8px; margin-bottom: 4px; padding: 10px 12px; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-ring); }
   .publish-rollback-confirm p { margin: 0; font-size: 12.5px; color: var(--text); text-wrap: pretty; overflow-wrap: anywhere; }
   .publish-rollback-actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .publish-rollback-refresh { align-self: flex-start; min-height: 24px; font-size: 12.5px; }

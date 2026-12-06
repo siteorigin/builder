@@ -147,6 +147,11 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
      * true leaves the target as it was, with the outcome unknown (its answer lost).
      */
     duringRollback: null as null | ((deployId: string, signal: AbortSignal) => Promise<boolean | void>),
+    /**
+     * Runs as the deployments are listed (#3880), after the history is read and before what the target serves is, as the
+     * real adapters read them: a test holds the list here, or changes what is live meanwhile.
+     */
+    duringList: null as null | ((signal: AbortSignal | undefined) => Promise<void>),
     verified: [] as string[],
     /** Every variable the host was asked to set, by name: never asserted on for its value outside the host. */
     envSets: [] as string[],
@@ -230,11 +235,14 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
         return live.get(key) ?? null;
       },
       // Rollback (#3880): offered only where `capabilities` claims it for the kind.
-      async listDeployments(token, target) {
+      async listDeployments(token, target, signal) {
         authorized(token);
         const key = targetKey(target);
         targetOf(target, target.kind);
-        return { deployments: [...(history.get(key) ?? [])].reverse().map((d) => ({ deployId: d.deployId, createdAt: d.deployedAt, url: null })), live: live.get(key) ?? null };
+        const deployments = [...(history.get(key) ?? [])].reverse().map((d) => ({ deployId: d.deployId, createdAt: d.deployedAt, url: null }));
+        await host.duringList?.(signal);
+        if (signal?.aborted) throw new HostingError('cancelled', 'Called off.');
+        return { deployments, live: live.get(key) ?? null };
       },
       async rollbackDeployment(token, target, deployId, signal) {
         authorized(token);

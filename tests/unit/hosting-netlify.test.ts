@@ -765,7 +765,8 @@ describe('Netlify: earlier deploys and rolling back to one (#3880)', () => {
       deploy('dpl_12'),
       deploy('dpl_11', { deploy_ssl_url: 'http://not-https.example' }),
       deploy('dpl_09', { context: 'deploy-preview' }),
-      deploy('dpl_08', { state: 'error', published_at: null }),
+      deploy('dpl_08', { state: 'error' }),
+      deploy('dpl_04', { skipped: true }),
       deploy('dpl_07', { draft: true }),
       deploy('dpl_06', { published_at: null }),
       deploy('dpl_05', { site_id: 'site_other' }),
@@ -779,7 +780,10 @@ describe('Netlify: earlier deploys and rolling back to one (#3880)', () => {
       { deployId: 'dpl_11', createdAt: '2026-11-11T10:00:00.000Z', url: null },
       { deployId: 'dpl_10', createdAt: '2026-11-10T10:00:00.000Z', url: 'https://dpl_10--bookshop.netlify.app/' }
     ]);
-    expect(net.requests.map((r) => `${r.method} ${r.path}`)).toContain('GET /sites/site_1/deploys?page=1&per_page=20');
+    // Netlify filters to production's ready deploys first, so previews can't crowd them off the page; and what the site
+    // serves is read after the list, so a deploy that went live meanwhile is the one a rollback is compared with.
+    const reads = net.requests.map((r) => `${r.method} ${r.path}`);
+    expect(reads).toEqual(['GET /sites/site_1/deploys?production=true&state=ready&page=1&per_page=20', 'GET /sites/site_1']);
     expect(a.capabilities.targets.site).toMatchObject({ rollback: true });
   });
 
@@ -804,6 +808,22 @@ describe('Netlify: earlier deploys and rolling back to one (#3880)', () => {
     expect(net.requests.filter((r) => r.method === 'POST').map((r) => r.path)).toEqual(['/sites/site_1/deploys/dpl_10/restore']);
   });
 
+  it('reads what the site serves until it is the deploy restored, without asking again', async () => {
+    const net = fakeNetlify();
+    const { a, slept } = adapter(net);
+    const state = history(net, [], { follows: false });
+    let reads = 0;
+    const serve = net.intercept!;
+    net.intercept = (r) => {
+      if (r.method === 'GET' && r.path === '/sites/site_1' && ++reads === 3) state.live = 'dpl_10';
+      return serve(r);
+    };
+    expect(await a.rollbackDeployment!(TOKEN, target, 'dpl_10', new AbortController().signal)).toMatchObject({ deployId: 'dpl_10' });
+    expect(reads).toBe(3);
+    expect(slept.length).toBe(2);
+    expect(state.restored).toEqual(['dpl_10']);
+  });
+
   it('says a refusal as Netlify’s definite answer, a deploy gone as one to choose again, and never sends it twice', async () => {
     const net = fakeNetlify();
     const { a } = adapter(net);
@@ -816,6 +836,8 @@ describe('Netlify: earlier deploys and rolling back to one (#3880)', () => {
     history(net, [], { restore: () => ({ status: 403, json: { message: `nope ${TOKEN}` } }), follows: false });
     expect(await failing(a.rollbackDeployment!(TOKEN, target, 'dpl_10', new AbortController().signal))).toMatchObject({ code: 'auth-rejected' });
     expect(state.restored).toEqual(['dpl_10']);
+    // One POST for every refusal, none of them asked twice.
+    expect(net.requests.filter((r) => r.method === 'POST').length).toBe(3);
   });
 
   it('asks what the site serves after a restore whose answer did not come: put back is put back, otherwise its outcome is unknown', async () => {
@@ -833,6 +855,10 @@ describe('Netlify: earlier deploys and rolling back to one (#3880)', () => {
     // A server error may have been done too.
     history(net, [], { restore: () => ({ status: 502, json: {} }), follows: false });
     expect(await failing(a.rollbackDeployment!(TOKEN, target, 'dpl_10', new AbortController().signal))).toMatchObject({ code: 'outcome-unknown' });
+    // So may a request that timed out at Netlify: one taken is found by what the site serves, and not sent again.
+    state = history(net, [], { restore: () => ({ status: 408, json: {} }) });
+    expect(await a.rollbackDeployment!(TOKEN, target, 'dpl_10', new AbortController().signal)).toMatchObject({ deployId: 'dpl_10' });
+    expect(state.restored).toEqual(['dpl_10']);
     // Taken, but the site serves another after it.
     history(net, [], { follows: false });
     expect((await failing(a.rollbackDeployment!(TOKEN, target, 'dpl_10', new AbortController().signal))).message).toMatch(/now serves another/);
