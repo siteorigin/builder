@@ -99,7 +99,7 @@ function bounded<T>(start: (settle: (answer: T) => void) => ChildProcess, opts: 
 
 /**
  * find's arguments for a walk of `dir` that runs `found` on each of its files, passing over its website tools
- * (`node_modules` anywhere) and a cloud drive's conflict copies of what the app generates (removeConflictCopies), which
+ * (`node_modules` anywhere) and Vite's cache (`.svelte-kit/cache`), and a cloud drive's conflict copies of what the app generates (removeConflictCopies), which
  * nothing reads: `node_modules 2` and `build 2` at the top, `.siteorigin/cache 2`, `.siteorigin/lock 2.json`. Each copy
  * is named where its original is, so an author's `src/build 2` is walked. macOS's find (`-E`, `-depth n`).
  */
@@ -114,7 +114,9 @@ export function cloudLookArgs(dir: string, found: string[]): string[] {
     return ['(', '-depth', String(at.length + 1), '-regex', `.*/${[...at.map(escape), copied].join('/')}`, ')'];
   };
   const or = (parts: string[][]) => parts.flatMap((p, i) => (i ? ['-o', ...p] : p));
-  const folders = or([['-name', 'node_modules'], ...GENERATED_FOLDERS.map((f) => copy(f))]);
+  // Vite's cache (project-tools.ts) is passed over as it was while it lived in node_modules.
+  const viteCache = ['(', '-depth', '2', '-regex', `.*/${escape('.svelte-kit')}/cache`, ')'];
+  const folders = or([['-name', 'node_modules'], viteCache, ...[...GENERATED_FOLDERS, '.svelte-kit/cache'].map((f) => copy(f))]);
   const files = or(GENERATED_FILES.map((f) => copy(f, 'file')));
   return ['-E', '-P', dir, '-mindepth', '1', '(', '-type', 'd', '(', ...folders, ')', '-prune', ')', '-o', '(', '-type', 'f', '(', ...files, ')', ')', '-o', '(', '-type', 'f', ...found, ')'];
 }

@@ -10,6 +10,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { toolsRun } from '../../src/main/runtime/project-tools';
 import { createStarterState } from '@catalogue/starters';
 import { explainBuildFailure } from '../../src/main/export';
 import { UNBUNDLED_PACKAGE, type BuildErrorInfo } from '../../src/runtime/build-diagnostics';
@@ -76,7 +77,7 @@ async function build(root: string, bundlePackages = true): Promise<{ ok: boolean
         configurable: true,
         value: { on: (_e: string, cb: typeof deliver) => (deliver = cb), postMessage: (m: { type: string; ok: boolean; logs: string[]; message?: string }) => (m.type === 'built' ? resolve(m) : m.type === 'error' && reject(new Error(m.message))) }
       });
-      import('../../src/runtime/worker').then(() => deliver({ data: { type: 'build', dir: root, ...(bundlePackages ? { bundlePackages: true } : {}) } }), reject);
+      import('../../src/runtime/worker').then(() => deliver({ data: { type: 'build', dir: root, tools: toolsRun(root), ...(bundlePackages ? { bundlePackages: true } : {}) } }), reject);
     });
   } finally {
     process.chdir(cwd);
