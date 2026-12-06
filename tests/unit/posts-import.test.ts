@@ -492,16 +492,26 @@ describe('reading a folder of Markdown posts', () => {
       expect([fm.data.draft, fm.unreadable.includes('draft'), fm.script?.includes('draft'), fm.problems.at(-1), fm.body], code).toEqual([undefined, true, true, 'it runs JavaScript that could change its settings', 'Body']);
     }
     const stale = readFrontmatter('---js\nconst date = "2024-01-01";\nconst draft = false;\nlet title = "Before";\nconst tags = ["a"];\ntags[0] = "b";\ntitle = "After";\n---\n');
-    expect([stale.data, stale.script]).toEqual([{ date: '2024-01-01', draft: false }, ['title', 'tags', 'published']]);
+    expect([stale.data, stale.script]).toEqual([{ date: '2024-01-01', draft: false }, ['title', 'tags', 'published', 'pubdate', 'publishdate', 'published_at']]);
+    // A setting declared without a value, or under another spelling, or by a pattern, is no surer.
+    expect(readFrontmatter('---js\nlet date;\ndate = "2099-01-01";\nconst draft = false;\nconst published = true;\n---\n').script).toContain('date');
+    expect(readFrontmatter('---js\nconst { draft } = { draft: true };\nconst Draft = false;\n---\n').unreadable).toContain('draft');
+    // Changing only what is inside a value makes a list unsure, and nothing else.
+    expect(readFrontmatter('---js\nconst title = "T";\nconst tags = ["a"];\nconst first = (tags[0] = "b");\n---\n')).toMatchObject({ data: { title: 'T' }, unreadable: ['first', 'tags'] });
+    expect(readFrontmatter('---js\nconst tags = ["a"];\nconst f = () => { tags[0] = "b"; };\nconst x = f();\n---\n').unreadable).toContain('tags');
     // A spread may give again what was written beside it.
-    expect(readFrontmatter('---js\n{ title: "T", published: true, ...more }\n---\n').unreadable).toEqual(['title', 'published', 'draft']);
+    expect(readFrontmatter('---js\n{ title: "T", published: true, ...more }\n---\n').unreadable).toEqual(['title', 'published', 'draft', 'date', 'pubdate', 'publishdate', 'published_at']);
     // Code that only works out a value (a call, a function for later) changes nothing else.
     expect(readFrontmatter('---js\nlet draft = false;\nconst title = String("T");\nconst permalink = (data) => { data.x = 1; return "/x/"; };\n---\n').data).toEqual({ draft: false });
+    // A function only defined never runs: what it would change stays sure.
+    expect(readFrontmatter('---js\nlet draft = false;\nconst tags = ["a"];\nconst permalink = (data) => { draft = true; data.x = 1; };\n---\n').data).toEqual({ draft: false, tags: ['a'] });
     // Only the language's own `Date` and `undefined`, and a date JavaScript reads as one.
     expect(readFrontmatter('---js\nconst undefined = true;\nconst draft = undefined;\nconst Date = class {};\nconst date = new Date("2024-01-01");\nconst publishDate = new globalThis.Date("2024-01-01oops");\n---\n').unreadable).toEqual(['draft', 'date', 'publishdate']);
-    expect(readFrontmatter('---js\nconst publishDate = new Date("2024-01-01oops");\n---\n').unreadable).toEqual(['publishdate']);
+    for (const text of ['2024-01-01oops', 'January 1, 2099']) expect(readFrontmatter(`---js\nconst publishDate = new Date("${text}");\n---\n`).unreadable, text).toEqual(['publishdate']);
+    expect(readFrontmatter('---js\nimport { flag as undefined } from "./settings.js";\nconst draft = undefined;\n---\n').unreadable).toContain('draft');
     // An object, whole: a semicolon may end it, more code may not; a block of code after a comment is no object.
     expect(readFrontmatter('---js\n{ title: "T", draft: true };\n---\n').data).toEqual({ title: 'T', draft: true });
+    expect(readFrontmatter('---js\n/* the post */ { title: "T", draft: true }; // said\n---\n').data).toEqual({ title: 'T', draft: true });
     expect(readFrontmatter('---js\n{ date: "2020-01-01", draft: false }); const draft = true; ({\n---\nBody')).toMatchObject({ data: {}, unreadable: ['draft', 'published'], body: 'Body' });
     expect(readFrontmatter('---js\n// a note\n{ let local = 1; }\nconst title = "After a block";\n---\n').data).toEqual({ title: 'After a block' });
     // It ends only at a `---` line of its own; an indented one is the code's.
@@ -517,7 +527,7 @@ describe('reading a folder of Markdown posts', () => {
     } finally {
       delete g.spy3657;
     }
-    expect(readFrontmatter(`---js\nconst title = "T";\nconst deep = data${'.x'.repeat(20000)};\n---\nBody`)).toMatchObject({ body: 'Body' });
+    expect(readFrontmatter(`---js\nconst title = "T";\nconst deep = data${'.x'.repeat(20000)};\n---\nBody`)).toMatchObject({ data: { title: 'T' }, unreadable: ['deep'], body: 'Body' });
     const twice = readFrontmatter('---js\nconst title = "a";\nvar Title = "b";\n---\n');
     expect([twice.data, twice.unreadable, twice.problems]).toEqual([{}, ['title'], ['title is given twice']]);
     expect(readFrontmatter('---js\n{ title: null, Title: "ok" }\n---\n').data).toEqual({ title: 'ok' });
