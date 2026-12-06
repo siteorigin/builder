@@ -604,7 +604,13 @@ export class Orchestrator extends ConversationStore {
     // One turn, whatever happens: at most two attempts, the second on a stronger tier, from the project as it was.
     for (;;) {
       const ctl: AttemptControl = { target: carried ? carried.to : (route?.start ?? null), next: carried ? null : (route?.escalate ?? null), carried, handedOff: null };
-      await this.attempt(runId, userMsg, msg, earlier, summary, request, requestTask, ctl);
+      try {
+        await this.attempt(runId, userMsg, msg, earlier, summary, request, requestTask, ctl);
+      } finally {
+        // A handed-off attempt starts holding the checkpoint its rollback took: however it ends, the project is never
+        // left held (an attempt that ended cleanly has let go already, and this does nothing).
+        if (carried && run.mode !== 'ask') await this.deps.session()?.abortRun().catch(() => undefined);
+      }
       const handoff: Handoff | null = ctl.handedOff;
       if (!handoff) return;
       carried = handoff;
@@ -638,6 +644,13 @@ export class Orchestrator extends ConversationStore {
     const unfinished = last?.result?.status === 'failed' || last?.result?.status === 'partial' || last?.result?.incomplete === true;
     const continuesLowerTier = CONTINUE.test(userMsg.text) && !!lastTier && lastTier !== 'frontier' && unfinished;
     return chooseRoute(routeFacts(context, { codeComponent, continuesLowerTier }), options);
+  }
+
+  /** Whether routing still offers `target` as it was chosen: the same tier, provider and model (#3866). */
+  private async offeredNow(target: RouteTarget): Promise<boolean> {
+    const now = await this.deps.routes?.().catch(() => null);
+    const offered = now?.[target.tier];
+    return !!offered && offered.provider === target.recipient.provider && offered.model === target.recipient.model;
   }
 
   /**
@@ -843,6 +856,12 @@ export class Orchestrator extends ConversationStore {
     if (signal.aborted) {
       await letGo();
       await finish('cancelled', 'Stopped.');
+      return;
+    }
+    // Asked again once the rollback is done (#3866): a frontier model turned off meanwhile is never sent the request.
+    if (ctl.carried && !(await this.offeredNow(ctl.carried.to))) {
+      await letGo();
+      await finish('failed', `Automatic routing no longer offers ${turnModelText({ provider: ctl.carried.to.recipient.provider, label: modelInfo(ctl.carried.to.recipient.provider, ctl.carried.to.recipient.model ?? '').label })}, so the request was not sent to it. ${UNCHANGED}`, { error: 'tier withdrawn' });
       return;
     }
     if ('error' in ad) {
@@ -1581,9 +1600,7 @@ export class Orchestrator extends ConversationStore {
         {
           // A request handed on from a smaller model (#3866): what stopped it, so this attempt does not repeat it. The
           // app says it; nothing that model wrote is replayed.
-          ...(ctl.carried
-            ? { earlierAttempt: `A smaller model tried this request first and could not finish: ${ESCALATION_TEXT[ctl.carried.from.reason]}. Its changes were undone, so the project is as it was before the request.${ctl.carried.detail ? ` What failed: ${ctl.carried.detail}` : ''}` }
-            : {}),
+          ...(ctl.carried ? { earlierAttempt: earlierAttemptNote(ctl.carried) } : {}),
           // A post open in the Posts workspace is what the request is about, not the page under the writer.
           ...(ctx?.post
             ? (() => {
@@ -2586,10 +2603,7 @@ export class Orchestrator extends ConversationStore {
       if (nextAdapter === undefined) {
         // Settings may have changed since the route was chosen: a frontier model turned off, or its key removed, is
         // never called, so the tier is asked for again as it is offered now.
-        const now = await this.deps.routes?.().catch(() => null);
-        const offered = now?.[ctl.next!.tier];
-        const still = !!offered && offered.provider === ctl.next!.recipient.provider && offered.model === ctl.next!.recipient.model;
-        const opened = still ? await this.deps.adapter(signal, ctl.next!.recipient).catch(() => null) : null;
+        const opened = (await this.offeredNow(ctl.next!)) ? await this.deps.adapter(signal, ctl.next!.recipient).catch(() => null) : null;
         nextAdapter = opened && !('error' in opened) ? opened : null;
       }
       return !!nextAdapter && !signal.aborted;
@@ -4011,10 +4025,16 @@ interface Handoff {
   detail: string;
 }
 
-/** The app's account of a failed attempt, kept short: the error and the checks that failed. */
-const failureDetail = (error: string | undefined, evidence: readonly ChatCheck[]) => {
-  const text = [error, ...evidence.filter((c) => c.status === 'issue').map((c) => c.text)].filter((t): t is string => !!t?.trim()).join(' ');
-  return text.length > 800 ? `${text.slice(0, 799)}…` : text;
+/** The app's account of a failed attempt: the error and the checks that failed. */
+const failureDetail = (error: string | undefined, evidence: readonly ChatCheck[]) => [error, ...evidence.filter((c) => c.status === 'issue').map((c) => c.text)].filter((t): t is string => !!t?.trim()).join(' ');
+
+/**
+ * What the escalated model is told of the attempt before it (#3866), at most 800 characters in all. The checks may
+ * name things only the undone changes had, and it is told so.
+ */
+const earlierAttemptNote = (h: Pick<Handoff, 'from' | 'detail'>) => {
+  const note = `A smaller model tried this request first and could not finish: ${ESCALATION_TEXT[h.from.reason]}. Its changes were undone, so the project is as it was before the request.${h.detail ? ` What failed (it may name things only those changes had): ${h.detail}` : ''}`;
+  return note.length > 800 ? `${note.slice(0, 799)}…` : note;
 };
 
 const steppedName = (s: { steps: number; label?: string }) => (s.label ? `"${s.label}"` : `${s.steps} changes`);

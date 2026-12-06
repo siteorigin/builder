@@ -2,7 +2,7 @@
  * A follow-up written while a request runs (#1998): queued by the composer, it goes by itself once that request has
  * ended cleanly, and otherwise waits by the composer for the author to send, edit or cancel it.
  */
-import { turnQuestions, type ChatContext, type ChatMessage, type ProviderId } from '@shared/api';
+import { turnQuestions, type AppSettings, type ChatContext, type ChatMessage, type ProviderId, type ProviderStatus } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import { filesBytes, MAX_TEXT_FILES, MAX_TEXT_MESSAGE_BYTES } from '@shared/chat-text-files';
 import { draftFor, imagesFor, MAX_CHAT_IMAGES, textFilesFor, withDraft, withImages, withTextFiles, type ChatDrafts, type ChatImages, type ChatTextFiles } from './chatDrafts';
@@ -27,9 +27,9 @@ export interface QueuedMessage {
    */
   /**
    * `routed`: written for a chat that routes automatically (#3866), so it goes wherever routing sends it, with
-   * `frontier` the paid provider routing could send it to then (null: none).
+   * `frontier` the paid model routing could send it to then (`routingFrontier`; null: none).
    */
-  recipient: { provider: ProviderId; id: string | null; localServer?: string; routed?: true; frontier?: ProviderId | null } | null;
+  recipient: { provider: ProviderId; id: string | null; localServer?: string; routed?: true; frontier?: string | null } | null;
   /** Why it waits for the author rather than going by itself. Once held, it is sent only by the author. */
   held?: string;
   /** It is going back into the message box (Edit): nothing sends or cancels it meanwhile. */
@@ -127,6 +127,15 @@ export function queuedTarget(ctx: ChatContext): string {
   if (images) parts.push(images === 1 ? '1 image' : `${images} images`);
   if (files) parts.push(files === 1 ? '1 text file' : `${files} text files`);
   return parts.join(' · ');
+}
+
+/**
+ * The paid model automatic routing could send a message to now (#3866): the frontier provider Settings choose for it,
+ * once that provider has a key, and its model. Null when there is none.
+ */
+export function routingFrontier(ai: Pick<AppSettings['ai'], 'models'> & Partial<Pick<AppSettings['ai'], 'frontier'>>, providers: readonly Pick<ProviderStatus, 'id' | 'configured'>[]): string | null {
+  const p = ai.frontier ? providers.find((x) => x.id === ai.frontier && x.configured) : undefined;
+  return p ? `${p.id}:${ai.models[p.id]?.trim() ?? ''}` : null;
 }
 
 /** Whether the next message would go where the queued one was meant to: the same provider, model and local server. */

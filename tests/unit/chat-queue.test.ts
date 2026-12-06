@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatMessage } from '../../src/shared/api';
 import { createStarterState } from '../../src/catalogue/starters';
-import { heldReason, keptWithQueue, queuedContext, queuedFor, queuedStep, queuedTarget, sameDestination, updateQueued, withQueued, type QueuedMessage } from '../../src/renderer/src/lib/chatQueue';
+import { heldReason, keptWithQueue, queuedContext, queuedFor, queuedStep, queuedTarget, routingFrontier, sameDestination, updateQueued, withQueued, type QueuedMessage } from '../../src/renderer/src/lib/chatQueue';
 
 type Result = NonNullable<ChatMessage['result']>;
 const result = (r: Partial<Result> = {}): Result => ({ status: 'completed', summary: 'Done.', changes: [], validation: [], canUndo: true, ...r });
@@ -108,8 +108,19 @@ describe('queued follow-up messages (#1998)', () => {
     // The free model picked by hand is not Automatic, nor the other way round.
     expect(sameDestination(routed, free)).toBe(false);
     expect(sameDestination(queued({ recipient: free }), { ...free, routed: true, frontier: null })).toBe(false);
-    // A paid frontier model chosen for routing since it was queued holds it for the author.
-    expect(sameDestination(routed, { ...free, routed: true, frontier: 'anthropic' })).toBe(false);
+    // A paid frontier model routing could use since it was queued holds it for the author: another provider, another
+    // model of the same one, or a key added for the one chosen.
+    const paid = queued({ recipient: { ...free, routed: true, frontier: 'openai:gpt-a' } });
+    expect(sameDestination(routed, { ...free, routed: true, frontier: 'anthropic:claude-a' })).toBe(false);
+    expect(sameDestination(paid, { ...free, routed: true, frontier: 'openai:gpt-b' })).toBe(false);
+    expect(sameDestination(paid, { ...free, routed: true, frontier: 'openai:gpt-a' })).toBe(true);
+  });
+
+  it('names the paid model routing could use: the frontier chosen for it, once its provider has a key (#3866)', () => {
+    const ai = { models: { siteorigin: 'x', openai: 'gpt-a', anthropic: 'claude-a', local: '' }, frontier: 'openai' as const };
+    expect(routingFrontier(ai, [{ id: 'openai', configured: true }])).toBe('openai:gpt-a');
+    expect(routingFrontier(ai, [{ id: 'openai', configured: false }])).toBeNull();
+    expect(routingFrontier({ ...ai, frontier: null }, [{ id: 'openai', configured: true }])).toBeNull();
   });
 
   it('checks its target against the project the request before it left', () => {

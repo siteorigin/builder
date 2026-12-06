@@ -464,7 +464,16 @@ export function abortRun(session: AiRunsHost, restart?: string): Promise<{ resto
         await removeDurable(session.local('sessions', 'active-run.json')).catch(() => undefined);
       }
     }
-    session.emit('history');
+    try {
+      session.emit('history');
+    } catch (e) {
+      // A listener that throws never leaves the project held by a checkpoint nobody will be told about.
+      if (restarted) {
+        session.activeRun = null;
+        await removeDurable(session.local('sessions', 'active-run.json')).catch(() => undefined);
+      }
+      throw e;
+    }
     const files = kept.length ? { kept } : {};
     return changedOutside.length ? { restored: false, conflict: changedOutside[0], ...files } : { restored: !kept.length, ...files, ...(restarted ? { restarted: true as const } : {}) };
   });

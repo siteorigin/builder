@@ -4,7 +4,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { ChatContext } from '@shared/api';
-import { chooseRoute, routeFacts, SMALL_ATTACHED_CHARS, SMALL_SELECTIONS, type RouteFacts, type RouteOptions } from '@agent/routing';
+import { chooseRoute, offeredTiers, routeFacts, SMALL_ATTACHED_CHARS, SMALL_SELECTIONS, type RouteFacts, type RouteOptions } from '@agent/routing';
+import { PROVIDER_MODELS } from '@agent/models';
 import type { Recipient } from '@shared/turn-model';
 
 const LOCAL: Recipient = { provider: 'local', model: 'siteorigin-builder-2b', localServer: 'http://127.0.0.1:8080/v1' };
@@ -55,6 +56,37 @@ describe('chooseRoute', () => {
   it('keeps a question on the smaller tiers and never escalates it', () => {
     expect(tiers({ mode: 'ask', reach: 'selection', selections: 1 })).toEqual({ start: 'local', escalate: null, reason: 'question' });
     expect(tiers({ mode: 'ask', reach: 'site' })).toEqual({ start: 'hosted', escalate: null, reason: 'question' });
+  });
+});
+
+describe('offeredTiers', () => {
+  const FINE_TUNED = [{ match: /builder-2b/, profile: { prompt: 'minimal' as const } }];
+  const on = (local: { model: string | null; server: string | null }, frontier: { provider: 'openai' | 'anthropic' | null; model: unknown; key: boolean }) => offeredTiers({ on: true, local, frontier }, FINE_TUNED);
+  const here = 'http://127.0.0.1:8080/v1';
+  const none = { provider: null, model: null, key: false };
+
+  it('offers a local model only when it is fine-tuned for Builder and served on this computer', () => {
+    expect(on({ model: 'builder-2b', server: here }, none).local).toEqual({ provider: 'local', model: 'builder-2b', localServer: here });
+    // A general model gets the whole prompt, so it is no tier of its own.
+    expect(on({ model: 'qwen3.5-4b', server: here }, none).local).toBeNull();
+    // A server on another machine is not this computer.
+    expect(on({ model: 'builder-2b', server: 'http://10.0.0.5:8080/v1' }, none).local).toBeNull();
+    expect(on({ model: null, server: here }, none).local).toBeNull();
+    // The shipped profiles name no fine-tuned model yet.
+    expect(offeredTiers({ on: true, local: { model: 'builder-2b', server: here }, frontier: none }).local).toBeNull();
+  });
+
+  it('offers the frontier only when Settings choose one for routing and its provider has a key', () => {
+    expect(on({ model: null, server: null }, { provider: 'anthropic', model: 'claude-sonnet-5-5', key: true }).frontier).toEqual({ provider: 'anthropic', model: 'claude-sonnet-5-5' });
+    expect(on({ model: null, server: null }, { provider: 'anthropic', model: 'claude-sonnet-5-5', key: false }).frontier).toBeNull();
+    expect(on({ model: null, server: null }, { provider: null, model: 'claude-sonnet-5-5', key: true }).frontier).toBeNull();
+    // A model that is not text, as a hand-edited file may hold, is the provider's first.
+    expect(on({ model: null, server: null }, { provider: 'openai', model: 7, key: true }).frontier).toEqual({ provider: 'openai', model: PROVIDER_MODELS.openai[0].id });
+  });
+
+  it('offers the free tier whenever AI is on, and nothing when it is off', () => {
+    expect(on({ model: null, server: null }, none).hosted).toMatchObject({ provider: 'siteorigin' });
+    expect(offeredTiers({ on: false, local: { model: 'builder-2b', server: here }, frontier: { provider: 'openai', model: 'x', key: true } }, FINE_TUNED)).toEqual({ local: null, hosted: null, frontier: null });
   });
 });
 

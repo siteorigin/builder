@@ -147,7 +147,7 @@ describe('automatic routing through the orchestrator (#3866)', () => {
     expect(hero(env.session.state).props.heading).toBe(env.original);
     // The frontier model is told, in the app's words, what stopped the smaller one; the smaller one was told nothing.
     const said = (req: CanonicalModelRequest) => req.items.filter((i) => i.kind === 'user').map((i) => (i as { text: string }).text).join('\n');
-    expect(said(env.top.requests[0])).toMatch(/A smaller model tried this request first and could not finish: its changes failed their checks\. Its changes were undone/);
+    expect(said(env.top.requests[0])).toMatch(/A smaller model tried this request first and could not finish: its changes failed their checks\. Its changes were undone, so the project is as it was before the request\. What failed \(it may name things only those changes had\): \S/);
     expect(said(env.hosted.requests[0])).not.toMatch(/smaller model/);
   });
 
@@ -206,6 +206,18 @@ describe('automatic routing through the orchestrator (#3866)', () => {
     expect(env.top.requests).toHaveLength(0);
     expect(result).toMatchObject({ status: 'failed' });
     expect(turn).toMatchObject({ provider: 'siteorigin', tier: 'hosted' });
+  });
+
+  it('never calls a frontier model whose model Settings changed while the lower tier worked', async () => {
+    const env = await setup(({ session, offer }) => {
+      const turns = landsThenFails({ session });
+      const first = turns[0];
+      turns[0] = (req) => ((offer.frontier = { provider: 'openai', model: 'gpt-6.2-astra' }), first(req));
+      return turns;
+    }, () => []);
+    await env.run('Rewrite the hero heading');
+    expect(env.opened).toEqual([HOSTED]);
+    expect(env.top.requests).toHaveLength(0);
   });
 
   it('sends a routed request to the free tier the composer showed when the tiers cannot be read', async () => {

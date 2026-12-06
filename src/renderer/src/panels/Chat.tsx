@@ -16,7 +16,7 @@ import { localServerKey } from '@shared/local';
 import { modelPickerRows, type LocalListing, type ModelPickerRow } from '../lib/modelPicker';
 import { carryPick, chatAi, chatModelFor, defaultChatModel, defaultPatch, pickFor, ROUTED_CHAT, sameChatModel, storedPick, storePick, type ChatModel } from '../lib/chatModel';
 import { newId } from '@shared/ids';
-import { holdQueuedAfter, queuedContext, queuedFor, queuedStep, queuedTarget, sameDestination, updateQueued, withQueued, type QueuedMessage } from '../lib/chatQueue';
+import { holdQueuedAfter, queuedContext, queuedFor, queuedStep, queuedTarget, routingFrontier, sameDestination, updateQueued, withQueued, type QueuedMessage } from '../lib/chatQueue';
 import { componentReachText } from '../lib/component-reach';
 import { chatContextFor, codeDesign, composerScope, editScope, layoutName, seoChatView, seoViewName, targetKey, grantedScope, starterScope, untouchedSite, withGrant } from '../lib/chatTarget';
 import { CHAT_FOCUS_WAIT_MS, chatFocusStep, draftFirstResets } from '../lib/page-start';
@@ -214,6 +214,8 @@ export function Chat() {
   const chatModel = settings ? chatModelFor(settings.ai, providers, conversation?.messages, picked) : null;
   /** This chat routes automatically (#3866): each request goes to the tier that suits it, so no one model is named. */
   const routed = !!chatModel?.routed;
+  /** The paid model routing could send this chat's next message to, which a queued message holds for if it changes. */
+  const paidFrontier = settings ? routingFrontier(settings.ai, providers) : null;
   const defaultModel = settings ? defaultChatModel(settings.ai) : null;
   const chatSettings = useMemo(() => (settings && chatModel ? chatAi(settings.ai, chatModel) : undefined), [settings, chatModel?.provider, chatModel?.id]);
   const provider = providers.find((p) => p.id === chatSettings?.provider);
@@ -1376,7 +1378,7 @@ export function Chat() {
       const now = getState();
       const nowModel = now.settings ? chatModelFor(now.settings.ai, now.providers, now.conversation?.id === conversationId ? now.conversation.messages : conversation.messages, pickFor(now.chatModels, conversationId)) : null;
       // So may the frontier model a routed chat's message could go to (#3866).
-      if (now.settingsSaving || !sameChatModel(nowModel, chatModel) || (routed && (now.settings?.ai.frontier ?? null) !== (settings?.ai.frontier ?? null))) {
+      if (now.settingsSaving || !sameChatModel(nowModel, chatModel) || (routed && (now.settings ? routingFrontier(now.settings.ai, now.providers) : null) !== paidFrontier)) {
         setSending(false);
         return (toast('The AI model changed while your message waited. Check the model under the box and send again.', 'info'), false);
       }
@@ -1417,8 +1419,8 @@ export function Chat() {
   });
   /** Where the next message goes now, as a queued one records it: one queued for elsewhere waits for the author. */
   const destination = useMemo<QueuedMessage['recipient']>(
-    () => (configured && next ? { provider: next.provider, id: next.id, ...(next.provider === 'local' ? { localServer: next.localServer ?? '' } : {}), ...(routed ? { routed: true as const, frontier: settings?.ai.frontier ?? null } : {}) } : null),
-    [configured, next?.provider, next?.id, settings?.ai.local.baseURL, routed, settings?.ai.frontier]
+    () => (configured && next ? { provider: next.provider, id: next.id, ...(next.provider === 'local' ? { localServer: next.localServer ?? '' } : {}), ...(routed ? { routed: true as const, frontier: paidFrontier } : {}) } : null),
+    [configured, next?.provider, next?.id, settings?.ai.local.baseURL, routed, paidFrontier]
   );
   const changeQueued = (q: QueuedMessage, change: Partial<QueuedMessage> | null) => setState({ chatQueue: updateQueued(getState().chatQueue, q.conversationId, q.id, change) });
   const STOPPED = 'You stopped the request before it.';
