@@ -1780,6 +1780,9 @@ export class DevServer {
    */
   stop(): Promise<void> {
     this.stopped = true;
+    // A server stopped and started again is a start of its own, with its restart back (#3834): the automatic restart
+    // never goes through here.
+    this.restarts = 0;
     const p = this.proc;
     this.proc = null;
     if (p) this.gone();

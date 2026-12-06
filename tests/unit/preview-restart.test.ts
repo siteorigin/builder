@@ -101,12 +101,40 @@ describe('a preview that keeps crashing after it starts (#3834)', () => {
     ready(2);
     await crash();
     expect(dev.status).toMatchObject({ state: 'error' });
-    // A start asked for (the app's Try again starts a server of its own; this one starts alike).
+    // Stopped and started again (the app's Try again starts a server of its own; this one starts alike), with its
+    // restart back: a quick crash now is restarted once more.
+    await dev.stop();
     const again = dev.start();
     expect(workers).toHaveLength(3);
     ready(3);
     await again;
     expect(dev.status).toEqual({ state: 'ready', url: 'http://127.0.0.1:3' });
+    await crash();
+    expect(workers).toHaveLength(4);
+    await dev.stop();
+  });
+
+  it('counts the healthy minute from its first word that it is ready, and not a moment less', async () => {
+    vi.useFakeTimers();
+    expect(PREVIEW_HEALTHY_MS).toBe(60_000);
+    const dev = new DevServer('/project');
+    const started = dev.start();
+    ready(1);
+    await started;
+    await crash();
+    ready(2);
+    // Said again near the end of the minute: no fresh minute from there.
+    await vi.advanceTimersByTimeAsync(PREVIEW_HEALTHY_MS - 1_000);
+    ready(2);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await crash();
+    expect(workers).toHaveLength(3);
+    ready(3);
+    // One ms short of the minute: the loop ends.
+    await vi.advanceTimersByTimeAsync(PREVIEW_HEALTHY_MS - 1);
+    await crash();
+    expect(workers).toHaveLength(3);
+    expect(dev.status).toMatchObject({ state: 'error' });
     await dev.stop();
   });
 });
