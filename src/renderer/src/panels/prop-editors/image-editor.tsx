@@ -1,0 +1,399 @@
+import { type ReactNode, useId, useRef, useState, useEffect } from 'react';
+import { ImageOff, Image as ImageIcon, TriangleAlert, ImagePlus, Upload } from 'lucide-react';
+import type { ProjectState, ImageValue } from '@shared/types';
+import { copiesWrong } from '@shared/api';
+import { useStore, api } from '../../store';
+import { Tooltip } from '../../components/Tooltip';
+import { useLockedFields, useFieldHome, InfoTip, Field, DraftInput, SwitchRow } from '../../components/ui';
+import { TEXT_LIMITS } from '@shared/text-limits';
+import { announcementText } from '../../lib/announce';
+import { importAndPlace, showAsset } from '../../lib/place';
+import { AssetImage } from '../../components/AssetImage';
+import { fitFor } from '../../components/AssetPicture';
+import type { PictureStandIn } from '../../lib/sharing';
+import { missingKey } from '../ImagesPicker';
+import { chosen, labels } from './asset-labels';
+import { MOVE_PENDING_MS } from './shared';
+import { ImageBrowser } from './image-browser';
+
+/**
+ * A site-level image that carries no description: the browser tab icon (shown square) or the picture shown when
+ * the site is shared (shown at the 1.91:1 shape link previews crop it to), and a post's featured image.
+ */
+export type PlainImage = 'favicon' | 'social' | 'logo' | 'featured';
+
+/** The picker for a site image: the image editor's thumbnail, search, import and keyboard grid, with None as Remove. */
+export function SiteImageField({ value, onChange, state, title, plain, describedBy }: { value: string | null | undefined; onChange: (assetId: string | null) => void; state: ProjectState; title: string; plain: PlainImage; /** The ID of its guidance, read with the card's name. */ describedBy?: string }) {
+  return <ImageEditor value={{ assetId: value ?? null, alt: '' }} onChange={(v) => onChange(v.assetId ?? null)} state={state} title={title} plain={plain} describedBy={describedBy} />;
+}
+
+/** Images whose description was kept from the picture they replaced and not yet checked, by field, image and
+ *  description: the flag outlives the editor (a list item closed and opened again) until the description is checked or
+ *  changed, and belongs to the one field it was raised in. */
+const carriedDescriptions = new Set<string>();
+
+const carryKey = (x: ImageValue | null | undefined, project: string | undefined, field: string) => (x?.assetId ? `${project ?? ''}\u0000${field}\u0000${x.assetId}\u0000${x.alt}` : '');
+
+/**
+ * Image editor: one card holding the picture, its description and whether it is decorative. `title` puts the
+ * field's name inside the card (like the other field groups); a standalone image passes none. `picture` makes it a
+ * picture and nothing else, with no description to write and never decorative (a page's sharing image; see
+ * PictureStandIn). Change opens the library in a popover over the Inspector (as the icon picker does), so the fields
+ * under the card stay where they are while a picture is chosen; an image file dropped on the card or the popover is
+ * imported and used. The rule the pickers share: a tall grid that commits on one click opens in a popover (icons, one
+ * image); a short list (a page) or a choice that is reviewed before it is added (a gallery's images) opens in the flow.
+ */
+export function ImageEditor({ value, onChange, state, title, plain, picture, mark, info, describedBy, copyOnly }: { value: ImageValue; onChange: (v: ImageValue) => void; state: ProjectState; title?: string; plain?: PlainImage; picture?: PictureStandIn; /** Said after the title (that the component requires a picture). */ mark?: ReactNode; /** The picture's explanation, behind an info button beside the title (see InfoTip). */ info?: ReactNode; describedBy?: string; /** For a live session's copy editor (#1318): a picture already set is replaced from the library and described, and nothing more. */ copyOnly?: boolean }) {
+  const runtime = useStore((s) => s.runtime);
+  // Locked (a copy editor's editing paused): nothing is chosen, and the description is read-only.
+  const locked = useLockedFields();
+  // A copy editor replaces a picture set already and never adds one where there is none: that changes the layout.
+  const choosable = !locked && (!copyOnly || !!(value?.assetId && Object.hasOwn(state.assets.assets, value.assetId) && state.assets.assets[value.assetId].kind === 'image'));
+  // The project as this editor shows it: an import checks its placement against it.
+  const snapshot = useStore((s) => s.snapshot);
+  const altId = useId();
+  const titleId = useId();
+  // Where this image sits in the project, so a description refused for being too long waits for it there.
+  const home = useFieldHome();
+  const v = value ?? { assetId: null, alt: '' };
+  // Only what the library has as an image is shown: a saved ID that names a document or font is said to be not an
+  // image, and one that is no record at all is an image that is gone.
+  const named = v.assetId && Object.hasOwn(state.assets.assets, v.assetId) ? state.assets.assets[v.assetId] : null;
+  const asset = named?.kind === 'image' && typeof named.file === 'string' && named.file ? named : null;
+  const devUrl = runtime.state === 'ready' ? runtime.url : null;
+  // A description saved on leaving its field, and the value shown then (#1393). Leaving the description for the
+  // Decorative switch, or Remove, saves it, and that change is made before the save comes back from the project: until
+  // the value shown moves on (the save came back, or something else changed the image), changes build on it.
+  const saving = useRef<{ alt: string; from: ImageValue; field?: string } | null>(null);
+  if (saving.current && (!sameImage(saving.current.from, v) || saving.current.field !== home?.key)) saving.current = null;
+  // The value as it is now, for work that finishes later (an import) and for each change made from here.
+  const latest = useRef(v);
+  latest.current = saving.current ? { ...v, alt: saving.current.alt } : v;
+  // The same, as this render has it: what a description typed from here is saved onto. The field may save it with the
+  // callback it had when typing began (the AI ran meanwhile), and then it must be saved onto the image shown then.
+  const shownNow = latest.current;
+  // The value shown when the description began to be typed. Its save is checked against where typing began, and held
+  // when the image changed since (another window replaced it): then nothing builds on it (see commitDraft).
+  const typedOn = useRef<ImageValue | null>(null);
+  // A description carried over from the previous image may no longer be true; say so until it is checked or edited.
+  const [, redraw] = useState(0);
+  const project = snapshot?.workspaceKey;
+  const field = home?.key ?? '';
+  const carried = carriedDescriptions.has(carryKey(v, project, field));
+  // Said once when a pick keeps the old description, since the note appears away from where focus goes.
+  const [carriedSaid, setCarriedSaid] = useState({ text: '', count: 0 });
+  const setCarried = (on: boolean, of: ImageValue = latest.current) => {
+    // A site image carries no description, and must never clear the flag another field has for the same picture.
+    if (plain) return;
+    const k = carryKey(of, project, field);
+    if (on && !of.decorative && !carriedDescriptions.has(k)) setCarriedSaid((s) => announcementText('The description was kept from the previous image. Check it still describes this one.', s.count) ?? s);
+    if (!k) return;
+    if (on) carriedDescriptions.add(k);
+    else carriedDescriptions.delete(k);
+    redraw((n) => n + 1);
+  };
+  const pick = (id: string, suggestion?: string) => {
+    const cur = latest.current;
+    if (id === cur.assetId) return;
+    // A picture with no description to carry over: only the choice is written.
+    if (picture) return onChange({ assetId: id, alt: '' });
+    const next = chosen(state, cur, id, suggestion);
+    setCarried(next.carried, next.value);
+    onChange(next.value);
+  };
+  const [browsing, setBrowsing] = useState(false);
+  // Locked meanwhile (editing paused): the library closes, and stays closed when editing resumes.
+  useEffect(() => {
+    if (!choosable) setBrowsing(false);
+  }, [choosable]);
+  const [over, setOver] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const browseId = useId();
+  const card = useRef<HTMLDivElement>(null);
+  const chooseBtn = useRef<HTMLButtonElement>(null);
+  const browser = useRef<HTMLDivElement>(null);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const closeBrowser = (focus = true) => {
+    setBrowsing(false);
+    if (focus) requestAnimationFrame(() => chooseBtn.current?.focus());
+  };
+  /**
+   * Import through the file picker (no paths) or dropped files, then use the first image that arrived. The image
+   * goes to this field as it was when the import began, through the change handler it had then, even if the author
+   * has moved to another section meanwhile; a change made to the field since (another image, a description, the
+   * section removed) wins, and the image is kept in Assets with a note saying so (see importAndPlace).
+   */
+  const importAndPick = async (paths?: string[]) => {
+    if (importing) return;
+    setImporting(true);
+    const start = latest.current;
+    const write = onChange;
+    let carry: { on: boolean; value: ImageValue } | null = null;
+    // Where focus may come back to the chooser from: the image browser this closes, the chooser, or nowhere.
+    const fromChooser = () => {
+      const at = document.activeElement;
+      return !at || at === document.body || at === chooseBtn.current || !!browser.current?.contains(at);
+    };
+    try {
+      const r = await importAndPlace({
+        paths,
+        base: snapshot,
+        // On screen: mounted, and not in a dock tab that is hidden (AI, Site styles) or a closed disclosure (a post's
+        // details), which can still give an offset parent.
+        shown: () => alive.current && !!chooseBtn.current?.isConnected && chooseBtn.current.offsetParent !== null && chooseBtn.current.checkVisibility(),
+        holds: (a) => a.id === start.assetId,
+        place: (a) => {
+          // The same picture again: the field is checked, not written.
+          if (a.id === start.assetId) return write(start);
+          if (picture) return write({ assetId: a.id, alt: '' });
+          const next = chosen(state, start, a.id, a.altSuggestion);
+          carry = { on: next.carried, value: next.value };
+          write(next.value);
+          if (next.carried && !start.decorative) return 'Check its description still fits.';
+        }
+      });
+      if (r.kind !== 'placed' || !alive.current) return;
+      const placed = carry as { on: boolean; value: ImageValue } | null;
+      if (placed) setCarried(placed.on, placed.value);
+      // Never from a field the author has moved to meanwhile, the description included; checked again when the
+      // browser has closed, in case focus moved in between.
+      const refocus = fromChooser();
+      closeBrowser(false);
+      if (refocus) requestAnimationFrame(() => alive.current && fromChooser() && chooseBtn.current?.focus());
+    } finally {
+      if (alive.current) setImporting(false);
+    }
+  };
+  const isFileDrag = (e: React.DragEvent) => [...e.dataTransfer.types].includes('Files');
+  // The popover is drawn over the Inspector but is part of this card: drags over it reach these handlers too.
+  const dropProps = {
+    onDragOver: (e: React.DragEvent) => {
+      if (!isFileDrag(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+      if (!over) setOver(true);
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      const to = e.relatedTarget as Node | null;
+      if (!e.currentTarget.contains(to) && !browser.current?.contains(to)) setOver(false);
+    },
+    onDrop: (e: React.DragEvent) => {
+      if (!isFileDrag(e)) return;
+      e.preventDefault();
+      setOver(false);
+      const paths = [...e.dataTransfer.files].map((f) => api.pathForFile(f)).filter(Boolean);
+      if (paths.length) void importAndPick(paths);
+    }
+  };
+  // Until there is an image (or something already set about it), the chooser is the only thing to do.
+  const details = !plain && !picture && (!!asset || !!v.alt || !!v.decorative);
+  // An image the field still names but Assets no longer has: said, and removable, rather than shown as empty.
+  const gone = !!v.assetId && !asset;
+  // The image a picture with none of its own stands for, while the library still has it.
+  const fallback = picture && !v.assetId && picture.inherited && Object.hasOwn(state.assets.assets, picture.inherited) && state.assets.assets[picture.inherited].kind === 'image' ? state.assets.assets[picture.inherited] : null;
+  const shownAsset = asset ?? fallback;
+  // Files gone from the project folder while Assets still has the picture: the original (nothing to show), or only
+  // some of its smaller copies (the picture still shows, and the site would lose sizes).
+  const damage = shownAsset ? snapshot?.missingAssets.find((m) => m.assetId === shownAsset.id) : undefined;
+  const fileGone = !!damage?.original;
+  const copiesDamaged = !!damage && copiesWrong(damage) === 'damaged';
+  const status = gone ? (named ? 'Not an image' : 'Missing') : damage ? (fileGone ? 'Missing' : copiesDamaged ? 'Copy damaged' : 'Copy missing') : null;
+  const statusNote = gone ? (named ? 'Choose an image instead.' : 'Choose another image, or remove it.') : damage ? (fileGone ? 'Its file is not in the project folder.' : copiesDamaged ? 'Some of its smaller copies are damaged in the project folder.' : 'Some of its smaller copies are not in the project folder.') : null;
+  // Remove takes its own button away: focus that was on it goes to the chooser once the image is gone.
+  const removedAt = useRef(0);
+  useEffect(() => {
+    if (asset || v.assetId || !removedAt.current) return;
+    const recent = Date.now() - removedAt.current < MOVE_PENDING_MS;
+    removedAt.current = 0;
+    const at = document.activeElement;
+    if (recent && (!at || at === document.body)) chooseBtn.current?.focus();
+  }, [asset, v.assetId]);
+  const thing = title ? title.toLowerCase() : 'image';
+  const emptyName = picture?.none ?? 'No image chosen';
+  const name = shownAsset ? (labels(state, shownAsset.id) ?? shownAsset.name) : gone ? (named ? named.name : 'Removed from Assets') : emptyName;
+  return (
+    <div
+      ref={card}
+      className={`insp-image${over ? ' drop-over' : ''}${plain ? ` plain-${plain}` : ''}${shownAsset ? ' filled' : ''}`}
+      role={title ? 'group' : undefined}
+      aria-labelledby={title ? titleId : undefined}
+      aria-describedby={title ? [describedBy ?? '', info ? `${titleId}-info` : ''].filter(Boolean).join(' ') || undefined : undefined}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && browsing && !e.defaultPrevented) (e.stopPropagation(), closeBrowser());
+      }}
+      {...(copyOnly ? {} : dropProps)}
+    >
+      {title &&
+        (info ? (
+          // Beside the title, not in it: the title names the group.
+          <div className="field-head">
+            <div className="insp-group-title" id={titleId}>
+              {title}
+              {mark}
+            </div>
+            <InfoTip label={title}>{info}</InfoTip>
+            <span id={`${titleId}-info`} hidden>
+              {info}
+            </span>
+          </div>
+        ) : (
+          <div className="insp-group-title" id={titleId}>
+            {title}
+            {mark}
+          </div>
+        ))}
+      <span className="sr-only" role="status">
+        {carriedSaid.text}
+      </span>
+      <div className="insp-image-top">
+        {/* A second way to open the library for a pointer; the button beside it is the one keyboard stop. */}
+        <div className={`insp-image-thumb${shownAsset && !fileGone ? '' : ' empty'}`} data-testid={plain ? `${plain}-preview` : undefined} aria-hidden="true" onClick={() => !importing && choosable && (browsing ? closeBrowser() : setBrowsing(true))}>
+          {shownAsset && devUrl && !fileGone ? <AssetImage key={missingKey(snapshot, shownAsset.id)} asset={shownAsset} devUrl={devUrl} cover={!fitFor(shownAsset).contain} className={fitFor(shownAsset).contain ? 'contain' : undefined} alt="" /> : gone || fileGone ? <ImageOff /> : <ImageIcon />}
+        </div>
+        <div className="insp-image-body">
+          <span className={`insp-image-name${shownAsset || gone ? '' : ' none'}`} id={`${titleId}-now`}>
+            {name}
+          </span>
+          {/* Whose image this is, when it is not the field's own. */}
+          {fallback && <span className="faint insp-note">{picture!.from}</span>}
+          {status && (
+            <span className="insp-image-state" id={`${titleId}-state`}>
+              <span className="insp-pick-gone">
+                <TriangleAlert aria-hidden="true" /> {status}
+              </span>
+              <span className="insp-image-state-note">{statusNote}</span>
+              {damage && snapshot && (
+                <button type="button" className="link-btn" onClick={() => showAsset(snapshot.workspaceKey, shownAsset!.id)}>
+                  Fix in Assets
+                </button>
+              )}
+            </span>
+          )}
+          <span className="insp-image-acts">
+            {/* A copy editor replaces a picture but never adds one where there is none: that changes the layout. */}
+            {(!copyOnly || asset) && (
+              <button
+                ref={chooseBtn}
+                type="button"
+                className="btn btn-sm"
+                aria-describedby={`${titleId}-now${status ? ` ${titleId}-state` : ''}`}
+                aria-haspopup="dialog"
+                aria-expanded={browsing}
+                aria-controls={browsing ? browseId : undefined}
+                onClick={() => (browsing ? closeBrowser(false) : setBrowsing(true))}
+                disabled={importing || locked}
+              >
+                <ImagePlus />
+                {importing ? 'Adding…' : asset || gone ? 'Change…' : 'Choose image…'}
+              </button>
+            )}
+            {(asset || gone) && !copyOnly && (
+              <Tooltip state={picture || gone ? undefined : 'It stays in Assets'} silent={!!picture || gone}>
+                <button
+                  type="button"
+                  className={`btn btn-sm${picture?.inherited ? '' : ' btn-ghost insp-image-remove'}`}
+                  aria-label={picture ? picture.back : `Remove ${thing}`}
+                  onClick={() => {
+                    if (!picture) setCarried(false);
+                    removedAt.current = Date.now();
+                    onChange({ assetId: null, alt: latest.current.alt, decorative: latest.current.decorative });
+                  }}
+                >
+                  {picture ? picture.back : 'Remove'}
+                </button>
+              </Tooltip>
+            )}
+          </span>
+        </div>
+        {over && (
+          <div className="insp-image-drop" aria-hidden="true">
+            <Upload />
+            <b>{shownAsset || gone ? 'Drop to replace this image' : 'Drop to use this image'}</b>
+          </div>
+        )}
+      </div>
+      {browsing && choosable && (
+        <ImageBrowser
+          id={browseId}
+          box={browser}
+          anchor={card}
+          trigger={chooseBtn}
+          label={title ? `Choose ${title.toLowerCase()}` : 'Choose an image'}
+          state={state}
+          value={v.assetId}
+          importing={importing}
+          onImport={copyOnly ? undefined : () => void importAndPick()}
+          onPick={(a) => {
+            pick(a.id, a.altSuggestion);
+            closeBrowser();
+          }}
+          onClose={closeBrowser}
+        />
+      )}
+      {details && !v.decorative && (
+        <Field
+          label="Image description"
+          hint={
+            carried ? (
+              // The problem under the field, and its one repair under that: not a box of its own inside the card.
+              <span className="insp-check">
+                <TriangleAlert aria-hidden="true" />
+                Kept from the previous image. Check it still describes this one.
+              </span>
+            ) : asset && !v.alt.trim() ? (
+              'Say what it shows, for screen readers and when it can’t load. Or mark it decorative.'
+            ) : (
+              'For screen readers, and shown if the image can’t load.'
+            )
+          }
+        >
+          <DraftInput prose
+            id={altId}
+            multiline
+            rows={2}
+            className="textarea insp-alt"
+            value={v.alt}
+            placeholder="What the image shows"
+            limit={TEXT_LIMITS.imageAlt}
+            keep={home ? `${home.key}|alt` : undefined}
+            keepWhile={home?.alive}
+            onDirty={(dirty) => {
+              if (!dirty) typedOn.current = null;
+              else typedOn.current ??= v;
+            }}
+            onCommit={(alt) => {
+              setCarried(false);
+              // Built on only when the save will be made: typed on the image shown, with the AI idle.
+              if ((!typedOn.current || sameImage(typedOn.current, v)) && !useStore.getState().snapshot?.aiBusy) {
+                saving.current = { alt, from: v, field: home?.key };
+                latest.current = { ...latest.current, alt };
+              }
+              onChange({ ...shownNow, alt });
+            }}
+          />
+        </Field>
+      )}
+      {details && !v.decorative && carried && (
+        <button
+          type="button"
+          className="btn btn-sm insp-image-fits"
+          onClick={() => {
+            setCarried(false);
+            requestAnimationFrame(() => document.getElementById(altId)?.focus());
+          }}
+        >
+          It still fits
+        </button>
+      )}
+      {details && !copyOnly && <SwitchRow checked={!!v.decorative} onChange={(d) => onChange({ ...latest.current, decorative: d })} label="Decorative image" hint={v.decorative ? 'Screen readers skip it, so it needs no description.' : undefined} />}
+    </div>
+  );
+}
+
+const sameImage = (a: ImageValue, b: ImageValue) => a.assetId === b.assetId && a.alt === b.alt && !!a.decorative === !!b.decorative;

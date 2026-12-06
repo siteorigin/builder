@@ -16,6 +16,7 @@ import { applyOperations } from '@engine/apply';
 import '../../src/renderer/src/panels/Inspector.tsx?raw';
 import '../../src/renderer/src/panels/PropEditors.tsx?raw';
 import '../../src/renderer/src/panels/PropSchemaEditor.tsx?raw';
+import.meta.glob('../../src/renderer/src/panels/prop-editors/*', { query: '?raw', eager: true });
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://inspector-tooltips.test';
