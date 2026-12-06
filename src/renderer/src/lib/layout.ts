@@ -4,6 +4,7 @@
 import { VIEWPORT_PRESETS } from "@shared/styles";
 import {
   CAPTION_BUTTONS_WIDTH,
+  DEFAULT_WINDOW,
   MENU_BUTTON_ROOM,
   windowChrome,
 } from "@shared/window-chrome";
@@ -39,21 +40,14 @@ export const PANEL_DEFAULTS: Record<PanelSide, number> = {
   right: 320,
 };
 
-/** The pasteboard's padding either side of the page (Canvas), which Fit leaves out of the page's width. */
-const PASTEBOARD_PADDING = 56;
-/** The scale the desktop preview at Fit must keep, beside both panels at their default widths, for the right panel to open with a project. */
-export const OPENING_FIT_MIN = 0.6;
-
 /**
- * Whether a project opens with the right panel waiting for the first pick on the canvas (#3765): in a window where both
- * panels at their default widths would leave the desktop preview at Fit under OPENING_FIT_MIN (narrower than 1500px:
- * 46% at 1280px), the page gets that room and the sidebar shows alone, until an element is picked.
+ * Whether a project opens with the right panel waiting for the first pick on the canvas (#3765): in a window narrower
+ * than the one the app first opens at (a laptop's screen: 1280, 1366, 1440 or a 13" MacBook Air's 1470px), where both
+ * panels at their default widths would leave the desktop preview at Fit under 58% (46% at 1280px), the page gets the
+ * right panel's room and the sidebar shows alone until an element is picked. The window the app opens at, and any
+ * wider, opens with both.
  */
-export function dockWaitsAtOpening(windowWidth: number): boolean {
-  const fitted = fitPanels(windowWidth, PANEL_DEFAULTS);
-  const page = Math.floor(windowWidth) - RAILS_WIDTH - fitted.left - fitted.right - PASTEBOARD_PADDING;
-  return page / DEFAULT_VIEWPORT < OPENING_FIT_MIN;
-}
+export const dockWaitsAtOpening = (windowWidth: number): boolean => Math.floor(windowWidth) < DEFAULT_WINDOW.width;
 
 /** At high View zoom, show one panel at a time once both panels at their minimum widths would leave the canvas less than CANVAS_MIN (#2153). */
 export const compactSidePanels = (width: number): boolean =>

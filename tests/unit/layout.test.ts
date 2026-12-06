@@ -23,6 +23,7 @@ import {
   toolbarTier,
   MAC_TOOLBAR_CHROME,
 } from "../../src/renderer/src/lib/layout";
+import { DEFAULT_WINDOW } from "../../src/shared/window-chrome";
 
 const canvas = (win: number, w: { left: number; right: number }) =>
   win - RAILS_WIDTH - w.left - w.right;
@@ -419,21 +420,17 @@ describe("the right panel at a project's opening (#3765)", () => {
     return (canvas(win, w) - 56) / DEFAULT_VIEWPORT;
   };
 
-  it("waits for a pick wherever both panels would leave the desktop page under 60% at Fit", () => {
-    // 1280px: the issue's 584px page at 46%.
+  it("waits for a pick in a laptop's window, narrower than the one the app opens at", () => {
+    // 1280px: the issue's 584px page at 46%; 1440px: 55%.
     expect(Math.round(fit(1280) * 100)).toBe(46);
-    expect(dockWaitsAtOpening(1280)).toBe(true);
-    expect(dockWaitsAtOpening(1366)).toBe(true);
-    expect(dockWaitsAtOpening(1440)).toBe(true);
-    expect(dockWaitsAtOpening(1499)).toBe(true);
-    // A compact window too, where one panel shows: the sidebar, until the pick gives the right side its room.
-    expect(dockWaitsAtOpening(1100)).toBe(true);
+    expect(Math.round(fit(1440) * 100)).toBe(55);
+    for (const w of [1100, 1280, 1366, 1440, 1470, 1479]) expect(dockWaitsAtOpening(w), `${w}px`).toBe(true);
   });
 
-  it("opens with both panels from 1500px, where the page keeps 60%", () => {
-    expect(fit(1500)).toBeCloseTo(0.6);
-    expect(dockWaitsAtOpening(1500)).toBe(false);
-    expect(dockWaitsAtOpening(1920)).toBe(false);
+  it("opens with both panels in the window the app opens at, and any wider", () => {
+    expect(DEFAULT_WINDOW.width).toBe(1480);
+    expect(Math.round(fit(1480) * 100)).toBe(58);
+    for (const w of [1480, 1512, 1728, 1920]) expect(dockWaitsAtOpening(w), `${w}px`).toBe(false);
   });
 
   it("leaves the page at a legible scale without the right panel at 1280px", () => {

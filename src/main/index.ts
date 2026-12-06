@@ -28,7 +28,7 @@ import type { GuestRole } from '@shared/live/limits';
 import { DEFAULT_SHORTCUTS } from '@shared/shortcuts';
 import { isEditorViewMenuSnapshot, type EditorViewMenuSnapshot, type EditorViewMenuState, type ViewMenuAction } from '@shared/view-menu';
 import { createMenuPopups } from './app-menu-popup';
-import { opensMenuKey, popupPoint, titleBarOverlay, windowChrome, windowChromeOptions } from '@shared/window-chrome';
+import { DEFAULT_WINDOW, opensMenuKey, popupPoint, titleBarOverlay, windowChrome, windowChromeOptions } from '@shared/window-chrome';
 import { buildDetailsText, buildLabel, buildVersion, type BuildStamp } from './build-info';
 import { captureMainErrors, createMainLog } from './main-log';
 import { startTrace, stopTrace, trace, traced, tracing } from './trace';
@@ -1911,8 +1911,10 @@ async function createWindow() {
   }
   appearance = settings.appearance;
   win = new BrowserWindow({
-    width: 1480,
-    height: 920,
+    // The page's own size, whatever frame the platform draws round it: the editor opens its layout for this width (#3765).
+    width: DEFAULT_WINDOW.width,
+    height: DEFAULT_WINDOW.height,
+    useContentSize: true,
     minWidth: 1100,
     minHeight: 700,
     show: false,
