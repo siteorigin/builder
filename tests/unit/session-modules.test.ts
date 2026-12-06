@@ -1,0 +1,81 @@
+/**
+ * ProjectSession (src/main/project/session.ts) delegates saved versions and time travel, AI runs, and external changes
+ * to modules of their own, handing itself over as their host (#3717). None of them may import session.ts, even for a
+ * type, or the session and its parts would load in a circle; and every function they export stays a method of the
+ * session, which their own calls go through, so a spy on the session still sees them.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import ts from 'typescript';
+import { describe, expect, it } from 'vitest';
+import * as session from '../../src/main/project/session';
+import * as savedVersions from '../../src/main/project/session-saved-versions';
+import * as aiRuns from '../../src/main/project/session-ai-runs';
+import * as externalChanges from '../../src/main/project/session-external-changes';
+import * as shared from '../../src/main/project/session-shared';
+
+const MODULES = ['session-saved-versions', 'session-ai-runs', 'session-external-changes', 'session-shared', 'session-types'].map((m) => `src/main/project/${m}.ts`);
+const SESSION = 'src/main/project/session.ts';
+const ALIASES: Record<string, string> = { '@shared': 'src/shared', '@engine': 'src/engine', '@generator': 'src/generator', '@catalogue': 'src/catalogue', '@agent': 'src/agent', '@runtime': 'src/runtime', '@renderer': 'src/renderer/src' };
+
+/** The source file a specifier names, or null for a package or an asset. */
+function sourceOf(from: string, spec: string): string | null {
+  const alias = Object.keys(ALIASES).find((a) => spec === a || spec.startsWith(`${a}/`));
+  const base = alias ? resolve(ALIASES[alias] + spec.slice(alias.length)) : spec.startsWith('.') ? resolve(dirname(from), spec) : null;
+  if (!base) return null;
+  for (const file of [base, `${base}.ts`, `${base}.tsx`, join(base, 'index.ts')]) if (/\.tsx?$/.test(file) && existsSync(file)) return file;
+  return null;
+}
+
+/** Every source file `entry` imports or re-exports from, types included, followed all the way, with how each is reached. */
+function reached(entry: string): Map<string, string> {
+  const via = new Map<string, string>([[resolve(entry), entry]]);
+  const queue = [resolve(entry)];
+  while (queue.length) {
+    const file = queue.pop()!;
+    const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, false, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    for (const node of source.statements) {
+      const spec = (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier) ? node.moduleSpecifier.text : null;
+      const next = spec && sourceOf(file, spec);
+      if (!next || via.has(next)) continue;
+      via.set(next, `${via.get(file)} → ${relative(process.cwd(), next).split(sep).join('/')}`);
+      queue.push(next);
+    }
+  }
+  return via;
+}
+
+describe('the modules ProjectSession delegates to', () => {
+  it('never import session.ts, directly or through another module, even for a type', () => {
+    for (const entry of MODULES) {
+      const via = reached(entry);
+      // The walk follows the app's own modules: one that reached nothing would prove nothing.
+      expect(via.size, entry).toBeGreaterThan(1);
+      expect(via.get(resolve(SESSION)), entry).toBeUndefined();
+    }
+  });
+
+  it('are each reached from session.ts', () => {
+    const via = reached(SESSION);
+    for (const entry of MODULES) expect(via.has(resolve(entry)), entry).toBe(true);
+  });
+
+  it('call back through the session: every function they export is still a ProjectSession method', () => {
+    const exported = [savedVersions, aiRuns, externalChanges].flatMap((m) => Object.entries(m).filter(([, v]) => typeof v === 'function' && !/^[A-Z]/.test(v.name)).map(([k]) => k));
+    expect(exported.length).toBeGreaterThan(70);
+    const proto = session.ProjectSession.prototype as unknown as Record<string, unknown>;
+    expect(exported.filter((name) => typeof proto[name] !== 'function')).toEqual([]);
+  });
+
+  it('leave session.ts exporting what it did, as the very same values', () => {
+    expect(session.STARTING_VERSION).toBe(savedVersions.STARTING_VERSION);
+    expect(session.ORIGINAL_HANDOVER).toBe(savedVersions.ORIGINAL_HANDOVER);
+    expect(session.BEFORE_THEME).toBe(savedVersions.BEFORE_THEME);
+    expect(session.SOURCE_DRAFTS).toBe(aiRuns.SOURCE_DRAFTS);
+    expect([session.STARTING_VERSION, session.ORIGINAL_HANDOVER, session.BEFORE_THEME, session.SOURCE_DRAFTS, session.CLEAN_HASHES, session.LOCAL_DIR]).toEqual(['Starting version', 'Original handover', 'Before changing theme', 'ai-runs', '.clean-hashes.json', '.siteorigin']);
+    // One class, wherever it is imported from, so `instanceof` holds across the modules.
+    expect(session.DiskConflictError).toBe(shared.DiskConflictError);
+    expect(new shared.DiskConflictError('siteorigin/site.json')).toBeInstanceOf(session.DiskConflictError);
+    expect(session.sameContent).toBe(shared.sameContent);
+  });
+});

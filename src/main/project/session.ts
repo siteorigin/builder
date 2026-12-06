@@ -1,15 +1,13 @@
 import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { NOTE_CHANGE_SCHEMA, type NoteChange } from '@shared/live/notes';
-import { promises as fs, existsSync, readFileSync, statSync, type BigIntStats, type Dirent, type Stats } from 'node:fs';
-import type { FileHandle } from 'node:fs/promises';
+import type { NoteChange } from '@shared/live/notes';
+import { promises as fs, existsSync, readFileSync, statSync, type Dirent } from 'node:fs';
 import { hostname } from 'node:os';
 import { basename, dirname, join, resolve as resolvePath } from 'node:path';
-import type { ComponentDefinition, PageDoc, ProjectBriefDoc, ProjectHandoverDoc, ProjectState, ProjectTasksDoc, PublishedDoc, SiteDoc } from '@shared/types';
+import type { ComponentDefinition, ProjectState, PublishedDoc } from '@shared/types';
 import { SCHEMA_VERSION } from '@shared/types';
-import { BRIEF_FILE, briefWriteRefusal, type BriefWriteGrant } from '@shared/brief';
-import { HANDOVER_FILE } from '@shared/handover-note';
-import { isTaskOp, TASKS_FILE, taskWriteRefusal, type TaskWriteGrant } from '@shared/tasks';
+import { briefWriteRefusal, type BriefWriteGrant } from '@shared/brief';
+import { isTaskOp, taskWriteRefusal, type TaskWriteGrant } from '@shared/tasks';
 import { isShopifyOp, type ShopifyWriteGrant } from '@shared/shopify-setup';
 import { shopifyGrantRefusal, unverifiedShopifyBindings } from '@engine/shopify-bindings';
 import { PUBLISHED_FILE, withPublished } from '@shared/published';
@@ -18,40 +16,34 @@ import { deliveredArchives } from '@shared/archives';
 import { collectionGrantRefusal, type CollectionWriteGrant } from '@shared/collection-grant';
 import type { SourceConnectGrant, SourceRemoveGrant, SourceWriteGrant } from '@shared/sources';
 import { sourceConnectRefusal, sourceRemoveRefusal, sourceWriteRefusal } from '../sources/grant';
-import type { ApplyResult, EditBatch, EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
-import type { AiTurnReview, ConflictChoice, FileText, RestoreVersionResult, SavedCopy, SaveFailure, StorageInfo, TurnLaterChange, VersionReview, VersionsInfo } from '@shared/api';
+import type { ApplyResult, EditBatch, EditOperation, ToolError } from '@shared/ops';
+import type { AiTurnReview, ConflictChoice, FileText, RestoreVersionResult, SavedCopy, SaveFailure, StorageInfo, VersionReview, VersionsInfo } from '@shared/api';
 import { validateOperation } from '@shared/ops';
-import { axesOf, choicesLost } from '@shared/variants';
+import { axesOf } from '@shared/variants';
 import { formatRefusal, isOtherFormat } from '@shared/format';
 import { applyOperations, assetUsages, captureClipboard, convertEditedDesign, walkOperations, type Clipboard } from '@engine/apply';
 import { frozen } from '@engine/draft';
 import { clone } from '@engine/install';
 import { listThemes, themePinProblem } from '@catalogue/index';
-import { anchorsInUse, displayName, EngineError, instancesOf } from '@engine/tree';
-import { lockedChange } from '@engine/locks';
+import { EngineError, instancesOf } from '@engine/tree';
 import { madeRequiredBy } from '@engine/required';
-import { findRemoval, restoreRemoval } from '@engine/restore';
-import { reviewOnlyChange, revertedReview, withReview } from '@engine/translation-review';
-import { pageLinkUses } from '@engine/page-links';
-import { foreignSyncedEntry, strandedSyncedEntry, syncedEntryChange } from '@engine/collections';
-import { sourceIntegrityChange, sourceSyncRefusal, syncedDependencyLoss, type SourceSyncGrant } from '@engine/sources';
+import { sourceSyncRefusal, type SourceSyncGrant } from '@engine/sources';
 import { formRoutingChanges, formRoutingRefusal, type FormRoutingGrant, type FormRoutingReview } from '@engine/form-routing';
 import { admits, FormRoutingGrants, reviewed } from './form-routing-grants';
 import { headCodeChange } from '@engine/head-code-review';
 import { searchServiceChange } from '@engine/search-review';
 import { consentChange } from '@engine/consent-review';
-import { codeNeeds, declareCodeNames, dependentsOf, filledSlots, removalWithPlacements } from '@engine/definitions';
-import { publicationPlan } from '@generator/checks';
-import { adviceValidation, blocksSaving, coreValidation, diagnosticKey, introducedDiagnostics, joinValidation, stopsExportOnly, validateState, type CoreValidation, type Diagnostic } from '@engine/validate';
+import { declareCodeNames, dependentsOf, filledSlots, removalWithPlacements } from '@engine/definitions';
+import { adviceValidation, blocksSaving, coreValidation, introducedDiagnostics, joinValidation, type CoreValidation, type Diagnostic } from '@engine/validate';
 import { withoutKeptSamples } from '@engine/sample-content';
 import { developerModeRefusal } from '@engine/developer-mode';
 import { contentModeOn, contentModeRefusal, CONTENT_MODE_UNLOCK } from '@engine/content-mode';
-import { findMissingAssetFiles, IMPORTED_MEDIA_FILE, IMPORTED_WHOLE_FILE } from './asset-files';
+import { findMissingAssetFiles, IMPORTED_MEDIA_FILE, IMPORTED_WHOLE_FILE, assetToken, libraryFiles, assetSearchText } from './asset-files';
 import { DRAFT_ASSETS_DIR, keptDraftAssetsNote, restoreDraftAssets } from './draft-assets';
 import type { MissingAssetFiles } from '@shared/api';
 import type { WriteFailure } from './save-error';
-import { EXTERNAL_SOURCE_REFUSED, HISTORY_LIMIT } from '@shared/api';
-import { CUSTOM_DIR, defFile, designCalled, GENERATED_DIR, generateManagedComponent, generateProject, GENERATOR_VERSION, packFileCopies, SERVER_HOOK_FILE, webMcpFormFile, type PackFileCopy } from '@generator/index';
+import { HISTORY_LIMIT } from '@shared/api';
+import { CUSTOM_DIR, defFile, designCalled, generateManagedComponent, generateProject, GENERATOR_VERSION, packFileCopies, SERVER_HOOK_FILE, webMcpFormFile, type PackFileCopy } from '@generator/index';
 import { STATIC_PAGE_JS } from '@generator/static-pages';
 import { importsStorefront } from '@generator/storefront';
 import type { ComponentImport } from '@engine/component-package';
@@ -66,34 +58,39 @@ import { isPageModule, isSourceCode, ownRouteFiles } from './page-module';
 import { browserGlobalLine, checkSvelteSource, codeAxisPropProblems, codeContractNames, codeManifestProblems, codePartTexts, componentSources, declaredPackages, importedPackages, projectTokenVars } from '../codecheck';
 import { isWebMcpForm } from '@shared/webmcp';
 import { isAppCodePath } from '@shared/code-workspace';
-import { asRoute, COMPONENT_DOC, componentCycle, linksInto, ownUrlLinks, placementsOf, siteAddresses, siteBases, sideChanges, stepChanges, type DocVersions } from './turn-review';
+import type { DocVersions } from './turn-review';
 import { isDiscoveryPath } from '@shared/llms';
 import { isRssPath } from '@generator/rss';
-import { HOST_REDIRECTS_FILE, HTACCESS_FILE, SERVER_HEADERS_FILE, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
+import { HOST_REDIRECTS_FILE, HTACCESS_FILE, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
 import { atomicWrite, eachAtMost, ensureDir, ensureParents, inBatches, readBytesIfExists, readIfExists, readJson, removeDurable, removeEmptyDirs, safeJoin, safeJoinLooking, sha, stageWrites, syncDir, syncStaged, toJson, FolderPass, WRITES_AT_ONCE, type Looked, type StagedWrite } from './fsutil';
 import { designAt, relocateSource, textOfBytes } from './edited-design';
-import { isRunFile, putRunFile, readRunFile, RUN_FILE_REFUSED, runFileHash } from './run-files';
+import { isRunFile, putRunFile, readRunFile, RUN_FILE_REFUSED, runFileHash, runFileOrder, isAuthorShaped } from './run-files';
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE } from '@shared/endpoint-env';
-import { endpointInventory } from './endpoints';
-import { endpointRoute, isApiEndpointFile, MAX_ENDPOINT_BYTES } from '@shared/endpoints';
-import { collectionDocPath, collectionPathOf, collectionsFromDocs, componentDocPath, converterPathOf, CUSTOM_SOURCE_RE, DOC_DIR, isCanonicalPath, MANIFEST_FILE, foreignDocument, foreignFormat, ProjectFormatError, readProject, shareUnchanged, sourceDocPath, sourcePathOf, sourcesFromDocs, stateToAuthoredSources, stateToDocs, type DocReader } from './documents';
+import { isApiEndpointFile } from '@shared/endpoints';
+import { collectionDocPath, collectionPathOf, converterPathOf, CUSTOM_SOURCE_RE, DOC_DIR, isCanonicalPath, MANIFEST_FILE, foreignDocument, foreignFormat, ProjectFormatError, readProject, shareUnchanged, stateToAuthoredSources, stateToDocs, type DocReader, ASSETS_DOC } from './documents';
 import { perf, timed } from '../perf';
 import { svelteCompiler } from '../lazy-packages';
 import { checkHeld, readFields, sameValue } from '../../renderer/src/lib/held';
-import { absent, handleStamp, hashFileAt, isMissing, lookAt, OPEN_READ, readFileAt, stampOf, statTrusted } from './stable-read';
+import { absent, handleStamp, hashFileAt, isMissing, lookAt, readFileAt, stampOf, statTrusted, readTextAt } from './stable-read';
 
 export { statTrusted };
-import { claimedFiles, heldAsMedia, isVersionMedia, newVersionId, VERSION_DAMAGED, VERSION_NAME_MAX, VersionStore, type PendingOutcome, type SavedVersion } from './versions';
-import { clearHandoverMark, handoverMarked, stampHandover } from './handover-marker';
-import { gitSaveProblem, keptOutOfGit, versionsGit, writeVersionCommit, type VersionsGit } from './versions-git';
+import { VersionStore, type PendingOutcome, type SavedVersion } from './versions';
+import type { VersionsGit } from './versions-git';
 import { HashMemo } from './hash-memo';
-import { captureSnapshotInventory, foldName, GENERATED_MANIFEST, listSnapshotFiles, MAX_SNAPSHOT_FILE } from './snapshot-inventory';
+import { foldName } from './snapshot-inventory';
 import { projectFilesIn } from './authored-files';
-import { GitError, type FileInput } from '../git/protocol';
 import { makeLocalFolder } from '../runtime/cloud-files';
-import { changedComponents } from '../runtime/ai-turn-captures';
+import type { ActiveRunInfo, Attempt, CommitOptions, Conflict, DroppedRun, GeneratedManifest, HistoryEntry, HistoryFile, Journal, PendingNotes, PersistOptions, ReadOnlyInfo, RunMarker, SessionEvent } from './session-types';
+import { BUILD_FILES, DiskConflictError, FATAL_CODES, LOCAL_DIR, LOCK_UNCHECKED, notesOf, PAGE_DOC, sameContent, settledOnDisk, UNSETTLED, writtenByHand } from './session-shared';
+import * as savedVersions from './session-saved-versions';
+import { BEFORE_THEME, ORIGINAL_HANDOVER, STARTING_VERSION, type CaptureOptions, type ExportedVersion, type SavedVersionsHost } from './session-saved-versions';
+import * as aiRuns from './session-ai-runs';
+import { SOURCE_DRAFTS, type AiRunsHost, type AiTurnCommitted } from './session-ai-runs';
+import * as externalChanges from './session-external-changes';
+import type { EditedSource, ExternalChangesHost, RefusedSource } from './session-external-changes';
 
-export const LOCAL_DIR = '.siteorigin';
+export { BEFORE_THEME, DiskConflictError, LOCAL_DIR, ORIGINAL_HANDOVER, sameContent, SOURCE_DRAFTS, STARTING_VERSION };
+export type { AiTurnCommitted, CommitOptions, Conflict, ExportedVersion, HistoryEntry, PendingNotes, ReadOnlyInfo, SessionEvent };
 
 /** How a project is opened for editing (ProjectSession.open). */
 export interface OpenOptions {
@@ -121,14 +118,10 @@ export interface OpenOptions {
    */
   lease?: ProjectSession;
 }
-/** Sources AI runs wrote or tried to write, a folder per run, in the recovery folder (see keepSourceDraft). */
-export const SOURCE_DRAFTS = 'ai-runs';
 /** Which property each variant axis of a definition arrives in, comparable between two versions of it. */
 const axisPropsKey = (def: ComponentDefinition) => JSON.stringify(axesOf(def).map(([axis, a]) => [axis, a.prop]).sort(([a], [b]) => String(a).localeCompare(String(b))));
 /** What a code component's code is held to of its manifest (see codeManifestProblems): its axes' props and its properties. */
 const manifestKey = (def: ComponentDefinition) => `${axisPropsKey(def)}|${JSON.stringify(def.properties ?? {})}`;
-/** A run's ID as the orchestrator makes it (newId): safe to name a folder with. */
-const RUN_ID = /^[A-Za-z0-9_-]{1,64}$/;
 /** In the dev cache: hashes of the generated project files the dev variants stand in for. */
 export const CLEAN_HASHES = '.clean-hashes.json';
 
@@ -154,30 +147,6 @@ const OBSOLETE_STORE_REASON = 'This route of the Shopify storefront was edited o
 const claimedWhenObsolete = (path: string) => publishesWords(path) || routesVisitors(path) || isPageModule(path);
 const UNREADABLE_REASON = 'Generated file could not be read, so SiteOrigin Builder left it as it is. Check that it is a file you can open, then restore it.';
 
-/**
- * A document's text, read through one handle, with that handle's stat when it did not change while the text was read;
- * null when there is no regular file to read (as readIfExists gives null for anything it cannot read).
- */
-async function readTextAt(abs: string): Promise<{ text: string; st: BigIntStats | null } | null> {
-  let handle: FileHandle;
-  try {
-    handle = await fs.open(abs, OPEN_READ);
-  } catch {
-    return null;
-  }
-  try {
-    const before = await handle.stat({ bigint: true });
-    if (!before.isFile()) return null;
-    const text = await handle.readFile('utf8');
-    const after = await handle.stat({ bigint: true });
-    return { text, st: stampOf(after) === stampOf(before) ? before : null };
-  } catch {
-    return null;
-  } finally {
-    await handle.close().catch(() => undefined);
-  }
-}
-
 /** How many let-go AI runs History remembers the standing of (see HistoryFile.droppedRuns). */
 const DROPPED_RUN_LIMIT = 200;
 /** How often an open project refreshes its lock, and how long an unrefreshed lock is still trusted. */
@@ -197,24 +166,6 @@ const IMPORTED_WHOLE_RE = IMPORTED_WHOLE_FILE;
 const WHOLE_TEXT_RE = /\.(csv|txt)$/;
 /** An imported file is never collected this soon after it was written (its asset may still be on its way in). */
 const ASSET_GRACE_MS = 10 * 60_000;
-const ASSETS_DOC = `${DOC_DIR}/assets.json`;
-/** The files at a project's top that build its website, besides its documents. */
-const BUILD_FILES = new Set(['package.json', 'package-lock.json', 'jsconfig.json', 'vite.config.js', 'vite.config.ts', 'svelte.config.js', VERCEL_CONFIG_FILE, SERVER_HEADERS_FILE]);
-/**
- * The eight hash characters an imported file is named by. An original and all its responsive copies share them, and
- * any address built from the file's parts still holds them, so a file counts as named wherever they appear.
- */
-const ASSET_TOKEN_RE = /-([a-f0-9]{8})(?:-\d+w)?\.[a-z0-9]+$/;
-const assetToken = (name: string) => name.match(ASSET_TOKEN_RE)?.[1] ?? name;
-/** A file directly in the library's folder, where imports go. */
-const LIBRARY_FOLDER_FILE = /^static\/assets\/[^/]+$/;
-/**
- * Whether a project file a snapshot takes can be one of the website's written by hand: source that is no authored
- * component (a document holds those), a public file, or a file that builds the website. A file in the library's folder
- * named as the app names an import is the library's, kept there for Undo once removed; any other there is the author's.
- */
-const writtenByHand = (path: string) =>
-  BUILD_FILES.has(path) || (path.startsWith('src/') && !path.startsWith(`${CUSTOM_DIR}/`)) || (heldAsMedia(path) && !(LIBRARY_FOLDER_FILE.test(path) && ASSET_TOKEN_RE.test(path)));
 /** How many answers (a stored version or a project file, and a token) the session remembers before starting over. */
 const MENTION_CACHE_LIMIT = 200_000;
 /** Project files are searched this much at a time, so a file of any size can be searched. */
@@ -252,94 +203,9 @@ interface AssetFile {
   token: string;
 }
 
-/** Does `text` name `file` as a whole file name, so that `a-logo.svg` is not found inside `ba-logo.svg`? */
-function namesFile(text: string, file: string): boolean {
-  for (let i = text.indexOf(file); i >= 0; i = text.indexOf(file, i + 1)) if (i === 0 || !/[\w.-]/.test(text[i - 1])) return true;
-  return false;
-}
 
-/** A restore stopped before its documents were saved: the files it put back are put back as they were. */
-class RestoreStopped extends Error {}
-
-/** A version could not be saved to Git because the project's version history is damaged. */
-class HistoryDamaged extends Error {}
-
-/** Whether a part of project path `rel` that is there is a link: looked at from the top down; a part not there ends it. */
-async function linkOnTheWay(root: string, rel: string): Promise<boolean> {
-  let at = root;
-  for (const part of rel.split('/')) {
-    const st = await fs.lstat((at = join(at, part))).catch(() => null);
-    if (!st) return false;
-    if (st.isSymbolicLink()) return true;
-  }
-  return false;
-}
-
-/** The version the app saves of a project that has never had one (#1156). */
-export const STARTING_VERSION = 'Starting version';
-/** The starting version of a project handed over (#2405), pinned. */
-export const ORIGINAL_HANDOVER = 'Original handover';
-/** The version the app saves of the site before its theme is switched (#1156). */
-export const BEFORE_THEME = 'Before changing theme';
-
-/**
- * A version an export captured, listed once the export is delivered: what collection must keep until `release`, and
- * with Git snapshots on, every file of the site its commit holds from disk, by SHA-256.
- */
-export interface ExportedVersion {
-  version: SavedVersion;
-  release: () => void;
-  files: Map<string, string>;
-}
-
-/** How a version is captured (captureVersion). */
-interface CaptureOptions {
-  /** Saved by the app by itself. */
-  auto?: boolean;
-  /** The version of the site as a restore left it (#1155), by the ID its restore noted first. */
-  restored?: { id: string };
-  /** Files a restore is about to put something else in, held as they are now. */
-  also?: string[];
-  /** Files a restore put where none were, by what it put there. */
-  filled?: Record<string, string>;
-  /** Saved in the plain store whatever the Git snapshots setting says. */
-  plain?: boolean;
-  /** Asked between files: true stops the capture (CaptureStopped), with nothing listed. */
-  stop?: () => boolean;
-  /** Filled, with Git snapshots on, with every file of the site the commit holds from disk, by its SHA-256. */
-  hashes?: Map<string, string>;
-  /** Stops the Git write part way (as `stop` does between files). */
-  signal?: AbortSignal;
-}
-
-/** A capture stopped by its `stop` (the project is closing). */
-class CaptureStopped extends Error {
-  constructor() {
-    super('The version was not saved: the project is closing.');
-  }
-}
-const stopIf = (stop?: () => boolean) => {
-  if (stop?.()) throw new CaptureStopped();
-};
-
-/** A version's name as another's names it, kept short however often restores nest. */
-const shortName = (name: string) => (name.length > 50 ? `${name.slice(0, 49).trimEnd()}…` : name);
-
-/** The name of the version saved before restoring the one named `name`. */
-function backupName(name: string): string {
-  return `Before restoring “${shortName(name)}”`;
-}
-
-/** The name of the version of the site as restoring the one named `name` left it (#1155). */
-function restoredName(name: string): string {
-  return `Restored “${shortName(name)}”`;
-}
 
 /** Every stored version a history entry restores or expects. */
-/** Run files in the order a rollback takes them: the variable names before the declarations that read them. */
-const runFileOrder = (paths: Iterable<string>) => [...paths].sort((a, b) => (a === ENV_NAMES_FILE ? -1 : b === ENV_NAMES_FILE ? 1 : 0));
-/** A run file read that failed because of what is there (a link, a folder, too large, not UTF-8): someone else's, never retried. */
-const isAuthorShaped = (e: unknown) => (e as { code?: unknown } | null)?.code === RUN_FILE_REFUSED;
 const entryBlobs = (e: HistoryEntry) => [...Object.values(e.docs), ...Object.values(e.files ?? {})].flatMap((d) => [d.before, d.after]).filter((x): x is string => !!x);
 
 /**
@@ -372,54 +238,6 @@ function amendedHistory(h: HistoryFile, changed: Record<string, { before: string
 
 /** Whether `copy` is a file of the responsive copies of the library file `file`, as the importer names them. */
 const copyOf = (file: string, copy: string) => copy.startsWith(`${file.replace(/\.[a-z0-9]+$/, '')}-`) && /^static\/assets\/[a-z0-9][a-z0-9-]*-\d+w\.(jpg|png|webp|avif)$/.test(copy);
-
-/** The project files (static/assets/…) an assets document lists, with their responsive copies. */
-function libraryFiles(text: string | null | undefined): string[] {
-  if (!text) return [];
-  try {
-    const doc = JSON.parse(text) as ProjectState['assets'];
-    // A cropped or turned picture's source (#1932) is the library's too: the edit is changed or undone from it.
-    return Object.values(doc.assets ?? {}).flatMap((a) => [a?.file, ...(a?.variants ?? []).map((v) => v?.file), a?.edit?.source?.file]).filter((f): f is string => typeof f === 'string');
-  } catch {
-    return [];
-  }
-}
-
-/** The asset document without its original names: those name files on the author's computer, never project files. */
-function withoutOriginalNames(text: string): string {
-  try {
-    return JSON.stringify(JSON.parse(text), (key, value) => (key === 'originalName' ? undefined : value));
-  } catch {
-    return text;
-  }
-}
-
-/**
- * The asset document as a search for imported files reads it (#2280): without each cropped or turned picture's source
- * (#1932), whose eight hash characters are also those of the copies made of it before it was edited, which are no
- * one's, as an export finds them (leaveOutRetiredAssets). `sources` are those sources' own files, lowercased, so each is
- * still found by its whole name. Null for a document that can't be read as one.
- */
-function assetSearchText(text: string): { text: string; sources: Set<string> } | null {
-  let doc: { assets?: Record<string, { edit?: { source?: { file?: unknown } } } | null> } | null;
-  try {
-    doc = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  if (!doc || typeof doc !== 'object' || !doc.assets || typeof doc.assets !== 'object') return null;
-  const sources = new Set<string>();
-  // Built as own properties, so a record under any id (`__proto__` too) is still searched.
-  const assets = Object.fromEntries(
-    Object.entries(doc.assets).map(([id, a]) => {
-      const file = a?.edit?.source?.file;
-      if (typeof file !== 'string') return [id, a];
-      sources.add(file.toLowerCase());
-      return [id, { ...a, edit: { ...a!.edit, source: undefined } }];
-    })
-  );
-  return { text: JSON.stringify({ ...doc, assets }), sources };
-}
 
 /**
  * What a search for an imported file in static/assets/ looks for: its eight hash characters (assetToken), and its whole
@@ -464,12 +282,10 @@ async function searchFile(abs: string, tokens: string[]): Promise<Set<string>> {
   }
   return found;
 }
-const UNSETTLED = 'An earlier save did not finish, so nothing more is saved until the project is closed and reopened.';
 /** A change stopped part way by a file saved outside the app: this change, not an earlier one, waits on reopening. */
 const STOPPED_PART_WAY = 'A file was changed outside SiteOrigin Builder while this change was being saved, so the save did not finish. Close and reopen the project to finish it: Project health then shows the file in conflict.';
 /** The same, stopped before anything of it was written, with its journal gone but its folder not confirmed: reopening finishes nothing of it. */
 const STOPPED_UNSAVED = 'A file was changed outside SiteOrigin Builder while this change was being saved, so it was not saved, and nothing more is saved until the project is closed and reopened.';
-const LOCK_UNCHECKED = 'The project lock could not be checked, so nothing was changed. Try again.';
 /** Why a project whose folder went while it was open is read-only. */
 const FOLDER_GONE: ReadOnlyInfo = {
   reason: 'The project folder is gone: it was moved, renamed or deleted, so it is read-only here. Close the project, then open it from where it is now.',
@@ -499,181 +315,9 @@ export class ThemeUnavailableError extends ProjectFormatError {
   }
 }
 
-export interface ReadOnlyInfo {
-  reason: string;
-  /** Why there is no preview, when the project cannot be unlocked and so has none. */
-  preview?: string;
-  /** The lock may belong to a crashed or unreachable app; the user can take it over. */
-  canUnlock: boolean;
-  /** The owner the user is shown: unlocking takes over this owner only. */
-  lockToken?: string;
-}
-
-export interface HistoryEntry {
-  id: string;
-  label: string;
-  source: 'user' | 'ai' | 'system';
-  time: string;
-  revision: number;
-  /** Document path -> blob hash before and after (null = absent). */
-  docs: Record<string, { before: string | null; after: string | null }>;
-  /**
-   * The project files an AI run wrote besides its documents (#1974, run-files.ts), path -> blob hash before and after:
-   * its API endpoints and variable declarations, taken back and put back with the documents.
-   */
-  files?: Record<string, { before: string | null; after: string | null }>;
-  coalesceKey?: string;
-  runId?: string;
-  /**
-   * The AI run whose change this entry took back on its own, keeping the edits made after it (issue 164): while this
-   * entry is applied, that run's turn reads as undone. Never on the AI run's own entry, which `runId` names.
-   */
-  revertsRunId?: string;
-  /** The live-session guest who made this change, by the name the host let them in under (#765); on an AI step, the guest the AI ran for (#769). */
-  guestName?: string;
-  /** That guest's admission (the live host's grant id), so an Undo of this step can tell them (#2192). Never shown. */
-  guestGrant?: string;
-  /**
-   * A saved version's restore (#1474). It may rewrite a synced collection's entries, as no edit may, so taking it back
-   * or putting it back again may too: Undo returns what the last sync wrote, Redo the version's own.
-   */
-  restore?: true;
-  /**
-   * The collections an AI run's own syncs of their sources wrote (#1964). Like a restore, taking the run back or putting
-   * it back again may rewrite their entries: Undo returns what was there before the run, Redo what its sync wrote.
-   */
-  synced?: string[];
-  /**
-   * The pinned notes an AI run pinned, resolved or reopened (#2000), which follow its step: taken back with it on
-   * Undo and made again on Redo (applyNoteChanges). On a step that takes a run back on its own (`revertsRunId`), they
-   * are that run's, and `notesBack` says they are taken back while this step is applied.
-   */
-  notes?: NoteChange[];
-  notesBack?: true;
-  /**
-   * Saved while the project was in Content mode (#2403), so it passed Content mode's check: only such a step is taken
-   * back or put back while Content mode is on. One made before it was turned on may be the design it protects.
-   */
-  contentMode?: true;
-  /**
-   * On an AI run's step, the component definitions it changed in place (there before and after it), by ID with the
-   * name each had after it: the ones pictured before and after the turn (#3466, main/runtime/ai-turn-captures).
-   */
-  components?: Array<{ id: string; name: string }>;
-}
-
-/** What a committed AI run hands the pictures of the components it changed (see HistoryEntry.components). */
-export interface AiTurnCommitted {
-  entryId: string;
-  runId: string;
-  components: Array<{ id: string; name: string }>;
-  /** The project as the run found it, and as it left it: each a frozen state, never changed. */
-  before: ProjectState;
-  after: ProjectState;
-}
-
-/**
- * Note changes a History move still has to make to the project's notes (#2000), written with the move itself so a
- * crash before the notes are saved finishes them on reopening (ProjectSession.notesPending).
- */
-export interface PendingNotes {
-  id: string;
-  changes: NoteChange[];
-  direction: 'forward' | 'back';
-}
-
-interface HistoryFile {
-  /** The document format of the versions these entries restore. */
-  schemaVersion: number;
-  entries: HistoryEntry[];
-  /** Number of entries currently applied (entries beyond this are redoable). */
-  cursor: number;
-  /**
-   * AI runs whose step History has let go, and whether that step was applied or undone when it went, so the chat
-   * turn that made it still shows where its change stands (issue 276). Oldest first, at most DROPPED_RUN_LIMIT.
-   */
-  droppedRuns?: Record<string, DroppedRun>;
-  /** Note changes History moves made that the notes may not have yet (PendingNotes), oldest first. */
-  notesPending?: PendingNotes[];
-}
-
-/** Where an AI run's step stood when History let it go: still in the site, or undone. */
-type DroppedRun = 'applied' | 'undone';
-
-/** The AI run holding the project (ProjectSession.activeRun): its checkpoint, and what it has written. */
-interface ActiveRunInfo {
-  id: string;
-  before: Map<string, string>;
-  beforeState: ProjectState;
-  startRevision: number;
-  written: Map<string, Set<string | null>>;
-  hashes: Map<string, { text: string; hash: string }>;
-  /** The run took its one History step (stepHistoryForRun, #2012): its checkpoint is where that step left the project. */
-  stepped?: true;
-  /** The collections the main process's own syncs wrote for this run (#1964), which its History step may then rewrite. */
-  synced?: Set<string>;
-  /**
-   * The project files the run wrote besides its documents (writeRunFiles), by path: the text each held before the run
-   * (null: none), the text the run left (null: removed), and every version (by hash) it put there.
-   */
-  files: Map<string, { before: string | null; after: string | null; written: Set<string | null> }>;
-}
-
-/**
- * `sessions/active-run.json`: what an AI run has changed, file by file, so a crash restores its checkpoint. `before` and
- * `after` name stored versions; `written` every version the run has put in the file.
- */
-interface RunMarker {
-  id: string;
-  paths: Record<string, { before: string | null; after: string | null; written: Array<string | null> }>;
-  /** The same for the project files the run wrote besides its documents (ActiveRunInfo.files). */
-  files?: Record<string, { before: string | null; after: string | null; written: Array<string | null> }>;
-}
-
-/**
- * The publication journal: everything one change does, written durably before any of it is. Recovery rolls it
- * forward, so a crash leaves the whole change or none of it. Besides the documents it carries the history the change
- * leaves (so the undo position moves with the documents) and, for a finishing AI run, the run it finishes.
- */
-interface Journal {
-  schemaVersion: number;
-  writes: Array<{ path: string; blob: string; before: string | null }>;
-  deletes: Array<{ path: string; before: string }>;
-  /** The history file after this change. Absent when the change leaves history as it is. */
-  history?: HistoryFile;
-  /** The project revision after this change. */
-  revision?: number;
-  /** The AI run this change completes: its marker goes once the change is done. */
-  finishRun?: string;
-  /**
-   * Project files besides documents (#1974, run-files.ts) an Undo or Redo of AI steps moves with them, each from the
-   * version it holds (`from`) to another (`to`), by blob hash, null for none: put in place after the documents, and by a
-   * recovery that comes first, only while each still holds `from`.
-   */
-  runFiles?: Array<{ path: string; from: string | null; to: string | null }>;
-  /**
-   * The marker of the AI run this change was saved into the checkpoint of (an edit saved while the run waits for an
-   * answer, #1281): it replaces the run's marker once the change is done, so stopping the run, or a crash, restores a
-   * checkpoint that holds the change.
-   */
-  runMarker?: RunMarker;
-  /**
-   * The versions (by hash) the change's writes and History name that were not stored when it was journaled: they are
-   * stored after its documents, and from here by a recovery that comes first.
-   */
-  versions?: Record<string, string>;
-}
-
 /** The most new versions, and the most bytes of them, a save's journal carries; a save with more stores them before it. */
 const CARRIED_VERSIONS = 64;
 const CARRIED_BYTES = 4 * 1024 * 1024;
-
-interface GeneratedManifest {
-  generator: string;
-  files: Record<string, string>;
-  /** Files a publication was writing when it stopped: each is this app's own if it holds that version. */
-  pending?: Record<string, string>;
-}
 
 /** Whether an operation changes a collection or one of its entries. */
 /** Whether a value names a collection's layout template (or archive layout) as an owner, at most a few levels in (`target.owner`). */
@@ -843,80 +487,10 @@ function readsWholeProject(o: EditOperation, state: ProjectState): boolean {
 }
 
 
-/** A page's document path, capturing the page ID. */
-const PAGE_DOC = new RegExp(`^${DOC_DIR}/pages/([^/]+)\\.json$`);
 const SITE_DOC = `${DOC_DIR}/site.json`;
 
 /** How many recent copies a session keeps for Paste. */
 const CLIPBOARD_LIMIT = 5;
-
-export interface CommitOptions {
-  label: string;
-  source?: 'user' | 'ai' | 'system';
-  /** Merge into the previous history entry when keys match and it was recent. */
-  coalesceKey?: string;
-  /**
-   * Each operation of the batch is a History step of its own, saved together (#2222): one key per operation, which
-   * joins its step to the one before it as `coalesceKey` does. The editor's own edits only; `coalesceKey` is not used.
-   */
-  steps?: string[];
-  /** Skip history (used for provisional AI batches and undo/redo themselves). */
-  history?: boolean;
-  /** The AI run this change takes back on its own (see HistoryEntry.revertsRunId). */
-  revertsRunId?: string;
-  /** The live-session guest the change is from (see HistoryEntry.guestName), and their admission (HistoryEntry.guestGrant). */
-  guestName?: string;
-  guestGrant?: string;
-  /**
-   * A live-session guest's grant (#765), asked with the project as the change would leave it, as the last thing before
-   * anything is written: a refusal then leaves the project, its files and History as they were, with no failed save.
-   */
-  guard?: (next: ProjectState | null) => ToolError | null;
-  /** The change passed Content mode's check (#2403): its History step says so (HistoryEntry.contentMode). */
-  contentMode?: boolean;
-}
-
-/** How a change is saved (ProjectSession.persist). */
-type PersistOptions = CommitOptions & {
-  runId?: string;
-  /** The state after each operation of a batch saved as steps (CommitOptions.steps), the last being the change's own. */
-  stepStates?: ProjectState[];
-  cursor?: number;
-  /** The note changes this History move makes (#2000), recorded as pending with it (HistoryFile.notesPending). */
-  notesPending?: PendingNotes[];
-  /** The notes the step this change records changes (HistoryEntry.notes, notesBack). */
-  notes?: NoteChange[];
-  notesBack?: true;
-  wholeProject?: boolean;
-  amendHistory?: boolean;
-  /** The change is a saved version's restore (see HistoryEntry.restore). */
-  restore?: boolean;
-  /** The collections an AI run's own syncs wrote, which the change may rewrite (see HistoryEntry.synced). */
-  synced?: string[];
-  /**
-   * The active run's checkpoint with this change made to it too (#1281): an author's edit saved while the run waits for
-   * an answer. Its History step goes from the checkpoint to this, and the run's checkpoint becomes this in the same
-   * journaled step, so stopping the run, or a crash, keeps the edit, and the run's own step never holds it.
-   */
-  rebaseRun?: ProjectState;
-  /**
-   * The active run with this ID is taking its History step (stepHistoryForRun, #2012): the change is the author's Undo
-   * or Redo, never the run's own work, so no run marker names it, and the run's checkpoint moves to the project it
-   * leaves as its documents, cursor and revision take their places. The run holds the project throughout.
-   */
-  checkpointRun?: string;
-  /**
-   * Files the change removes that are already gone from disk, as the project knows (a code component's file deleted
-   * outside the app, #1540): their absence is what the change expects there. A file back at one of them is still kept.
-   */
-  absent?: ReadonlySet<string>;
-  /**
-   * Project files besides documents an Undo or Redo moves with them (Journal.runFiles), with the text each is to hold.
-   * Each is checked before the journal takes its place; one changed in the moment after is left, and `moved` says which
-   * took their versions.
-   */
-  runFiles?: Array<{ path: string; from: string | null; to: string | null; text: string | null; moved?: boolean }>;
-};
 
 /** A change its guard refused at the last moment (CommitOptions.guard): nothing of it was written. */
 class GuardRefusal extends Error {
@@ -925,81 +499,9 @@ class GuardRefusal extends Error {
   }
 }
 
-export interface SessionEvent {
-  revision: number;
-  changedDocs: string[];
-  changedFiles: string[];
-  label: string;
-  source: 'user' | 'ai' | 'system';
-  /** The history entry the change was recorded in (absent when history was skipped or nothing changed). */
-  entryId?: string;
-}
-
 /** A canonical file changed on disk since the app last read or wrote it. */
 const MANIFEST = 'siteorigin.project.json';
 
-/**
- * The manifest's fields saved outside History: how the working copy opens for editing (Content mode, #2403) and whether
- * its writer updates the live site (#3069). A step is told apart from the manifest it left without them, and puts back
- * a manifest that keeps them as they are now, so turning one on never stops an earlier rename being undone.
- */
-const OUTSIDE_HISTORY = ['editingMode', 'publishPostsLive'] as const;
-const historyManifest = (text: string): Record<string, unknown> => {
-  const m = JSON.parse(text) as Record<string, unknown>;
-  for (const k of OUTSIDE_HISTORY) delete m[k];
-  return m;
-};
-/** Whether two JSON values are the same document, key order aside: a null is never an absent key. */
-const sameDocument = (a: unknown, b: unknown): boolean => {
-  if (a === b) return true;
-  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameDocument(v, b[i]));
-  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
-  const ka = Object.keys(a);
-  return ka.length === Object.keys(b).length && ka.every((k) => Object.hasOwn(b, k) && sameDocument((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
-};
-/** The manifest text `text` with the fields saved outside History as `now` has them. */
-const manifestKeeping = (text: string, now: ProjectState['manifest']): string => {
-  const m = historyManifest(text);
-  for (const k of OUTSIDE_HISTORY) if (now[k] !== undefined) m[k] = now[k];
-  return toJson(m);
-};
-
-export class DiskConflictError extends Error {
-  constructor(public path: string) {
-    super(`${path} was changed outside SiteOrigin Builder. Your edit was not saved so the external change is kept.`);
-  }
-}
-
-/** Validation codes that make a project unsafe to generate from. */
-const FATAL_CODES = new Set(['HOME_MISSING', 'PAGE_MISSING', 'PAGE_ORPHAN', 'ROUTE_INVALID', 'ROUTE_DUPLICATE', 'HOME_ROUTE', 'REDIRECT_INVALID', 'REDIRECT_TARGET', 'NODE_MISSING', 'NODE_SHARED', 'DEF_MISSING']);
-
-export interface Conflict {
-  path: string;
-  reason: string;
-  /** canonical: a project document changed outside the app; generated: a derived source file was edited. */
-  kind: 'canonical' | 'generated';
-  /** SiteOrigin Builder's version has no such file: using it removes the file. */
-  builderMissing?: boolean;
-  /**
-   * Left by an AI request rolled back around an external edit: SiteOrigin Builder's version is the one from before the
-   * request, and the version the request tried to save is kept beside it for inspection.
-   */
-  aiRun?: boolean;
-  /**
-   * A design's own file, written by the app and edited outside it, whose text can become a project code component in
-   * the design's place (#737): the design it is the file of.
-   */
-  convert?: { definitionId: string };
-  /**
-   * A project code component's file deleted outside the app while the project was open (#1540): SiteOrigin Builder's
-   * version is the code it last loaded, which the component keeps meanwhile; the file can be put back from it, or the
-   * component removed with its placements.
-   */
-  deletedCode?: { definitionId: string };
-}
-
-/** Why a code component's file is held after it was deleted outside the app (#1540). */
-const DELETED_CODE_REASON = 'Deleted outside SiteOrigin Builder.';
 
 /** A project code component with no file (#1540), as Project health and the export say it. */
 export function missingCodeMessage(name: string, path: string): string {
@@ -1039,23 +541,6 @@ async function compileDesigns(defs: ComponentDefinition[], files: Map<string, st
     }
   }
   return null;
-}
-
-/** A code component's file edited outside the app and not loaded: where, and what the editor is told (#1533). */
-interface RefusedSource {
-  path: string;
-  message: string;
-  /** Its code is fine, but waits on the rest of the read, which was refused. */
-  held?: true;
-}
-
-/** A code component's source as a read found it changed: where, and the refusal if it has errors. */
-interface EditedSource {
-  id: string;
-  name: string;
-  path: string;
-  problem: boolean;
-  message: string;
 }
 
 /** What each code definition's source says of browser-only objects touched while its page renders (see browserGlobalLine), worked out once per definition. */
@@ -1265,6 +750,15 @@ export class ProjectSession extends EventEmitter {
 
   local(...parts: string[]): string {
     return join(this.dir, LOCAL_DIR, ...parts);
+  }
+
+  /**
+   * The session as the modules it delegates to see it (session-saved-versions.ts, session-ai-runs.ts and
+   * session-external-changes.ts): itself, so they read and write its members as they stand and call its methods through
+   * it, a spy included. SessionSees, after the class, checks that it has each member they name.
+   */
+  private get host(): SessionHost {
+    return this as unknown as SessionHost;
   }
 
   // -------------------------------------------------------------------------
@@ -5513,426 +5007,55 @@ export class ProjectSession extends EventEmitter {
   }
 
   // -------------------------------------------------------------------------
-  // Saved versions (issue 260)
+  // Saved versions (issue 260) and time travel: session-saved-versions.ts
   // -------------------------------------------------------------------------
 
   /** What `versionsInfo` last said, and the list, problem and sizes it said it of. */
   private versionsShown: { store: VersionStore; versions: readonly SavedVersion[]; problem: string | null; sizes: number; info: VersionsInfo } | null = null;
 
-  /**
-   * The saved versions, newest first, with what each one alone takes on disk. Every snapshot shows them, and an edit
-   * changes none of it: worked out again only once the list, its problem or a stored object's size changed.
-   */
   versionsInfo(): VersionsInfo {
-    const store = this.versions;
-    const shown = this.versionsShown;
-    if (shown && shown.store === store && shown.versions === store.versions && shown.problem === store.problem && shown.sizes === store.sizesChanged) return shown.info;
-    const timing = perf.span('session.versionsInfo', { versions: store.versions.length });
-    const info: VersionsInfo = {
-      list: [...store.versions].reverse().map((v) => ({
-        id: v.id,
-        name: v.name,
-        time: v.time,
-        auto: !!v.auto,
-        ...(v.restored ? { restored: true } : {}),
-        ...(v.pinned ? { pinned: true } : {}),
-        ...(v.handover ? { handover: true } : {}),
-        pages: Object.keys(v.docs).filter((p) => PAGE_DOC.test(p)).length,
-        bytes: store.exclusiveBytes(v),
-        missing: Object.keys(v.media).filter((p) => v.media[p] === null)
-      })),
-      bytes: store.totalBytes(),
-      ...(store.historyBytes() ? { historyBytes: store.historyBytes() } : {}),
-      ...(store.problem ? { problem: store.problem } : {})
-    };
-    timing();
-    this.versionsShown = { store, versions: store.versions, problem: store.problem, sizes: store.sizesChanged, info };
-    return info;
+    return savedVersions.versionsInfo(this.host);
   }
-
-  /** Why a version can't be saved or restored now, if so. */
-  private async versionsBlocked(): Promise<string | null> {
-    const blocked = await this.writeBlocked();
-    if (blocked) return blocked.error?.message ?? LOCK_UNCHECKED;
-    // The documents hold the AI's provisional work while it runs.
-    if (this.activeRun) return 'Wait for the AI to finish, then try again.';
-    return this.versions.problem;
+  private versionsBlocked(): Promise<string | null> {
+    return savedVersions.versionsBlocked(this.host);
   }
-
-  /**
-   * The media files a version of `docs` holds: every file the asset library lists (originals and smaller copies), and
-   * every other public file under static/ that a document names. A file directly in static/assets/ is named as the
-   * sweep finds it, an imported one by its eight hash characters and any other by its whole name (a code component's
-   * /assets/logo.svg); one anywhere else by its address on the site (/brand/logo.svg, or /brand/My%20Logo.svg).
-   * Generated and private files are never held (see heldAsMedia).
-   */
-  private async versionMediaPaths(docs: Map<string, string>): Promise<string[]> {
-    const out = new Set(libraryFiles(docs.get(ASSETS_DOC)).filter(heldAsMedia));
-    let root: string;
-    try {
-      root = safeJoin(this.dir, 'static');
-    } catch {
-      return [...out].sort();
-    }
-    // The brief, the to-do list and the handover note are notes: a file they name is not one the site uses.
-    // A cropped or turned picture's source is the library's (above), but the copies made of it before it was edited are
-    // no one's (#2280): the asset document is read without its edit sources.
-    const texts = [...docs].filter(([p]) => p !== BRIEF_FILE && p !== TASKS_FILE && p !== HANDOVER_FILE).map(([p, t]) => (p === ASSETS_DOC ? (assetSearchText(withoutOriginalNames(t))?.text ?? withoutOriginalNames(t)) : t));
-    const byAddress = (rel: string) => {
-      const address = rel.slice('static'.length);
-      const encoded = encodeURI(address);
-      return texts.some((t) => namesFile(t, address) || (encoded !== address && namesFile(t, encoded)));
-    };
-    const consider = async (abs: string, rel: string, name: string) => {
-      if (out.has(rel) || !heldAsMedia(rel) || this.generated.files[rel]) return;
-      const named =
-        rel === `static/assets/${name}` ? (IMPORTED_ASSET_RE.test(name) ? texts.some((t) => t.includes(assetToken(name))) : texts.some((t) => namesFile(t, name)) || byAddress(rel)) : byAddress(rel);
-      // A link it names is held as missing, so the author is told rather than the file left out unseen. Folders aren't files.
-      const st = named ? await fs.lstat(abs).catch(() => null) : null;
-      if (st && !st.isDirectory()) out.add(rel);
-    };
-    const entries = async (dir: string) => ((await fs.lstat(dir).catch(() => null))?.isDirectory() ? await fs.readdir(dir).catch(() => [] as string[]) : []);
-    // static/assets/, where the app keeps media, always in full; then the rest of static/, through real folders only,
-    // up to a generous number of entries, so a huge folder of other files can't hold a save up.
-    for (const name of await entries(join(root, 'assets'))) if (!name.startsWith('.')) await consider(join(root, 'assets', name), `static/assets/${name}`, name);
-    let budget = 20_000;
-    const walk = async (dir: string, rel: string, depth: number): Promise<void> => {
-      for (const name of await entries(dir)) {
-        if (name.startsWith('.') || --budget < 0) continue;
-        const childRel = `${rel}/${name}`;
-        const abs = join(dir, name);
-        const st = await fs.lstat(abs).catch(() => null);
-        if (st?.isDirectory()) {
-          if (depth < 12) await walk(abs, childRel, depth + 1);
-        } else if (st && !st.isDirectory() && childRel !== `static/assets/${name}`) await consider(abs, childRel, name);
-      }
-    };
-    await walk(root, 'static', 0);
-    return [...out].sort();
+  private versionMediaPaths(docs: Map<string, string>): Promise<string[]> {
+    return savedVersions.versionMediaPaths(this.host, docs);
   }
-
-  /**
-   * Store the project as it is now, its documents and the media they name (and `also`, files a restore is about to put
-   * something else in), as a version not yet in the list. A file that is not there, or is a link, is kept as missing;
-   * one that could not be read stops the save.
-   */
-  private async captureVersion(name: string, opts: CaptureOptions = {}): Promise<SavedVersion> {
-    await this.versions.checkFolders();
-    // Asked once per version: the same Git decides and stores it. `plain` keeps it to this store whatever the setting.
-    const git = opts.plain ? null : versionsGit();
-    if (git && (await git.enabled())) return this.captureGitVersion(git, name, opts);
-    const docs: Record<string, string> = {};
-    // A version is of the site: the brief says what the project is for, and a restore keeps the one it has.
-    // Nor what has been published: a restore never takes back what the website was exported with. The to-do list is
-    // the version's own (#1927): what was left to do on the site as it was then, brought back with it.
-    for (const [path, content] of this.docs) {
-      if (path === BRIEF_FILE || path === PUBLISHED_FILE) continue;
-      stopIf(opts.stop);
-      docs[path] = await this.versions.putText(content);
-    }
-    const media: Record<string, string | null> = {};
-    for (const rel of new Set([...(await this.versionMediaPaths(this.docs)), ...(opts.also ?? [])])) {
-      stopIf(opts.stop);
-      let abs: string;
-      try {
-        abs = safeJoin(this.dir, rel);
-      } catch {
-        // Reached through a link out of the project: not the project's own file, so held as missing.
-        media[rel] = null;
-        continue;
-      }
-      try {
-        const st = await fs.lstat(abs);
-        media[rel] = st.isFile() ? await this.versions.putFile(abs, this.versionHashes) : null;
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`${rel} could not be read, so nothing was saved: ${(e as Error).message}`);
-        media[rel] = null;
-      }
-    }
-    const filled = opts.filled && Object.keys(opts.filled).length ? { filled: opts.filled } : {};
-    return { id: newVersionId(), name, time: new Date().toISOString(), revision: this.revision, schemaVersion: SCHEMA_VERSION, ...(opts.auto ? { auto: true } : {}), docs, media, ...filled };
+  private captureVersion(name: string, opts?: CaptureOptions): Promise<SavedVersion> {
+    return savedVersions.captureVersion(this.host, name, opts);
   }
-
-  /**
-   * captureVersion with Git snapshots on (#1153): the whole site (snapshot-inventory.ts) written as a tree and a commit
-   * of it on the versions branch's tip, the branch not moved yet (VersionStore.add moves it). The documents are the
-   * loaded ones, as for any version, so what the row records is what the tree holds; external sources' settings and
-   * converters are objects of the list's store instead, never in Git, as is a file the site names that a snapshot
-   * leaves out (a private name, a file of a nested repository). The media a restore puts back are recorded as ever, by
-   * their SHA-256, and the worker stores each file only while it still holds the bytes hashed.
-   */
-  private async captureGitVersion(git: VersionsGit, name: string, opts: CaptureOptions): Promise<SavedVersion> {
-    // A restore's version takes the ID its restore noted first, so a stop is matched with the restore it belongs to.
-    const id = opts.restored?.id ?? newVersionId();
-    const time = new Date().toISOString();
-    const docs: Record<string, string> = {};
-    const files: FileInput[] = [];
-    const inline = new Set<string>();
-    for (const [path, content] of this.docs) {
-      if (path === BRIEF_FILE || path === PUBLISHED_FILE) continue;
-      if (keptOutOfGit(path)) docs[path] = await this.versions.putText(content);
-      else {
-        const bytes = Buffer.from(content, 'utf8');
-        docs[path] = sha(bytes);
-        files.push({ path, bytes });
-        inline.add(path);
-      }
-    }
-    let inventory: Awaited<ReturnType<typeof captureSnapshotInventory>>;
-    const captured = perf.span('versions.capture');
-    try {
-      inventory = await captureSnapshotInventory(this.dir, { settleMs: this.settleMs, memo: this.versionHashes, ...(opts.stop ? { paused: () => stopIf(opts.stop), stop: opts.stop } : {}) });
-      captured({ files: inventory.tree.length + inventory.attachments.length });
-    } catch (e) {
-      captured({ failed: true });
-      if (e instanceof CaptureStopped || opts.stop?.()) throw new CaptureStopped();
-      throw new Error(`${(e as Error).message} Nothing was saved.`);
-    }
-    // Every other file of the site, as it is on disk (the record of what was published, and code no component claims,
-    // included); the documents on disk are the loaded ones, checked before saving.
-    const hashed = new Map<string, string>();
-    // A document loaded under another spelling of a file's name is that file, where the disk ignores case: the same
-    // file under both names. Two files whose names differ only so are two, and the worker refuses the clash.
-    const folded = (p: string) => p.split('/').map(foldName).join('/');
-    const inlineNames = new Map([...inline].map((p) => [folded(p), p]));
-    const sameFile = async (a: string, b: string) => {
-      const [x, y] = await Promise.all([a, b].map((p) => fs.stat(join(this.dir, p), { bigint: true }).catch(() => null)));
-      return !!x && !!y && x.dev === y.dev && x.ino === y.ino;
-    };
-    for (const f of inventory.tree) {
-      const loaded = inlineNames.get(folded(f.path));
-      if (loaded === f.path || (loaded !== undefined && (await sameFile(loaded, f.path)))) continue;
-      hashed.set(f.path, f.sha256);
-      files.push({ path: f.path, source: f.path, sha256: f.sha256, mode: f.mode });
-      perf.count('versions.gitSourceFiles');
-      perf.count('versions.gitSourceBytes', f.size);
-    }
-    if (opts.hashes) for (const [p, h] of hashed) opts.hashes.set(p, h);
-    const outside: string[] = [];
-    const media: Record<string, string | null> = {};
-    for (const rel of new Set([...(await this.versionMediaPaths(this.docs)), ...(opts.also ?? [])])) {
-      let abs: string;
-      try {
-        abs = safeJoin(this.dir, rel);
-      } catch {
-        media[rel] = null;
-        continue;
-      }
-      let st: Stats;
-      try {
-        st = await fs.lstat(abs);
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`${rel} could not be read, so nothing was saved: ${(e as Error).message}`);
-        media[rel] = null;
-        continue;
-      }
-      if (!st.isFile()) {
-        media[rel] = null;
-        continue;
-      }
-      const h = hashed.get(rel);
-      if (h) {
-        media[rel] = h;
-        continue;
-      }
-      // A file the site names that a snapshot leaves out (a private name, a nested repository's, another spelling of a
-      // file on a disk that ignores case): held as it always was, an object beside the list, and never in history.
-      stopIf(opts.stop);
-      media[rel] = await this.versions.putFile(abs, this.versionHashes);
-      outside.push(rel);
-    }
-    stopIf(opts.stop);
-    let stored: { commit: string; tree: string };
-    const written = perf.span('versions.gitWrite', { files: files.length });
-    try {
-      stored = await writeVersionCommit(git.repository(this.dir), files, id, time, opts.restored ? 'restored' : opts.auto ? 'auto' : 'saved', opts.signal ? { signal: opts.signal } : {});
-    } catch (e) {
-      // The worker read a file whose bytes were not the ones its hash was taken from: anything kept by stat alone may be
-      // as wrong, so the next capture reads every file again.
-      if (e instanceof GitError && e.code === 'changed') this.versionHashes.clear();
-      if (opts.stop?.()) throw new CaptureStopped();
-      if (e instanceof GitError && e.code === 'corrupt') throw new HistoryDamaged(gitSaveProblem(e));
-      throw new Error(gitSaveProblem(e));
-    } finally {
-      written();
-      // Whatever was written counts from now, whether this version is listed or not.
-      await this.versions.measureGit();
-    }
-    const filled = opts.filled && Object.keys(opts.filled).length ? { filled: opts.filled } : {};
-    const made = opts.restored ? { auto: true, restored: true } : opts.auto ? { auto: true } : {};
-    return { id, name, time, revision: this.revision, schemaVersion: SCHEMA_VERSION, ...made, docs, media, ...filled, git: { ...stored, ...(outside.length ? { outside: outside.sort() } : {}) } };
+  private captureGitVersion(git: VersionsGit, name: string, opts: CaptureOptions): Promise<SavedVersion> {
+    return savedVersions.captureGitVersion(this.host, git, name, opts);
   }
-
-  /**
-   * Save the site as it is now as a named version, kept until the author deletes it. A file its documents name that
-   * is missing from the folder does not stop the save: it is listed in `missing`, and the version records it as such.
-   */
   saveVersion(name: string): Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }> {
-    return this.serialize(async () => this.storeVersion(name, await this.versionsBlocked()));
+    return savedVersions.saveVersion(this.host, name);
   }
-
-  /**
-   * Save a named version for the AI request `runId`, which the author asked for (#1406). Only a run that has changed
-   * nothing can: its documents are then the author's own, settled, and the version holds no provisional work. A
-   * version is no change to the site, so the run keeps the project and may go on to change it.
-   */
   saveVersionForRun(runId: string, name: string, stopped?: () => boolean): Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }> {
-    return this.serialize(async () => {
-      const run = this.activeRun;
-      if (!run || run.id !== runId) return { ok: false, message: 'This request no longer holds the project.' };
-      if (this.runChanged() || this.revision !== run.startRevision) return { ok: false, message: 'This request has already changed the site, so a version saved now would hold its unfinished changes. Nothing was saved: the author can save it from History, Versions, once this request finishes.' };
-      const blocked = await this.writeBlocked();
-      return this.storeVersion(name, blocked ? (blocked.error?.message ?? LOCK_UNCHECKED) : this.versions.problem, stopped);
-    });
+    return savedVersions.saveVersionForRun(this.host, runId, name, stopped);
   }
-
-  /**
-   * saveVersion's work, run inside serialize once `why` (what stops a version being saved now, if anything) is known.
-   * `stopped`: the request that asked was stopped meanwhile, so the version it captured is never listed.
-   */
-  private async storeVersion(name: string, why: string | null, stopped?: () => boolean): Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }> {
-    why ??= await this.pendingVersionBlocks();
-    if (why) return { ok: false, message: why };
-    const clean = name.replace(/\s+/g, ' ').trim();
-    if (!clean) return { ok: false, message: 'Give the version a name.' };
-    if (clean.length > VERSION_NAME_MAX) return { ok: false, message: `Use a name of at most ${VERSION_NAME_MAX} characters.` };
-    // A change made outside the app and not loaded yet would be missing from it, under the author's chosen name.
-    const unloaded = await this.unloadedEdit(new Set());
-    if (unloaded) return { ok: false, message: `${unloaded} changed outside the app. Try again in a moment.` };
-    let v: SavedVersion;
-    try {
-      v = await this.captureVersion(clean);
-      // Storing a large library takes a while: something may have changed outside the app meanwhile, or an Unlock
-      // from another app taken the project over.
-      const late = await this.unloadedEdit(new Set());
-      if (late) return { ok: false, message: `${late} changed outside the app. Try again in a moment.` };
-      if (!(await this.stillOwner())) return { ok: false, message: this.readOnly?.reason ?? LOCK_UNCHECKED };
-      if (stopped?.()) return { ok: false, message: 'Canceled' };
-      v = await this.versions.add(v);
-    } catch (e) {
-      return { ok: false, message: (e as Error).message };
-    }
-    this.emit('history');
-    return { ok: true, id: v.id, name: clean, missing: Object.keys(v.media).filter((p) => v.media[p] === null) };
+  private storeVersion(name: string, why: string | null, stopped?: () => boolean): Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }> {
+    return savedVersions.storeVersion(this.host, name, why, stopped);
   }
-
-  /**
-   * captureVersion for a version the app saves by itself. With the version history damaged it is saved in the plain
-   * store instead, so a safety version is still there to go back to.
-   */
-  private captureAuto(name: string, opts: Omit<CaptureOptions, 'auto' | 'plain'> = {}): Promise<SavedVersion> {
-    return this.captureVersion(name, { ...opts, auto: true }).catch((e: unknown) => (e instanceof HistoryDamaged ? this.captureVersion(name, { ...opts, auto: true, plain: true }) : Promise.reject(e)));
+  private captureAuto(name: string, opts?: Omit<CaptureOptions, 'auto' | 'plain'>): Promise<SavedVersion> {
+    return savedVersions.captureAuto(this.host, name, opts);
   }
-
-  /**
-   * List `v`, a version the app captured by itself, unless one listed already holds exactly what it does (with `name`,
-   * one by that name): that one stands for it. Gives back the row that does. Run in turn with every other command.
-   */
-  private async listAuto(v: SavedVersion, name?: string, stop?: () => boolean): Promise<SavedVersion> {
-    const kept = await this.versions.sameAs(v, name);
-    // Capturing (and reading a version's commit back) takes a while: another app may have taken the project over
-    // meanwhile, which a version kept as it is must not hide from what follows (a theme switch's save).
-    if (!(await this.stillOwner())) throw new Error(this.readOnly?.reason ?? LOCK_UNCHECKED);
-    stopIf(stop);
-    if (kept) return kept;
-    // The version of a restore still being recorded (#1155) goes first, as before any version saved: this one builds on it.
-    if (v.git) {
-      const pending = await this.pendingVersionBlocks();
-      if (pending) throw new Error(pending);
-    }
-    const row = await this.versions.add(v);
-    this.emit('history');
-    return row;
+  private listAuto(v: SavedVersion, name?: string, stop?: () => boolean): Promise<SavedVersion> {
+    return savedVersions.listAuto(this.host, v, name, stop);
   }
 
   /** Set by close: a starting version not begun by then is never saved, and one being saved stops. */
   private leaving = false;
   private leavingAbort = new AbortController();
 
-  /**
-   * What tells whether a project handed over (#2405) changed between attempts to save it: its documents, and each media
-   * file a version of them holds by its bytes (a file's time changes when the same one is put back). The record of what was published and the brief are no part of one.
-   */
-  private async handoverContents(): Promise<Array<[string, string]>> {
-    const contents = [...this.docs].filter(([p]) => p !== BRIEF_FILE && p !== PUBLISHED_FILE);
-    for (const rel of await this.versionMediaPaths(this.docs)) {
-      // A link, or a file that can't be read, counts as missing, as a version holds it.
-      const path = join(this.dir, rel);
-      const bytes = (await fs.lstat(path).catch(() => null))?.isFile() ? await fs.readFile(path).catch(() => null) : null;
-      contents.push([rel, bytes ? sha(bytes) : '']);
-    }
-    return contents;
+  private handoverContents(): Promise<Array<[string, string]>> {
+    return savedVersions.handoverContents(this.host);
   }
-
-  /**
-   * Save the "Starting version" (#1156) of a project that has never had a version saved: a new project once it is
-   * created, locked and generated, or an existing one on its first writable opening. A project with a list of versions
-   * (even one whose versions were all deleted) gets none, so reopening never adds another. Queued in turn with every
-   * other command, so it holds the project as it was opened, ahead of any edit. A failure leaves the project as usable
-   * as ever, with a notice saying so; the next opening tries again. Gives back whether one was saved.
-   *
-   * A project marked as handed over (#2405) gets "Original handover" instead, pinned, while History holds no change
-   * and its documents and media are those the first attempt found (stampHandover): one changed since it was delivered is never
-   * saved as what was delivered. The mark is removed once a version is listed.
-   */
   recordStartingVersion(): Promise<boolean> {
-    return this.serialize(async () => {
-      if (this.leaving || this.readOnly || this.versions.problem) return false;
-      const marked = await handoverMarked(this.dir);
-      if (this.versions.listed) {
-        // A mark left behind (its removal failed, or it was checked out again) says nothing once there is a list.
-        if (marked && !(await this.writeBlocked())) await clearHandoverMark(this.dir).catch(() => undefined);
-        return false;
-      }
-      let handover = false;
-      // Only a project in a settled state, as an edit would find it: never one waiting for a format update, a save to
-      // finish on reopening, or a choice between versions of a file.
-      if (this.unsettled || this.pending.size || this.conflicts.length || this.activeRun) return false;
-      if (await this.writeBlocked()) return false;
-      try {
-        // A change outside the app not loaded yet: the next opening saves it, loaded.
-        if (await this.unloadedEdit(new Set())) return false;
-        if (marked) handover = (await stampHandover(this.dir, await this.handoverContents())) && !this.history.entries.length;
-        const captured = await this.captureAuto(handover ? ORIGINAL_HANDOVER : STARTING_VERSION, { stop: () => this.leaving, signal: this.leavingAbort.signal });
-        const v: SavedVersion = handover ? { ...captured, pinned: true, handover: true } : captured;
-        if (this.leaving) return false;
-        const late = await this.unloadedEdit(new Set());
-        if (late || this.leaving) return false;
-        await this.listAuto(v, undefined, () => this.leaving);
-        if (marked) await clearHandoverMark(this.dir).catch(() => undefined);
-        return true;
-      } catch (e) {
-        if (this.leaving || e instanceof CaptureStopped) return false;
-        this.recoveryNotes.push(
-          handover
-            ? `The original handover of this project could not be saved, so it isn’t in Saved versions yet: ${(e as Error).message} Builder tries again at the next opening, as long as nothing has been changed by then. Keep the files you were sent.`
-            : `The starting version of this project could not be saved, so it isn’t in History yet: ${(e as Error).message} Your project is fine to work on, and you can save a version yourself under Saved versions.`
-        );
-        this.emit('history');
-        return false;
-      }
-    });
+    return savedVersions.recordStartingVersion(this.host);
   }
-
-  /**
-   * Capture the project as it is now as a version an export can list once it is delivered (#1156), not listed yet:
-   * collection keeps what it holds until `release` is called. Run within the export's hold of the project, so it is
-   * the project the export copies.
-   */
-  async captureExported(name: string): Promise<ExportedVersion | { changed: string }> {
-    // Written to the project's own store, so under the lock generation's claim, as any write of a command is; the
-    // export's hold of the project is otherwise only a turn in the queue.
-    return this.fenced(async () => {
-      const why = await this.versionsBlocked();
-      if (why) throw new Error(why);
-      // A document changed outside the app and not loaded yet would be exported as the folder has it, and saved as the
-      // app does: the export waits for it instead. The brief and the record of what was published are never a version's.
-      const changed = await this.unloadedEdit(new Set([BRIEF_FILE, PUBLISHED_FILE]));
-      if (changed) return { changed };
-      const files = new Map<string, string>();
-      const version = await this.captureAuto(name, { hashes: files });
-      return { version, release: this.versions.hold(version), files };
-    });
+  captureExported(name: string): Promise<ExportedVersion | { changed: string }> {
+    return savedVersions.captureExported(this.host, name);
   }
 
   /**
@@ -5977,1438 +5100,121 @@ export class ProjectSession extends EventEmitter {
     }
   }
 
-  /**
-   * List the version a publish captured (captureExported) now that its target has it (#2649): a row of its own for
-   * every delivery, even of what an earlier row holds, so Versions says what was live when. Run in turn with every
-   * other command.
-   */
   listPublished(v: SavedVersion): Promise<SavedVersion> {
-    return this.serialize(async () => {
-      const blocked = await this.writeBlocked();
-      if (blocked) throw new Error(blocked.error?.message ?? LOCK_UNCHECKED);
-      if (this.versions.problem) throw new Error(this.versions.problem);
-      if (!(await this.stillOwner())) throw new Error(this.readOnly?.reason ?? LOCK_UNCHECKED);
-      if (v.git) {
-        const pending = await this.pendingVersionBlocks();
-        if (pending) throw new Error(pending);
-      }
-      const row = await this.versions.add(v);
-      this.emit('history');
-      return row;
-    });
+    return savedVersions.listPublished(this.host, v);
   }
-
-  /**
-   * List the version an export captured (captureExported) now that it is delivered, unless one by its name already
-   * holds exactly that. Gives back the row standing for it.
-   */
   listExported(v: SavedVersion): Promise<SavedVersion> {
-    return this.serialize(async () => {
-      // Captured before any AI request that began since: listing it saves none of that request's work.
-      const blocked = await this.writeBlocked();
-      if (blocked) throw new Error(blocked.error?.message ?? LOCK_UNCHECKED);
-      if (this.versions.problem) throw new Error(this.versions.problem);
-      return this.listAuto(v, v.name);
-    });
+    return savedVersions.listExported(this.host, v);
   }
-
-  /**
-   * What restoring `v` leaves: the project it holds, with this
-   * project's own manifest (its identity stays, whichever version of the site it holds), and the files to put back.
-   * Every object it needs is read and checked, and the project it leaves validated, before anything is written.
-   */
-  private async restorePlan(v: SavedVersion): Promise<{ ok: false; message: string } | { ok: true; state: ProjectState; docs: Map<string, string>; files: Array<{ path: string; hash: string; replaces: boolean }>; left: string[]; others: string[] }> {
-    const refuse = (message: string) => ({ ok: false as const, message });
-    if (isOtherFormat(v.schemaVersion)) return refuse(formatRefusal(`“${v.name}”`, v.schemaVersion));
-    const stored = new Map<string, string>();
-    try {
-      // A version never holds the brief; one that does (saved before that was so) is restored without it.
-      for (const [path, h] of Object.entries(v.docs)) if (path !== BRIEF_FILE && path !== PUBLISHED_FILE) stored.set(path, (await this.versions.readFile(v, path, h)).toString('utf8'));
-    } catch (e) {
-      return refuse((e as Error).message);
-    }
-    let state: ProjectState;
-    try {
-      const read = await readProject(this.dir, { only: stored });
-      // The brief stays too: it says what the project is for, whichever version of the site it holds.
-      // Named as the site it holds is called (#2755).
-      state = { ...read.state, manifest: read.state.site.name === this.state.manifest.name ? this.state.manifest : { ...this.state.manifest, name: read.state.site.name } };
-      if (this.state.brief) state.brief = this.state.brief;
-      else delete state.brief;
-      // So does the record of what was exported, which no version of the site takes back.
-      if (this.state.published) state.published = this.state.published;
-      else delete state.published;
-    } catch (e) {
-      return refuse(`“${v.name}” can’t be restored: ${(e as Error).message}`);
-    }
-    // Reading fills a component's missing code with nothing: a version without it is damaged, not empty.
-    for (const def of Object.values(state.components)) if (def.sourcePath && !stored.has(def.sourcePath)) return refuse(VERSION_DAMAGED);
-    const fatal = validateState(state, { sectionLinks: false }).find((d) => d.severity === 'error' && FATAL_CODES.has(d.code));
-    if (fatal) return refuse(`“${v.name}” can’t be restored: ${fatal.message}`);
-    const resolve = componentSources(state.components);
-    // The package files stay as they are now: restored code may import what the project declares now.
-    const packages = await this.declaredPackages();
-    for (const def of Object.values(state.components)) {
-      if (def.kind !== 'code' || def.source === undefined || def.source === this.state.components[def.id]?.source) continue;
-      if (def.owner === 'theme' && listThemes().some((t) => t.components.some((c) => c.id === def.id && c.source === def.source))) continue;
-      const bad = (await checkSvelteSource(def.source, { filename: def.sourcePath, resolve, packages })).filter((p) => p.severity === 'error');
-      if (bad.length) return refuse(`The code for “${def.name}” in “${v.name}” has problems, so it can’t be restored: ${bad[0].message}`);
-    }
-    const files: Array<{ path: string; hash: string; replaces: boolean }> = [];
-    for (const [path, h] of Object.entries(v.media)) {
-      if (h === null || !heldAsMedia(path) || this.generated.files[path]) continue;
-      let abs: string;
-      try {
-        abs = safeJoin(this.dir, path);
-      } catch (e) {
-        return refuse(`“${v.name}” can’t put back ${path}: ${(e as Error).message}`);
-      }
-      const st = await fs.lstat(abs).catch(() => null);
-      if (st && !st.isFile()) return refuse(`${path} is not a file, so “${v.name}” can’t put back its own.`);
-      if (st && sha(await fs.readFile(abs)) === h) continue;
-      // Never through a link inside the project, which could lead into its own `.git` or `.siteorigin`.
-      if (await linkOnTheWay(this.dir, path)) return refuse(`${path} is reached through a link, so “${v.name}” can’t put it back.`);
-      try {
-        await this.versions.readFile(v, path, h);
-      } catch (e) {
-        return refuse((e as Error).message);
-      }
-      files.push({ path, hash: h, replaces: !!st });
-    }
-    // Files the restore that saved this version put where none were, still as it left them: restoring this leaves them.
-    const left: string[] = [];
-    for (const [path, h] of Object.entries(v.filled ?? {})) {
-      if (v.media[path]) continue;
-      const abs = safeJoin(this.dir, path);
-      if ((await fs.lstat(abs).catch(() => null))?.isFile() && sha(await fs.readFile(abs)) === h) left.push(path);
-    }
-    const docs = stateToDocs(state);
-    let others: string[] = [];
-    if (v.git) {
-      try {
-        others = await this.otherFiles(v, docs, docs.size !== this.docs.size || [...docs].some(([p, c]) => this.docs.get(p) !== c));
-      } catch (e) {
-        return refuse((e as Error).message);
-      }
-    }
-    return { ok: true, state, docs, files, left, others };
+  private restorePlan(v: SavedVersion): Promise<{ ok: false; message: string } | { ok: true; state: ProjectState; docs: Map<string, string>; files: Array<{ path: string; hash: string; replaces: boolean }>; left: string[]; others: string[] }> {
+    return savedVersions.restorePlan(this.host, v);
   }
-
-  /**
-   * The files of the site a restore of `v`, a version in Git, doesn't copy from it that differ from what the project
-   * folder holds now (#1396): the code, setup and public files besides Builder's documents and the media they name. A
-   * file counts where either side holds it as written by hand, not by the generator (each side's record of what it
-   * generated says which of its files were): generated output follows the documents restored, and the media a restore
-   * puts back are reviewed as ever. Compared by Git's name for the bytes, so only a file both sides hold is read.
-   * `docs` are the documents the restore leaves; `retires`, whether they differ from the project's, so the generator
-   * may rewrite or remove a file it writes now.
-   */
-  private async otherFiles(v: SavedVersion, docs: Map<string, string>, retires: boolean): Promise<string[]> {
-    const saved = await this.versions.gitFiles(v);
-    const now = new Map((await listSnapshotFiles(this.dir)).map((f) => [f.path, f]));
-    // Builder's own: the documents on every side, the media the version holds and either side's library.
-    const builders = new Set([...docs.keys(), ...this.docs.keys(), ...Object.keys(v.docs), ...Object.keys(v.media), ...libraryFiles(docs.get(ASSETS_DOC)), ...libraryFiles(this.docs.get(ASSETS_DOC))]);
-    // A project open read-only never loaded the generator's record: it is read for this (never waiting on a pipe), and
-    // nothing written.
-    const current = this.readOnly ? claimedFiles((await readTextAt(join(this.dir, GENERATED_MANIFEST)))?.text) : [...Object.keys(this.generated.files), ...Object.keys(this.generated.pending ?? {})];
-    const generatedNow = new Set(current);
-    const generatedThen = new Set(saved.generated);
-    // A file listed under another spelling of a name Builder knows it by, where the disk ignores case, is that file (as
-    // captureGitVersion finds a document): the same entry, never through a link. Two files whose names differ only so are two.
-    const folded = (p: string) => p.split('/').map(foldName).join('/');
-    const known = new Map([...builders, ...generatedNow].map((p) => [folded(p), p]));
-    const sameEntry = async (a: string, b: string) => {
-      const [x, y] = await Promise.all([a, b].map((p) => fs.lstat(join(this.dir, p), { bigint: true }).catch(() => null)));
-      return !!x && !!y && x.dev === y.dev && x.ino === y.ino;
-    };
-    const out: string[] = [];
-    for (const path of new Set([...saved.files.keys(), ...now.keys()])) {
-      if (path === MANIFEST_FILE || path.startsWith('siteorigin/') || builders.has(path)) continue;
-      const was = saved.files.get(path);
-      const is = now.get(path);
-      const alias = is && !generatedNow.has(path) ? known.get(folded(path)) : undefined;
-      const aliased = alias !== undefined && alias !== path && (await sameEntry(alias, path));
-      // Builder's own file under the disk's spelling: a document or a media file, which a restore puts back by its own
-      // spelling, or generated output where the version has nothing by this spelling either.
-      if (aliased && (!was || builders.has(alias))) continue;
-      // Whether the file at this path now is Builder's: its generated output, or a file it knows by another spelling.
-      const buildersNow = !!is && (generatedNow.has(path) || aliased);
-      const byHandThen = !!was && !generatedThen.has(path);
-      if (!byHandThen && !(is && !buildersNow)) continue;
-      // The version's own copy of a file Builder has taken over since: with other documents restored, the generator may
-      // rewrite or remove it, and the version's copy isn't put back, however alike the two are now.
-      const retired = retires && byHandThen && buildersNow;
-      // Git's mode says whether a file runs, which Windows doesn't keep: there only the bytes are compared. A file too
-      // large for a snapshot is none the version could hold, so it is never read.
-      if (!retired && was && is && is.size <= MAX_SNAPSHOT_FILE && (process.platform === 'win32' || (was.mode === '100755') === is.executable) && (await is.blobOid()) === was.oid) continue;
-      out.push(path);
-    }
-    return out.sort();
+  private otherFiles(v: SavedVersion, docs: Map<string, string>, retires: boolean): Promise<string[]> {
+    return savedVersions.otherFiles(this.host, v, docs, retires);
   }
-
-  /** What restoring saved version `id` would change in the project as it is now. Changes nothing. */
   reviewVersion(id: string): Promise<{ ok: boolean; message?: string; review?: VersionReview }> {
-    // Queued behind any save, so it compares with a settled project, but it never writes.
-    return this.serialize(async () => {
-      const v = this.versions.versions.find((x) => x.id === id);
-      if (!v) return { ok: false, message: 'That saved version is no longer there.' };
-      const review: VersionReview = {
-        revision: this.revision,
-        pages: { back: [], gone: [], changed: [] },
-        entries: { back: [], gone: [], changed: [] },
-        collections: { back: [], gone: [], changed: [] },
-        sources: { back: [], gone: [], changed: [] },
-        site: false,
-        styles: false,
-        components: 0,
-        library: false,
-        tasks: false,
-        other: false,
-        documents: false,
-        files: [],
-        replaced: [],
-        left: [],
-        others: [],
-        missing: Object.keys(v.media).filter((p) => v.media[p] === null),
-        unchanged: false
-      };
-      const plan = await this.restorePlan(v);
-      if (!plan.ok) return { ok: true, review: { ...review, problem: plan.message } };
-      const title = (s: ProjectState, pageId: string) => s.pages[pageId]?.title?.trim() || 'Untitled page';
-      // A component is its document and, for authored code, its source file: it changes when either does, compared as
-      // the files restore writes, never as the definitions in memory, whose keys can come in another order (#2281).
-      const componentPaths = new Map<string, string>();
-      for (const s of [plan.state, this.state])
-        for (const def of Object.values(s.components)) {
-          componentPaths.set(componentDocPath(def.id), def.id);
-          if (def.sourcePath) componentPaths.set(def.sourcePath, def.id);
-        }
-      const components = new Set<string>();
-      // A source is its settings and its converter: named once however many of its files change.
-      const sources = new Set<string>();
-      let differs = false;
-      for (const p of new Set([...plan.docs.keys(), ...this.docs.keys()])) {
-        if (plan.docs.get(p) === this.docs.get(p)) continue;
-        differs = true;
-        const component = componentPaths.get(p);
-        const source = sourcePathOf(p) ?? converterPathOf(p);
-        const pageId = p.match(PAGE_DOC)?.[1];
-        if (component !== undefined) components.add(component);
-        else if (source !== null) sources.add(source);
-        else if (pageId) {
-          if (!this.docs.has(p)) review.pages.back.push(title(plan.state, pageId));
-          else if (!plan.docs.has(p)) review.pages.gone.push(title(this.state, pageId));
-          else review.pages.changed.push(title(plan.state, pageId));
-        } else if (collectionPathOf(p)) {
-          const at = collectionPathOf(p)!;
-          const text = (v: unknown, fallback: string) => (typeof v === 'string' && v.trim() ? v.trim() : fallback);
-          const name = (s: ProjectState) => text(s.collections[at.collectionId]?.settings.name, at.collectionId);
-          const entry = (s: ProjectState) => text(s.collections[at.collectionId]?.entries[at.entryId!]?.title, 'Untitled entry');
-          if (at.entryId === undefined) {
-            if (!this.docs.has(p)) review.collections.back.push(name(plan.state));
-            else if (!plan.docs.has(p)) review.collections.gone.push(name(this.state));
-            else review.collections.changed.push(name(plan.state));
-          }
-          else if (!this.docs.has(p)) review.entries.back.push(entry(plan.state));
-          else if (!plan.docs.has(p)) review.entries.gone.push(entry(this.state));
-          else review.entries.changed.push(entry(plan.state));
-        } else if (p === `${DOC_DIR}/site.json`) review.site = true;
-        else if (p === `${DOC_DIR}/tokens.json` || p === `${DOC_DIR}/theme-lock.json`) review.styles = true;
-        else if (p === ASSETS_DOC) review.library = true;
-        else if (p === TASKS_FILE) review.tasks = true;
-        // Any other document still changes, and the review says so rather than list nothing (#2281).
-        else review.other = true;
-      }
-      const sourceName = (s: ProjectState, id: string) => s.sources?.[id]?.name?.trim() || id;
-      for (const id of [...sources].sort()) {
-        const doc = sourceDocPath(id);
-        if (!this.docs.has(doc)) review.sources.back.push(sourceName(plan.state, id));
-        else if (!plan.docs.has(doc)) review.sources.gone.push(sourceName(this.state, id));
-        else review.sources.changed.push(sourceName(plan.state, id));
-      }
-      review.components = components.size;
-      review.files = plan.files.map((f) => f.path);
-      review.replaced = plan.files.filter((f) => f.replaces).map((f) => f.path);
-      review.left = plan.left;
-      review.others = plan.others;
-      review.documents = differs;
-      review.unchanged = !differs && !plan.files.length;
-      return { ok: true, review };
-    }, false);
+    return savedVersions.reviewVersion(this.host, id);
   }
-
-  /**
-   * Restore saved version `id`, as reviewed at `expectedRevision` with `reviewed` files to put back. Whatever each of
-   * those files holds now is copied aside first, and the work the restore replaces is saved as a version of its own
-   * (holding those files too), unless one already holds exactly that, so the way back outlasts the undo history. Then
-   * the files are put back and the documents saved as one ordinary step that Undo takes back. Undo changes documents
-   * only: a file put back over another stays (the version saved first has the other), and one put back where none was
-   * is never removed, so every step history keeps still finds the files it names. If anything fails before the
-   * documents' save is journaled, the files go back to what they held; a stop part way is reported on reopening.
-   */
   restoreVersion(id: string, expectedRevision: number, reviewed?: { files: string[]; replaced: string[]; others?: string[] }): Promise<RestoreVersionResult> {
-    return this.serialize(async () => {
-      const why = (await this.versionsBlocked()) ?? (await this.pendingVersionBlocks());
-      if (why) return { ok: false, message: why };
-      return this.restoreNow(id, expectedRevision, reviewed);
-    });
+    return savedVersions.restoreVersion(this.host, id, expectedRevision, reviewed);
   }
-
-  /**
-   * Restore saved version `id` for the AI request `runId`, once the author confirmed its review in the chat (#1947):
-   * the same restore as History's, with its version of the work it replaces and its Undo step, recorded as the
-   * author's. As with stepHistoryForRun, the run lets go of the project for it, so it must have changed nothing, and the
-   * project must be where the run started and the review was worked out. A restore that changed nothing (refused, or
-   * nothing to change) leaves the run holding the project as it was; once it has, the run holds nothing.
-   */
   restoreVersionForRun(runId: string, id: string, expectedRevision: number, reviewed: { files: string[]; replaced: string[]; others?: string[] }, stopped?: () => boolean): Promise<RestoreVersionResult> {
-    return this.serialize(async () => {
-      const run = this.activeRun;
-      if (!run || run.id !== runId) return { ok: false, message: 'This request no longer holds the project.' };
-      if (this.runChanged()) return { ok: false, revision: this.revision, message: 'This request has already changed the site, so it cannot also restore a version. Nothing was restored: the author can restore it from History, Versions, once this request finishes.' };
-      if (this.revision !== run.startRevision || this.revision !== expectedRevision) return { ok: false, stale: true, revision: this.revision, message: 'The project changed since this request started, so the review the author confirmed may no longer hold. Nothing was restored: ask them to send the request again.' };
-      const blocked = await this.writeBlocked();
-      const why = (blocked ? (blocked.error?.message ?? LOCK_UNCHECKED) : this.versions.problem) ?? (await this.pendingVersionBlocks());
-      if (why) return { ok: false, message: why };
-      if (stopped?.()) return { ok: false, message: 'Canceled' };
-      // Unchanged since its checkpoint, the run's project is the author's as it was: letting go of it restores nothing.
-      // Its marker goes first, before anything of the restore is written, so reopening never takes a file the restore
-      // wrote for one the run meant to write (a save of the run's that never landed can leave such a marker).
-      const at = this.revision;
-      try {
-        await removeDurable(this.local('sessions', 'active-run.json'));
-      } catch (e) {
-        return { ok: false, message: `Nothing was restored: ${(e as Error).message}` };
-      }
-      this.activeRun = null;
-      let r: RestoreVersionResult;
-      try {
-        r = await this.restoreNow(id, expectedRevision, reviewed, stopped, true);
-      } catch (e) {
-        // Saved, and something after the save failed (a listener): the restore landed, and is reported as it stands, with
-        // the History step it made when that is the newest.
-        if (this.revision !== at && !this.unsettled) {
-          const name = this.versions.versions.find((x) => x.id === id)?.name;
-          const step = this.history.entries[this.history.cursor - 1];
-          return { ok: true, revision: this.revision, ...(step && name !== undefined && step.label === `Restore “${name}”` ? { entryId: step.id } : {}) };
-        }
-        if (this.revision === at && !this.unsettled) this.activeRun = run;
-        throw e;
-      }
-      // Nothing written (refused before it began, stopped, or put back as it was): the run holds the project again,
-      // unchanged, and a change it goes on to make writes its marker anew. Otherwise the restore is the author's step.
-      if ((!r.ok || r.unchanged) && this.revision === at && !this.unsettled) this.activeRun = run;
-      return r;
-    });
+    return savedVersions.restoreVersionForRun(this.host, runId, id, expectedRevision, reviewed, stopped);
   }
-
-  /** restoreVersion's work, run inside serialize once nothing stops a restore. */
-  /** `forRun`: an AI request restoring it for the author, which never changes what the author locked (#2404). */
-  private async restoreNow(id: string, expectedRevision: number, reviewed?: { files: string[]; replaced: string[]; others?: string[] }, stopped?: () => boolean, forRun = false): Promise<RestoreVersionResult> {
-    // A saved version holds the site's design as it was: Content mode (#2403) never puts that back.
-    if (contentModeOn(this.state)) return { ok: false, message: `Restoring a saved version brings back its design too. ${CONTENT_MODE_UNLOCK}` };
-    {
-      const v = this.versions.versions.find((x) => x.id === id);
-      if (!v) return { ok: false, message: 'That saved version is no longer there.' };
-      const stale = { ok: false, stale: true, message: 'The project changed since this version was reviewed. Review it again before restoring.' };
-      if (expectedRevision !== this.revision) return stale;
-      const plan = await this.restorePlan(v);
-      if (!plan.ok) return { ok: false, message: plan.message };
-      const lock = forRun ? lockedChange(this.state, plan.state) : null;
-      if (lock) return { ok: false, message: `Restoring “${v.name}” would change “${lock.name}”, which the author locked, so nothing was restored. The author can unlock it, or restore the version from History, Versions.` };
-      // A file changed outside the app since the review would be put back without the author having been told.
-      const same = (a: string[], b: string[]) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
-      if (reviewed && (!same(reviewed.files, plan.files.map((f) => f.path)) || !same(reviewed.replaced, plan.files.filter((f) => f.replaces).map((f) => f.path)))) return stale;
-      // So would one of the other files a restore doesn't copy, come to differ or stopped differing since (#1396): a
-      // route written by hand where the version's page goes, say.
-      if (reviewed?.others && !same(reviewed.others, plan.others)) return stale;
-      const docsChange = plan.docs.size !== this.docs.size || [...plan.docs].some(([p, c]) => this.docs.get(p) !== c);
-      // What it doesn't copy from the version, as of now (#1396).
-      const others = plan.others.length ? { others: plan.others } : {};
-      if (!docsChange && !plan.files.length) return { ok: true, unchanged: true, revision: this.revision, ...others };
-      // A change made outside the app and not loaded yet would vanish under the restore: it waits for it.
-      const unloaded = await this.unloadedEdit(new Set());
-      if (unloaded) return { ok: false, message: `${unloaded} changed outside the app. Try again in a moment.` };
-      // What each file holds now, by hash, one at a time; whatever would be replaced is copied aside, path and all.
-      const aside = `restore-${Date.now()}`;
-      const prior = new Map<string, string | null>();
-      for (const f of plan.files) {
-        const abs = safeJoin(this.dir, f.path);
-        let bytes: Buffer | null = null;
-        try {
-          if (!(await fs.lstat(abs)).isFile()) return { ok: false, message: `${f.path} is not a file, so nothing was restored.` };
-          bytes = await fs.readFile(abs);
-        } catch (e) {
-          if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return { ok: false, message: `${f.path} could not be read, so nothing was restored: ${(e as Error).message}` };
-        }
-        if (!!bytes !== f.replaces) return stale;
-        prior.set(f.path, bytes && sha(bytes));
-        if (bytes && sha(bytes) !== f.hash) await atomicWrite(this.local('recovery', aside, f.path), bytes);
-      }
-      // The way back. If it can't be saved nothing is restored; a stop after it leaves one more version.
-      const replaced = plan.files.filter((f) => prior.get(f.path)).map((f) => f.path);
-      const filled = Object.fromEntries(plan.files.filter((f) => !prior.get(f.path)).map((f) => [f.path, f.hash]));
-      let backup: SavedVersion;
-      // With Git snapshots on, what the restore leaves is saved after it as a version of its own (#1155): decided once,
-      // by the store the way back went to.
-      let inGit = false;
-      let damaged = false;
-      try {
-        // With the version history damaged, the way back is saved in the plain store instead: a restore still has one.
-        const now = await this.captureVersion(backupName(v.name), { auto: true, also: replaced, filled }).catch((e: unknown) => {
-          if (!(e instanceof HistoryDamaged)) return Promise.reject(e);
-          damaged = true;
-          return this.captureVersion(backupName(v.name), { auto: true, also: replaced, filled, plain: true });
-        });
-        inGit = !!now.git;
-        // A version that already holds exactly this is the way back: in the store the work was just saved to (whose objects
-        // that save has checked or written again), and with Git snapshots on, of the whole site, its tree the same.
-        const kept = await this.versions.sameAs(now, undefined, true);
-        if (kept) backup = kept;
-        else {
-          if (!(await this.stillOwner())) return { ok: false, message: this.readOnly?.reason ?? LOCK_UNCHECKED };
-          backup = await this.versions.add(now);
-        }
-      } catch (e) {
-        return { ok: false, message: `Your current work could not be saved first, so nothing was restored. ${(e as Error).message}` };
-      }
-      const way = { id: backup.id, name: backup.name };
-      this.emit('history');
-      // Stopped while the work it replaces was saved: nothing of the restore is written, and that version stays.
-      if (stopped?.()) return { ok: false, message: 'Canceled', backup: way };
-      const label = `Restore “${v.name}”`;
-      const written: Array<{ path: string; hash: string; prior: string | null }> = [];
-      let ev: SessionEvent | null = null;
-      // The ID of the version recording what the restore leaves, noted with it so a stop is matched with that version.
-      const op = inGit ? newVersionId() : undefined;
-      const earlier = await this.versions.markRestoring(v.name, way.name, op);
-      const clear = async () => {
-        if (!earlier) await this.versions.clearRestoring().catch(() => undefined);
-      };
-      const docsBefore = this.docs;
-      try {
-        // The version's files and the documents saved with them reach the preview as one update.
-        ev = await this.publishing(async () => {
-          // Stopped while the way back was noted or the preview held: nothing is written yet, and nothing will be.
-          if (stopped?.()) throw new RestoreStopped('Canceled');
-          for (const f of plan.files) {
-            const before = prior.get(f.path) ?? null;
-            if (before === f.hash) continue;
-            // A takeover by another app, or a change to the file since it was copied aside, stops the restore.
-            if (!(await this.stillOwner())) throw new RestoreStopped(this.readOnly?.reason ?? LOCK_UNCHECKED);
-            const abs = safeJoin(this.dir, f.path);
-            // Read before the file is checked, so as little time as possible passes between the check and the write.
-            const bytes = await this.versions.readFile(v, f.path, f.hash);
-            const now = await fs.readFile(abs).then(sha, (e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
-            if (now !== before || (await linkOnTheWay(this.dir, f.path))) throw new RestoreStopped(`${f.path} changed while the version was being restored, so nothing was restored.`);
-            // Stopped meanwhile: what was written goes back, and nothing more is.
-            if (stopped?.()) throw new RestoreStopped('Canceled');
-            // Noted before writing: a write that lands but fails to report so is still undone.
-            written.push({ path: f.path, hash: f.hash, prior: before });
-            await atomicWrite(abs, bytes);
-            this.landing?.add(f.path);
-          }
-          if (written.length) await this.refreshAssetFiles().catch(() => false);
-          if (!(await this.stillOwner())) throw new RestoreStopped(this.readOnly?.reason ?? LOCK_UNCHECKED);
-          if (stopped?.()) throw new RestoreStopped('Canceled');
-          // Read from the version's files, every document is a new object: those that read the same are the project's
-          // own (shareUnchanged), so the editor is sent only the documents the restore changes (#967).
-          return docsChange ? await this.persist(shareUnchanged(this.state, this.docs, plan.state, plan.docs), { label, source: 'user', restore: true }) : null;
-        });
-      } catch (e) {
-        // Once the documents are saved (in place, or journaled for reopening to finish), the files stay with them; before
-        // that, nothing of the restore is kept.
-        const installed = this.docs !== docsBefore;
-        const journaled = this.unsettled && existsSync(this.local('journal.json'));
-        if (installed && !journaled) await clear();
-        if (!installed && !journaled) {
-          if (await this.putFilesBack(written, aside)) await clear();
-          if (written.length) await this.refreshAssetFiles().catch(() => false);
-        }
-        if (e instanceof DiskConflictError || e instanceof RestoreStopped) return { ok: false, message: e.message, backup: way };
-        throw e;
-      }
-      if (!ev) {
-        // The files are back: a listener that fails to hear of it is no failure of the restore, which has landed.
-        try {
-          this.emit('changed', { revision: this.revision, changedDocs: [], changedFiles: written.map((w) => w.path), label, source: 'user' } satisfies SessionEvent);
-        } catch {
-          /* reported as restored all the same */
-        }
-      }
-      let notice: string | undefined;
-      if (op) {
-        // Everything is back: a stop from here is told as the version of it not saved, not as a restore that may have
-        // left something out. The note stays until the version is noted itself, so a stop is never told of by neither.
-        if (!earlier) await this.versions.settleRestoring(v.name, way.name, op).catch(() => undefined);
-        notice = await this.recordRestore(v, way, op, plan.files.map((f) => f.path));
-      } else if (damaged) notice = 'The project’s version history is damaged, so the site as restored was not added to it.';
-      await clear();
-      return { ok: true, revision: this.revision, entryId: ev?.entryId, backup: way, replaced: written.filter((w) => w.prior).length, left: plan.left, ...others, ...(notice ? { notice } : {}) };
-    }
+  private restoreNow(id: string, expectedRevision: number, reviewed?: { files: string[]; replaced: string[]; others?: string[] }, stopped?: () => boolean, forRun?: boolean): Promise<RestoreVersionResult> {
+    return savedVersions.restoreNow(this.host, id, expectedRevision, reviewed, stopped, forRun);
   }
-
-  /**
-   * Undo a restore's file writes, each only while it still holds what the restore wrote: a file goes back to the copy
-   * set aside in recovery/`aside`, and one that was not there is removed again. Says whether every one was settled.
-   */
-  private async putFilesBack(written: Array<{ path: string; hash: string; prior: string | null }>, aside: string): Promise<boolean> {
-    let clean = true;
-    for (const w of [...written].reverse()) {
-      try {
-        const abs = safeJoin(this.dir, w.path);
-        // The copy is read first, so the check below comes as close to the write as it can.
-        const copy = w.prior === null ? null : await fs.readFile(this.local('recovery', aside, w.path));
-        if (copy && sha(copy) !== w.prior) throw new Error('The copy set aside is damaged.');
-        const now = await fs.readFile(abs).then(sha, (e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
-        // Never written, or changed again since by someone else: either way, not the restore's to touch.
-        if (now !== w.hash) continue;
-        if (copy) await atomicWrite(abs, copy);
-        else await removeDurable(abs);
-      } catch {
-        clean = false;
-      }
-    }
-    return clean;
+  private putFilesBack(written: Array<{ path: string; hash: string; prior: string | null }>, aside: string): Promise<boolean> {
+    return savedVersions.putFilesBack(this.host, written, aside);
   }
-
-  /**
-   * With Git snapshots on, save the site as restoring `v` left it as a version of its own, on top of the history
-   * (#1155): a restore goes forward, never back. The whole site is committed on the versions branch's tip, the version
-   * noted with the commit the branch moves from (VersionStore.recordPending), and only then the branch moved and the
-   * row listed, so a stop anywhere is finished on reopening rather than repeated. The restore itself is done whatever
-   * happens here: gives what to tell the author when the version is not, or not yet, saved.
-   */
-  private async recordRestore(v: SavedVersion, backup: { name: string }, op: string, files: string[]): Promise<string | undefined> {
-    const notSaved = (why: string) => `The site as restored could not be saved as a version of its own. ${why}`;
-    const git = versionsGit();
-    if (!git) return notSaved('The project’s version history can’t be reached.');
-    try {
-      // A change made outside the app meanwhile is not the restore's to record: it is loaded as ever, and the version
-      // of the restore not saved, rather than either taken for the other.
-      const before = await this.unloadedEdit(new Set());
-      if (before) return notSaved(`${before} changed outside the app meanwhile.`);
-      const row = await this.captureGitVersion(git, restoredName(v.name), { restored: { id: op }, also: files });
-      const late = await this.unloadedEdit(new Set());
-      if (late) return notSaved(`${late} changed outside the app meanwhile.`);
-      if (!(await this.stillOwner())) return notSaved(this.readOnly?.reason ?? LOCK_UNCHECKED);
-      const expected = (await git.repository(this.dir).readCommit(row.git!.commit)).parents[0] ?? null;
-      const record = { op, version: v.name, backup: backup.name, expected, row };
-      await this.versions.writePending(record).catch(async (e: unknown) => {
-        // Written whole though its folder could not be flushed: it stands, and is finished like any other.
-        const there = await this.versions.readPending().catch(() => null);
-        if (!there || typeof there === 'string' || JSON.stringify(there) !== JSON.stringify(record)) throw e;
-        await this.versions.flushPending().catch(() => Promise.reject(e));
-      });
-    } catch (e) {
-      // Not noted, or perhaps noted only part way (its folder could not be flushed): nothing is left to finish.
-      await this.versions.clearPending().catch(() => undefined);
-      return notSaved(e instanceof GitError ? gitSaveProblem(e) : (e as Error).message);
-    }
-    const r = await this.versions.recordPending().catch((e: Error): PendingOutcome => ({ state: 'pending', op, version: v.name, backup: backup.name, reason: e.message }));
-    this.emit('history');
-    if (r.state === 'pending') return `The site as restored is not in Saved versions yet. ${r.reason} It is added the next time the project opens or a version is saved.`;
-    if (r.state === 'moved') return 'The project’s version history was changed by something else meanwhile, so the site as restored was not added to it.';
-    return undefined;
+  private recordRestore(v: SavedVersion, backup: { name: string }, op: string, files: string[]): Promise<string | undefined> {
+    return savedVersions.recordRestore(this.host, v, backup, op, files);
   }
-
-  /**
-   * Finish recording the version a restore left (#1155) before anything else moves the versions branch. Says why no
-   * version can be saved to Git now, while that is still to be done.
-   */
-  private async pendingVersionBlocks(): Promise<string | null> {
-    const r = await this.versions.recordPending().catch(() => null);
-    if (r?.state === 'recorded' && r.op) this.emit('history');
-    if (r?.state !== 'pending' && !(r?.state === 'unreadable' && r.retry)) return null;
-    const git = versionsGit();
-    if (!git || !(await git.enabled())) return null;
-    if (r.state === 'unreadable') return 'The version still being saved after a restore could not be read just now. Try again in a moment.';
-    return `The site as restoring “${r.version}” left it is not in Saved versions yet. ${r.reason} Try again in a moment.`;
+  private pendingVersionBlocks(): Promise<string | null> {
+    return savedVersions.pendingVersionBlocks(this.host);
   }
-
-  /** Give saved version `id` another name. What it holds, and when it was saved, stay as they are. */
   renameVersion(id: string, name: string): Promise<{ ok: boolean; message?: string }> {
-    return this.serialize(async () => {
-      const blocked = await this.writeBlocked();
-      if (blocked) return { ok: false, message: blocked.error?.message };
-      if (this.versions.problem) return { ok: false, message: this.versions.problem };
-      const clean = name.replace(/\s+/g, ' ').trim();
-      if (!clean) return { ok: false, message: 'Give the version a name.' };
-      if (clean.length > VERSION_NAME_MAX) return { ok: false, message: `Use a name of at most ${VERSION_NAME_MAX} characters.` };
-      const v = this.versions.versions.find((x) => x.id === id);
-      if (!v) return { ok: false, message: 'That saved version is no longer there.' };
-      if (v.name === clean) return { ok: true };
-      try {
-        await this.versions.publish(this.versions.versions.map((x) => (x.id === id ? { ...x, name: clean } : x)));
-      } catch (e) {
-        return { ok: false, message: (e as Error).message };
-      }
-      this.emit('history');
-      return { ok: true };
-    });
+    return savedVersions.renameVersion(this.host, id, name);
   }
-
-  /** Pin saved version `id`, which protects it from being deleted (#2405), or unpin it. */
   pinVersion(id: string, pinned: boolean): Promise<{ ok: boolean; message?: string }> {
-    return this.serialize(async () => {
-      const blocked = await this.writeBlocked();
-      if (blocked) return { ok: false, message: blocked.error?.message };
-      if (this.versions.problem) return { ok: false, message: this.versions.problem };
-      const v = this.versions.versions.find((x) => x.id === id);
-      if (!v) return { ok: false, message: 'That saved version is no longer there.' };
-      if (!!v.pinned === pinned) return { ok: true };
-      try {
-        await this.versions.publish(
-          this.versions.versions.map((x) => {
-            if (x.id !== id) return x;
-            const { pinned: _pinned, ...rest } = x;
-            return pinned ? { ...rest, pinned: true } : rest;
-          })
-        );
-      } catch (e) {
-        return { ok: false, message: (e as Error).message };
-      }
-      this.emit('history');
-      return { ok: true };
-    });
+    return savedVersions.pinVersion(this.host, id, pinned);
   }
-
-  /** Delete saved version `id`, and what no other version holds. A pinned one is refused. */
   deleteVersion(id: string): Promise<{ ok: boolean; message?: string; freed?: number }> {
-    return this.serialize(async () => {
-      const blocked = await this.writeBlocked();
-      if (blocked) return { ok: false, message: blocked.error?.message };
-      if (this.versions.problem) return { ok: false, message: this.versions.problem };
-      const left = this.versions.versions.filter((v) => v.id !== id);
-      if (left.length === this.versions.versions.length) return { ok: true, freed: 0 };
-      if (this.versions.versions.some((v) => v.id === id && v.pinned)) return { ok: false, message: 'That version is pinned. Unpin it before deleting it.' };
-      try {
-        await this.versions.forgetPending(id);
-        await this.versions.publish(left);
-      } catch (e) {
-        return { ok: false, message: (e as Error).message };
-      }
-      const freed = await this.versions.collect().catch(() => 0);
-      this.emit('history');
-      return { ok: true, freed };
-    });
+    return savedVersions.deleteVersion(this.host, id);
   }
-
-  /**
-   * The first of `paths` (the brief, the to-do list) whose file differs on disk from the loaded project (changed, added or removed outside the
-   * app, or no longer readable), or null.
-   */
-  async unloadedNotes(paths: readonly string[]): Promise<string | null> {
-    for (const path of paths) {
-      const held = this.docs.get(path);
-      try {
-        const disk = await this.diskContent(path);
-        if (held === undefined ? disk !== null : !sameContent(path, disk, held)) return path;
-      } catch {
-        return path;
-      }
-    }
-    return null;
+  unloadedNotes(paths: readonly string[]): Promise<string | null> {
+    return savedVersions.unloadedNotes(this.host, paths);
   }
-
-  /** A canonical document, other than `skip`, that differs on disk from the loaded project, or a page file it lacks. */
-  private async unloadedEdit(skip: Set<string>): Promise<string | null> {
-    for (const [path, cur] of this.docs) if (!skip.has(path) && !sameContent(path, await this.diskContent(path), cur)) return path;
-    // A brief written outside the app while the project had none.
-    if (!this.docs.has(BRIEF_FILE) && !skip.has(BRIEF_FILE) && existsSync(join(this.dir, BRIEF_FILE))) return BRIEF_FILE;
-    // Or a to-do list.
-    if (!this.docs.has(TASKS_FILE) && !skip.has(TASKS_FILE) && existsSync(join(this.dir, TASKS_FILE))) return TASKS_FILE;
-    // Or a handover note.
-    if (!this.docs.has(HANDOVER_FILE) && !skip.has(HANDOVER_FILE) && existsSync(join(this.dir, HANDOVER_FILE))) return HANDOVER_FILE;
-    if (!this.docs.has(PUBLISHED_FILE) && !skip.has(PUBLISHED_FILE) && existsSync(join(this.dir, PUBLISHED_FILE))) return PUBLISHED_FILE;
-    for (const f of await fs.readdir(join(this.dir, DOC_DIR, 'pages')).catch(() => [] as string[])) {
-      const path = `${DOC_DIR}/pages/${f}`;
-      if (isCanonicalPath(path) && !this.docs.has(path) && !skip.has(path)) return path;
-    }
-    // A component added outside the app (a folder left by an interrupted delete has no definition, and is no edit).
-    for (const d of await fs.readdir(join(this.dir, DOC_DIR, 'components')).catch(() => [] as string[])) {
-      const path = `${DOC_DIR}/components/${d}/component.json`;
-      if (isCanonicalPath(path) && !this.docs.has(path) && !skip.has(path) && existsSync(join(this.dir, path))) return path;
-    }
-    // A collection or an entry added outside the app.
-    for (const c of await fs.readdir(join(this.dir, DOC_DIR, 'collections')).catch(() => [] as string[])) {
-      const paths = [`${DOC_DIR}/collections/${c}/collection.json`];
-      for (const f of await fs.readdir(join(this.dir, DOC_DIR, 'collections', c, 'entries')).catch(() => [] as string[])) paths.push(`${DOC_DIR}/collections/${c}/entries/${f}`);
-      for (const path of paths) if (isCanonicalPath(path) && !this.docs.has(path) && !skip.has(path) && existsSync(join(this.dir, path))) return path;
-    }
-    // A source added outside the app.
-    for (const d of await fs.readdir(join(this.dir, DOC_DIR, 'sources')).catch(() => [] as string[])) {
-      // Its converter only while its settings name one: a module beside settings that do not is no part of the project.
-      const declared = Object.hasOwn(this.state.sources ?? {}, d) && this.state.sources![d].converter !== undefined;
-      for (const path of [`${DOC_DIR}/sources/${d}/source.json`, ...(declared ? [`${DOC_DIR}/sources/${d}/converter.mjs`] : [])])
-        if (isCanonicalPath(path) && !this.docs.has(path) && !skip.has(path) && existsSync(join(this.dir, path))) return path;
-    }
-    return null;
+  private unloadedEdit(skip: Set<string>): Promise<string | null> {
+    return savedVersions.unloadedEdit(this.host, skip);
   }
-
-  /**
-   * Whether the document at `path`, `cur` now, is the one a step left (`hash`) as History sees it: for the manifest,
-   * whatever the fields saved outside History (OUTSIDE_HISTORY) say.
-   */
-  private async sameInHistory(path: string, cur: string | undefined, hash: string | null): Promise<boolean> {
-    if (path !== MANIFEST_FILE || cur === undefined || hash === null) return false;
-    try {
-      return sameDocument(historyManifest(cur), historyManifest(await this.getBlob(hash)));
-    } catch {
-      return false;
-    }
+  private sameInHistory(path: string, cur: string | undefined, hash: string | null): Promise<boolean> {
+    return savedVersions.sameInHistory(this.host, path, cur, hash);
   }
-
-  /** A document a step puts back, `text`: the manifest keeps the fields saved outside History as they are now. */
   private inHistoryNow(path: string, text: string): string {
-    if (path !== MANIFEST_FILE) return text;
-    try {
-      return manifestKeeping(text, this.state.manifest);
-    } catch {
-      return text;
-    }
+    return savedVersions.inHistoryNow(this.host, path, text);
   }
-
-  /**
-   * Move history to `to`, an undo position: restore the documents of every entry between it and the current one, as
-   * one change however many entries that is. Each entry's documents must still be as it left them (once the entries
-   * nearer the present are taken back, or the ones before it redone), or nothing changes. Only where it arrives is
-   * checked as a whole project, since nothing in between is ever saved.
-   */
-  /** `checkpointRun`: the active run taking this step for the author (stepHistoryForRun), which goes on from where it leaves. */
-  private async travel(to: number, checkpointRun?: string): Promise<ApplyResult> {
-    const h = this.history;
-    const direction = to < h.cursor ? 'undo' : 'redo';
-    // In the order they are taken back or put back.
-    const steps = direction === 'undo' ? h.entries.slice(to, h.cursor).reverse() : h.entries.slice(h.cursor, to);
-    const expect = direction === 'undo' ? 'after' : 'before';
-    const target = direction === 'undo' ? 'before' : 'after';
-    const what = steps.length === 1 ? `"${steps[0].label}"` : `${steps.length} changes`;
-    // Content mode (#2403) moves only through steps made in it: one from before may be the design it protects.
-    const designStep = contentModeOn(this.state) ? steps.find((e) => !e.contentMode) : undefined;
-    if (designStep) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: `Cannot ${direction} "${designStep.label}": it was made before Content mode was turned on. ${CONTENT_MODE_UNLOCK}`, recoverable: true } };
-    // Build the target state from documents, an entry at a time.
-    const docs = new Map(this.docs);
-    for (const entry of steps) {
-      for (const [path, d] of Object.entries(entry.docs)) {
-        const cur = docs.get(path);
-        const curHash = cur === undefined ? null : sha(cur);
-        if (curHash !== d[expect] && !(await this.sameInHistory(path, cur, d[expect])))
-          return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} "${entry.label}" because ${path} has changed since.`, recoverable: false } };
-      }
-      for (const [path, d] of Object.entries(entry.docs)) {
-        const blob = d[target];
-        if (blob === null) docs.delete(path);
-        else docs.set(path, this.inHistoryNow(path, await this.getBlob(blob)));
-      }
-    }
-    // The project files AI steps wrote besides their documents (#1974), from where the steps start to where they end.
-    const moves = new Map<string, { from: string | null; to: string | null }>();
-    for (const entry of steps)
-      for (const [path, f] of Object.entries(entry.files ?? {})) {
-        const at = moves.get(path);
-        if (!isRunFile(path) || (at && at.to !== f[expect])) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} "${entry.label}" because ${path} has changed since.`, recoverable: false } };
-        moves.set(path, { from: at ? at.from : f[expect], to: f[target] });
-      }
-    // Each holds where the steps start, or nothing moves: one changed since is the author's. They move in the same
-    // journaled change as the documents and undo position (Journal.runFiles), so a crash never separates them.
-    const fileMoves: NonNullable<PersistOptions['runFiles']> = [];
-    for (const [path, m] of moves) {
-      let disk: string | null;
-      try {
-        disk = await readRunFile(this.dir, path);
-      } catch (e) {
-        return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} ${what}: ${(e as Error).message}`, recoverable: false } };
-      }
-      // Held where the steps start even when they end where they began: otherwise the steps are not what is there.
-      if (runFileHash(disk) !== m.from) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} ${what} because ${path} has changed since.`, recoverable: false } };
-      if (m.from !== m.to) fileMoves.push({ path, from: m.from, to: m.to, text: m.to === null ? null : await this.getBlob(m.to) });
-    }
-    // An endpoint brought back may not share its route with one made since (in the other language, or a group).
-    const leaving = new Set(fileMoves.filter((f) => f.to === null).map((f) => f.path));
-    for (const f of fileMoves.filter((m) => m.from === null && m.to !== null && isApiEndpointFile(m.path))) {
-      const same = await this.routeTaken(f.path, leaving);
-      if (same) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} ${what}: ${same} ${same.includes(' ') ? 'may answer' : 'answers'} at ${endpointRoute(f.path)} now, where ${f.path} would.`, recoverable: false } };
-    }
-    // The variable names first, so declarations that read names kept as the author left them stay with them.
-    fileMoves.sort((a, b) => (a.path === ENV_NAMES_FILE ? -1 : b.path === ENV_NAMES_FILE ? 1 : 0));
-    // An entry is kept only with its collection: a restore that would leave one without it (its collection deleted
-    // outside the app since) cannot be saved.
-    // Nor beside another entry with its ID (one added to another collection outside the app since).
-    const restored = collectionsFromDocs([...docs].filter(([p]) => collectionPathOf(p)).map(([p, c]) => [p, JSON.parse(c)]));
-    const unsaveable = restored.orphans.length ? `${restored.orphans[0]} would have no collection` : restored.duplicates.length ? `${restored.duplicates[0]} would share its entry ID with another entry` : null;
-    if (unsaveable) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} ${what}: ${unsaveable}.`, recoverable: false } };
-    // The documents it does not change are the very objects the project holds (shareUnchanged).
-    const next = shareUnchanged(this.state, this.docs, docsToState(docs, this.state), docs);
-    // A request's step never changes what the author locked (#2404): that Undo or Redo is the author's to take.
-    const lock = checkpointRun ? lockedChange(this.state, next) : null;
-    if (lock) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: `That ${direction === 'undo' ? 'Undo' : 'Redo'} would change “${lock.name}”, which the author locked, so only the author can take it: from the toolbar or History.`, recoverable: false } };
-    // History restores only its own documents, and another may have changed outside the app since (a page now on
-    // a route this restores, an old address kept there): never save a project that could not be opened again.
-    const fatal = (s: ProjectState) => this.coreOf(s).core.filter((d) => d.severity === 'error' && FATAL_CODES.has(d.code));
-    const already = new Set(fatal(this.state).map((d) => d.message));
-    const broken = fatal(next).find((d) => !already.has(d.message));
-    if (broken) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} ${what}: ${broken.message}`, recoverable: false } };
-    // Nor one that rewrites a synced collection's entries (an edit made before it was synced, say), as no change may,
-    // except a collection only restores of saved versions on the way change (#1474): a restore may rewrite its entries,
-    // so taking one back, or putting it back again, may too. Nor one that takes away what such an entry needs, or
-    // leaves a collection synced from a source that is gone.
-    // A collection left out must still hold only entries its source wrote: one synced since from another, say.
-    const byRestore = restoredOnly(steps);
-    const synced = syncedEntryChange(this.state, next, byRestore) ?? foreignSyncedEntry(next, byRestore) ?? strandedSyncedEntry(this.state, next) ?? syncedDependencyLoss(this.state, next) ?? sourceIntegrityChange(this.state, next);
-    if (synced) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} ${what}: it ${synced}`, recoverable: false } };
-    const pin = themePinProblem(next);
-    if (pin) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} ${what}: ${pin}`, recoverable: false } };
-    // That check sees the project as loaded. An edit made outside the app that has not been loaded yet would slip
-    // past it, so the restore waits for it. Saving checks the documents it writes itself, as it writes them: only
-    // those are left out here, not every one an entry on the way touched (one changed and changed back is not saved).
-    const writes = new Set([...this.docs.keys(), ...docs.keys()].filter((p) => this.docs.get(p) !== docs.get(p)));
-    const unloaded = await this.unloadedEdit(writes);
-    if (unloaded) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} ${what} yet: ${unloaded} changed outside the app. Try again in a moment.`, recoverable: true } };
-    let changed: string[];
-    // The pinned notes AI steps on the way changed (#2000) follow them, recorded with the move and made once it is kept.
-    const notes = steps.flatMap((e) => notesOf(e, direction === 'undo' ? 'back' : 'forward'));
-    try {
-      // The cursor moves in the same journaled change as the documents and files, so a crash never separates them.
-      changed = (await this.persist(next, { label: `${direction === 'undo' ? 'Undo' : 'Redo'} ${steps.length === 1 ? steps[0].label : what}`, history: false, cursor: to, source: 'user', notesPending: notes, ...(checkpointRun ? { checkpointRun } : {}), ...(fileMoves.length ? { runFiles: fileMoves } : {}) })).changedDocs;
-    } catch (e) {
-      if (e instanceof DiskConflictError) return { ok: false, revision: this.revision, error: this.diskConflict(e) };
-      throw e;
-    }
-    this.emitNotes(notes);
-    const moved = fileMoves.filter((f) => f.moved).map((f) => f.path);
-    // One saved outside the app in the moment before it moved is the author's: left, and said.
-    const kept = fileMoves.filter((f) => !f.moved).map((f) => f.path);
-    if (moved.length) this.emit('run-files', moved);
-    this.emit('history');
-    // What it changed and the step it took, so the editor can say so when that is not on the page it shows (#903).
-    return { ok: true, revision: this.revision, changed, ...(steps.length === 1 ? { label: steps[0].label } : {}), ...(kept.length ? { kept } : {}) };
+  private travel(to: number, checkpointRun?: string): Promise<ApplyResult> {
+    return savedVersions.travel(this.host, to, checkpointRun);
   }
-
-  /**
-   * Undo the latest applied History step. A live-session guest's step (#2192) is taken back only when the author
-   * confirmed that very step as it stands (`confirmedGuest`: its id and revision, as History showed it): a guest's
-   * change saved after the author pressed Undo, or one that grew since they confirmed, is refused, changing nothing,
-   * so Undo never takes back someone else's change unasked. A confirmed Undo takes back the step it names or nothing:
-   * any change saved on top of it meanwhile (the author's own, or one from outside the app) is refused too, never
-   * undone in its place. `undone` hears of a guest's step once it is taken back.
-   */
   undo(confirmedGuest?: { entryId: string; revision: number }, undone?: (entry: { label: string; guestName: string; guestGrant?: string }) => void): Promise<ApplyResult> {
-    return this.serialize(async () => {
-      if (this.activeRun) return { ok: false, revision: this.revision, error: { code: 'BUSY', message: 'Stop the AI before undoing.', recoverable: true } };
-      const blocked = await this.writeBlocked();
-      if (blocked) return blocked;
-      const entry = this.history.entries[this.history.cursor - 1];
-      if (!entry) return { ok: false, revision: this.revision, error: { code: 'INVALID_ARGUMENT', message: 'Nothing to undo.', recoverable: true } };
-      const guestName = entry.guestName;
-      const asConfirmed = confirmedGuest?.entryId === entry.id && confirmedGuest.revision === entry.revision;
-      if (guestName && !asConfirmed)
-        return { ok: false, revision: this.revision, error: { code: 'STALE_REVISION', message: `Nothing was undone: the latest change, “${entry.label}”, is a guest’s. Undo again to review it.`, recoverable: true } };
-      if (confirmedGuest && !asConfirmed)
-        return { ok: false, revision: this.revision, error: { code: 'STALE_REVISION', message: `Nothing was undone: “${entry.label}” was saved after you chose to undo the guest’s change. Undo again to review it.`, recoverable: true } };
-      const r = await this.travel(this.history.cursor - 1);
-      if (r.ok && guestName) undone?.({ label: entry.label, guestName, ...(entry.guestGrant ? { guestGrant: entry.guestGrant } : {}) });
-      return r;
-    });
+    return savedVersions.undo(this.host, confirmedGuest, undone);
   }
-
   redo(): Promise<ApplyResult> {
-    return this.serialize(async () => {
-      if (this.activeRun) return { ok: false, revision: this.revision, error: { code: 'BUSY', message: 'Stop the AI before redoing.', recoverable: true } };
-      const blocked = await this.writeBlocked();
-      if (blocked) return blocked;
-      const entry = this.history.entries[this.history.cursor];
-      if (!entry) return { ok: false, revision: this.revision, error: { code: 'INVALID_ARGUMENT', message: 'Nothing to redo.', recoverable: true } };
-      return this.travel(this.history.cursor + 1);
-    });
+    return savedVersions.redo(this.host);
   }
-
-  /**
-   * Step History to an entry chosen in it, however far back or ahead, in one change: `undo` undoes that entry and
-   * every applied one after it, `redo` redoes every undone entry up to and including it. What is undone can still be
-   * redone until a new change is made. An entry that has gone, or already stands where it was asked to go (History
-   * moved after it was shown), is refused, changing nothing, so this never goes somewhere other than where it names;
-   * so is any step once History is not as it was shown (`expected`): the project has moved on from its revision, or the
-   * step would no longer take `count` changes (an AI turn recorded since, at the revision of its last change).
-   */
-  stepTo(entryId: string, direction: 'undo' | 'redo', expected: { revision?: number; count?: number } = {}): Promise<ApplyResult> {
-    return this.serialize(async () => {
-      if (this.activeRun) return { ok: false, revision: this.revision, error: { code: 'BUSY', message: `Stop the AI before ${direction === 'undo' ? 'undoing' : 'redoing'}.`, recoverable: true } };
-      const blocked = await this.writeBlocked();
-      if (blocked) return blocked;
-      // Chosen from History as it stood at `expectedRevision`: a change made since (one folded into the same entry,
-      // say) would make the step take back more, or other, than the row said.
-      const stale = { ok: false, revision: this.revision, error: { code: 'STALE_REVISION', message: 'History changed. Choose the change again.', recoverable: true } } satisfies ApplyResult;
-      if (expected.revision !== undefined && expected.revision !== this.revision) return stale;
-      const h = this.history;
-      const at = h.entries.findIndex((e) => e.id === entryId);
-      const entry = h.entries[at];
-      if (!entry) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: 'That change is no longer in History.', recoverable: false } };
-      if (direction === 'undo' && at >= h.cursor) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `“${entry.label}” was already undone.`, recoverable: false } };
-      if (direction === 'redo' && at < h.cursor) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `“${entry.label}” was already redone.`, recoverable: false } };
-      const to = direction === 'undo' ? at : at + 1;
-      if (expected.count !== undefined && expected.count !== Math.abs(h.cursor - to)) return stale;
-      return this.travel(to);
-    });
+  stepTo(entryId: string, direction: 'undo' | 'redo', expected?: { revision?: number; count?: number }): Promise<ApplyResult> {
+    return savedVersions.stepTo(this.host, entryId, direction, expected);
   }
-
-  /** Undo a specific history group only when it is the latest applied group. */
   undoGroup(runId: string): Promise<ApplyResult> {
-    return this.serialize(async () => {
-      if (this.activeRun) return { ok: false, revision: this.revision, error: { code: 'BUSY', message: 'Stop the AI before undoing.', recoverable: true } };
-      const blocked = await this.writeBlocked();
-      if (blocked) return blocked;
-      const latest = this.history.entries[this.history.cursor - 1];
-      if (!latest || latest.runId !== runId)
-        return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: 'Later changes were made after this AI turn. Undo those first from the history.', recoverable: false } };
-      return this.travel(this.history.cursor - 1);
-    });
+    return savedVersions.undoGroup(this.host, runId);
   }
-
-  /**
-   * Undo or redo `steps` History entries for the AI run `runId`, which the author asked to do (#1405): the same step the
-   * toolbar's Undo or Redo takes, recorded as the author's, never as an AI change. The run must have changed nothing,
-   * and the project must be at the revision the run started from: an edit of the author's saved while it waited moves
-   * what "the latest change" is, and the step is refused. One step per run. The run holds the project throughout and
-   * goes on from where the step leaves it (#2012): its checkpoint moves there, so what it changes next is its own
-   * History entry after the step, and stopping it takes back only that, never the step.
-   */
-  stepHistoryForRun(runId: string, direction: 'undo' | 'redo', steps = 1): Promise<ApplyResult> {
-    return this.serialize(async () => {
-      const run = this.activeRun;
-      const refuse = (code: ToolErrorCode, message: string, recoverable = false): ApplyResult => ({ ok: false, revision: this.revision, error: { code, message, recoverable } });
-      if (!run || run.id !== runId) return refuse('CONFLICT', 'This request no longer holds the project.');
-      if (run.stepped) return refuse('CONFLICT', `This request already stepped History once, so it cannot also ${direction}. The author can ${direction} from the toolbar once it finishes.`);
-      if (this.runChanged()) return refuse('CONFLICT', `This request has already changed the site, so it cannot also ${direction}. The author can ${direction} from the toolbar once it finishes.`);
-      if (this.revision !== run.startRevision) return refuse('STALE_REVISION', `The author saved changes while this request ran, so its ${direction} might take back other changes than they meant. Nothing was ${direction === 'undo' ? 'undone' : 'redone'}: ask them to send it again.`);
-      const blocked = await this.writeBlocked();
-      if (blocked) return blocked;
-      const h = this.history;
-      const to = direction === 'undo' ? h.cursor - steps : h.cursor + steps;
-      const left = direction === 'undo' ? h.cursor : h.entries.length - h.cursor;
-      if (!left) return refuse('INVALID_ARGUMENT', `Nothing to ${direction}.`);
-      if (to < 0 || to > h.entries.length) return refuse('INVALID_ARGUMENT', `Only ${left} ${left === 1 ? 'change' : 'changes'} can be ${direction === 'undo' ? 'undone' : 'redone'}.`, true);
-      // A step that changes the site's API endpoints (#1974) puts server code back or takes it away: the author's to
-      // take, from the toolbar or History, never a request's.
-      const range = direction === 'undo' ? h.entries.slice(to, h.cursor) : h.entries.slice(h.cursor, to);
-      if (range.some((e) => e.files && Object.keys(e.files).length)) return refuse('SCOPE_MISMATCH', `That ${direction === 'undo' ? 'Undo' : 'Redo'} also changes the site's API endpoints, so only the author can take it: from the toolbar or History.`);
-      // A live-session guest's change (#2192) is taken back only by the author, who is asked first.
-      const guest = direction === 'undo' ? range.find((e) => e.guestName) : undefined;
-      if (guest) return refuse('SCOPE_MISMATCH', `That Undo would also take back “${guest.label}”, a live-session guest’s change, so only the author can take it: from the toolbar or History.`);
-      const label = steps === 1 ? h.entries[direction === 'undo' ? h.cursor - 1 : h.cursor].label : undefined;
-      // The run's marker names nothing before the step moves the cursor: the run changed nothing, so its checkpoint and
-      // the one the step leaves both restore nothing, and a crash on either side of the step finds no AI work to undo.
-      // A version an earlier refused save of the run named is let go with it. Written before anything moves, so a
-      // failure here leaves the run holding the project as it was.
-      await atomicWrite(this.local('sessions', 'active-run.json'), toJson({ id: run.id, paths: {} } satisfies RunMarker));
-      const at = { revision: this.revision, cursor: h.cursor };
-      try {
-        return await this.travel(to, run.id);
-      } catch (e) {
-        // Nothing was written: the run holds the project at its checkpoint, as before.
-        if (this.revision === at.revision && this.history.cursor === at.cursor && !this.unsettled) throw e;
-        // Saved, and something after the save failed (a listener): the step landed with the run's new checkpoint, and
-        // is reported as it stands. A save that did not finish is reopening's to settle, and is no success.
-        if (this.history.cursor !== to || this.unsettled) throw e;
-        return { ok: true, revision: this.revision, ...(label ? { label } : {}) };
-      }
-    });
+  stepHistoryForRun(runId: string, direction: 'undo' | 'redo', steps?: number): Promise<ApplyResult> {
+    return savedVersions.stepHistoryForRun(this.host, runId, direction, steps);
   }
-
-  /**
-   * Undo one history entry, for an Undo offered beside the change it made. The newest entry is undone like Undo.
-   * An older one is undone on its own only when it removed one section or element from a page and nothing since
-   * stands in the way: that subtree is put back where it was, as a new change, and every later edit stays. Anything
-   * else is refused, changing nothing, so this never undoes a different change from the one it names.
-   */
   undoEntry(entryId: string): Promise<ApplyResult> {
-    return this.serialize(async () => {
-      if (this.activeRun) return { ok: false, revision: this.revision, error: { code: 'BUSY', message: 'Stop the AI before undoing.', recoverable: true } };
-      const blocked = await this.writeBlocked();
-      if (blocked) return blocked;
-      const h = this.history;
-      const at = h.entries.findIndex((e) => e.id === entryId);
-      const entry = h.entries[at];
-      if (!entry) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: 'That change is no longer in History.', recoverable: false } };
-      if (at >= h.cursor) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `“${entry.label}” was already undone.`, recoverable: false } };
-      if (at === h.cursor - 1) return this.travel(at);
-      return this.restoreOnItsOwn(entry, at);
-    });
+    return savedVersions.undoEntry(this.host, entryId);
   }
-
-  /** Put back what an older, still applied history entry removed from a page, keeping every later change (see undoEntry). */
-  private async restoreOnItsOwn(entry: HistoryEntry, at: number): Promise<ApplyResult> {
-    // Content mode (#2403) puts back only what was removed in it, as Undo does (travel).
-    if (contentModeOn(this.state) && !entry.contentMode) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: `Cannot undo “${entry.label}”: it was made before Content mode was turned on. ${CONTENT_MODE_UNLOCK}`, recoverable: true } };
-    const refuse = (why?: string): ApplyResult => ({
-      ok: false,
-      revision: this.revision,
-      error: { code: 'CONFLICT', message: `Other changes came after “${entry.label}”${why ? `, so it can’t be undone on its own. ${why}` : '.'} Open History to undo it.`, recoverable: false }
-    });
-    // A step that also changed the site's API endpoints (#1974) is taken back whole, from History.
-    if (entry.files && Object.keys(entry.files).length) return refuse('It also changed the site’s API endpoints.');
-    const versions = new Map<string, PageDoc | null>();
-    const read = async (hash: string) => {
-      if (!versions.has(hash)) versions.set(hash, await this.getBlob(hash).then((t) => JSON.parse(t) as PageDoc, () => null));
-      return versions.get(hash)!;
-    };
-    // Besides its page, the step may have written the page's versions in other languages, whose translation review
-    // alone the removal moved (#2127): those are not what it changed.
-    const all = Object.keys(entry.docs);
-    const paths: string[] = [];
-    for (const p of all) {
-      const e = entry.docs[p];
-      if (all.length > 1 && PAGE_DOC.test(p) && e.before && e.after && reviewOnlyChange(await read(e.before), await read(e.after))) continue;
-      paths.push(p);
-    }
-    const path = paths[0];
-    const pageId = path?.match(PAGE_DOC)?.[1];
-    const d = entry.docs[path];
-    if (paths.length !== 1 || !pageId || !d.before || !d.after) return refuse();
-    const page = this.state.pages[pageId];
-    if (!page) return refuse('Its page has been deleted.');
-    const lost = 'History no longer holds the page as it was.';
-    const [before, after] = [await read(d.before), await read(d.after)];
-    if (!before || !after) return refuse(lost);
-    const removal = findRemoval(before, after);
-    if (!removal) return refuse();
-    // What the page went through since. Once the subtree has been back (put back by an earlier Undo, say, and then
-    // deleted again), this removal is no longer the one that took it away.
-    for (const e of this.history.entries.slice(at + 1, this.history.cursor)) {
-      const later = e.docs[path];
-      if (!later) continue;
-      if (!later.before || !later.after) return refuse('Its page has been deleted and made again since.');
-      for (const v of [await read(later.before), await read(later.after)]) {
-        if (!v) return refuse(lost);
-        if (Object.hasOwn(v.nodes, removal.rootId)) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `“${entry.label}” was already undone.`, recoverable: false } };
-      }
-    }
-    let put = restoreRemoval(before, removal, page);
-    if (!put.ok && put.gap) {
-      // Only versions the page really went through count: an undone change shows an order the user took back.
-      // A version history can no longer read could have shown another order, so it refuses rather than skips.
-      const applied: PageDoc[] = [];
-      for (const e of this.history.entries.slice(0, this.history.cursor).reverse())
-        for (const hash of [e.docs[path]?.after, e.docs[path]?.before]) {
-          if (!hash) continue;
-          const v = await read(hash);
-          if (!v) return refuse(lost);
-          applied.push(v);
-        }
-      put = restoreRemoval(before, removal, page, applied);
-    }
-    if (!put.ok) return refuse(put.reason);
-    const taken = anchorsInUse(this.state, { kind: 'page', id: pageId });
-    const clash = removal.ids.map((id) => before.nodes[id].anchor).find((a) => a && taken.has(a));
-    if (clash) return refuse(`Something else on the page now uses its anchor “#${clash}”.`);
-    // The translation review the removal moved on its own page goes back too, where nothing has changed it since
-    // (#2127). Its other versions keep what they were flagged for: a later edit of the page may have flagged them too.
-    const next: ProjectState = { ...this.state, pages: { ...this.state.pages, [pageId]: withReview({ ...page, rootIds: put.tree.rootIds, nodes: put.tree.nodes }, revertedReview(page, before, after)) } };
-    // What it brings back must still make sense with everything changed since (a component or image it uses may be
-    // gone). Diagnostics are told apart by where they are, as two missing images on one page share a message.
-    const known = new Set(this.savingProblems(this.state).map(diagnosticKey));
-    const introduced = this.savingProblems(next).filter((x) => !known.has(diagnosticKey(x)));
-    if (introduced.length) return refuse(introduced.map((x) => x.message).join(' '));
-    let ev: SessionEvent;
-    try {
-      ev = await this.persist(next, { label: `Restore ${displayName(next, put.tree.nodes[put.rootId])}`, source: 'user', contentMode: !!entry.contentMode });
-    } catch (e) {
-      if (e instanceof DiskConflictError) return { ok: false, revision: this.revision, error: this.diskConflict(e) };
-      throw e;
-    }
-    return { ok: true, revision: this.revision, changed: ev.changedDocs, entryId: ev.entryId };
+  private restoreOnItsOwn(entry: HistoryEntry, at: number): Promise<ApplyResult> {
+    return savedVersions.restoreOnItsOwn(this.host, entry, at);
   }
-
-  /**
-   * The AI turn History holds as step `entryId`, with the components it changed in place (HistoryEntry.components);
-   * null when History holds no such AI step (any more).
-   */
   aiTurnComponents(entryId: string): { entryId: string; runId: string; components: Array<{ id: string; name: string }> } | null {
-    const entry = this.history.entries.find((e) => e.id === entryId);
-    if (!entry || entry.source !== 'ai' || !entry.runId) return null;
-    return { entryId, runId: entry.runId, components: (entry.components ?? []).map((c) => ({ id: c.id, name: c.name })) };
+    return savedVersions.aiTurnComponents(this.host, entryId);
   }
-
-  /**
-   * What an AI turn's History step changed, the changes applied after it and how each stands with it, and whether the
-   * turn can be taken back on its own (issue 164). It never writes.
-   */
   reviewAiEntry(entryId: string): Promise<{ ok: boolean; message?: string; review?: AiTurnReview }> {
-    // Queued behind any save, so it reads a settled project and History.
-    return this.serialize(async () => {
-      const r = await this.aiTurnReview(entryId);
-      return 'error' in r ? { ok: false, message: r.error } : { ok: true, review: r.review };
-    }, false);
+    return savedVersions.reviewAiEntry(this.host, entryId);
   }
-
-  /**
-   * Take an AI turn back on its own, as reviewed at `expected.revision` (see reviewAiEntry): each document its step
-   * wrote goes back to how the step found it, as one new change that can itself be undone, and every change made
-   * after it stays. Refused, changing nothing, when a later change depends on the turn, the result would break
-   * something, or the project has changed since the review.
-   */
-  revertAiEntry(entryId: string, expected: { revision?: number; history?: string } = {}): Promise<ApplyResult> {
-    return this.serialize(async () => {
-      if (this.activeRun) return { ok: false, revision: this.revision, error: { code: 'BUSY', message: 'Stop the AI before undoing.', recoverable: true } };
-      const blocked = await this.writeBlocked();
-      if (blocked) return blocked;
-      // Reviewed at this revision and History as it was then: an AI step recorded since, or one let go, changes what
-      // the review said would be kept or no longer redoable, even at the same revision.
-      if ((expected.revision !== undefined && expected.revision !== this.revision) || (expected.history !== undefined && expected.history !== historyKey(this.history)))
-        return { ok: false, revision: this.revision, error: { code: 'STALE_REVISION', message: 'The project changed. Review the turn again.', recoverable: true } };
-      const r = await this.aiTurnReview(entryId);
-      if ('error' in r) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: r.error, recoverable: false } };
-      const { review, next, entry } = r;
-      // Content mode (#2403) takes back only a turn made in it, as Undo does (travel).
-      if (contentModeOn(this.state) && !entry.contentMode) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: `Cannot undo “${entry.label}”: it was made before Content mode was turned on. ${CONTENT_MODE_UNLOCK}`, recoverable: true } };
-      if (!review.revert.ok || !next) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: review.revert.ok ? 'This turn can’t be undone on its own.' : review.revert.reason, recoverable: false } };
-      // As in travel: an edit made outside the app that has not been loaded yet would slip past the checks.
-      const unloaded = await this.unloadedEdit(new Set(Object.keys(entry.docs)));
-      if (unloaded) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot undo “${entry.label}” yet: ${unloaded} changed outside the app. Try again in a moment.`, recoverable: true } };
-      // The notes the turn changed (#2000) go back with it, as this new step's own: undoing it makes them again.
-      const notes = notesOf(entry, 'back');
-      let ev: SessionEvent;
-      try {
-        // Taking back what the turn's own sync wrote, which taking this back puts back again.
-        ev = await this.persist(next, { label: `Undo AI turn: ${entry.label.replace(/^AI(?: \(partial\))?: /, '')}`, source: 'user', revertsRunId: entry.runId, contentMode: !!entry.contentMode, ...(entry.synced?.length ? { synced: entry.synced } : {}), ...(notes.length ? { notes: entry.notes, notesBack: true as const, notesPending: notes } : {}) });
-      } catch (e) {
-        if (e instanceof DiskConflictError) return { ok: false, revision: this.revision, error: this.diskConflict(e) };
-        throw e;
-      }
-      this.emitNotes(notes);
-      return { ok: true, revision: this.revision, changed: ev.changedDocs, entryId: ev.entryId };
-    });
+  revertAiEntry(entryId: string, expected?: { revision?: number; history?: string }): Promise<ApplyResult> {
+    return savedVersions.revertAiEntry(this.host, entryId, expected);
   }
-
-  /**
-   * A step's documents, each version parsed (authored code stays text, and a document that is not JSON is its text);
-   * null when History no longer holds one. Absent is only ever a version the step recorded as none.
-   */
-  private async stepVersions(entry: HistoryEntry): Promise<DocVersions[] | null> {
-    const read = async (path: string, hash: string | null) => {
-      if (hash === null) return null;
-      const text = await this.getBlob(hash);
-      if (!path.endsWith('.json')) return text;
-      try {
-        return (JSON.parse(text) as unknown) ?? text;
-      } catch {
-        return text;
-      }
-    };
-    try {
-      const out: DocVersions[] = [];
-      for (const [path, d] of Object.entries(entry.docs)) out.push({ path, before: await read(path, d.before), after: await read(path, d.after) });
-      return out;
-    } catch {
-      return null;
-    }
+  private stepVersions(entry: HistoryEntry): Promise<DocVersions[] | null> {
+    return savedVersions.stepVersions(this.host, entry);
   }
-
-  /** A document by what it holds, as the review names it. */
   private docName(path: string): string {
-    const page = path.match(PAGE_DOC)?.[1];
-    if (page) return this.state.pages[page]?.title ?? 'a page';
-    if (path === `${DOC_DIR}/site.json`) return 'the site settings, header or footer';
-    if (path === `${DOC_DIR}/tokens.json` || path === `${DOC_DIR}/theme-lock.json`) return 'the site styles';
-    if (path === `${DOC_DIR}/assets.json`) return 'the library';
-    if (path === TASKS_FILE) return 'the to-do list';
-    if (path === HANDOVER_FILE) return 'the handover note';
-    const source = sourcePathOf(path) ?? converterPathOf(path);
-    if (source !== null) return this.state.sources?.[source]?.name ?? 'an external source';
-    const component = Object.values(this.state.components).find((d) => componentDocPath(d.id) === path || d.sourcePath === path);
-    return component ? component.name : path;
+    return savedVersions.docName(this.host, path);
   }
-
-  /**
-   * The review of AI step `entryId`, and the project with it taken back on its own when that can be done: each of the
-   * step's documents as the step found it, every other document as it is now. A later applied step depends on the
-   * turn when it changed one of the turn's documents (taking the turn back would take that change with it, or leave it
-   * on something the turn made), added a link to a page the turn made (by the page, or typed as the site's own web
-   * address), or changed a placement of a component whose design the turn changed. With none depending, the result is
-   * still refused when it would break something: a check the project fails that it passes now, a link left to a page
-   * that would be gone or no longer published, or code that needs a component the turn added.
-   */
-  private async aiTurnReview(entryId: string): Promise<{ error: string } | { review: AiTurnReview; next?: ProjectState; entry: HistoryEntry & { runId: string } }> {
-    const h = this.history;
-    const at = h.entries.findIndex((e) => e.id === entryId);
-    const found = h.entries[at];
-    if (!found) return { error: 'That change is no longer in History.' };
-    if (found.source !== 'ai' || !found.runId) return { error: 'That change was not made by the AI.' };
-    const entry = found as HistoryEntry & { runId: string };
-    const versions = await this.stepVersions(entry);
-    // Pages whose translation review alone the turn moved, by flagging them for its edits of their other versions
-    // (#2127): a later change to one is not built on the turn, and taking the turn back leaves them as they are.
-    // A turn that changed nothing else (an edit it took back itself) is taken back whole.
-    const flagged = (versions ?? []).filter((v) => reviewOnlyChange(v.before, v.after)).map((v) => v.path);
-    const reviewOnly = new Set(flagged.length < Object.keys(entry.docs).length ? flagged : []);
-    const applied = at < h.cursor;
-    const reverter = h.entries.slice(0, h.cursor).find((e) => e.revertsRunId === entry.runId);
-    // What the turn made or published that taking it back takes away (by page, and by the address it answers at), and
-    // the designs it changed that later work may build on.
-    const made = new Map<string, { title: string; how: 'added' | 'published' }>();
-    const addresses = new Set<string>();
-    const moved = new Map<string, string>();
-    const designs = new Set<string>();
-    let siteBefore: unknown = null;
-    for (const v of versions ?? []) {
-      const page = v.path.match(PAGE_DOC)?.[1];
-      const [b, a] = [v.before as Partial<PageDoc> | null, v.after as Partial<PageDoc> | null];
-      const title = a && typeof a === 'object' && typeof a.title === 'string' ? a.title : 'a page';
-      const published = !!b && typeof b === 'object' && b.draft === true && !!a && typeof a === 'object' && a.draft !== true;
-      if (page && a && typeof a === 'object' && (!b || published)) made.set(page, { title, how: b ? 'published' : 'added' });
-      if (page && a && typeof a === 'object' && typeof a.route === 'string') {
-        if (!b || published) addresses.add(asRoute(a.route).toLowerCase());
-        else if (b.route !== a.route) moved.set(asRoute(a.route).toLowerCase(), page);
-      }
-      // A design is what placements show: its name and description are only what the library calls it.
-      const design = v.path.match(COMPONENT_DOC)?.[1] ?? Object.values(this.state.components).find((d) => d.sourcePath === v.path)?.id;
-      const shown = (d: unknown) => (d && typeof d === 'object' ? { ...d, name: undefined, description: undefined, tags: undefined, category: undefined } : d);
-      if (design && v.before !== null && v.after !== null && JSON.stringify(shown(v.before)) !== JSON.stringify(shown(v.after))) designs.add(design);
-      if (v.path === `${DOC_DIR}/site.json`) siteBefore = v.before;
-    }
-    // An address a page moved to is lost by taking the move back unless an old address kept for that same page answered
-    // there before the turn: one kept for another page would send a later link there instead.
-    const redirects = (siteBefore && typeof siteBefore === 'object' ? (siteBefore as SiteDoc) : this.state.site).redirects ?? [];
-    for (const [a, page] of moved) if (!redirects.some((r) => typeof r?.from === 'string' && asRoute(r.from).toLowerCase() === a && r.pageId === page)) addresses.add(a);
-    // A link typed as the site's own address names it by the public URL the site has now, or had before the turn.
-    const bases = siteBases(this.state.site, siteBefore && typeof siteBefore === 'object' ? (siteBefore as SiteDoc) : null);
-    const pageIds = new Set(made.keys());
-    /** A document as it is now, read the way stepVersions reads a step's. */
-    const now = (path: string): unknown => {
-      const text = this.docs.get(path);
-      if (text === undefined || !path.endsWith('.json')) return text ?? null;
-      try {
-        return (JSON.parse(text) as unknown) ?? text;
-      } catch {
-        return text;
-      }
-    };
-    // Each document as it was when the turn ended, before any later step changed it: a link it already held then is no
-    // later change's doing, whatever later steps added and took away around it.
-    const atTurn = new Map<string, unknown>();
-    const later: TurnLaterChange[] = [];
-    for (const e of h.entries.slice(at + 1, h.cursor)) {
-      const own = await this.stepVersions(e);
-      for (const v of own ?? []) if (!atTurn.has(v.path)) atTurn.set(v.path, v.before);
-      // Nor is a later step that only flagged one of the turn's pages for an edit of another version built on it.
-      const onlyFlagged = new Set((own ?? []).filter((v) => reviewOnlyChange(v.before, v.after)).map((v) => v.path));
-      const paths = Object.keys(e.docs).filter((p) => Object.hasOwn(entry.docs, p) && !reviewOnly.has(p) && !onlyFlagged.has(p));
-      const shared = paths.find((p) => entry.docs[p].before === null && entry.docs[p].after !== null) ?? paths[0];
-      let reason: string | undefined;
-      if (shared) reason = entry.docs[shared].before === null ? `It changes ${this.docName(shared)}, which this turn added.` : `It changes ${this.docName(shared)}, which this turn changed too.`;
-      // Only what this change itself added, and what of it is still there, counts: a link it kept or that a later
-      // change took out again, or a placement it left alone or deleted, is no reason.
-      for (const v of own ?? []) {
-        if (reason) break;
-        const current = now(v.path);
-        // By where each link goes: one swapped for a link elsewhere into what the turn made is a new link.
-        const [after, before, nowLinks, then] = [v.after, v.before, current, atTurn.get(v.path) ?? null].map((d) => linksInto(d, pageIds, addresses, bases));
-        if ([...after].some(([to, n]) => n > (before.get(to) ?? 0) && (nowLinks.get(to) ?? 0) > (then.get(to) ?? 0))) {
-          const one = made.size === 1 ? [...made.values()][0] : null;
-          reason = one ? `It adds a link to “${one.title}”, which this turn ${one.how}.` : 'It adds a link to a page this turn added or published.';
-          continue;
-        }
-        const [was, became, stays] = [placementsOf(v.before, designs), placementsOf(v.after, designs), placementsOf(current, designs)];
-        if ([...became].some(([id, text]) => stays.has(id) && was.get(id) !== text)) {
-          const names = [...designs].map((id) => this.state.components[id]?.name).filter(Boolean);
-          reason = `It changes where ${names.length === 1 ? `“${names[0]}”` : 'a component'} is used, after this turn changed its design.`;
-        }
-      }
-      later.push({ entryId: e.id, label: e.label, source: e.source, time: e.time, changes: [...(own ? stepChanges(own, this.state) : []), ...sideChanges(e)], relation: reason ? 'depends' : 'separate', ...(reason ? { reason } : {}) });
-    }
-    const review: AiTurnReview = {
-      entryId: entry.id,
-      runId: entry.runId,
-      label: entry.label,
-      revision: this.revision,
-      history: historyKey(h),
-      applied,
-      ...(reverter ? { revertedBy: { entryId: reverter.id, label: reverter.label } } : {}),
-      changes: [...(versions ? stepChanges(versions, this.state) : []), ...sideChanges(entry)],
-      ...(versions ? {} : { detailsLost: true }),
-      later,
-      redoable: h.entries.length - h.cursor,
-      revert: { ok: true }
-    };
-    const refuse = (reason: string) => {
-      review.revert = { ok: false, reason };
-      return { review, entry };
-    };
-    if (reverter) return refuse(`It was already undone on its own by “${reverter.label}”. Undo that change to bring the turn back.`);
-    if (!applied) return refuse('It is already undone.');
-    // A turn that also changed the site's API endpoint files (#1974) is taken back whole, with Undo or from History.
-    if (entry.files && Object.keys(entry.files).length) return refuse('It also changed the site’s API endpoints or the environment variables they read, so it can only be undone whole: use Undo, or undo it in History.');
-    if (!versions) return refuse('History no longer holds what it changed.');
-    const depends = later.filter((l) => l.relation === 'depends');
-    if (depends.length) return refuse(`${depends.length === 1 ? 'A later change depends' : `${depends.length} later changes depend`} on it, so it can only be undone together with ${depends.length === 1 ? 'that change' : 'them'}.`);
-    // Every one of its documents is still as it left them: no later step touched one, so only a change made outside
-    // History (none is ever made without a step) could tell them apart.
-    const docs = new Map(this.docs);
-    const stepOf = new Map((versions ?? []).map((v) => [v.path, v]));
-    for (const [path, d] of Object.entries(entry.docs)) {
-      if (reviewOnly.has(path)) continue;
-      const cur = docs.get(path);
-      // A page whose translation review alone was changed since (an edit of another version flagged it) is put back
-      // all the same: its records are taken back one by one below.
-      if ((cur === undefined ? null : sha(cur)) !== d.after && !reviewOnlyChange(stepOf.get(path)?.after, now(path)) && !(await this.sameInHistory(path, cur, d.after))) return refuse(`${this.docName(path)} has changed since.`);
-      if (d.before === null) docs.delete(path);
-      else docs.set(path, this.inHistoryNow(path, await this.getBlob(d.before)));
-    }
-    // The same gates as an Undo (see travel): a project that could not be saved or opened again is never made.
-    const restored = collectionsFromDocs([...docs].filter(([p]) => collectionPathOf(p)).map(([p, c]) => [p, JSON.parse(c)]));
-    if (restored.orphans.length) return refuse(`${restored.orphans[0]} would have no collection.`);
-    if (restored.duplicates.length) return refuse(`${restored.duplicates[0]} would share its entry ID with another entry.`);
-    // The documents it does not change are the very objects the project holds (shareUnchanged).
-    const next = { ...shareUnchanged(this.state, this.docs, docsToState(docs, this.state), docs) };
-    // Each page the turn wrote waits on what it waited on before the turn, but for records changed since (#2127):
-    // the review is taken back as the turn changed it, not worked out again from the words it puts back.
-    for (const [path, v] of stepOf) {
-      const id = path.match(PAGE_DOC)?.[1];
-      if (!id || !Object.hasOwn(next.pages, id) || !Object.hasOwn(this.state.pages, id)) continue;
-      const page = withReview(next.pages[id], revertedReview(this.state.pages[id], v.before, v.after));
-      if (page !== next.pages[id]) next.pages = { ...next.pages, [id]: page };
-    }
-    // Nothing of it left to take back (a turn that only flagged a page since marked up to date): no step is made.
-    if (flagged.length && flagged.length === Object.keys(entry.docs).length && flagged.every((p) => sameValue(next.pages[p.match(PAGE_DOC)![1]], this.state.pages[p.match(PAGE_DOC)![1]])))
-      return refuse('Nothing it changed is still there to take back. Undo it in History to go back to before it.');
-    const pin = themePinProblem(next);
-    if (pin) return refuse(pin);
-    const problem = (why: string) => refuse(`Undoing it on its own would leave a problem: ${why}`);
-    // What the turn's own sync wrote may go back to what was there before it (HistoryEntry.synced), as an Undo of it does.
-    const ownSync = new Set(entry.synced ?? []);
-    const synced = syncedEntryChange(this.state, next, ownSync) ?? foreignSyncedEntry(next, ownSync) ?? strandedSyncedEntry(this.state, next) ?? syncedDependencyLoss(this.state, next) ?? sourceIntegrityChange(this.state, next);
-    if (synced) return refuse(`Undoing it on its own ${synced}`);
-    // Anything the project would newly fail, warnings aside: a broken link is as much a reason as a page left out of
-    // the page order.
-    // A link to a draft is no problem of the project's: only the website export stops on it, and says so.
-    const broken = introducedDiagnostics(this.problemsOf(this.state), this.problemsOf(next), { byNode: true }).filter((d) => d.severity === 'error' && !stopsExportOnly(d));
-    if (broken.length) return problem(broken[0].message);
-    // Links to a page that would be gone, counted rather than told apart by message, so one already broken nearby
-    // never hides another.
-    for (const id of Object.keys(this.state.pages)) {
-      if (next.pages[id]) continue;
-      const use = pageLinkUses(next, id)[0];
-      if (use) return problem(`${use.where}: “${use.label}” links to ${this.state.pages[id].title}, which would no longer be there.`);
-    }
-    const gone = siteAddresses(this.state);
-    for (const a of siteAddresses(next)) gone.delete(a);
-    const url = ownUrlLinks(next, new Set([...gone].map((a) => a.toLowerCase())), siteBases(this.state.site, next.site))[0];
-    if (url) return problem(`${url.where} links to ${url.url}, which would no longer be there.`);
-    // A published page left linking to one the turn published, now a draft again, would stop the website export. A
-    // typed address is read on the public URL the site has now too, when the turn is what set it. Told apart by where
-    // the link is and where it goes, not by its words.
-    const where = (l: { owner: object; nodeId: string; inText: boolean; pageId?: string; entryId?: string; anchor?: string }) => JSON.stringify([l.owner, l.nodeId, l.inText, l.pageId, l.entryId, l.anchor]);
-    const stranded = new Set(publicationPlan(this.state).draftLinks.map(where));
-    const withBase = next.site.baseUrl === this.state.site.baseUrl ? next : { ...next, site: { ...next.site, baseUrl: this.state.site.baseUrl } };
-    const draft = [...publicationPlan(next).draftLinks, ...(withBase === next ? [] : publicationPlan(withBase).draftLinks)].find((l) => !stranded.has(where(l)));
-    if (draft) return problem(`a published page would link to a draft${draft.label ? ` (“${draft.label}”)` : ''}, which stops the website export.`);
-    // Code that needs a component the turn added, which nothing above reads.
-    for (const id of Object.keys(this.state.components)) {
-      if (next.components[id]) continue;
-      const needs = Object.values(next.components).find((d) => codeNeeds(this.state, d, id));
-      if (needs) return problem(`“${needs.name}” needs “${this.state.components[id].name}”, which this turn added.`);
-    }
-    // Code the turn changed comes back as it was, and must still build with the components there are now: one it
-    // imported may have been deleted since. Only the site's own components are looked for; the rest of src/lib is
-    // the app's, there whatever was undone.
-    const resolve = componentSources(next.components);
-    const generated = new Set(Object.values(next.components).map(defFile));
-    const modules = (spec: string) => {
-      // A Vite query (?raw) asks for the same file.
-      const path = spec.replace(/[?#].*$/, '');
-      if (path.startsWith('src/lib/siteorigin/custom/')) return resolve(path) !== undefined;
-      // A component's generated file is there only while the component is; other generated modules are the app's.
-      if (path.startsWith(`${GENERATED_DIR}/`) && path.includes('.svelte')) return generated.has(path);
-      return true;
-    };
-    const packages = await this.declaredPackages();
-    for (const def of Object.values(next.components)) {
-      if (def.kind !== 'code' || def.source === undefined || def.source === this.state.components[def.id]?.source) continue;
-      const bad = (await checkSvelteSource(def.source, { filename: def.sourcePath, resolve, modules, packages })).filter((p) => p.severity === 'error');
-      if (bad.length) return problem(`the code for “${def.name}” would have problems: ${bad[0].message}`);
-    }
-    // Nor may restored code close a loop with code changed since, a component that ends up rendering itself.
-    const loop = componentCycle(next);
-    if (loop && !componentCycle(this.state)) return problem(`${loop.map((id) => next.components[id]?.name ?? id).join(' → ')} would each render the next, without end.`);
-    return { review, next, entry };
+  private aiTurnReview(entryId: string): Promise<{ error: string } | { review: AiTurnReview; next?: ProjectState; entry: HistoryEntry & { runId: string } }> {
+    return savedVersions.aiTurnReview(this.host, entryId);
   }
 
   // -------------------------------------------------------------------------
-  // AI runs
+  // AI runs: session-ai-runs.ts
   // -------------------------------------------------------------------------
 
   beginRun(runId: string): Promise<string | null> {
-    return this.serialize(timed('session.beginRun', async () => {
-      if (this.activeRun) return 'Another AI request is already running.';
-      if (!(await this.stillOwner())) return this.readOnly?.reason ?? LOCK_UNCHECKED;
-      if (this.unsettled) return UNSETTLED;
-      if (this.pending.size) return 'A project file was changed outside SiteOrigin Builder. Resolve it in Project health first.';
-      this.activeRun = this.runCheckpoint(runId);
-      await this.writeRunMarker();
-      return null;
-    }));
+    return aiRuns.beginRun(this.host, runId);
   }
-
-  /** A run `runId` holding the project as it is now, with nothing of its own written yet. */
   private runCheckpoint(runId: string): ActiveRunInfo {
-    // A state is never changed in place (src/engine/draft.ts): the one the run starts from is kept as it is.
-    return { id: runId, before: new Map(this.docs), beforeState: this.state, startRevision: this.revision, written: new Map(), hashes: new Map(), files: new Map() };
+    return aiRuns.runCheckpoint(this.host, runId);
   }
-
-  /**
-   * Record exactly which files the run has changed (or is about to change), with before and after hashes. Both name
-   * stored blobs (a save stores its versions before this names them), so recovery can hold the pre-run version and
-   * show the version the run last attempted.
-   * `written` lists every version the run has put in each file, so a crash between writing this marker and
-   * publishing the batch (the file still holds the previous batch) is still recognised as the run's own work.
-   */
-  private async writeRunMarker(docs: Map<string, string> = this.docs) {
-    const run = this.activeRun;
-    if (!run) return;
-    const { marker, written } = await this.runMarker(run.before, docs);
-    await atomicWrite(this.local('sessions', 'active-run.json'), toJson(marker));
-    run.written = written;
+  private writeRunMarker(docs?: Map<string, string>) {
+    return aiRuns.writeRunMarker(this.host, docs);
   }
-
-  /**
-   * The active run's marker, were its checkpoint `before` and its documents `docs`, and the versions it lists as the
-   * run's (`written`, for the run to take once the marker is on disk: a save turned away keeps none of its own). The
-   * checkpoint's versions are stored before this returns, as a marker naming them may be written.
-   */
-  private async runMarker(before: Map<string, string>, docs: Map<string, string>): Promise<{ marker: RunMarker; written: ActiveRunInfo['written'] }> {
-    const marking = perf.span('session.runMarker');
-    const run = this.activeRun!;
-    const paths: RunMarker['paths'] = {};
-    const all = new Set([...before.keys(), ...docs.keys(), ...run.written.keys()]);
-    const kept: ActiveRunInfo['written'] = new Map([...run.written].map(([p, w]) => [p, new Set(w)]));
-    for (const path of all) {
-      const b = before.get(path);
-      const a = docs.get(path);
-      const written = kept.get(path) ?? new Set<string | null>();
-      // A document the run has not changed, nor written before, is not in the marker: it needs no hash.
-      if (b === a && !written.size) continue;
-      const after = a === undefined ? null : this.docHash(path, a);
-      if (b !== a) written.add(after);
-      if (written.size) kept.set(path, written);
-      paths[path] = { before: b === undefined ? null : await this.putBlob(b), after, written: [...written] };
-    }
-    // The project files it wrote besides its documents: each version it put there is stored as it writes it.
-    const files: NonNullable<RunMarker['files']> = {};
-    for (const [path, f] of run.files) files[path] = { before: f.before === null ? null : await this.putBlob(f.before), after: runFileHash(f.after), written: [...f.written] };
-    // Building the marker: every document hashed, the run's versions stored. Its write is not in the span.
-    marking({ paths: Object.keys(paths).length });
-    return { marker: { id: run.id, paths, ...(run.files.size ? { files } : {}) }, written: kept };
+  private runMarker(before: Map<string, string>, docs: Map<string, string>): Promise<{ marker: RunMarker; written: ActiveRunInfo['written'] }> {
+    return aiRuns.runMarker(this.host, before, docs);
   }
-
-  /** `text`'s SHA-256, worked out again only when the document at `path` holds other text than the run last hashed. */
   private docHash(path: string, text: string): string {
-    const hashes = this.activeRun?.hashes;
-    const kept = hashes?.get(path);
-    if (kept?.text === text) return kept.hash;
-    const hash = sha(text);
-    perf.count('run.docsHashed');
-    hashes?.set(path, { text, hash });
-    return hash;
+    return aiRuns.docHash(this.host, path, text);
   }
 
   /** The text each part of a code component's code shows, by part, for an AI run limited to one part (#1416). */
@@ -7416,712 +5222,100 @@ export class ProjectSession extends EventEmitter {
     return codePartTexts(source);
   }
 
-  /** Tell whoever keeps the notes (the controller) to make these History moves' note changes (#2000). */
   private emitNotes(pending: PendingNotes[]): void {
-    if (pending.length) this.emit('notes', pending);
+    return aiRuns.emitNotes(this.host, pending);
   }
-
-  /**
-   * The note changes History moves made that the notes may not have yet (#2000), oldest first: the controller makes
-   * them on opening, as a move made just before a crash left them, and then lets them go (notesApplied).
-   */
   notesPending(): PendingNotes[] {
-    // Only records this app wrote: a damaged one is never made, so it cannot spoil the notes (notesApplied lets it go).
-    return (Array.isArray(this.history.notesPending) ? this.history.notesPending : []).filter(
-      (p) => !!p && typeof p.id === 'string' && (p.direction === 'forward' || p.direction === 'back') && Array.isArray(p.changes) && p.changes.length > 0 && p.changes.every((c) => NOTE_CHANGE_SCHEMA.safeParse(c).success)
-    );
+    return aiRuns.notesPending(this.host);
   }
-
-  /** Pending records that are not ones this app wrote, to let go of without making them. */
   notesPendingUnreadable(): string[] {
-    const fine = new Set(this.notesPending().map((p) => p.id));
-    return (Array.isArray(this.history.notesPending) ? this.history.notesPending : []).flatMap((p) => (p && typeof p.id === 'string' && !fine.has(p.id) ? [p.id] : []));
+    return aiRuns.notesPendingUnreadable(this.host);
   }
-
-  /** The notes now have these moves' changes (or never will): they are no longer pending. */
   notesApplied(ids: readonly string[]): Promise<void> {
-    return this.serialize(async () => {
-      const all = Array.isArray(this.history.notesPending) ? this.history.notesPending : [];
-      // Records that are not ones this app wrote go too.
-      const left = all.filter((p) => !!p && typeof p.id === 'string' && !ids.includes(p.id));
-      if ((left.length === all.length && Array.isArray(this.history.notesPending)) || this.readOnly || this.unsettled || !(await this.stillOwner())) return;
-      const { notesPending: _gone, ...rest } = this.history;
-      await this.installHistory(left.length ? { ...rest, notesPending: left } : rest);
-    });
+    return aiRuns.notesApplied(this.host, ids);
   }
-
-  /** The project the active run's checkpoint holds (#2838): where it started, with what the author saved during it. */
   runStartState(): ProjectState | null {
-    return this.activeRun?.beforeState ?? null;
+    return aiRuns.runStartState(this.host);
   }
-
-  /** Did the active run change anything? */
   runChanged(): boolean {
-    if (!this.activeRun) return false;
-    for (const f of this.activeRun.files.values()) if (f.before !== f.after) return true;
-    if (this.activeRun.before.size !== this.docs.size) return true;
-    for (const [p, c] of this.docs) if (this.activeRun.before.get(p) !== c) return true;
-    return false;
+    return aiRuns.runChanged(this.host);
   }
-
-  /**
-   * Write project files besides the documents for the AI run `runId` (#1974, run-files.ts): its API endpoints and the
-   * declarations of the variables they read. Each change names the text its file holds now (`expected`, null for none)
-   * and the text it is to hold (`next`, null removes it). A file the run wrote already must still hold what it last
-   * wrote: one changed since (in the Endpoints panel, say) is the author's, and the run leaves it. The run's marker names
-   * every version before any is written, so a rollback or a crash takes them back with its documents, and its History
-   * step takes them back and puts them back with them. `conflict` names a file changed meanwhile: nothing more is written.
-   * `allowed` is asked as the writes are about to happen (the run may still use these files: Developer mode still on).
-   * `refused`, asked first where nothing else writes meanwhile, says why nothing may be written (a new endpoint's route
-   * taken since the run looked), or null. A failure after some files were written names them (`written`): the run's
-   * marker keeps them, as its History step does.
-   */
-  writeRunFiles(
-    runId: string,
-    changes: Array<{ path: string; expected: string | null; next: string | null }>,
-    allowed: () => boolean = () => true,
-    refused?: () => Promise<string | null>
-  ): Promise<{ ok: true } | { ok: false; message: string; conflict?: string; written?: string[] }> {
-    return this.serialize(async () => {
-      const run = this.activeRun;
-      if (!run || run.id !== runId) return { ok: false, message: 'That AI request is no longer running.' };
-      if (this.unsettled) return { ok: false, message: UNSETTLED };
-      if (!(await this.stillOwner())) return { ok: false, message: this.readOnly?.reason ?? LOCK_UNCHECKED };
-      if (this.readOnly) return { ok: false, message: this.readOnly.reason };
-      // The site's own server code is never content (#2407): Content mode keeps every file the run would write as it is.
-      if (contentModeOn(this.state)) return { ok: false, message: `The site’s API endpoints and their settings are part of how it is built. ${CONTENT_MODE_UNLOCK}` };
-      if (!changes.length || new Set(changes.map((c) => c.path)).size !== changes.length) return { ok: false, message: 'Name each file to change once.' };
-      if (refused && !allowed()) return { ok: false, message: 'API endpoints can no longer be changed from this request.' };
-      const no = await refused?.().catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
-      if (no) return { ok: false, message: no };
-      for (const c of changes) {
-        if (!isRunFile(c.path)) return { ok: false, message: `${String(c.path)} is not a file an AI request may change.` };
-        if (c.next !== null && Buffer.byteLength(c.next) > MAX_ENDPOINT_BYTES) return { ok: false, message: `${c.path} can be at most ${MAX_ENDPOINT_BYTES / 1024} KB.` };
-        const kept = run.files.get(c.path);
-        if (kept && kept.after !== c.expected) return { ok: false, conflict: c.path, message: `${c.path} was changed outside this request since it wrote it, so this request leaves it as it is now.` };
-        let disk: string | null;
-        try {
-          disk = await readRunFile(this.dir, c.path);
-        } catch (e) {
-          return { ok: false, message: (e as Error).message };
-        }
-        if (disk !== c.expected) return { ok: false, conflict: c.path, message: `${c.path} changed outside SiteOrigin Builder since it was read. Read it again.` };
-      }
-      if (!allowed()) return { ok: false, message: 'API endpoints can no longer be changed from this request.' };
-      // Each new version stored and named in the marker as the run's before any file takes it. What the run held of each
-      // before is kept, to be put back for any that is then not written.
-      const was = new Map(changes.map((c) => [c.path, run.files.has(c.path) ? { ...run.files.get(c.path)!, written: new Set(run.files.get(c.path)!.written) } : null]));
-      const unwritten = async (left: typeof changes) => {
-        for (const c of left) {
-          const prior = was.get(c.path);
-          if (prior) run.files.set(c.path, prior);
-          else run.files.delete(c.path);
-        }
-        await this.writeRunMarker();
-      };
-      for (const c of changes) {
-        const f = run.files.get(c.path) ?? { before: c.expected, after: c.expected, written: new Set<string | null>() };
-        if (c.next !== null) await this.putBlob(c.next);
-        f.written.add(runFileHash(c.next));
-        f.after = c.next;
-        run.files.set(c.path, f);
-      }
-      await this.writeRunMarker();
-      for (const [i, c] of changes.entries()) {
-        let put: boolean;
-        try {
-          put = allowed() && (await putRunFile(this.dir, c.path, runFileHash(c.expected), c.next, allowed));
-        } catch (e) {
-          // This one may have been written: the marker keeps it. Those after it never were.
-          await unwritten(changes.slice(i + 1));
-          throw e;
-        }
-        if (put) continue;
-        // Changed in the moment before it was replaced (or the run may no longer write): it keeps what it holds, as do
-        // the files after it, never written, and the marker says so.
-        await unwritten(changes.slice(i));
-        const written = i ? { written: changes.slice(0, i).map((w) => w.path) } : {};
-        if (!allowed()) return { ok: false, message: 'API endpoints can no longer be changed from this request.', ...written };
-        return { ok: false, conflict: c.path, message: `${c.path} changed outside SiteOrigin Builder as it was being saved. Read it again.`, ...written };
-      }
-      return { ok: true };
-    });
+  writeRunFiles(runId: string, changes: Array<{ path: string; expected: string | null; next: string | null }>, allowed?: () => boolean, refused?: () => Promise<string | null>): Promise<{ ok: true } | { ok: false; message: string; conflict?: string; written?: string[] }> {
+    return aiRuns.writeRunFiles(this.host, runId, changes, allowed, refused);
   }
-
-  /**
-   * Commit the run as one history group; `guest` is the live-session guest it ran for (#769), if any: their name and admission.
-   * `stillWanted` is asked before the run is decided and again as its journal is about to take its place, the moment
-   * it is decided: false keeps the run open, so it is rolled back (abortRun), and throws a cancellation (a guest's access
-   * taken away while it finished).
-   */
-  completeRun(label: string, guest?: { name: string; grant: string }, stillWanted?: () => boolean, notes: NoteChange[] = []): Promise<boolean> {
-    return this.serialize(() => this.commitRun(label, guest, stillWanted, notes));
+  completeRun(label: string, guest?: { name: string; grant: string }, stillWanted?: () => boolean, notes?: NoteChange[]): Promise<boolean> {
+    return aiRuns.completeRun(this.host, label, guest, stillWanted, notes);
   }
-
-  /**
-   * completeRun for a request that asked for named versions of the site as its changes leave it (#1947): once the run
-   * is committed, each is saved in the same turn of the queue, so no edit of the author's lands between the AI's
-   * changes and the version that holds them. A run that kept nothing saves none (`committed` false). `stopped`: the
-   * request was stopped after its changes were kept, so a version not yet saved is never listed.
-   */
-  completeRunWithVersions(label: string, names: string[], stillWanted?: () => boolean, stopped?: () => boolean, notes: NoteChange[] = []): Promise<{ committed: boolean; versions: Array<{ name: string; ok: boolean; message?: string; id?: string; missing?: string[] }> }> {
-    return this.serialize(async () => {
-      const committed = await this.commitRun(label, undefined, stillWanted, notes);
-      const versions: Array<{ name: string; ok: boolean; message?: string; id?: string; missing?: string[] }> = [];
-      if (!committed) return { committed, versions };
-      for (const name of names) {
-        // Stopped once the changes are kept: no version not yet begun is captured.
-        if (stopped?.()) {
-          versions.push({ name, ok: false, message: 'Canceled' });
-          continue;
-        }
-        // One version that fails says so on its own, and the others it follows or precedes keep their outcomes.
-        const r = await (async () => this.storeVersion(name, await this.versionsBlocked(), stopped))().catch((e: unknown) => ({ ok: false, message: (e as Error).message, name: undefined }));
-        versions.push({ ...r, name: r.name ?? name });
-      }
-      return { committed, versions };
-    });
+  completeRunWithVersions(label: string, names: string[], stillWanted?: () => boolean, stopped?: () => boolean, notes?: NoteChange[]): Promise<{ committed: boolean; versions: Array<{ name: string; ok: boolean; message?: string; id?: string; missing?: string[] }> }> {
+    return aiRuns.completeRunWithVersions(this.host, label, names, stillWanted, stopped, notes);
   }
-
-  /** completeRun's work, run inside serialize. */
-  private async commitRun(label: string, guest?: { name: string; grant: string }, stillWanted?: () => boolean, notes: NoteChange[] = []): Promise<boolean> {
-    {
-      const run = this.activeRun;
-      if (!run) return false;
-      // Another app took the project over, the lock could not be checked, or a save of the run did not finish:
-      // reopening decides what happens to this run's files (its marker is still on disk), so nothing more is written.
-      if (this.unsettled || !(await this.stillOwner())) {
-        this.activeRun = null;
-        if (!this.readOnly) this.unsettled = true;
-        throw new Error(this.readOnly?.reason ?? UNSETTLED);
-      }
-      const changed: HistoryEntry['docs'] = {};
-      const paths = new Set([...run.before.keys(), ...this.docs.keys()]);
-      for (const p of paths) {
-        const b = run.before.get(p);
-        const a = this.docs.get(p);
-        if (b === a) continue;
-        changed[p] = { before: b === undefined ? null : await this.putBlob(b), after: a === undefined ? null : await this.putBlob(a) };
-      }
-      // Only a collection whose documents the run changed: one synced back to just what it was is no part of the step.
-      const synced = [...(run.synced ?? [])].filter((c) => Object.keys(changed).some((p) => collectionPathOf(p)?.collectionId === c));
-      // The project files it wrote besides its documents (#1974), each recorded once as the run leaves it.
-      const files: NonNullable<HistoryEntry['files']> = {};
-      for (const [p, f] of run.files) if (f.before !== f.after) files[p] = { before: f.before === null ? null : await this.putBlob(f.before), after: f.after === null ? null : await this.putBlob(f.after) };
-      // The pinned notes the run changed (#2000) are its step's too, made once it is kept: a run that changed only them
-      // still has a step, so its turn can be undone.
-      const pending = notes.length ? [{ id: pendingId(), changes: notes, direction: 'forward' as const }] : [];
-      // The components it changed in place, pictured before and after it once it is kept (#3466).
-      const after = this.state;
-      const components = changedComponents(run.beforeState, after, Object.keys(changed)).map((id) => ({ id, name: after.components[id].name }));
-      // Content mode's step (#2403) only when all it saved passed the check: files the run wrote beside its documents never did.
-      const planned = Object.keys(changed).length || Object.keys(files).length || notes.length ? this.planHistory(changed, { label, source: 'ai', runId: run.id, contentMode: contentModeOn(this.state) && !Object.keys(files).length, ...(guest ? { guestName: guest.name, guestGrant: guest.grant } : {}), ...(synced.length ? { synced } : {}), ...(notes.length ? { notes, notesPending: pending } : {}), ...(components.length ? { components } : {}) }, this.revision, files) : null;
-      if (stillWanted && !stillWanted()) throw new Error('Canceled');
-      // From here a failure is settled by reopening: recovery either finishes the run or restores its checkpoint.
-      this.activeRun = null;
-      let refused = false;
-      try {
-        if (planned) {
-          // The journal is the decision. Before it is on disk, a crash restores the checkpoint (the marker is still
-          // there); once it is, recovery records the run's step and clears the marker, so the finished work is kept.
-          refused = !(await this.writeJournal({ writes: [], deletes: [], history: planned.history, revision: this.revision, finishRun: run.id }, stillWanted ? async () => stillWanted() : undefined));
-        } else {
-          // Nothing changed: restoring the checkpoint and keeping the run are the same thing.
-          await removeDurable(this.local('sessions', 'active-run.json'));
-        }
-      } catch (e) {
-        this.unsettled = true;
-        throw e;
-      }
-      // Turned away at the moment of decision: nothing replaced the journal, and the run is open again to be rolled back.
-      if (refused) {
-        this.activeRun = run;
-        throw new Error('Canceled');
-      }
-      if (planned) {
-        try {
-          await this.installHistory(planned.history);
-          await removeDurable(this.local('sessions', 'active-run.json'));
-          await removeDurable(this.local('journal.json'));
-        } catch {
-          // The run is decided and kept: reopening finishes recording it. Until then nothing else is written.
-          this.unsettled = true;
-          this.emit('history');
-          return true;
-        }
-      }
-      if (planned && (planned.pruned || --this.gcCountdown <= 0)) this.sweepSoon();
-      this.emitNotes(pending);
-      // Told once the step is kept, never awaited: picturing the components takes place outside the session's queue.
-      if (planned && components.length) {
-        try {
-          this.emit('ai-turn', { entryId: planned.entryId, runId: run.id, components, before: run.beforeState, after } satisfies AiTurnCommitted);
-        } catch {
-          // A listener that fails takes nothing from the turn, which is kept.
-        }
-      }
-      this.emit('history');
-      return !!planned;
-    }
+  private commitRun(label: string, guest?: { name: string; grant: string }, stillWanted?: () => boolean, notes?: NoteChange[]): Promise<boolean> {
+    return aiRuns.commitRun(this.host, label, guest, stillWanted, notes);
   }
-
-  /**
-   * Restore the pre-run state (failure or cancellation). `kept`: the project files the run wrote besides its documents
-   * (#1974) that were changed outside it since, left as they are; every other is back as it was.
-   */
   abortRun(): Promise<{ restored: boolean; conflict?: string; kept?: string[] }> {
-    return this.serialize(async () => {
-      const run = this.activeRun;
-      if (!run) return { restored: false };
-      // As in completeRun: when this session cannot write, the marker stays and reopening restores the checkpoint.
-      // A save of the run that failed part way leaves a journal that reopening rolls forward before that, so the
-      // marker must survive it too.
-      if (this.unsettled || !(await this.stillOwner())) {
-        this.activeRun = null;
-        if (!this.readOnly) this.unsettled = true;
-        return { restored: false };
-      }
-      const touched = [...new Set([...run.before.keys(), ...this.docs.keys()])].filter((p) => run.before.get(p) !== this.docs.get(p));
-      const changedOutside: string[] = [];
-      let kept: string[] = [];
-      this.activeRun = null;
-      try {
-        // Verify, byte for byte, that every file the run touched still holds what the run wrote.
-        for (const p of touched) if ((await this.diskContent(p)) !== (this.docs.get(p) ?? null)) changedOutside.push(p);
-        if (touched.length && !changedOutside.length) {
-          try {
-            await this.persist(run.beforeState, { label: 'Revert AI changes', history: false, source: 'system' });
-          } catch (e) {
-            if (!(e instanceof DiskConflictError)) throw e;
-            changedOutside.push(e.path);
-            // A collection's settings changed outside (a source attached): its entries the run wrote are held too,
-            // never taken back under it.
-            const settings = collectionPathOf(e.path);
-            if (settings && settings.entryId === undefined)
-              for (const p of touched) if (collectionPathOf(p)?.collectionId === settings.collectionId && collectionPathOf(p)?.entryId !== undefined) changedOutside.push(p);
-          }
-        }
-        if (changedOutside.length) await this.revertAroundConflicts(run, touched, changedOutside);
-        kept = await this.restoreRunFiles(run.files);
-        await removeDurable(this.local('sessions', 'active-run.json'));
-      } catch (e) {
-        // The marker may still be on disk: reopening restores the checkpoint, and nothing is written until then.
-        this.unsettled = true;
-        throw e;
-      }
-      this.emit('history');
-      const files = kept.length ? { kept } : {};
-      return changedOutside.length ? { restored: false, conflict: changedOutside[0], ...files } : { restored: !kept.length, ...files };
-    });
+    return aiRuns.abortRun(this.host);
   }
-
-  /**
-   * Whether bringing endpoint `path` back would give its route a second endpoint (#1974): one there now in the other
-   * language or a group, other than those in `leaving`, or no way to tell (the project's endpoints could not all be
-   * listed), which refuses too.
-   */
-  /**
-   * Another endpoint found answering at endpoint `path`'s route, other than those in `leaving`, or null (#3062): for a
-   * rollback, which puts a deleted endpoint back unless one is surely there, as a list cut short proves nothing.
-   */
-  private async otherAtRoute(path: string, leaving: ReadonlySet<string>): Promise<string | null> {
-    const { endpoints } = await endpointInventory(this.dir);
-    return endpoints.find((e) => e.file !== path && !leaving.has(e.file) && e.route === endpointRoute(path))?.file ?? null;
+  private otherAtRoute(path: string, leaving: ReadonlySet<string>): Promise<string | null> {
+    return aiRuns.otherAtRoute(this.host, path, leaving);
   }
-
-  private async routeTaken(path: string, leaving: ReadonlySet<string> = new Set()): Promise<string | null> {
-    const { endpoints, complete } = await endpointInventory(this.dir);
-    const same = endpoints.find((e) => e.file !== path && !leaving.has(e.file) && e.route === endpointRoute(path));
-    return same ? same.file : complete ? null : 'endpoints this app could not all list';
+  private routeTaken(path: string, leaving?: ReadonlySet<string>): Promise<string | null> {
+    return aiRuns.routeTaken(this.host, path, leaving);
   }
-
-  /**
-   * Put back the project files a run wrote besides its documents (#1974) as they were before it, each only while it
-   * still holds a version the run put there: one changed since is the author's, left as it is and named. Says which
-   * were left; any restored is announced (`run-files`), so the preview can read changed declarations again.
-   */
-  private async restoreRunFiles(files: ActiveRunInfo['files']): Promise<string[]> {
-    const kept: string[] = [];
-    const restored: string[] = [];
-    for (const path of runFileOrder(files.keys())) {
-      const f = files.get(path)!;
-      if (!f.written.size) continue;
-      // Names the author changed since keep the declarations that read them.
-      if (path === ENV_DECLARATIONS_FILE && kept.includes(ENV_NAMES_FILE)) continue;
-      // A file that cannot be read for any other reason stops the rollback: reopening tries it again.
-      const disk = await readRunFile(this.dir, path).catch((e: unknown) => (isAuthorShaped(e) ? undefined : Promise.reject(e)));
-      if (disk === f.before) continue;
-      const h = disk === undefined ? undefined : runFileHash(disk);
-      // An endpoint the run deleted is never brought back beside another made for its route since (#3062): one the run
-      // made itself goes as it is rolled back.
-      const taken = disk === null && f.before !== null && isApiEndpointFile(path) && (await this.otherAtRoute(path, new Set([...files].filter(([, g]) => g.before === null).map(([p]) => p)))) !== null;
-      if (h !== undefined && !taken && (disk === f.after || f.written.has(h)) && (await putRunFile(this.dir, path, h, f.before))) restored.push(path);
-      else kept.push(path);
-    }
-    if (restored.length) this.emit('run-files', restored);
-    return kept;
+  private restoreRunFiles(files: ActiveRunInfo['files']): Promise<string[]> {
+    return aiRuns.restoreRunFiles(this.host, files);
   }
-
-  /**
-   * Keep a source an AI run wrote or tried to write in the project's recovery folder (spec 14.3): a patch the checks
-   * refused (`rejected`), or one that landed (`applied`), kept in case the run is reverted. Returns the file's
-   * project-relative path, or null when nothing is written: a project open read-only, or a run that no longer holds it.
-   */
   keepSourceDraft(runId: string, definitionId: string, source: string, kind: 'rejected' | 'applied'): Promise<string | null> {
-    return this.serialize(async () => {
-      if (this.readOnly || this.activeRun?.id !== runId || !RUN_ID.test(runId)) return null;
-      // Named for the component and what was written, so the same source kept twice is one file.
-      const name = definitionId.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'component';
-      const rel = `${LOCAL_DIR}/recovery/${SOURCE_DRAFTS}/${runId}/${kind}/${name}-${sha(`${definitionId}\0${source}`).slice(0, 12)}.svelte`;
-      await atomicWrite(safeJoin(this.dir, rel), source);
-      return rel;
-    });
+    return aiRuns.keepSourceDraft(this.host, runId, definitionId, source, kind);
   }
-
-  /**
-   * Let go of the copies keepSourceDraft made of a finished run's patches that landed: the project has them now. Only
-   * those files go; refused drafts stay, and so does anything else in the folder.
-   */
   discardAppliedDrafts(runId: string, paths: string[]): Promise<void> {
-    return this.serialize(async () => {
-      if (this.readOnly || !RUN_ID.test(runId)) return;
-      const run = `${LOCAL_DIR}/recovery/${SOURCE_DRAFTS}/${runId}`;
-      for (const p of paths) if (p.startsWith(`${run}/applied/`) && !p.slice(run.length).split('/').includes('..')) await removeDurable(safeJoin(this.dir, p));
-      // Emptied folders go too; one that still holds something stays.
-      for (const dir of [`${run}/applied`, run]) await fs.rmdir(safeJoin(this.dir, dir)).catch(() => undefined);
-    });
+    return aiRuns.discardAppliedDrafts(this.host, runId, paths);
   }
-
-  /**
-   * Some files a cancelled run touched were changed outside the app. Every other file goes back to its pre-run
-   * version; each changed file keeps its external version on disk, with the pre-run version held for the user to
-   * choose (spec 18.5). The project's documents in memory are the pre-run state, which is always consistent.
-   */
-  private async revertAroundConflicts(run: NonNullable<ProjectSession['activeRun']>, touched: string[], changedOutside: string[]) {
-    const changedFiles = await this.publishing(async () => {
-      for (const p of touched) {
-        const before = run.before.get(p) ?? null;
-        const disk = await this.diskContent(p);
-        // Checked again right before replacing it: a file saved elsewhere since the first check is held too.
-        if (changedOutside.includes(p) || (disk !== before && disk !== (this.docs.get(p) ?? null))) {
-          // What the run last wrote to it is kept beside the pre-run version, for the user to see what was at stake.
-          const tried = this.docs.get(p);
-          this.holdConflict(p, before, 'Changed outside SiteOrigin Builder during an AI run.', { attempted: tried === undefined ? { ref: null } : { ref: sha(tried), content: tried } });
-          continue;
-        }
-        if (disk === before) continue;
-        if (before === null) await this.removeCanonical(p);
-        else await atomicWrite(safeJoin(this.dir, p), before);
-        this.landing?.add(p);
-      }
-      this.state = run.beforeState;
-      this.docs = new Map(run.before);
-      await this.saveConflicts();
-      return this.publishGenerated(false);
-    });
-    this.revision++;
-    await this.saveLocalState();
-    this.emit('changed', { revision: this.revision, changedDocs: touched, changedFiles, label: 'Revert AI changes', source: 'system' } satisfies SessionEvent);
+  private revertAroundConflicts(run: NonNullable<ProjectSession['activeRun']>, touched: string[], changedOutside: string[]) {
+    return aiRuns.revertAroundConflicts(this.host, run, touched, changedOutside);
   }
 
   // -------------------------------------------------------------------------
-  // External changes
+  // External changes: session-external-changes.ts
   // -------------------------------------------------------------------------
 
-  /** Re-read canonical documents after an external edit, accepting them only when valid. */
-  async reloadFromDisk(): Promise<{ ok: boolean; message?: string }> {
-    // Every call counts, refused or not: a reload the app's own save set off is work even when it finds nothing.
-    perf.count('session.reloadFromDisk');
-    perf.mark('session.reloadFromDisk');
-    return this.serialize(() => this.readBack());
+  reloadFromDisk(): Promise<{ ok: boolean; message?: string }> {
+    return externalChanges.reloadFromDisk(this.host);
   }
-
-  /**
-   * The file watch saw `paths` (project-relative) change. When each holds exactly what the app last left there, that
-   * was the app's own save and nothing is read; otherwise the whole project is read again, as reloadFromDisk does.
-   */
   reloadChanged(paths: Iterable<string>): Promise<{ ok: boolean; message?: string }> {
-    const named = [...paths];
-    return this.serialize(async () => {
-      if (await this.ownSave(named)) return { ok: true };
-      perf.count('session.reloadFromDisk');
-      perf.mark('session.reloadFromDisk');
-      return this.readBack();
-    });
+    return externalChanges.reloadChanged(this.host, paths);
   }
-
-  /**
-   * Whether `paths` hold just what the app left at them, in a project this window holds and nothing waits on: each is a
-   * document whose file reads as exactly its text, or a document's place with nothing there and none in the project. The
-   * project's manifest, which no watch covers, is looked at too, as a full read would. Anything else (a file the app
-   * does not keep, a folder, a held conflict, a format update due, an interrupted save) is for the full read to decide.
-   */
-  private async ownSave(paths: string[]): Promise<boolean> {
-    // A refused outside edit is looked at again by the full read, whatever the watch named: only it can tell it settled.
-    if (!paths.length || this.activeRun || this.readOnly || this.unsettled || this.pending.size || this.refusedSources.size) return false;
-    // A code component's file put back after it was missing (even empty) is read, so the project stops saying so.
-    if (paths.some((p) => this.absentSources.has(p))) return false;
-    // A lock taken over is noticed now, as any reload notices it.
-    if (!(await this.stillOwner())) return false;
-    try {
-      for (const p of new Set([...paths, MANIFEST_FILE])) {
-        const mine = this.docs.get(p);
-        const abs = safeJoin(this.dir, p);
-        if (mine === undefined) {
-          if (!isCanonicalPath(p) || !(await absent(abs))) return false;
-          continue;
-        }
-        const read = await readFileAt(abs);
-        if (typeof read === 'string') return false;
-        // Read as a full read reads it: text that cannot be stored as it is (a lone surrogate) is not what the file says.
-        const text = read.bytes.toString('utf8');
-        if (text === mine) continue;
-        // The manifest is read whatever the watch named: one stored in another layout says the same when it parses the same.
-        if (p !== MANIFEST_FILE || toJson(JSON.parse(text)) !== mine) return false;
-      }
-      return true;
-    } catch {
-      return false;
-    }
+  private ownSave(paths: string[]): Promise<boolean> {
+    return externalChanges.ownSave(this.host, paths);
   }
-
-  private async readBack(): Promise<{ ok: boolean; message?: string }> {
-    if (this.activeRun) return { ok: false, message: 'Busy' };
-    if (this.readOnly) return this.reloadReadOnly();
-    if (!(await this.stillOwner())) return this.readOnly ? this.reloadReadOnly() : { ok: false, message: LOCK_UNCHECKED };
-    if (this.unsettled) return { ok: false, message: UNSETTLED };
-    // A held conflict is settled outside the app when its file is put back to SiteOrigin Builder's version.
-    let settled = false;
-    let reheld = false;
-    for (const [p, builder] of [...this.pending]) {
-      const disk = await this.diskContent(p);
-      if (!settledOnDisk(p, disk, builder)) {
-        // A deleted code component's file put back with other code is that file changed outside the app, and one in
-        // conflict deleted outside is a deleted file again (#1540).
-        const held = this.conflicts.find((c) => c.path === p);
-        const owner = builder === null ? undefined : this.codeOwnerOf(p);
-        if (held?.deletedCode && disk !== null) {
-          this.holdConflict(p, builder, 'Changed outside SiteOrigin Builder.');
-          reheld = true;
-        } else if (held && !held.deletedCode && !held.aiRun && owner && disk === null && (await absent(safeJoin(this.dir, p)))) {
-          this.holdConflict(p, builder, DELETED_CODE_REASON, undefined, { definitionId: owner });
-          reheld = true;
-        }
-        continue;
-      }
-      // What an AI request attempted is kept first, as when it is settled in Project health; held until it is.
-      if (!(await this.saveAttempt(p).then(() => true, () => false))) continue;
-      this.releaseConflict(p);
-      settled = true;
-    }
-    if (settled || reheld) await this.saveConflicts();
-    if (reheld) this.emit('history');
-    let next: ProjectState;
-    let raw: Map<string, string>;
-    try {
-      // Files still in conflict are read as SiteOrigin Builder's version until the user chooses.
-      const read = await readProject(this.dir, { overlay: this.pending });
-      next = read.state;
-      raw = read.raw;
-    } catch (e) {
-      if (settled) this.emit('history');
-      return { ok: false, message: (e as Error).message };
-    }
-    // A code component's file deleted outside the app (#1540) is held with the code last loaded, which the component
-    // keeps meanwhile: the author puts the file back from it, or removes the component, in Project health. Told at once,
-    // whatever becomes of the rest of what was read.
-    if (await this.holdDeletedCode(next, raw)) {
-      await this.saveConflicts();
-      this.emit('history');
-    }
-    // Every component's edited code is checked, so each refused file is told of, and one put right is no longer. Edited
-    // code that is fine but held back with the rest of the read is told of too, until it loads (#1533).
-    const sources = await this.editedSources(next);
-    const refusedCode = sources.filter((e) => e.problem);
-    if (refusedCode.length) return this.refuseSources(sources, ', because other edited code has problems', { ok: false, message: refusedCode.map((e) => e.message).join(' ') });
-    const errors = this.introducedProblems(next);
-    if (errors.length) return this.refuseSources(sources, ' with the other changed files', { ok: false, message: errors.map((e) => e.message).join(' ') });
-    const pin = themePinProblem(next);
-    if (pin) return this.refuseSources(sources, ' with the other changed files', { ok: false, message: `The changed files were not loaded: ${pin}` });
-    // A component put back from an older copy (or one from before a theme update) can lack an option placements
-    // chose since: loading it would quietly show them its default instead.
-    const lost = choicesLost(this.state, next);
-    if (lost.length) return this.refuseSources(sources, ' with the other changed files', { ok: false, message: `The changed files were not loaded: ${lost[0]} Put back the matching page files too, or choose another option first.` });
-    // Frozen as it will be once it is the project, so its documents' texts are kept from here.
-    const nextDocs = stateToDocs(frozen(next));
-    let same = nextDocs.size === this.docs.size;
-    if (same) for (const [p, c] of nextDocs) if (this.docs.get(p) !== c) same = false;
-    const srcSame = JSON.stringify([...stateToAuthoredSources(next)]) === JSON.stringify([...stateToAuthoredSources(this.state)]);
-    // Read and found sound: holds whose component has gone are let go, and which code components' files are missing
-    // follows what was read (#1540), said at once when only that changed.
-    const dropped = await this.reconcileHolds(next);
-    if (dropped) await this.saveConflicts();
-    const absentBefore = [...this.absentSources].sort().join('\n');
-    this.noteAbsentSources(next, raw);
-    if (dropped || [...this.absentSources].sort().join('\n') !== absentBefore) this.emit('history');
-    if (same && srcSame) {
-      // Every document read to find nothing changed: what a reload set off by the app's own save costs.
-      if (!settled) {
-        perf.count('session.reloadUnchanged');
-        perf.mark('session.reloadUnchanged');
-      }
-      // Nothing changed: a refused file was put back as it was loaded. Cleared before a settled conflict tells of it.
-      this.setRefusedSources(new Map(), { quiet: settled });
-      if (settled) this.emit('changed', { revision: this.revision, changedDocs: [], changedFiles: [], label: 'Conflict resolved', source: 'system' } satisfies SessionEvent);
-      return { ok: true };
-    }
-    // Treat the external change as a normal committed edit.
-    // Accept the external change as a normal committed edit. The cache is updated to what is on disk
-    // so the history entry records the correct before and after.
-    const prevDocs = this.docs;
-    const changed: HistoryEntry['docs'] = {};
-    for (const p of new Set([...prevDocs.keys(), ...nextDocs.keys()])) {
-      const b = prevDocs.get(p);
-      const a = nextDocs.get(p);
-      // The record of what was exported is loaded, never a step of History: no undo takes back what was published.
-      if (b === a || p === PUBLISHED_FILE) continue;
-      changed[p] = { before: b === undefined ? null : await this.putBlob(b), after: a === undefined ? null : await this.putBlob(a) };
-    }
-    // Read again from the files, every document is a new object: those that read the same are the project's own.
-    this.state = shareUnchanged(this.state, prevDocs, next, nextDocs);
-    this.docs = nextDocs;
-    const changedFiles = await this.publishInstalled();
-    this.revision++;
-    if (Object.keys(changed).length) await this.recordHistory(changed, { label: 'External change', source: 'system' });
-    await this.saveLocalState();
-    // The edited code is loaded: its notices go with the change that brings it, never in a snapshot of their own. Kept
-    // until then, so a step above that fails leaves them for the next read to clear, and tell of.
-    this.setRefusedSources(new Map(), { quiet: true });
-    this.emit('changed', { revision: this.revision, changedDocs: Object.keys(changed), changedFiles, label: 'External change', source: 'system' } satisfies SessionEvent);
-    return { ok: true };
+  private readBack(): Promise<{ ok: boolean; message?: string }> {
+    return externalChanges.readBack(this.host);
   }
-
-  /**
-   * The code components of `next` whose source differs from the project's, each with its file and its first error if it
-   * has one. Inline code (a theme's component) is in the component's document.
-   */
-  private async editedSources(next: ProjectState): Promise<EditedSource[]> {
-    const edited: EditedSource[] = [];
-    let packages: Set<string> | undefined;
-    for (const def of Object.values(next.components)) {
-      if (def.kind !== 'code' || def.source === this.state.components[def.id]?.source) continue;
-      const problem = (await checkSvelteSource(def.source ?? '', { packages: (packages ??= await this.declaredPackages()) })).find((p) => p.severity === 'error');
-      const path = def.sourcePath ?? componentDocPath(def.id);
-      const where = problem?.line ? `${path}, line ${problem.line}${def.sourcePath ? '' : ' of its source'}` : path;
-      edited.push({ id: def.id, name: def.name, path, problem: !!problem, message: problem ? `The edited code for "${def.name}" has problems, so it was not loaded (${where}): ${problem.message}` : '' });
-    }
-    return edited;
+  private editedSources(next: ProjectState): Promise<EditedSource[]> {
+    return externalChanges.editedSources(this.host, next);
   }
-
-  /**
-   * A read of `sources` refused (`result`): those with errors stand as refusals, and the rest are held back with them,
-   * `why` finishing "it waits…".
-   */
   private refuseSources(sources: EditedSource[], why: string, result: { ok: false; message: string }) {
-    const standing = new Map<string, RefusedSource>();
-    for (const e of sources)
-      standing.set(e.id, e.problem ? { path: e.path, message: e.message } : { path: e.path, message: `The edited code for "${e.name}" (${e.path}) has not loaded yet: it waits${why}. ${result.message}`, held: true });
-    this.setRefusedSources(standing);
-    return result;
+    return externalChanges.refuseSources(this.host, sources, why, result);
   }
-
-  /** Keep `standing` as the refusals, telling (`refused-sources`) of a change unless a snapshot of the read tells it. */
-  private setRefusedSources(standing: Map<string, RefusedSource>, opts: { quiet?: boolean } = {}) {
-    const before = JSON.stringify([...this.refusedSources]);
-    this.refusedSources = standing;
-    if (!opts.quiet && JSON.stringify([...standing]) !== before) this.emit('refused-sources');
+  private setRefusedSources(standing: Map<string, RefusedSource>, opts?: { quiet?: boolean }) {
+    return externalChanges.setRefusedSources(this.host, standing, opts);
   }
-
-  /**
-   * The outside edits of code components refused for their errors (and those held back with them, as warnings), as
-   * Project health and the source editor show them.
-   */
   refusedSourceDiagnostics(): Diagnostic[] {
-    return [...this.refusedSources].map(([id, r]) => ({ severity: r.held ? 'warning' : 'error', code: EXTERNAL_SOURCE_REFUSED, message: r.message, owner: { kind: 'component', id }, site: r.path }));
+    return externalChanges.refusedSourceDiagnostics(this.host);
   }
-
-  /**
-   * Hold each project code component's file that `next` (just read, its documents' texts in `raw`) finds gone, where
-   * the project had loaded code from it: the hold keeps that code, which `next` takes too. A file that cannot be read
-   * just now is not taken as gone.
-   */
-  private async holdDeletedCode(next: ProjectState, raw: Map<string, string>): Promise<boolean> {
-    let held = false;
-    for (const def of Object.values(next.components)) {
-      if (def.kind !== 'code' || def.owner !== 'project' || !def.sourcePath || raw.has(def.sourcePath) || this.pending.has(def.sourcePath) || this.absentSources.has(def.sourcePath)) continue;
-      const loaded = Object.hasOwn(this.state.components, def.id) ? this.state.components[def.id] : undefined;
-      if (loaded?.sourcePath !== def.sourcePath || loaded.source === undefined) continue;
-      if (!(await absent(safeJoin(this.dir, def.sourcePath)))) continue;
-      this.holdConflict(def.sourcePath, loaded.source, DELETED_CODE_REASON, undefined, { definitionId: def.id });
-      def.source = loaded.source;
-      held = true;
-    }
-    return held;
+  private holdDeletedCode(next: ProjectState, raw: Map<string, string>): Promise<boolean> {
+    return externalChanges.holdDeletedCode(this.host, next, raw);
   }
-
-  /**
-   * Holds on project code components' files, squared with `state` (#1540): a deleted file's hold whose component no
-   * longer has that file is let go (History keeps the code, as a removal's step does), and a changed file's hold whose
-   * file is gone again is a deleted file's. Holds an AI request left are its own.
-   */
-  private async reconcileHolds(state: ProjectState): Promise<boolean> {
-    let changed = false;
-    for (const c of [...this.conflicts]) {
-      const builder = this.pending.get(c.path);
-      if (c.kind !== 'canonical' || c.aiRun || builder === undefined || builder === null) continue;
-      if (c.deletedCode) {
-        const def = Object.hasOwn(state.components, c.deletedCode.definitionId) ? state.components[c.deletedCode.definitionId] : undefined;
-        if (def?.sourcePath === c.path) continue;
-        this.releaseConflict(c.path);
-        changed = true;
-        continue;
-      }
-      const owner = Object.values(state.components).find((d) => d.kind === 'code' && d.owner === 'project' && d.sourcePath === c.path);
-      if (owner && (await absent(safeJoin(this.dir, c.path)))) {
-        this.holdConflict(c.path, builder, DELETED_CODE_REASON, undefined, { definitionId: owner.id });
-        changed = true;
-      }
-    }
-    return changed;
+  private reconcileHolds(state: ProjectState): Promise<boolean> {
+    return externalChanges.reconcileHolds(this.host, state);
   }
-
-  /** The project code component whose file `path` is, in the project as loaded. */
   private codeOwnerOf(path: string): string | undefined {
-    return Object.values(this.state.components).find((d) => d.kind === 'code' && d.owner === 'project' && d.sourcePath === path)?.id;
+    return externalChanges.codeOwnerOf(this.host, path);
   }
-
-  /** Which code components' files `state`, read with its documents' texts in `raw`, found missing (#1540). */
   private noteAbsentSources(state: ProjectState, raw: Map<string, string>) {
-    this.absentSources = new Set(Object.values(state.components).flatMap((d) => (d.kind === 'code' && d.owner === 'project' && d.sourcePath && !raw.has(d.sourcePath) && !this.pending.has(d.sourcePath) ? [d.sourcePath] : [])));
+    return externalChanges.noteAbsentSources(this.host, state, raw);
   }
-
-  /** Read-only inspection follows the owner's edits without writing anything. */
-  private async reloadReadOnly(): Promise<{ ok: boolean; message?: string }> {
-    // A project only inspected loads whatever its owner keeps: nothing it shows is a refused edit of this window's.
-    this.setRefusedSources(new Map());
-    let next: ProjectState;
-    let raw: Map<string, string>;
-    try {
-      ({ state: next, raw } = await readProject(this.dir));
-    } catch (e) {
-      return { ok: false, message: (e as Error).message };
-    }
-    // Which code components' files are missing is followed too, and said as soon as it changes.
-    const absentBefore = [...this.absentSources].sort().join('\n');
-    this.noteAbsentSources(next, raw);
-    if ([...this.absentSources].sort().join('\n') !== absentBefore) this.emit('history');
-    const nextDocs = stateToDocs(frozen(next));
-    if (nextDocs.size === this.docs.size && [...nextDocs].every(([p, c]) => this.docs.get(p) === c)) {
-      perf.count('session.reloadUnchanged');
-      perf.mark('session.reloadUnchanged');
-      return { ok: true };
-    }
-    const changedDocs = [...new Set([...nextDocs.keys(), ...this.docs.keys()])].filter((p) => nextDocs.get(p) !== this.docs.get(p));
-    this.state = shareUnchanged(this.state, this.docs, next, nextDocs);
-    this.docs = nextDocs;
-    this.revision++;
-    this.emit('changed', { revision: this.revision, changedDocs, changedFiles: [], label: 'External change', source: 'system' } satisfies SessionEvent);
-    return { ok: true };
+  private reloadReadOnly(): Promise<{ ok: boolean; message?: string }> {
+    return externalChanges.reloadReadOnly(this.host);
   }
 
   async close() {
@@ -8141,6 +5335,115 @@ export class ProjectSession extends EventEmitter {
     this.siteIcons.clear();
   }
 }
+
+/** What the modules ProjectSession delegates to need of it (ProjectSession.host). */
+type SessionHost = SavedVersionsHost & AiRunsHost & ExternalChangesHost;
+/**
+ * The members of ProjectSession those modules use, each by its literal name, which is how TypeScript reads a private
+ * member's type: SessionHostCheck fails to compile unless the session has every member their host interfaces name, with
+ * a type the interface accepts. A member one of them starts to use is added here.
+ */
+type SessionSees = {
+  absentSources: ProjectSession['absentSources'];
+  activeRun: ProjectSession['activeRun'];
+  aiTurnReview: ProjectSession['aiTurnReview'];
+  captureAuto: ProjectSession['captureAuto'];
+  captureGitVersion: ProjectSession['captureGitVersion'];
+  captureVersion: ProjectSession['captureVersion'];
+  codeOwnerOf: ProjectSession['codeOwnerOf'];
+  commitRun: ProjectSession['commitRun'];
+  conflicts: ProjectSession['conflicts'];
+  coreOf: ProjectSession['coreOf'];
+  declaredPackages: ProjectSession['declaredPackages'];
+  dir: ProjectSession['dir'];
+  diskConflict: ProjectSession['diskConflict'];
+  diskContent: ProjectSession['diskContent'];
+  docHash: ProjectSession['docHash'];
+  docName: ProjectSession['docName'];
+  docs: ProjectSession['docs'];
+  editedSources: ProjectSession['editedSources'];
+  emit: ProjectSession['emit'];
+  emitNotes: ProjectSession['emitNotes'];
+  fenced: ProjectSession['fenced'];
+  gcCountdown: ProjectSession['gcCountdown'];
+  generated: ProjectSession['generated'];
+  getBlob: ProjectSession['getBlob'];
+  handoverContents: ProjectSession['handoverContents'];
+  history: ProjectSession['history'];
+  holdConflict: ProjectSession['holdConflict'];
+  holdDeletedCode: ProjectSession['holdDeletedCode'];
+  inHistoryNow: ProjectSession['inHistoryNow'];
+  installHistory: ProjectSession['installHistory'];
+  introducedProblems: ProjectSession['introducedProblems'];
+  landing: ProjectSession['landing'];
+  leaving: ProjectSession['leaving'];
+  leavingAbort: ProjectSession['leavingAbort'];
+  listAuto: ProjectSession['listAuto'];
+  local: ProjectSession['local'];
+  noteAbsentSources: ProjectSession['noteAbsentSources'];
+  notesPending: ProjectSession['notesPending'];
+  otherAtRoute: ProjectSession['otherAtRoute'];
+  otherFiles: ProjectSession['otherFiles'];
+  ownSave: ProjectSession['ownSave'];
+  pending: ProjectSession['pending'];
+  pendingVersionBlocks: ProjectSession['pendingVersionBlocks'];
+  persist: ProjectSession['persist'];
+  planHistory: ProjectSession['planHistory'];
+  problemsOf: ProjectSession['problemsOf'];
+  publishGenerated: ProjectSession['publishGenerated'];
+  publishInstalled: ProjectSession['publishInstalled'];
+  publishing: ProjectSession['publishing'];
+  putBlob: ProjectSession['putBlob'];
+  putFilesBack: ProjectSession['putFilesBack'];
+  readBack: ProjectSession['readBack'];
+  readOnly: ProjectSession['readOnly'];
+  reconcileHolds: ProjectSession['reconcileHolds'];
+  recordHistory: ProjectSession['recordHistory'];
+  recordRestore: ProjectSession['recordRestore'];
+  recoveryNotes: ProjectSession['recoveryNotes'];
+  refreshAssetFiles: ProjectSession['refreshAssetFiles'];
+  refuseSources: ProjectSession['refuseSources'];
+  refusedSources: ProjectSession['refusedSources'];
+  releaseConflict: ProjectSession['releaseConflict'];
+  reloadReadOnly: ProjectSession['reloadReadOnly'];
+  removeCanonical: ProjectSession['removeCanonical'];
+  restoreNow: ProjectSession['restoreNow'];
+  restoreOnItsOwn: ProjectSession['restoreOnItsOwn'];
+  restorePlan: ProjectSession['restorePlan'];
+  restoreRunFiles: ProjectSession['restoreRunFiles'];
+  revertAroundConflicts: ProjectSession['revertAroundConflicts'];
+  revision: ProjectSession['revision'];
+  routeTaken: ProjectSession['routeTaken'];
+  runChanged: ProjectSession['runChanged'];
+  runCheckpoint: ProjectSession['runCheckpoint'];
+  runMarker: ProjectSession['runMarker'];
+  sameInHistory: ProjectSession['sameInHistory'];
+  saveAttempt: ProjectSession['saveAttempt'];
+  saveConflicts: ProjectSession['saveConflicts'];
+  saveLocalState: ProjectSession['saveLocalState'];
+  savingProblems: ProjectSession['savingProblems'];
+  serialize: ProjectSession['serialize'];
+  setRefusedSources: ProjectSession['setRefusedSources'];
+  settleMs: ProjectSession['settleMs'];
+  state: ProjectSession['state'];
+  stepVersions: ProjectSession['stepVersions'];
+  stillOwner: ProjectSession['stillOwner'];
+  storeVersion: ProjectSession['storeVersion'];
+  sweepSoon: ProjectSession['sweepSoon'];
+  travel: ProjectSession['travel'];
+  unloadedEdit: ProjectSession['unloadedEdit'];
+  unsettled: ProjectSession['unsettled'];
+  versionHashes: ProjectSession['versionHashes'];
+  versionMediaPaths: ProjectSession['versionMediaPaths'];
+  versions: ProjectSession['versions'];
+  versionsBlocked: ProjectSession['versionsBlocked'];
+  versionsShown: ProjectSession['versionsShown'];
+  writeBlocked: ProjectSession['writeBlocked'];
+  writeJournal: ProjectSession['writeJournal'];
+  writeRunMarker: ProjectSession['writeRunMarker'];
+};
+type Satisfies<T extends SessionHost> = T;
+type SessionHostCheck = Satisfies<SessionSees>;
 
 // ---------------------------------------------------------------------------
 // Project lock
@@ -8324,23 +5627,10 @@ async function removeClaims(lockPath: string, generation: string) {
   for (const f of await fs.readdir(dir).catch(() => [] as string[])) if (f.startsWith(prefix)) await fs.rm(join(dir, f), { force: true }).catch(() => undefined);
 }
 
-/** The version an AI request tried to save, held beside its conflict: its blob (null = removed) and its text once read. */
-interface Attempt {
-  ref: string | null;
-  content?: string;
-  /** Its blob is gone or damaged, so there is nothing left to show or keep. */
-  lost?: boolean;
-}
-
 /** An attempted version named by a run marker or a conflict list: null for a removal, undefined when unusable. */
 function attemptAt(ref: unknown): Attempt | undefined {
   if (ref === null) return { ref: null };
   return typeof ref === 'string' && /^[a-f0-9]{64}$/.test(ref) ? { ref } : undefined;
-}
-
-/** A held conflict is settled when the file on disk is Builder's version again: present or absent alike. */
-function settledOnDisk(path: string, disk: string | null, builder: string | null): boolean {
-  return (disk === null) === (builder === null) && sameContent(path, disk, builder);
 }
 
 /** The refusal of an interrupted save another format made: replaying it here would write that format. */
@@ -8397,37 +5687,8 @@ function usableJournalHistory(h: unknown): h is HistoryFile {
   return schemaVersion === SCHEMA_VERSION && Array.isArray(entries) && Number.isInteger(cursor) && cursor! >= 0 && cursor! <= entries.length;
 }
 
-/**
- * The collections whose documents, among `steps`, only restores of saved versions (HistoryEntry.restore) and an AI
- * run's own syncs of them (HistoryEntry.synced) change.
- */
-function restoredOnly(steps: HistoryEntry[]): Set<string> {
-  const [restored, edited] = [new Set<string>(), new Set<string>()];
-  for (const step of steps)
-    for (const path of Object.keys(step.docs)) {
-      const c = collectionPathOf(path)?.collectionId;
-      if (c) (step.restore || step.synced?.includes(c) ? restored : edited).add(c);
-    }
-  for (const c of edited) restored.delete(c);
-  return restored;
-}
-
 function emptyHistory(): HistoryFile {
   return { schemaVersion: SCHEMA_VERSION, entries: [], cursor: 0 };
-}
-
-/** A pending note move's ID. */
-const pendingId = () => `n${Date.now().toString(36)}${randomBytes(3).toString('hex')}`;
-
-/**
- * The note changes an AI step makes (#2000) as History moves over it the way `direction` says: the step's own changes
- * that way, the other way on a step that takes a run back (notesBack). None on a step without them, or whose record is
- * not one this app wrote.
- */
-function notesOf(entry: HistoryEntry, direction: 'forward' | 'back'): PendingNotes[] {
-  const changes = Array.isArray(entry.notes) ? entry.notes.filter((c) => NOTE_CHANGE_SCHEMA.safeParse(c).success) : [];
-  if (!changes.length) return [];
-  return [{ id: pendingId(), changes, direction: entry.notesBack ? (direction === 'forward' ? 'back' : 'forward') : direction }];
 }
 
 /** History with these note moves pending as well, after any still pending. */
@@ -8438,11 +5699,6 @@ function withNotesPending(h: HistoryFile, pending: PendingNotes[] | undefined): 
 /** Undo steps hold whole documents, so they are only usable in the format they were written in. */
 function usableHistory(file: HistoryFile | null): HistoryFile {
   return file && file.schemaVersion === SCHEMA_VERSION ? file : emptyHistory();
-}
-
-/** History as it stands, as a review is worked out at: its steps and where it is among them. */
-function historyKey(h: HistoryFile): string {
-  return `${h.cursor}:${h.entries.map((e) => e.id).join(',')}`;
 }
 
 /**
@@ -8516,21 +5772,6 @@ async function readText(abs: string): Promise<FileText> {
   return textOf(read.bytes);
 }
 
-/** Whether a document on disk says what the project holds: the same text, or for JSON the same value however it is laid out. */
-export function sameContent(path: string, disk: string | null, expected: string | null): boolean {
-  if (disk === expected) return true;
-  if (path.endsWith('.json')) {
-    if (disk === null) return expected === null || path === 'siteorigin/theme-lock.json';
-    if (expected === null) return false;
-    try {
-      return toJson(JSON.parse(disk)) === toJson(JSON.parse(expected));
-    } catch {
-      return false;
-    }
-  }
-  return (disk ?? '') === (expected ?? '');
-}
-
 /** Whether two document maps hold the same documents with the same text, `except` one path. */
 /**
  * How many of `next`'s canonical documents are not the very objects `prev` holds: the documents a change copied (or
@@ -8560,46 +5801,6 @@ function withRecord(state: ProjectState, published: PublishedDoc | undefined): P
   const next = { ...state };
   if (published) next.published = published;
   else delete next.published;
-  return next;
-}
-
-/** Rebuild state from a document map (used by undo/redo). */
-function docsToState(docs: Map<string, string>, current: ProjectState): ProjectState {
-  const parse = <T>(p: string): T | undefined => (docs.has(p) ? (JSON.parse(docs.get(p)!) as T) : undefined);
-  const next: ProjectState = {
-    manifest: parse('siteorigin.project.json') ?? current.manifest,
-    site: parse('siteorigin/site.json') ?? current.site,
-    tokens: parse('siteorigin/tokens.json') ?? current.tokens,
-    assets: parse('siteorigin/assets.json') ?? current.assets,
-    themeLock: parse('siteorigin/theme-lock.json') ?? current.themeLock,
-    pages: {},
-    components: {},
-    collections: collectionsFromDocs([...docs].filter(([p]) => collectionPathOf(p)).map(([p, c]) => [p, JSON.parse(c)])).collections
-  };
-  // Sources the documents lack are none: a deleted one stays deleted across undo and redo.
-  const sources = sourcesFromDocs([...docs].filter(([p]) => sourcePathOf(p) !== null || converterPathOf(p) !== null));
-  if (Object.keys(sources).length) next.sources = sources;
-  // A brief the documents lack is none: it is only a file while it holds something.
-  const brief = parse<ProjectBriefDoc>(BRIEF_FILE);
-  if (brief) next.brief = brief;
-  // So is a to-do list: it is only a file while it holds a task.
-  const tasks = parse<ProjectTasksDoc>(TASKS_FILE);
-  if (tasks) next.tasks = tasks;
-  // And a handover note: it is only a file while it holds one.
-  const handover = parse<ProjectHandoverDoc>(HANDOVER_FILE);
-  if (handover) next.handover = handover;
-  const published = parse<PublishedDoc>(PUBLISHED_FILE);
-  if (published) next.published = published;
-  for (const [p, c] of docs) {
-    const pm = p.match(/^siteorigin\/pages\/(.+)\.json$/);
-    if (pm) next.pages[pm[1]] = JSON.parse(c);
-    const cm = p.match(/^siteorigin\/components\/(.+)\/component\.json$/);
-    if (cm) {
-      const def = JSON.parse(c);
-      if (def.sourcePath) def.source = docs.get(def.sourcePath) ?? current.components[def.id]?.source ?? '';
-      next.components[def.id] = def;
-    }
-  }
   return next;
 }
 
