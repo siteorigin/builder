@@ -2663,7 +2663,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await publishButton().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
     await page.evaluate(`window.__binding = { ...window.__binding, receipt: ${JSON.stringify(RECEIPT)} }`);
-    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
+    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, warnings: [], notes: [] })`);
     const outcome = page.getByTestId('publish-outcome');
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('live');
     expect(await outcome.innerText()).toContain('Your website is live on Netlify (Studio).');
@@ -2827,7 +2827,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(4);
     expect(await lastPublish()).toMatchObject({ bindingId: 'hb_5e5e5e5e5e5e5e5e5e5e5e5e', mode: 'static', replaceSite: true });
     const receipt = { ...RECEIPT, url: 'https://books.example/', kind: 'folder', deployId: 'ws_0123456789abcdef' };
-    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(receipt)}, receiptSaved: true, firstPublish: true, form: null, formTests: [], warnings: [], notes: [], backup: { path: '/data/web-server-backups/ftp.example.com-20261201-090000Z-abcdef', files: 2 } })`);
+    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(receipt)}, receiptSaved: true, firstPublish: true, formTests: [], warnings: [], notes: [], backup: { path: '/data/web-server-backups/ftp.example.com-20261201-090000Z-abcdef', files: 2 } })`);
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('live');
     expect(await outcome.innerText()).toContain('Your website is live on Web server.');
     expect(await outcome.getByTestId('publish-backup').innerText()).toContain('The 2 files it replaced were backed up first, to /data/web-server-backups/ftp.example.com-20261201-090000Z-abcdef.');
@@ -2849,7 +2849,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     const still = 'The upload finished, but the app still runs the previous version, so visitors don’t get the new one. In cPanel’s Setup Node.js App, choose Stop app, then Start app straight after it (the site is down between the two), then choose Restart app and check again.';
     const receipt = { url: 'https://books.example/', revision: 3, publishedAt: '2026-12-04T10:00:00.000Z', deployId: 'ws_0123456789abcdef', kind: 'app', mode: 'full', forms: {} };
     const waiting = { ...receipt, smoke: { status: 'failed', checks: [{ kind: 'release', result: 'failed', path: '/', answer: 'the previous version' }], asks: { mount: '', page: '/' } } };
-    await page.evaluate(`window.__settlePublish(${JSON.stringify({ ok: false, code: 'smoke-failed', message: still, receipt: waiting, receiptSaved: true, firstPublish: true, form: null, formTests: [], warnings: [], notes: [] })})`);
+    await page.evaluate(`window.__settlePublish(${JSON.stringify({ ok: false, code: 'smoke-failed', message: still, receipt: waiting, receiptSaved: true, firstPublish: true, formTests: [], warnings: [], notes: [] })})`);
     const outcome = page.getByTestId('publish-outcome');
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('smoke-failed');
     expect(await outcome.getByTestId('publish-unverified').innerText()).toBe(still);
@@ -2874,7 +2874,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => page.evaluate('window.__restarts.length')).toBe(2);
     expect(await page.evaluate('window.__calls.filter((c) => c[0] === "trust").length')).toBe(1);
     expect(await page.evaluate('window.__publishes.length')).toBe(1);
-    await page.evaluate(`window.__settlePublish(${JSON.stringify({ ok: true, receipt: { ...receipt, smoke: { status: 'passed', checks: [{ kind: 'release', result: 'passed', path: '/' }, { kind: 'page', result: 'passed', path: '/' }] } }, receiptSaved: true, firstPublish: false, form: null, formTests: [], warnings: [], notes: [] })})`);
+    await page.evaluate(`window.__settlePublish(${JSON.stringify({ ok: true, receipt: { ...receipt, smoke: { status: 'passed', checks: [{ kind: 'release', result: 'passed', path: '/' }, { kind: 'page', result: 'passed', path: '/' }] } }, receiptSaved: true, firstPublish: false, formTests: [], warnings: [], notes: [] })})`);
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('live');
     expect(await outcome.getByRole('button', { name: 'Restart app and check again' }).count()).toBe(0);
     expect(await outcome.getByTestId('publish-unverified').count()).toBe(0);
@@ -3405,7 +3405,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await page.evaluate('window.__publishes.length')).toBe(1);
   });
 
-  const live = (extra: object) => JSON.stringify({ ok: true, receipt: RECEIPT, receiptSaved: true, firstPublish: false, form: null, formTests: [], warnings: [], notes: [], ...extra });
+  const live = (extra: object) => JSON.stringify({ ok: true, receipt: RECEIPT, receiptSaved: true, firstPublish: false, formTests: [], warnings: [], notes: [], ...extra });
   const settle = async (result: string) => {
     await publishButton().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBeGreaterThan(0);
@@ -3459,7 +3459,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
   it('lists what to do after a first publish as short steps, each with one button the receipt doesn’t have (#2664, #3526)', async () => {
     await open({ setup: 'window.__domainsOn = true;' });
-    await settleFirst({ form: 'contact', formTests: ['Contact (/contact/)'], formPage: CONTACT });
+    await settleFirst({ formTests: [{ page: 'Contact (/contact/)', form: 'contact' }], formPage: CONTACT });
     // Open under the receipt, whose own buttons open the live site and copy its address: no fold to open, and one heading (#3110).
     const receipt = page.getByTestId('publish-outcome').getByTestId('publish-receipt');
     expect(await receipt.getByRole('button', { name: 'Open live site' }).count()).toBe(1);
@@ -3516,7 +3516,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   it('leads a first publish’s domain step to the host’s domain settings where they can’t be added here, and leaves out what isn’t there (#3526)', async () => {
     // A host whose domains aren't added from here: the fold says where, and the step opens it at its summary.
     await open();
-    await settleFirst({ form: null });
+    await settleFirst({});
     const next = page.getByTestId('publish-next');
     await expect.poll(() => next.getByRole('listitem').count()).toBe(2);
     expect(await next.innerText()).not.toContain('Test your');
@@ -3531,7 +3531,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await open();
     await publishButton().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBeGreaterThan(0);
-    await page.evaluate(`window.__settlePublish(${JSON.stringify({ ok: false, code: 'smoke-failed', message: 'The live site answered HTTP 500 at /.', receipt: RECEIPT, receiptSaved: true, warnings: [], notes: [], firstPublish: true, form: 'contact', formTests: ['News (/news/)'], formPage: { form: 'signup', title: 'News', url: 'https://test-studio.netlify.app/news/' } })})`);
+    await page.evaluate(`window.__settlePublish(${JSON.stringify({ ok: false, code: 'smoke-failed', message: 'The live site answered HTTP 500 at /.', receipt: RECEIPT, receiptSaved: true, warnings: [], notes: [], firstPublish: true, formTests: [{ page: 'News (/news/)', form: 'signup' }], formPage: { form: 'signup', title: 'News', url: 'https://test-studio.netlify.app/news/' } })})`);
     await expect.poll(() => page.getByTestId('publish-next').count()).toBe(1);
     expect(await page.getByTestId('publish-next-form').innerText()).toBe('Test your signup form\nOpen the News page\nOnce the live site answers, sign up and check that it reaches you.');
     await page.getByTestId('publish-next-form').getByRole('button', { name: 'Open the News page' }).click();
@@ -3540,14 +3540,14 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     // The notes stay folded under their own count, the steps open beside them (#3110).
     await page.context().close();
     await open();
-    await settle(live({ firstPublish: true, form: null, notes: [{ message: 'One image has not been chosen yet and shows a placeholder.' }] }));
+    await settle(live({ firstPublish: true, notes: [{ message: 'One image has not been chosen yet and shows a placeholder.' }] }));
     expect(await page.getByTestId('publish-next').isVisible()).toBe(true);
     expect(await unfold('1 note about this publish')).toBe(true);
 
     // A contact form that can't send there (no service yet, or Netlify Forms on another host) is no test to send (#2657).
     await page.context().close();
     await open();
-    await settle(live({ firstPublish: true, form: 'contact', formTests: [], formPage: null }));
+    await settle(live({ firstPublish: true, formTests: [], formPage: null }));
     expect(await page.getByTestId('publish-next').innerText()).not.toContain('Test your');
   });
 
@@ -3903,7 +3903,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await publishButton().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
     expect((await lastPublish()).force).toBeUndefined();
-    await page.evaluate(`window.__settlePublish({ ok: true, upToDate: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
+    await page.evaluate(`window.__settlePublish({ ok: true, upToDate: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, warnings: [], notes: [] })`);
     const outcome = page.getByTestId('publish-outcome');
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('up-to-date');
     expect(await outcome.innerText()).toContain('The live site on Netlify (Studio) is already up to date.');
@@ -3919,7 +3919,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(2);
     expect((await lastPublish()).force).toBe(true);
     const sent = { ...RECEIPT, deployId: 'dep-3', revision: 8 };
-    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(sent)}, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
+    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(sent)}, receiptSaved: true, firstPublish: false, warnings: [], notes: [] })`);
     await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
     expect(await page.getByTestId('publish-outcome').innerText()).toContain('Your website is live on Netlify (Studio).');
   });
@@ -3930,7 +3930,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
     // Another site chosen for the project meanwhile, as the target read after the result finds it.
     await page.evaluate(`window.__binding = { ...window.__binding, id: 'hb_999999999999999999999999', siteId: 'other-site', siteName: 'Other', receipt: null }`);
-    await page.evaluate(`window.__settlePublish({ ok: true, upToDate: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
+    await page.evaluate(`window.__settlePublish({ ok: true, upToDate: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, warnings: [], notes: [] })`);
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Other');
     // What was said of the target before is not said of this one, and offers nothing to publish anyway.
     expect(await page.getByTestId('publish-anyway').count()).toBe(0);
@@ -3980,17 +3980,18 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await open();
     await publishButton().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
-    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [], firstPublish: false, form: 'contact', formTests: ['Contact (/contact/)'] })`);
+    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [], firstPublish: false, formTests: [{ page: 'Home (/)', form: 'signup' }, { page: 'Contact (/contact/)', form: 'contact' }] })`);
     const outcome = page.getByTestId('publish-outcome');
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('live');
-    expect(await outcome.getByTestId('publish-form-test').innerText()).toBe('Send a test inquiry from Contact (/contact/) on the live site, and check that it reaches you.');
+    // Each page's test called by its own form's kind (#3679).
+    expect(await outcome.getByTestId('publish-form-test').innerText()).toBe('Send a test inquiry from Contact (/contact/) and a test signup from Home (/) on the live site, and check that each reaches you.');
   });
 
   it('names the form’s page among a first publish’s next steps, and says it once (#2657)', async () => {
     await open();
     await publishButton().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
-    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [], firstPublish: true, form: 'contact', formTests: ['Contact (/contact/)'], formPage: { form: 'contact', title: 'Contact', url: 'https://test-studio.netlify.app/contact/' } })`);
+    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [], firstPublish: true, formTests: [{ page: 'Contact (/contact/)', form: 'contact' }], formPage: { form: 'contact', title: 'Contact', url: 'https://test-studio.netlify.app/contact/' } })`);
     await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
     const next = page.getByTestId('publish-next');
     await expect.poll(() => next.innerText()).toContain('Test your contact form');
@@ -4004,7 +4005,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await open();
     await publishButton().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
-    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [], firstPublish: false, form: 'contact', formTests: [] })`);
+    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [], firstPublish: false, formTests: [] })`);
     await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
     expect(await page.getByTestId('publish-form-test').count()).toBe(0);
   });
@@ -4025,7 +4026,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(banner).toContain('Recording the new version…');
     await page.evaluate(`window.__emit('hosting:progress', { id: ${JSON.stringify(asked.id)}, stage: 'finalize' })`);
     await expect.poll(banner).toContain('Recording the new version…');
-    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
+    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, warnings: [], notes: [] })`);
     await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
   });
 
@@ -4038,7 +4039,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => page.evaluate('window.__calls')).toEqual([['cancel', asked.id]]);
     await expect.poll(banner).toBe('');
     // Its answer, when it comes, is for a project no longer open here.
-    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
+    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, warnings: [], notes: [] })`);
     await page.evaluate('new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50)))');
     expect(await page.getByTestId('publish-outcome').count()).toBe(0);
   });
@@ -4123,9 +4124,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await publishButton().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
     const message = 'The new version is live at the host, but it does not answer as it should: /about/ answered HTTP 500 instead of the page. Check the site at the host, then publish again.';
-    await page.evaluate(`window.__settlePublish({ ok: false, code: 'smoke-failed', message: ${JSON.stringify(message)}, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
+    await page.evaluate(`window.__settlePublish({ ok: false, code: 'smoke-failed', message: ${JSON.stringify(message)}, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, warnings: [], notes: [], formTests: [{ page: 'Home (/)', form: 'signup' }, { page: 'Contact (/contact/)', form: 'contact' }] })`);
     const outcome = page.getByTestId('publish-outcome');
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('smoke-failed');
+    // The forms' tests wait for the site to answer, each called by its own kind (#3679).
+    expect(await outcome.getByTestId('publish-form-test').innerText()).toBe('Once the live site answers, send a test inquiry from Contact (/contact/) and a test signup from Home (/) on the live site, and check that each reaches you.');
     // Why it failed its check is said at once, as an alert, not announced as a plain success.
     await expect.poll(() => alerted()).toContain('/about/ answered HTTP 500');
     expect(await announced()).toBe('');
@@ -5750,7 +5753,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         await publishButton().click();
         await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
         const receipt = { url: 'https://studio-api.studio.workers.dev/', revision: 1, publishedAt: new Date().toISOString(), deployId: 'wrk-1', kind: 'worker', mode: 'full', smoke: { status: 'failed', checks: [{ kind: 'page', result: 'failed', path: '/', answer: 'HTTP 500' }] } };
-        await page.evaluate(`window.__settlePublish({ ok: false, code: 'smoke-failed', message: 'The live site answered HTTP 500 at /.', receipt: ${JSON.stringify(receipt)}, receiptSaved: true, warnings: [], notes: [], firstPublish: true, form: null })`);
+        await page.evaluate(`window.__settlePublish({ ok: false, code: 'smoke-failed', message: 'The live site answered HTTP 500 at /.', receipt: ${JSON.stringify(receipt)}, receiptSaved: true, warnings: [], notes: [], firstPublish: true })`);
         await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('smoke-failed');
         // The static site's Pages project chosen: the Worker's result is the full site's, said again there.
         await radio('Static site').click();

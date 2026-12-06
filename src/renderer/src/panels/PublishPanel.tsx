@@ -7,7 +7,7 @@
  * and chosen only in Developer mode (#2798), the same setting as Site settings › Deployment.
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type Ref } from 'react';
-import { formTestLine, listedPages } from '../lib/form-tests';
+import { formTestLine } from '../lib/form-tests';
 import { CircleAlert, CircleCheck, Copy, ExternalLink, GitBranch, Info, LoaderCircle, QrCode as QrCodeIcon, TriangleAlert } from 'lucide-react';
 import { appRestartPending, connectedAccount, targetAccountName, hostingKindNoun, HOSTING_SUMMARIES, RECOMMENDED_STATIC_HOST, HOSTING_KIND_MODES, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, HOSTING_PUBLISH_MODES, hostingCan, hostWithAccount, type HostingBinding, type HostingBindingResult, type HostingBindings, type HostingConnection, type HostingFormPage, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingReceipt, type HostingSetBindingOptions, type HostingTarget, type WebServerBackup } from '@shared/hosting';
 import { DEPLOY_TARGET_DETAILS, DEPLOY_TARGET_LABELS, pickedDeployTarget, type ServerCode } from '@shared/deploy-target';
@@ -504,7 +504,7 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
     // show once it has.
     // Through a server identity trusted on the way, too.
     const first =
-      outcome?.kind === 'live' && outcome.bindingId === binding.id && outcome.firstPublish ? { form: outcome.form, formTests: outcome.formTests, formPage: outcome.formPage } : outcome?.kind === 'trust' && outcome.bindingId === binding.id ? outcome.restart?.firstPublish : undefined;
+      outcome?.kind === 'live' && outcome.bindingId === binding.id && outcome.firstPublish ? { formTests: outcome.formTests, formPage: outcome.formPage } : outcome?.kind === 'trust' && outcome.bindingId === binding.id ? outcome.restart?.firstPublish : undefined;
     await startHostingRun({ source: 'dialog', opening: at, mode, host: hostWithAccount(binding.provider, accountName), target: async () => ({ ...binding, ...(accountName ? { accountName } : {}) }), ready: async () => true, published: () => undefined, restart: true, ...(first ? { firstPublish: first } : {}), alive: () => mounted.current && live.current === at });
   }, [binding, bound, mode, publishable, busy, outcome]);
 
@@ -1122,7 +1122,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                 {!outcome.firstPublish && !restartPending && outcome.formTests.length > 0 && (
                   <span className="export-note-line" data-testid="publish-form-test">
                     <Info aria-hidden />
-                    {formTestLine(outcome.formTests, outcome.form, !!outcome.unverified)}
+                    {formTestLine(outcome.formTests, !!outcome.unverified)}
                   </span>
                 )}
                 {outcome.laterEdits && (

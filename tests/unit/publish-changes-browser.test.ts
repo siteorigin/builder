@@ -169,7 +169,7 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     await expect.poll(() => page.getByTestId('publish-popover-stage').innerText()).toContain('Uploading files…');
     expect(await page.getByTestId('publish-popover-stage').innerText()).toContain('3 of 9 files sent');
     expect(await modal()).toBeNull();
-    await page.evaluate(`window.__settle({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, warnings: [], notes: [], firstPublish: false, form: null })`);
+    await page.evaluate(`window.__settle({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, warnings: [], notes: [], firstPublish: false })`);
     await expect.poll(() => popover().getAttribute('data-outcome')).toBe('live');
     expect(await popover().getByRole('heading').innerText()).toBe('Your changes are live');
     expect(await page.getByTestId('publish-toolbar-status').innerText()).toBe('Your changes are live on Netlify (Studio).');
@@ -190,7 +190,7 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     await button().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
     const message = 'The new version went to Netlify, but visitors can’t see it: Netlify asks them to sign in instead of showing the website.';
-    await page.evaluate(`window.__settle({ ok: false, code: 'smoke-failed', message: ${JSON.stringify(message)}, receipt: ${JSON.stringify({ ...RECEIPT, smoke: { status: 'failed', checks: [{ kind: 'page', result: 'failed', path: '/', answer: 'a sign-in to the host' }] } })}, receiptSaved: true, warnings: [], notes: [], firstPublish: false, form: null })`);
+    await page.evaluate(`window.__settle({ ok: false, code: 'smoke-failed', message: ${JSON.stringify(message)}, receipt: ${JSON.stringify({ ...RECEIPT, smoke: { status: 'failed', checks: [{ kind: 'page', result: 'failed', path: '/', answer: 'a sign-in to the host' }] } })}, receiptSaved: true, warnings: [], notes: [], firstPublish: false })`);
     await expect.poll(() => page.getByTestId('publish-unverified').count()).toBe(1);
     expect(await popover().getByRole('heading').innerText()).toBe('Published, but a check found a problem');
     expect(await popover().getByRole('heading').innerText()).not.toMatch(/\blive\b/i);
@@ -281,9 +281,9 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     await load();
     await button().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
-    await page.evaluate(`window.__settle({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, warnings: [], notes: [], firstPublish: false, form: 'contact', formTests: ['Contact'] })`);
+    await page.evaluate(`window.__settle({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, warnings: [], notes: [], firstPublish: false, formTests: [{ page: 'Home (/)', form: 'signup' }, { page: 'Contact (/contact/)', form: 'contact' }] })`);
     await expect.poll(() => popover().getAttribute('data-outcome')).toBe('live');
-    expect(await popover().getByTestId('publish-form-tests').innerText()).toBe('Send a test inquiry from Contact on the live site, and check that it reaches you.');
+    expect(await popover().getByTestId('publish-form-tests').innerText()).toBe('Send a test inquiry from Contact (/contact/) and a test signup from Home (/) on the live site, and check that each reaches you.');
     await popover().getByRole('button', { name: 'View details' }).click();
     expect(await modal()).toEqual({ kind: 'export', focus: 'outcome' });
   });
@@ -293,7 +293,7 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     await button().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
     expect(await page.evaluate('"force" in window.__publishes[0]')).toBe(false);
-    await page.evaluate(`window.__settle({ ok: true, upToDate: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [], firstPublish: false, form: null, formTests: [] })`);
+    await page.evaluate(`window.__settle({ ok: true, upToDate: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [], firstPublish: false, formTests: [] })`);
     await expect.poll(() => popover().getAttribute('data-outcome')).toBe('up-to-date');
     expect(await popover().getByRole('heading').innerText()).toBe('Already up to date');
     expect(await popover().getByTestId('publish-up-to-date').innerText()).toBe('Nothing was sent: the website builds the same as what Netlify (Studio) serves.');
@@ -331,7 +331,7 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     expect(await modal()).toBeNull();
     // Nothing counted while it runs.
     expect(await page.getByTestId('publish-worth-checking').count()).toBe(0);
-    await page.evaluate(`window.__settle({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, warnings: [], notes: [], firstPublish: false, form: null })`);
+    await page.evaluate(`window.__settle({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, warnings: [], notes: [], firstPublish: false })`);
     await expect.poll(() => popover().getAttribute('data-outcome')).toBe('live');
     const row = page.getByTestId('publish-worth-checking');
     // Its form no service sends, and the starter's sample details: two kinds, the form first, as the dialog lists them.
@@ -454,7 +454,7 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     await page.evaluate("window.set({ modal: null, publishOpen: false })");
     await button().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(2);
-    await page.evaluate(`window.__settle({ ok: true, upToDate: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [], firstPublish: false, form: null, formTests: [] })`);
+    await page.evaluate(`window.__settle({ ok: true, upToDate: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [], firstPublish: false, formTests: [] })`);
     await expect.poll(() => popover().getAttribute('data-outcome')).toBe('up-to-date');
     // As the dialog would have taken it once opened.
     await page.evaluate('window.__unkeep()');
