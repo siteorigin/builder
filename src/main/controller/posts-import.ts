@@ -5,6 +5,7 @@
 import { app, dialog } from 'electron';
 import { basename, extname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import type { WordPressStart } from '@shared/api';
 import type { ContentImportResult, ContentImportSource, ContentImportTarget, PostImportDestination, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent } from '@shared/api';
 import type { AssetRecord } from '@shared/types';
 import { ProjectSession } from '../project/session';
@@ -23,10 +24,17 @@ import { isImageBlock } from '@shared/richtext';
 import { MAX_PICTURE_BYTES, pictureFile, type ParsedSource, type PictureOrigin, type SourceMedia, type ZipExport } from '../posts-import/source';
 import { POSTS_COLLECTION_ID, collectionKind } from '@shared/collections';
 import { identifyImport, type ImportKind } from '../import-kind';
+import { wordpressStart } from '../wordpress-start';
 import { importOffer } from '@engine/content-import';
 import { defaultAssetName } from '@shared/asset-name';
 import { perf, timed } from '../perf';
 import type { ControllerContext, Coordinators } from './context';
+
+/** Why a file given to Import can't be looked at, as a sentence about it. */
+function unreadable(path: string, e: unknown): string {
+  const code = (e as NodeJS.ErrnoException).code;
+  return `“${basename(path)}” can’t be read: ${code === 'ENOENT' ? 'it is no longer there' : code === 'EACCES' || code === 'EPERM' ? 'this app isn’t allowed to open it' : (e as Error).message.replace(/\.$/, '')}.`;
+}
 
 /** Where an imported post or page opens from the import's result (#3779). */
 const postDestination = (p: PostImportPlan['posts'][number]): PostImportDestination => ({ kind: 'post', id: p.entryId, title: p.title });
@@ -168,6 +176,30 @@ export class PostsImport {
   }
 
   /**
+   * Start from a WordPress site on Welcome (#3698): the author chooses a file, told apart by what it holds as Import
+   * tells it, never by its name. One Import reads as a WordPress site (an export, one packed in a ZIP file with its
+   * uploads, or whatever else Import comes to read as one) comes back for a new project to start from; anything else
+   * says what it is. Nothing is read beyond its start.
+   */
+  async chooseWordPress(): Promise<{ ok: true; wordpress: WordPressStart } | { ok: false; message?: string }> {
+    const win = this.context.getWindow();
+    if (!win) return { ok: false };
+    const r = await dialog.showOpenDialog(win, { title: 'Start from a WordPress site', message: 'Choose the WordPress export to start a new project from.', buttonLabel: 'Choose', properties: ['openFile'] });
+    if (r.canceled || !r.filePaths[0]) return { ok: false };
+    const path = r.filePaths[0];
+    let kind: ImportKind;
+    try {
+      kind = await identifyImport(path);
+    } catch (e) {
+      return { ok: false, message: unreadable(path, e) };
+    }
+    const wordpress = await wordpressStart(path, kind).catch(() => null);
+    if (wordpress) return { ok: true, wordpress };
+    const looks = kind.kind === 'other' ? `${kind.looks}${kind.instead ? ` ${kind.instead}` : ''}` : `“${basename(path)}” isn’t a WordPress site.`;
+    return { ok: false, message: `${looks} To start from a WordPress site, choose Tools → Export in WordPress and choose the file it saves.` };
+  }
+
+  /**
    * Import (#3695): the file or folder at `source` (dropped on Import, or chosen in its chooser for one) is told apart by
    * what it holds, never its name, and read by its own import for `target`, writing nothing. A WordPress export or a
    * folder of Markdown posts is reviewed for import into `target.collectionId` (null: Posts, made by the import when the
@@ -211,8 +243,7 @@ export class PostsImport {
     try {
       kind = await identifyImport(path);
     } catch (e) {
-      const code = (e as NodeJS.ErrnoException).code;
-      return gone() ?? { ok: false, message: `“${basename(path)}” can’t be read: ${code === 'ENOENT' ? 'it is no longer there' : code === 'EACCES' || code === 'EPERM' ? 'this app isn’t allowed to open it' : (e as Error).message.replace(/\.$/, '')}.` };
+      return gone() ?? { ok: false, message: unreadable(path, e) };
     }
     const after = gone();
     if (after) return after;

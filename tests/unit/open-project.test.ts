@@ -22,6 +22,7 @@ import { NOT_A_PROJECT } from '../../src/main/near-project';
 import { loadSettings, trust, untrust } from '../../src/main/settings';
 import { NOT_A_PROJECT_ZIP, WEBSITE_ZIP } from '../../src/main/unzip';
 import { zipDirectory } from '../../src/main/zip';
+import { NEITHER_ZIP } from '../../src/main/wordpress-start';
 
 /** A character the preview refuses in a folder's path that this system lets a folder's name have: Windows allows no “?”. */
 const ODD = process.platform === 'win32' ? '#' : '?';
@@ -508,5 +509,81 @@ describe('opening a project ZIP file (#263)', () => {
     expect((await loadSettings()).trusted[join(parent, 'cafe-2')]).toBeUndefined();
     // Forgotten on disk too, so it stays forgotten after a restart.
     await eventuallyTrue(() => !(join(parent, 'cafe-2') in JSON.parse(readFileSync(join(state.userData, 'settings.json'), 'utf8')).trusted));
+  });
+});
+
+describe('starting a new project from a WordPress site given to Welcome (#3698)', () => {
+  const WXR = readFileSync(join(__dirname, 'fixtures', 'posts-import', 'wordpress', 'export.xml'));
+  const answer = (paths: string[]) => vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({ canceled: paths.length === 0, filePaths: paths });
+  beforeEach(() => vi.mocked(dialog.showOpenDialog).mockReset());
+  afterEach(() => vi.restoreAllMocks());
+
+  it('answers a WordPress export dropped on Welcome as one to start a project from, by what it holds, never its name', async () => {
+    const dir = tmp('so-wp-');
+    const c = new Controller(() => null);
+    for (const name of ['export.xml', 'riverside.txt', 'riverside.zip']) {
+      const file = join(dir, name);
+      writeFileSync(file, WXR);
+      expect(await c.open(file, { dropped: true }), name).toEqual({ ok: false, wordpress: { path: file, file: name, siteName: 'Riverside Bakery' } });
+    }
+    expect(dialog.showOpenDialog).not.toHaveBeenCalled();
+    // Opened by Open project… (or as a listed project), it is no project, as before.
+    expect((await c.open(join(dir, 'export.xml'))).wordpress).toBeUndefined();
+    expect((await c.open(join(dir, 'riverside.zip'))).wordpress).toBeUndefined();
+  });
+
+  it('still opens a project ZIP file dropped on Welcome as a project, asking where its copy goes', async () => {
+    const src = tmp('so-zip-src-');
+    writeFileSync(join(src, 'siteorigin.project.json'), JSON.stringify({ schemaVersion: 1, projectId: 'p_abc', name: 'Cafe' }));
+    const zip = join(tmp('so-zip-'), 'cafe-source.zip');
+    await zipDirectory(src, zip, 'cafe-source');
+    const parent = tmp('so-recipient-');
+    answer([parent]);
+    const r = await new Controller(() => null).open(zip, { dropped: true });
+    expect(r.needsTrust?.dir).toBe(join(parent, 'cafe'));
+    expect(r.wordpress).toBeUndefined();
+  });
+
+  it('says which two kinds of file Welcome takes for a dropped ZIP file that is neither, and keeps Open project’s own message', async () => {
+    const other = tmp('so-other-');
+    writeFileSync(join(other, 'notes.txt'), 'hello');
+    const zip = join(tmp('so-zip-'), 'photos.zip');
+    await zipDirectory(other, zip);
+    const c = new Controller(() => null);
+    expect(await c.open(zip, { dropped: true })).toEqual({ ok: false, message: NEITHER_ZIP });
+    expect(NEITHER_ZIP).toMatch(/SiteOrigin Builder project \(its folder or ZIP file\)/);
+    expect(NEITHER_ZIP).toMatch(/new project from a WordPress export/);
+    expect(await c.open(zip)).toEqual({ ok: false, message: NOT_A_PROJECT_ZIP });
+    expect(dialog.showOpenDialog).not.toHaveBeenCalled();
+  });
+
+  it('answers any other file dropped on Welcome as before', async () => {
+    const dir = tmp('so-notes-');
+    writeFileSync(join(dir, 'notes.txt'), 'hello');
+    expect(await new Controller(() => null).open(join(dir, 'notes.txt'), { dropped: true })).toEqual({ ok: false, message: NOT_A_PROJECT });
+  });
+
+  it('chooses a WordPress site with Start from a WordPress site, and says what anything else is', async () => {
+    const dir = tmp('so-wp-');
+    writeFileSync(join(dir, 'export.xml'), WXR);
+    writeFileSync(join(dir, 'notes.pdf'), '%PDF-1.7\n');
+    const c = new Controller(() => ({}) as never);
+    answer([join(dir, 'export.xml')]);
+    expect(await c.chooseWordPress()).toEqual({ ok: true, wordpress: { path: join(dir, 'export.xml'), file: 'export.xml', siteName: 'Riverside Bakery' } });
+    const picker = (vi.mocked(dialog.showOpenDialog).mock.calls[0] as unknown[])[1] as { title: string; properties: string[]; filters?: unknown };
+    expect(picker.title).toBe('Start from a WordPress site');
+    // Unfiltered: what is chosen is told apart by what it holds.
+    expect(picker.properties).toEqual(['openFile']);
+    expect(picker.filters).toBeUndefined();
+    // Told by what it holds: an export saved under another name is taken too.
+    writeFileSync(join(dir, 'site-backup.txt'), WXR);
+    answer([join(dir, 'site-backup.txt')]);
+    expect(await c.chooseWordPress()).toEqual({ ok: true, wordpress: { path: join(dir, 'site-backup.txt'), file: 'site-backup.txt', siteName: 'Riverside Bakery' } });
+    answer([join(dir, 'notes.pdf')]);
+    expect(await c.chooseWordPress()).toEqual({ ok: false, message: expect.stringMatching(/^“notes\.pdf” looks like a PDF document\..* To start from a WordPress site, choose Tools → Export in WordPress and choose the file it saves\.$/) });
+    answer([join(dir, 'gone.xml')]);
+    expect(await c.chooseWordPress()).toEqual({ ok: false, message: '“gone.xml” can’t be read: it is no longer there.' });
+    answer([]);
+    expect(await c.chooseWordPress()).toEqual({ ok: false });
   });
 });

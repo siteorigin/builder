@@ -4,7 +4,7 @@
  */
 import { app } from 'electron';
 import { join } from 'node:path';
-import type { DamagedProject, NearbyProject, TrustRequest } from '@shared/api';
+import type { DamagedProject, NearbyProject, TrustRequest, WordPressStart } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import type { FontCategory, FontSource } from '@shared/types';
 import { ProjectSession } from '../project/session';
@@ -43,7 +43,9 @@ export interface LibraryFontResult {
   ops?: EditOperation[];
 }
 
-export type OpenResult = { ok: boolean; message?: string; needsTrust?: TrustRequest; nearby?: NearbyProject; damaged?: DamagedProject };
+/** What creating a project answers: once made and open, the opening it made (`workspaceKey`). */
+export type CreateResult = { ok: boolean; message?: string; workspaceKey?: string };
+export type OpenResult = { ok: boolean; message?: string; needsTrust?: TrustRequest; nearby?: NearbyProject; damaged?: DamagedProject; wordpress?: WordPressStart };
 
 /** The AI request a package lands for (#1970): its run, and its signal, aborted when it is stopped. */
 export interface LandingRun {

@@ -198,7 +198,7 @@ describe('New project after Cancel', () => {
       expect(readdirSync(dir)).toEqual([]);
       expect(c.session).toBeNull();
 
-      expect(await c.create(opts(parent))).toEqual({ ok: true });
+      expect(await c.create(opts(parent))).toEqual({ ok: true, workspaceKey: expect.any(String) });
       expect(c.session!.dir).toBe(dir);
       expect(existsSync(join(dir, 'siteorigin.project.json'))).toBe(true);
     });
@@ -211,7 +211,7 @@ describe('New project after Cancel', () => {
       expect(existsSync(dir)).toBe(false);
       expect(readdirSync(parent)).toEqual([]);
 
-      expect(await c.create(opts(parent))).toEqual({ ok: true });
+      expect(await c.create(opts(parent))).toEqual({ ok: true, workspaceKey: expect.any(String) });
       expect(c.session!.dir).toBe(dir);
     });
   }
@@ -247,7 +247,7 @@ describe('New project after Cancel', () => {
 
   it('installs the website tools beside the project while its sample photos are encoded, before its documents', async () => {
     const { c, parent } = setup();
-    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    expect(await c.create(opts(parent))).toEqual({ ok: true, workspaceKey: expect.any(String) });
     await vi.waitFor(() => expect(deps.starts).toBe(1), { timeout: 5000 });
     expect(deps.staged).toHaveLength(1);
     const [staged] = deps.staged;
@@ -270,7 +270,7 @@ describe('New project after Cancel', () => {
 
   it('installs the website tools in the project after its files, as before, when no photos are encoded', async () => {
     const { c, parent } = setup();
-    expect(await c.create({ ...opts(parent), sampleImages: false })).toEqual({ ok: true });
+    expect(await c.create({ ...opts(parent), sampleImages: false })).toEqual({ ok: true, workspaceKey: expect.any(String) });
     await vi.waitFor(() => expect(deps.starts).toBe(1), { timeout: 5000 });
     expect(deps.staged).toEqual([]);
     expect(deps.installs).toBe(1);
@@ -288,7 +288,7 @@ describe('New project after Cancel', () => {
       // Something changes the copied package files before the app has made them this project's.
       if (String(to) === dir) for (const f of ['package.json', 'package-lock.json']) writeFileSync(join(dir, f), '{"name":"x","changedMeanwhile":true}');
     });
-    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    expect(await c.create(opts(parent))).toEqual({ ok: true, workspaceKey: expect.any(String) });
     const [staged] = deps.staged;
     expect(Object.keys(staged.files).sort()).toEqual(['package-lock.json', 'package.json']);
     for (const f of ['package.json', 'package-lock.json'] as const) {
@@ -323,7 +323,7 @@ describe('New project after Cancel', () => {
     expect(await pending).toEqual({ ok: false, message: 'Canceled.' });
     expect(readdirSync(dir)).toEqual([]);
     expect(c.session).toBeNull();
-    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    expect(await c.create(opts(parent))).toEqual({ ok: true, workspaceKey: expect.any(String) });
   });
 
   it('a creation that ends while a later one runs leaves that later one cancellable', async () => {
@@ -360,7 +360,7 @@ describe('New project after Cancel', () => {
         c.cancelCreate();
         return close();
       });
-      expect(await c.create({ ...opts(parent), starter })).toEqual({ ok: true });
+      expect(await c.create({ ...opts(parent), starter })).toEqual({ ok: true, workspaceKey: expect.any(String) });
       expect(c.session!.dir).toBe(dir);
       await vi.waitFor(() => expect(deps.starts).toBe(1), { timeout: 5000 });
       expect(deps.installs).toBe(1);
@@ -395,7 +395,7 @@ describe('New project whose editor opens before its website tools are set up (#3
       const dir = join(parent, 'meadow-studio');
       const install = holdInstall();
       // The create call returns with npm still running.
-      expect(await c.create({ ...opts(parent), sampleImages })).toEqual({ ok: true });
+      expect(await c.create({ ...opts(parent), sampleImages })).toEqual({ ok: true, workspaceKey: expect.any(String) });
       expect(c.session!.dir).toBe(dir);
       expect(c.session!.readOnly).toBeFalsy();
       expect(hooks.sent.some((m) => m.channel === 'project:changed' && (m.payload as { dir: string }).dir === dir)).toBe(true);
@@ -423,7 +423,7 @@ describe('New project whose editor opens before its website tools are set up (#3
     const { c, parent } = setup();
     const dir = join(parent, 'meadow-studio');
     const install = holdInstall();
-    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    expect(await c.create(opts(parent))).toEqual({ ok: true, workspaceKey: expect.any(String) });
     await vi.waitFor(() => expect(install.started).toBe(true), { timeout: 5000 });
     await c.close();
     expect(install.stopped).toBe(true);
@@ -436,7 +436,7 @@ describe('New project whose editor opens before its website tools are set up (#3
     const { c, parent } = setup();
     const dir = join(parent, 'meadow-studio');
     const install = holdInstall();
-    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    expect(await c.create(opts(parent))).toEqual({ ok: true, workspaceKey: expect.any(String) });
     await vi.waitFor(() => expect(install.started).toBe(true), { timeout: 5000 });
     writeFileSync(join(dir, '.siteorigin', 'lock.json'), theirLock);
     c.session!.emit('lock-lost');
@@ -449,7 +449,7 @@ describe('New project whose editor opens before its website tools are set up (#3
   it('drops the install made beside it when its tools are found set up already, and starts the preview', async () => {
     const { c, parent } = setup();
     deps.ready = true;
-    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    expect(await c.create(opts(parent))).toEqual({ ok: true, workspaceKey: expect.any(String) });
     await vi.waitFor(() => expect(deps.staged.map((x) => x.discarded)).toEqual([true]), { timeout: 5000 });
     await vi.waitFor(() => expect(deps.starts).toBe(1), { timeout: 5000 });
     expect(deps.installs).toBe(0);
@@ -472,7 +472,7 @@ describe('New project whose editor opens before its website tools are set up (#3
         removed = true;
       };
       try {
-        expect(await c.create(opts(parent))).toEqual({ ok: true });
+        expect(await c.create(opts(parent))).toEqual({ ok: true, workspaceKey: expect.any(String) });
         expect(deps.staged.map((x) => x.discarded)).toEqual([false]);
         if (how === 'closed') {
           await c.close();
@@ -506,7 +506,7 @@ describe('New project after a recoverable failure', () => {
     const r = await c.create(opts(parent));
     expect(r.ok).toBe(false);
     expect(readdirSync(dir)).toEqual([]);
-    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    expect(await c.create(opts(parent))).toEqual({ ok: true, workspaceKey: expect.any(String) });
   });
 
   it('stays open when its website tools fail to install, its preview saying so, and Try again sets them up', async () => {
@@ -518,7 +518,7 @@ describe('New project after a recoverable failure', () => {
       writeFileSync(join(d, 'node_modules', 'vite', 'package.json'), '{}');
       throw new Error('Installing dependencies failed (exit 1). npm ERR! code E500');
     };
-    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    expect(await c.create(opts(parent))).toEqual({ ok: true, workspaceKey: expect.any(String) });
     await vi.waitFor(() => expect(c.snapshot()!.runtime.state).toBe('error'), { timeout: 5000 });
     expect(c.session!.dir).toBe(dir);
     expect(existsSync(join(dir, 'siteorigin.project.json'))).toBe(true);
@@ -540,7 +540,7 @@ describe('New project when the website tools cannot be downloaded', () => {
     const { c, parent, hooks } = setup();
     const dir = join(parent, 'meadow-studio');
     deps.run = offline;
-    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    expect(await c.create(opts(parent))).toEqual({ ok: true, workspaceKey: expect.any(String) });
     expect(c.session!.dir).toBe(dir);
     expect(c.session!.readOnly).toBeFalsy();
     // A site still as its starter made it, with the sample photos it was given recorded as given (#3842).
@@ -577,7 +577,7 @@ describe('New project when the website tools cannot be downloaded', () => {
     deps.run = async () => {
       throw Object.assign(new Error('npm made no progress for 6 minutes, so it was stopped.'), { code: 'ESTALLED' });
     };
-    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    expect(await c.create(opts(parent))).toEqual({ ok: true, workspaceKey: expect.any(String) });
     await vi.waitFor(() => expect(c.snapshot()!.runtime).toMatchObject({ state: 'error', message: expect.stringMatching(/^Setting up the website tools stopped making progress/) }), { timeout: 5000 });
     await c.startRuntime();
     expect(deps.installs).toBe(2);
@@ -629,7 +629,7 @@ describe('New project when the preview fails to start', () => {
     const dir = join(parent, 'meadow-studio');
     mkdirSync(dir);
     deps.previewFails = true;
-    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    expect(await c.create(opts(parent))).toEqual({ ok: true, workspaceKey: expect.any(String) });
     await vi.waitFor(() => expect(c.snapshot()!.runtime.state).toBe('error'), { timeout: 5000 });
     expect(c.session!.dir).toBe(dir);
     expect(existsSync(join(dir, 'siteorigin.project.json'))).toBe(true);
@@ -651,7 +651,7 @@ describe('New project when handing it to the editor fails', () => {
     expect(readdirSync(dir)).toEqual([]);
     // Its website tools, handed over with it, never went into the folder.
     expect(deps.staged.map((x) => x.discarded)).toEqual([true]);
-    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    expect(await c.create(opts(parent))).toEqual({ ok: true, workspaceKey: expect.any(String) });
   });
 
   it('gives a project it could not close its manifest back, and removes nothing of it', async () => {
@@ -689,7 +689,7 @@ describe('New project when cleaning up goes wrong', () => {
     expect(looks).toBe(3);
     expect(readdirSync(dir)).toEqual([]);
     vi.restoreAllMocks();
-    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    expect(await c.create(opts(parent))).toEqual({ ok: true, workspaceKey: expect.any(String) });
   });
 
   it('says so when some of the new project’s files could not be removed', async () => {
@@ -711,7 +711,7 @@ describe('New project when cleaning up goes wrong', () => {
   it('keeps a project that opened when its recent-projects entry cannot be saved', async () => {
     const { c, parent } = setup();
     settings.recentsFail = true;
-    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    expect(await c.create(opts(parent))).toEqual({ ok: true, workspaceKey: expect.any(String) });
     expect(settings.recents).toBe(1);
     expect(existsSync(join(parent, 'meadow-studio', 'siteorigin.project.json'))).toBe(true);
     expect(c.session).not.toBeNull();
@@ -871,7 +871,7 @@ describe('protecting what was already there', () => {
         expect(r.message).toBe('Your disk is full. Free up some space and try again.');
         expect(readdirSync(dir)).toEqual([]);
         vi.restoreAllMocks();
-        expect(await c.create(opts(parent))).toEqual({ ok: true });
+        expect(await c.create(opts(parent))).toEqual({ ok: true, workspaceKey: expect.any(String) });
       }
     });
   }
@@ -956,7 +956,7 @@ describe('the theme a new project starts with (#390)', () => {
     // Only Foundation ships, so the choice that is not the default is another offered theme.
     await registerSecondTheme();
     try {
-      expect(await c.create({ ...opts(parent), themeId: SECOND_THEME_ID })).toEqual({ ok: true });
+      expect(await c.create({ ...opts(parent), themeId: SECOND_THEME_ID })).toEqual({ ok: true, workspaceKey: expect.any(String) });
       const site = JSON.parse(readFileSync(join(parent, 'meadow-studio', 'siteorigin', 'site.json'), 'utf8'));
       expect(site.themeId).toBe(SECOND_THEME_ID);
       expect(JSON.parse(readFileSync(join(parent, 'meadow-studio', 'siteorigin', 'theme-lock.json'), 'utf8')).theme).toEqual({ id: SECOND_THEME_ID, version: '0.1.0' });
@@ -980,7 +980,7 @@ describe('the folder a new project is made in (#808)', () => {
     const { c, parent } = setup();
     const folder = projectFolderName(long);
     expect(folder).toBe('kowhai-garden-supplies-and-landscaping-co-operative-of');
-    expect(await c.create(named(parent, long))).toEqual({ ok: true });
+    expect(await c.create(named(parent, long))).toEqual({ ok: true, workspaceKey: expect.any(String) });
     expect(readdirSync(parent)).toEqual([folder]);
     expect(c.session!.dir).toBe(join(parent, folder));
     // The package keeps an npm-safe name.
@@ -995,8 +995,8 @@ describe('the folder a new project is made in (#808)', () => {
     const { c, parent } = setup();
     mkdirSync(join(parent, 'website'));
     writeFileSync(join(parent, 'website', 'notes.txt'), 'mine');
-    expect(await c.create(named(parent, '日本語サイト'))).toEqual({ ok: true });
-    expect(await c.create(named(parent, 'Ресторан'))).toEqual({ ok: true });
+    expect(await c.create(named(parent, '日本語サイト'))).toEqual({ ok: true, workspaceKey: expect.any(String) });
+    expect(await c.create(named(parent, 'Ресторан'))).toEqual({ ok: true, workspaceKey: expect.any(String) });
     expect(readdirSync(parent).sort()).toEqual(['website', 'ресторан', '日本語サイト'].sort());
     expect(c.session!.dir).toBe(join(parent, projectFolderName('Ресторан')));
     expect(JSON.parse(readFileSync(join(parent, '日本語サイト', 'package.json'), 'utf8')).name).toBe('website');
@@ -1046,17 +1046,17 @@ describe('the folder a new project is made in (#808)', () => {
     expect(deps.installs).toBe(0);
     expect(c.session).toBeNull();
     // A name with them is fine: its folder keeps neither. So are the folders the preview does run under.
-    expect(await c.create(named(parent, 'Client #47?'))).toEqual({ ok: true });
+    expect(await c.create(named(parent, 'Client #47?'))).toEqual({ ok: true, workspaceKey: expect.any(String) });
     expect(c.session!.dir).toBe(join(parent, 'client-47'));
     const odd = join(parent, 'Client 47% & %20 日本語 café');
     mkdirSync(odd);
-    expect(await c.create(named(odd, 'Meadow Studio'))).toEqual({ ok: true });
+    expect(await c.create(named(odd, 'Meadow Studio'))).toEqual({ ok: true, workspaceKey: expect.any(String) });
     expect(c.session!.dir).toBe(join(odd, 'meadow-studio'));
   });
 
   it('never gives a folder Windows keeps for a device', async () => {
     const { c, parent } = setup();
-    expect(await c.create(named(parent, 'Con'))).toEqual({ ok: true });
+    expect(await c.create(named(parent, 'Con'))).toEqual({ ok: true, workspaceKey: expect.any(String) });
     expect(readdirSync(parent)).toEqual(['con-site']);
   });
 
@@ -1103,7 +1103,7 @@ describe('the Get started list a new project opens with (#3768)', () => {
   for (const starter of ['business', 'blank'] as const) {
     it(`is there for a ${starter} site, measured against the site as it was made`, async () => {
       const { c, parent } = setup();
-      expect(await c.create({ ...opts(parent), starter })).toEqual({ ok: true });
+      expect(await c.create({ ...opts(parent), starter })).toEqual({ ok: true, workspaceKey: expect.any(String) });
       const record = c.snapshot()?.localState.firstSteps;
       expect(record).toBeDefined();
       expect(record!.hidden).toBeUndefined();
@@ -1117,7 +1117,7 @@ describe('the Get started list a new project opens with (#3768)', () => {
 
   it('is not there for the development showcase', async () => {
     const { c, parent } = setup();
-    expect(await c.create({ ...opts(parent), starter: 'showcase' })).toEqual({ ok: true });
+    expect(await c.create({ ...opts(parent), starter: 'showcase' })).toEqual({ ok: true, workspaceKey: expect.any(String) });
     expect(c.snapshot()?.localState.firstSteps).toBeUndefined();
   });
 });
@@ -1158,7 +1158,7 @@ describe('New project whose starter’s page stands in while its preview starts 
   it('opens a Business project with its home page standing in, pictured from the starter’s files at the canvas’s frame', async () => {
     const { c, parent, hooks, shots } = picturing();
     holdTools();
-    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    expect(await c.create(opts(parent))).toEqual({ ok: true, workspaceKey: expect.any(String) });
     const home = c.session!.state.site.homePageId;
     // The editor's first snapshot of it says so, while the tools are still being set up.
     const first = hooks.sent.find((m) => m.channel === 'project:changed')!.payload as { starterPage?: unknown };
@@ -1186,7 +1186,7 @@ describe('New project whose starter’s page stands in while its preview starts 
   it('stands in no longer once the project is edited, and its server closes', async () => {
     const { c, parent, shots } = picturing();
     holdTools();
-    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    expect(await c.create(opts(parent))).toEqual({ ok: true, workspaceKey: expect.any(String) });
     const home = c.session!.state.site.homePageId;
     const opening = c.snapshot()!.workspaceKey;
     expect(await c.starterPicture(opening, frameOf(home))).not.toBeNull();
@@ -1199,14 +1199,14 @@ describe('New project whose starter’s page stands in while its preview starts 
   it('stands in no longer once the live page has settled on the canvas, and is pictured ahead in that frame for the next new project', async () => {
     const { c, parent, shots } = picturing();
     holdTools();
-    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    expect(await c.create(opts(parent))).toEqual({ ok: true, workspaceKey: expect.any(String) });
     const home = c.session!.state.site.homePageId;
     // The canvas reports the live page settled in its frame.
     c.keepPage(c.snapshot()!.workspaceKey, frameOf(home, 1000));
     expect(c.snapshot()!.starterPage).toBeUndefined();
     // The next new project's page is pictured in that frame as soon as the editor has it, before the canvas asks.
     holdTools();
-    expect(await c.create({ ...opts(parent), name: 'Second Studio' })).toEqual({ ok: true });
+    expect(await c.create({ ...opts(parent), name: 'Second Studio' })).toEqual({ ok: true, workspaceKey: expect.any(String) });
     const next = c.session!.state.site.homePageId;
     await vi.waitFor(() => expect(shots.map((s) => s.frame.width)).toEqual([1000]), { timeout: 5000 });
     expect(shots[0].frame.pageId).toBe(next);
@@ -1217,7 +1217,7 @@ describe('New project whose starter’s page stands in while its preview starts 
   it('stands in no longer when its page cannot be pictured, and the editor is told', async () => {
     const { c, parent, hooks } = picturing(() => ({ ok: false, why: 'Some images on the page could not be shown.' }));
     holdTools();
-    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    expect(await c.create(opts(parent))).toEqual({ ok: true, workspaceKey: expect.any(String) });
     const home = c.session!.state.site.homePageId;
     const sent = hooks.sent.length;
     expect(await c.starterPicture(c.snapshot()!.workspaceKey, frameOf(home))).toBeNull();
@@ -1230,7 +1230,7 @@ describe('New project whose starter’s page stands in while its preview starts 
     const held = new Promise<void>((r) => (let_go = r));
     const { c, parent, shots } = picturing(async (shot) => (shot.frame.width === 1000 ? (await held, { ok: true }) : { ok: true }));
     holdTools();
-    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    expect(await c.create(opts(parent))).toEqual({ ok: true, workspaceKey: expect.any(String) });
     const home = c.session!.state.site.homePageId;
     const opening = c.snapshot()!.workspaceKey;
     // The canvas settles through three sizes while the first is being pictured: the middle one is never taken.
@@ -1252,7 +1252,7 @@ describe('New project whose starter’s page stands in while its preview starts 
     const gates: Array<() => void> = [];
     const { c, parent, shots } = picturing(async () => (await new Promise<void>((r) => gates.push(r)), { ok: true }));
     holdTools();
-    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    expect(await c.create(opts(parent))).toEqual({ ok: true, workspaceKey: expect.any(String) });
     const home = c.session!.state.site.homePageId;
     const taking = c.starterPicture(c.snapshot()!.workspaceKey, frameOf(home));
     await vi.waitFor(() => expect(gates).toHaveLength(1), { timeout: 5000 });
@@ -1262,7 +1262,7 @@ describe('New project whose starter’s page stands in while its preview starts 
     expect(c.snapshot()!.starterPage).toBeUndefined();
     // Closed with a shot under way: the shot is called off and the page's server closed before the close ends.
     holdTools();
-    expect(await c.create({ ...opts(parent), name: 'Other Studio' })).toEqual({ ok: true });
+    expect(await c.create({ ...opts(parent), name: 'Other Studio' })).toEqual({ ok: true, workspaceKey: expect.any(String) });
     const next = c.starterPicture(c.snapshot()!.workspaceKey, frameOf(c.session!.state.site.homePageId));
     await vi.waitFor(() => expect(gates).toHaveLength(2), { timeout: 5000 });
     await c.close();
@@ -1280,7 +1280,7 @@ describe('New project whose starter’s page stands in while its preview starts 
       return { ok: true };
     });
     holdTools();
-    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    expect(await c.create(opts(parent))).toEqual({ ok: true, workspaceKey: expect.any(String) });
     const session = c.session!;
     const home = session.state.site.homePageId;
     const assets = readdirSync(join(session.dir, 'static', 'assets')).filter((f) => /\.(jpe?g|png|webp|avif)$/.test(f));
@@ -1296,11 +1296,11 @@ describe('New project whose starter’s page stands in while its preview starts 
   it('never stands in for a Blank project, or once the project is closed', async () => {
     const { c, parent } = picturing();
     holdTools();
-    expect(await c.create({ ...opts(parent), starter: 'blank' })).toEqual({ ok: true });
+    expect(await c.create({ ...opts(parent), starter: 'blank' })).toEqual({ ok: true, workspaceKey: expect.any(String) });
     expect(c.snapshot()!.starterPage).toBeUndefined();
     expect(await c.starterPicture(c.snapshot()!.workspaceKey, frameOf(c.session!.state.site.homePageId))).toBeNull();
     holdTools();
-    expect(await c.create({ ...opts(parent), name: 'Other Studio' })).toEqual({ ok: true });
+    expect(await c.create({ ...opts(parent), name: 'Other Studio' })).toEqual({ ok: true, workspaceKey: expect.any(String) });
     const opening = c.snapshot()!.workspaceKey;
     const home = c.session!.state.site.homePageId;
     expect(c.snapshot()!.starterPage).toEqual({ pageId: home, route: '/' });

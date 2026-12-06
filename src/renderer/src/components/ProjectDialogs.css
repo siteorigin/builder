@@ -5,6 +5,10 @@
   .modal:has(> .modal-body > .new-project-form) { width: min(960px, calc(100vw - 48px)); }
   .modal:has(> .modal-body > .setup) { width: min(720px, calc(100vw - 48px)); }
   .new-project-form { display: flex; flex-direction: column; gap: 18px; }
+  /* The WordPress site a project starts from (#3698), named above the form it is made with. */
+  .np-wordpress { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 14px; color: var(--text-2); overflow-wrap: anywhere; }
+  .np-wordpress > svg { flex: none; width: 16px; height: 16px; margin-top: 2px; }
+  .np-wordpress b { color: var(--text); font-weight: 600; }
   /* Name and folder are one decision, side by side so the starting point below has the height; a problem with either
      spans both. */
   /* Two equal columns on the starters' own grid, so the name stands over the first starter and the folder over the

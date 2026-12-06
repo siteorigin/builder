@@ -52,7 +52,7 @@ const quoted = (path: string) => `“${basename(path)}”`;
  * The first `max` bytes of the regular file at `path` (fewer when it is shorter), opened as the imports read it: never
  * through a link, and never held up by something put in its place that is not a file.
  */
-async function head(path: string, max: number): Promise<Buffer> {
+export async function readHead(path: string, max: number): Promise<Buffer> {
   const { handle, stat } = await openRegularFile(path);
   try {
     const buf = Buffer.alloc(Math.min(max, stat.size));
@@ -81,7 +81,7 @@ export async function identifyImport(path: string, platform: NodeJS.Platform = p
     return { kind: 'markdown' };
   }
   if (!stat.isFile()) return { kind: 'other', looks: `${name} isn’t a file or a folder.` };
-  const bytes = await head(path, SNIFF_BYTES);
+  const bytes = await readHead(path, SNIFF_BYTES);
   if (!bytes.length) return { kind: 'other', looks: `${name} is empty.` };
   return (await binaryKind(path, bytes)) ?? textKind(path, bytes);
 }
@@ -205,6 +205,22 @@ async function memberHead(archive: ZipArchive, member: ZipMember): Promise<Buffe
   return Buffer.concat(chunks).subarray(0, SNIFF_BYTES);
 }
 
+/**
+ * The start of the WordPress export a file Import reads as one holds (#3698): the file's own start, or, packed in a ZIP
+ * file (#3702), its export member's. At most `max` bytes, never more than SNIFF_BYTES.
+ */
+export async function wordpressHead(path: string, kind: Extract<ImportKind, { kind: 'wordpress' }>, max = SNIFF_BYTES): Promise<Buffer> {
+  if (!kind.zip) return readHead(path, Math.min(max, SNIFF_BYTES));
+  const { archive } = await openImportZip(path, { stamp: kind.zip.stamp });
+  try {
+    const member = archive.get(kind.zip.member);
+    if (!member || member.directory || archive.unreadable(member)) return Buffer.alloc(0);
+    return (await memberHead(archive, member)).subarray(0, max);
+  } finally {
+    await archive.close();
+  }
+}
+
 /** The kinds of file a ZIP file's contents are named by, by their extensions: the singular and the plural. */
 const FILE_KINDS: Array<[RegExp, string, string]> = [
   [/\.(?:jpe?g|png|gif|webp|avif|svg|heic|heif|bmp|tiff?|ico)$/i, 'picture', 'pictures'],
@@ -300,7 +316,7 @@ async function zipContents(name: string, archive: ZipArchive, stamp: string): Pr
 }
 
 /** The start of a file read as text: UTF-16 when its byte order mark says so, otherwise UTF-8; null when it is neither. */
-function decodeHead(bytes: Buffer): string | null {
+export function decodeHead(bytes: Buffer): string | null {
   const utf16 = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : null;
   // A character cut off at the end of the sample is no sign of anything: it is read as a replacement character.
   const text = new TextDecoder(utf16 ?? 'utf-8').decode(bytes);

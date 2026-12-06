@@ -12,6 +12,7 @@ import { sampleFixtures } from '@engine/sample-content';
 import { constants as fsConstants, existsSync, promises as fs, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import type { WordPressStart } from '@shared/api';
 import type { ConflictChoice, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, FileText, LocalWorkspaceState, RetrySaveResult, SavedAltReview, ProgressEvent, RuntimeState, WebsiteTools, ProjectPackages, DamagedProject, RepairProjectResult, SavedCopy, SourceSyncStatus, TrustRequest, Downloading, Unpacking } from '@shared/api';
 import { HOSTING_PROVIDER_LABELS, type HostingProviderId } from '@shared/hosting';
 import type { ProjectState } from '@shared/types';
@@ -73,7 +74,8 @@ import { StarterStandIn, type StarterPicture, type StarterShoot } from '../start
 import { readKeptFrame, readKeptPlace, type KeptFrame, type KeptPageInfo } from '@shared/kept-page';
 import type { ControllerContext, Coordinators } from './context';
 import { READ_ONLY, TRUST_CHANGED, resourcesDir, CONFIG_FILES, readConfig, hashConfig, configHash, isInside, TOOLS_SETTING_UP, TOOLS_MISSING, type ConfigFiles } from './shared';
-import { defaultProjectsFolder, type OpenResult } from './support';
+import { defaultProjectsFolder, type CreateResult, type OpenResult } from './support';
+import { NEITHER_ZIP, wordpressStart } from '../wordpress-start';
 
 const INSTANCE_ID = randomUUID();
 
@@ -327,6 +329,12 @@ function findFolderDialog(name: string | undefined): OpenDialogOptions {
   const message = name ? `Choose the folder ${name} is in now.` : 'Choose the folder the project is in now.';
   return { title: name ? `Find ${name}` : 'Find a project folder', message, defaultPath, properties: ['openDirectory'] };
 }
+
+/**
+ * A file dropped on Welcome that Import reads as a WordPress site, for a new project to start from (#3698); null for
+ * anything else, or one that can't be looked at (what it is then is said as it was before).
+ */
+const droppedWordPress = (path: string): Promise<WordPressStart | null> => wordpressStart(path).catch(() => null);
 
 /** Is `path` a ZIP file (a folder that happens to end in .zip is still a folder)? */
 async function isZipFile(path: string): Promise<boolean> {
@@ -673,7 +681,7 @@ export class ProjectLifecycle {
     this.context.send('create:progress', p);
   }
 
-  async create(opts: CreateProjectOptions): Promise<{ ok: boolean; message?: string }> {
+  async create(opts: CreateProjectOptions): Promise<CreateResult> {
     // Sent by the editor window: a request without a name, a folder and a starter this app offers makes nothing, and
     // changes nothing open.
     if (!createOptions(opts)) return { ok: false, message: 'The project could not be created: no name, folder or starter was given.' };
@@ -703,7 +711,7 @@ export class ProjectLifecycle {
     await Promise.all([...this.creations.keys()].map((run) => run.catch(() => undefined)));
   }
 
-  private async createProject(opts: CreateProjectOptions, abort: AbortController): Promise<{ ok: boolean; message?: string }> {
+  private async createProject(opts: CreateProjectOptions, abort: AbortController): Promise<CreateResult> {
     const signal = abort.signal;
     const progress = (p: ProgressEvent) => this.progress({ ...p, attempt: opts.attempt });
     const name = opts.name.trim();
@@ -945,7 +953,9 @@ export class ProjectLifecycle {
       // site's empty page, and a redesign carrying another site's content and pictures, show the outline as before.
       if (opts.starter !== 'blank' && !redesignFrom) this.beginStarter(staged);
       const attaching = perf.span('controller.attach');
-      await this.attachShown(staged, { ...firstSteps, ...fixtures }, null);
+      // The opening this creation made, named in its answer: another may be open by the time the answer is read, or by
+      // the time it is attached (the editor's own handling of a new opening is waited for).
+      const workspaceKey = await this.attachShown(staged, { ...firstSteps, ...fixtures }, null);
       attaching({ revision: staged.revision });
       this.pictureStarterAhead(staged);
       trace('open', `attached as ${this.workspaceKey}, setting up its website tools and starting the preview`);
@@ -975,7 +985,7 @@ export class ProjectLifecycle {
       } catch (e) {
         trace('open', `the new project is open, but finishing its creation failed: ${traced(e)}`);
       }
-      return { ok: true };
+      return { ok: true, workspaceKey };
     } catch (e) {
       // An install still running beside the project stops, and its folder goes, whether or not it was handed over.
       await (tools as StagedDependencies | null)?.discard();
@@ -1070,9 +1080,15 @@ export class ProjectLifecycle {
     }
     if (await isZipFile(dir)) {
       if (replaces !== undefined) return { ok: false, message: 'Choose the folder the project is in now. A ZIP file would make a new copy of it.' };
-      return this.openZip(dir, abort);
+      return this.openZip(dir, abort, dropped);
     }
     if (!existsSync(join(dir, MANIFEST_FILE))) {
+      // A file dropped on Welcome that Import reads as a WordPress site starts a new project from it (#3698).
+      if (dropped && abort.signal.aborted) return { ok: false };
+      const wordpress = dropped ? await droppedWordPress(dir) : null;
+      // Its window went while the file was looked at: nothing is offered.
+      if (abort.signal.aborted) return { ok: false };
+      if (wordpress) return { ok: false, wordpress };
       // A chosen folder that is not a project is most often one beside it: the project is named and offered (#1433).
       // A folder or file dropped on Welcome (#2406) was chosen too, by hand rather than in the picker.
       if (dirArg === undefined || dropped) return { ok: false, ...(await notAProject(dir)) };
@@ -1104,18 +1120,23 @@ export class ProjectLifecycle {
    * off the folder picker or the unpacking leaves nothing behind. One is opened at a time: another waits until it is
    * done, so the unpacking dialog only ever describes one.
    */
-  private openZip(file: string, abort: AbortController): Promise<OpenResult> {
-    const run = this.zipOpens.then(() => this.openZipNow(file, abort));
+  private openZip(file: string, abort: AbortController, dropped = false): Promise<OpenResult> {
+    const run = this.zipOpens.then(() => this.openZipNow(file, abort, dropped));
     this.zipOpens = run.catch(() => undefined);
     return run;
   }
 
-  private async openZipNow(file: string, abort: AbortController): Promise<OpenResult> {
+  private async openZipNow(file: string, abort: AbortController, dropped = false): Promise<OpenResult> {
     if (abort.signal.aborted) return { ok: false };
     let project: Awaited<ReturnType<typeof readProjectZip>>;
     try {
       project = await readProjectZip(file);
     } catch (e) {
+      // A WordPress backup dropped on Welcome may be one a project is never read from (too large for the classic list).
+      if (dropped && abort.signal.aborted) return { ok: false };
+      const wordpress = dropped && e instanceof ZipError ? await droppedWordPress(file) : null;
+      if (dropped && abort.signal.aborted) return { ok: false };
+      if (wordpress) return { ok: false, wordpress };
       if (e instanceof ZipError) return { ok: false, message: e.message };
       if (actionable(e) === 'denied') return { ok: false, message: `SiteOrigin Builder does not have permission to read ${basename(file)}. Copy it into your projects folder (${defaultProjectsFolder()}), then open the copy.` };
       return { ok: false, message: `Could not read the ZIP file: ${(e as Error).message}` };
@@ -1123,7 +1144,14 @@ export class ProjectLifecycle {
     // Its window went while the ZIP file was read: no picker is shown over whatever replaced it.
     if (abort.signal.aborted) return { ok: false };
     if (project.kind === 'website') return { ok: false, message: WEBSITE_ZIP };
-    if (project.kind !== 'project') return { ok: false, message: NOT_A_PROJECT_ZIP };
+    if (project.kind !== 'project') {
+      // Dropped on Welcome, it may be a WordPress site to start a new project from (#3698); otherwise Welcome says what
+      // it takes. Open project… takes only projects.
+      if (!dropped) return { ok: false, message: NOT_A_PROJECT_ZIP };
+      const wordpress = await droppedWordPress(file);
+      if (abort.signal.aborted) return { ok: false };
+      return wordpress ? { ok: false, wordpress } : { ok: false, message: NEITHER_ZIP };
+    }
     const name = project.name || basename(file).replace(/\.zip$/i, '');
     const r = await dialog.showOpenDialog(this.context.getWindow()!, {
       title: `Choose where to save ${name}`,
@@ -1627,8 +1655,8 @@ export class ProjectLifecycle {
     }
   }
 
-  /** attach, up to the editor's first snapshot of the project. */
-  private async attachShown(session: ProjectSession, workspace: LocalWorkspaceState, runtimeError: RuntimeState | null, syncStatus: Record<string, SourceSyncStatus> = {}, history?: ExportHistory) {
+  /** attach, up to the editor's first snapshot of the project; answers the opening it made (its `workspaceKey`). */
+  private async attachShown(session: ProjectSession, workspace: LocalWorkspaceState, runtimeError: RuntimeState | null, syncStatus: Record<string, SourceSyncStatus> = {}, history?: ExportHistory): Promise<string> {
     // The handover that closed the open project for this one ends here, as this one becomes the open project.
     this.handingOver = false;
     // A new opening lists only its own exports, even if an earlier one was never closed.
@@ -1656,7 +1684,8 @@ export class ProjectLifecycle {
     if (this.context.live.running) void this.context.live.end();
     // A project of this computer's is open now: the editor shows it, not another computer's (#766).
     this.context.remote.leave();
-    this.workspaceKey = `${session.dir}#${++this.openings}`;
+    const opening = `${session.dir}#${++this.openings}`;
+    this.workspaceKey = opening;
     // Another opening: the editor is sent it whole, never as a change from the project before.
     this.peers.snapshots.forgetEditorCopy();
     // Its preview is its own: one the project before left at rest is never started for it.
@@ -1796,6 +1825,7 @@ export class ProjectLifecycle {
     // Project health lists missing image files a moment after the project shows: the look at every original and copy
     // in the library is not waited for.
     void this.firstAssetCheck(session);
+    return opening;
   }
 
   /** The open project's starting version being saved, if one is (see attachShown): whether it was. */

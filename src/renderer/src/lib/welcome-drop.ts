@@ -1,6 +1,7 @@
 /**
  * A project folder or project ZIP file dragged onto the Welcome window (#2406): opened exactly as Open project… opens
- * one, the main process telling a ZIP file from a folder. One project opens at a time, so a drop of several things
+ * one, the main process telling a ZIP file from a folder. A WordPress export dropped there starts a new project from it
+ * instead (#3698), which the main process tells by what the file holds. One project opens at a time, so a drop of several things
  * opens none and says why; a drag of anything but files (text, a link) is not a drop on Welcome at all.
  */
 
@@ -8,8 +9,8 @@
 export const isFileDrag = (types: Iterable<string>): boolean => [...types].includes('Files');
 
 /** What dropping is asked to say when it opens nothing. */
-export const ONE_AT_A_TIME = 'Drop one project at a time: its folder, or the ZIP file it came in.';
-export const NO_PATH = 'That can’t be opened from here. Drop a project folder or project ZIP file from your computer, or choose Open project….';
+export const ONE_AT_A_TIME = 'Drop one project at a time: its folder, or the ZIP file it came in. Or drop one WordPress export to start a new project from.';
+export const NO_PATH = 'That can’t be opened from here. Drop a project folder, a project ZIP file or a WordPress export from your computer, or choose Open project….';
 
 /**
  * What a drop on Welcome opens: the one dropped item's path, or the message saying why nothing is opened. `paths` are
