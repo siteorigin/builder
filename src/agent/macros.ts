@@ -290,7 +290,8 @@ function sectionDefinition(state: ProjectState, id: string, packId?: string): { 
   const pack = namedPack(state, packId);
   const themed = themeDesign(state, id, pack);
   if (themed && themed.category !== 'shell' && !isThemeBlock(themed)) return { def: themed, ref: { componentId: id, ...(pack ? { packId: pack } : {}) } };
-  if (pack) return null;
+  // A theme named, the site's included, is that theme's section: never a project component by its definition ID.
+  if (packId !== undefined) return null;
   const own = Object.hasOwn(state.components, id) ? state.components[id] : undefined;
   if (own && own.owner === 'project' && own.category !== 'shell') return { def: own, ref: { definitionId: id } };
   return null;
@@ -301,7 +302,7 @@ function blockDefinition(state: ProjectState, id: string, packId?: string): { de
   const pack = namedPack(state, packId);
   const themed = themeDesign(state, id, pack);
   if (themed && themed.category !== 'shell' && isThemeBlock(themed)) return { def: themed, ref: { componentId: id, ...(pack ? { packId: pack } : {}) } };
-  if (pack) return null;
+  if (packId !== undefined) return null;
   const own = Object.hasOwn(state.components, id) ? state.components[id] : undefined;
   if (own && own.owner === 'project' && own.category !== 'shell' && definitionRole(state, own.id) === 'element') return { def: own, ref: { definitionId: id } };
   return null;
@@ -357,12 +358,12 @@ function blockAsSection(state: ProjectState, block: ComponentDefinition, compone
  * Why another theme named by a section or block has nothing under its componentId (#3801): the theme isn't installed,
  * or it ships no such section or block. Null when the theme has the component, so its role is what is wrong.
  */
-function namedPackProblem(packId: string, componentId: string, block: boolean): string | null {
+function namedPackProblem(packId: string, componentId: string, block: boolean): { field: 'packId' | 'componentId'; message: string } | null {
   const pack = findTheme(packId);
-  if (!pack) return `the theme "${packId}" is not installed. Installed themes: ${listThemes().map((t) => t.id).join(', ')}`;
+  if (!pack) return { field: 'packId', message: `the theme "${packId}" is not installed. Installed themes: ${listThemes().map((t) => t.id).join(', ')}` };
   if (pack.components.some((c) => c.componentId === componentId && c.category !== 'shell')) return null;
   const names = catalogueEntries(packId).filter((e) => !!e.block === block).map((e) => e.componentId).join(', ') || 'none';
-  return `${pack.name} (${packId}) has no ${block ? 'block' : 'section'} "${componentId}". Its ${block ? 'blocks' : 'sections'}: ${names}`;
+  return { field: 'componentId', message: `${pack.name} (${packId}) has no ${block ? 'block' : 'section'} "${componentId}". Its ${block ? 'blocks' : 'sections'}: ${names}` };
 }
 
 /** A lowercase address, in any script ("/about/", "/お問い合わせ/"); a capitalised word is a label, not an address. */
@@ -1149,7 +1150,7 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
           const pack = namedPack(scratch, b.packId);
           const missing = pack ? namedPackProblem(pack, b.componentId, true) : null;
           if (missing) {
-            issues.push({ field: `${path}.${missing.startsWith('the theme') ? 'packId' : 'componentId'}`, message: missing });
+            issues.push({ field: `${path}.${missing.field}`, message: missing.message });
             return null;
           }
           const section = sectionDefinition(scratch, b.componentId, b.packId);
@@ -1187,7 +1188,7 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       const pack = namedPack(scratch, s.packId);
       const missing = pack ? namedPackProblem(pack, s.componentId, false) : null;
       if (missing) {
-        issues.push({ field: `${at}.${missing.startsWith('the theme') ? 'packId' : 'componentId'}`, message: missing });
+        issues.push({ field: `${at}.${missing.field}`, message: missing.message });
         return null;
       }
       const block = blockDefinition(scratch, s.componentId, s.packId);
@@ -1412,8 +1413,8 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     good.map((c, i) => ({
       index: i,
       nodeId: c.nodeId,
-      componentId: c.def.componentId ?? c.def.id,
-      ...(c.sent.packId ? { packId: c.sent.packId } : {}),
+      // As it was sent, so it names the same design when sent again: a fork by its definition ID, another theme's with packId.
+      ...c.sent,
       // A locked section took nothing this call sent it, its blocks included.
       ...(locked(c.nodeId) ? { locked: true } : c.slots.length ? { slots: Object.fromEntries(c.slots.map((slot) => [slot.name, slot.blocks.map((b) => ({ ...b.sent, nodeId: b.nodeId }))])) } : {})
     }));
@@ -1575,7 +1576,7 @@ const OTHER_THEME_NOTE = 'A section or block of another installed theme names it
  * componentId, with props, options and blocks checked against that theme's design when the call arrives. Listing every
  * theme's sections would send each theme's whole catalogue with every request. Null when no other theme is installed.
  */
-function otherThemeSection(state: ProjectState, blocks: boolean): JsonSchema | null {
+function otherThemeSchemas(state: ProjectState, blocks: boolean): { section: JsonSchema; block: JsonSchema } | null {
   const others = listThemes().map((t) => t.id).filter((id) => id !== state.site.themeId);
   if (!others.length) return null;
   const options = {
@@ -1583,25 +1584,28 @@ function otherThemeSection(state: ProjectState, blocks: boolean): JsonSchema | n
     variants: { type: 'object', additionalProperties: { type: 'string' } },
     props: { type: 'object', description: "Its properties, as that theme's design names them." }
   };
-  // A block in its slots may be the site theme's (no packId) or any installed theme's.
-  const block = {
+  // In its own slots, a block may be the site theme's (no packId) or any installed theme's.
+  const anyBlock = {
     type: 'object',
     properties: { componentId: { type: 'string' }, packId: { type: 'string', enum: listThemes().map((t) => t.id) }, ...options },
     required: ['componentId'],
     additionalProperties: false
   };
-  return {
+  // In a typed section's slots, beside the site theme's typed blocks, which forbid packId.
+  const block = { ...anyBlock, properties: { ...anyBlock.properties, packId: { type: 'string', enum: others } }, required: ['componentId', 'packId'] };
+  const section = {
     type: 'object',
     properties: {
       componentId: { type: 'string', description: 'Its componentId in that theme, such as "hero.split".' },
       packId: { type: 'string', enum: others },
       index: { type: 'integer' },
       ...options,
-      ...(blocks ? { slots: { type: 'object', additionalProperties: { type: 'array', maxItems: MAX_BLOCKS, items: block } } } : {})
+      ...(blocks ? { slots: { type: 'object', additionalProperties: { type: 'array', maxItems: MAX_BLOCKS, items: anyBlock } } } : {})
     },
     required: ['componentId', 'packId'],
     additionalProperties: false
   };
+  return { section, block };
 }
 
 /** Tool schema for one project: each section is typed by its component, with closed props. */
@@ -1653,6 +1657,8 @@ export function upsertToolSchema(state: ProjectState, only?: string, focused = f
       additionalProperties: false
     };
   };
+  // A full run names another installed theme's section or block by one branch of its own; a focused run, compact or not, by none.
+  const foreign = focused || compact ? null : otherThemeSchemas(state, blocks);
   // Each block is written once, under $defs, however many slots take it.
   const typed = blocks ? slotBlocks(state, offered).flatMap(listed) : [];
   const blockDefs: Record<string, JsonSchema> = {};
@@ -1668,19 +1674,20 @@ export function upsertToolSchema(state: ProjectState, only?: string, focused = f
       const fits = typed.filter((b) => !decl || takesComponent(decl, b));
       if (!fits.length) continue;
       // Only a slot's own limit is written: the call's cap on blocks is checked when it arrives, and every byte here is sent.
-      properties[name] = { type: 'array', ...(decl?.max !== undefined ? { maxItems: Math.min(MAX_BLOCKS, decl.max) } : {}), items: { oneOf: fits.map(blockRef) } };
+      // Another theme's block too, in a full run: the slot's rules are checked against its design when the call arrives.
+      if (foreign) blockDefs.otherThemeBlock = foreign.block;
+      const items = [...fits.map(blockRef), ...(foreign ? [{ $ref: '#/$defs/otherThemeBlock' }] : [])];
+      properties[name] = { type: 'array', ...(decl?.max !== undefined ? { maxItems: Math.min(MAX_BLOCKS, decl.max) } : {}), items: { oneOf: items } };
     }
     return Object.keys(properties).length ? { type: 'object', properties, additionalProperties: false } : null;
   };
-  // A full run names another installed theme's section by one branch of its own; a focused run, compact or not, by none.
-  const foreign = focused || compact ? null : otherThemeSection(state, blocks);
   const section = compact
     ? compactSection(
         defs.map((d) => (d.owner === 'project' ? d.id : d.componentId)),
         typed.map((d) => (d.owner === 'project' ? d.id : d.componentId))
       )
     : {
-        oneOf: [...defs.map((d) => branch(d, true, slotsSchema(d))), ...(foreign ? [foreign] : [])]
+        oneOf: [...defs.map((d) => branch(d, true, slotsSchema(d))), ...(foreign ? [foreign.section] : [])]
       };
   // Defined only where a required image refers to it: every byte here is sent with each constrained request.
   const requiredImage = JSON.stringify([section, blockDefs]).includes('"#/$defs/requiredImage"');

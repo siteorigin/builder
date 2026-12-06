@@ -7406,6 +7406,8 @@ describe('search and AI-agent settings (#598)', () => {
     const sections = (tool.parameters.properties as { sections: { items: { oneOf: Array<{ required: string[] }> } } }).sections;
     const other = sections.items.oneOf.filter((b) => b.required.includes('packId'));
     expect(other, tool.name).toHaveLength(full ? 1 : 0);
+    // Exactly that branch, and only its options and props open: the rest of the tool is checked below.
+    for (const b of other as Array<{ required: string[]; properties?: Record<string, unknown> }>) expect([b.required, Object.keys(b.properties ?? {})], tool.name).toEqual([['componentId', 'packId'], ['componentId', 'packId', 'index', 'variant', 'variants', 'props']]);
     const kept = { ...sections, items: { ...sections.items, oneOf: sections.items.oneOf.filter((b) => !other.includes(b)) } };
     return { ...tool, parameters: { ...tool.parameters, properties: { ...(tool.parameters.properties as object), sections: kept } } };
   };

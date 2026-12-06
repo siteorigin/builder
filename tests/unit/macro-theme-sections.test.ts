@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import type { AiEvent, ChatContext } from '@shared/api';
 import type { ComponentDefinition, InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { listThemes, registerPacks } from '@catalogue/index';
+import { findTheme, listThemes, registerPacks } from '@catalogue/index';
 import { P } from '@catalogue/dsl';
 import { Orchestrator } from '@agent/orchestrator';
 import { toolsForRun } from '@agent/tools';
@@ -163,8 +163,23 @@ describe('page macros placing a chosen theme’s sections', () => {
       () => upsert('e1', { slug: 'strict', sections: [{ componentId: 'hero.split', variant: 'glow', props: { heading: 'Hi', badge: 'New' } }] }),
       // A theme that isn't installed, and one that ships no such section.
       () => upsert('e2', { slug: 'strict', sections: [{ componentId: 'hero.split', packId: 'no-such-theme' }, { componentId: 'hero.centered', packId: ALT }, { componentId: 'block.feature', packId: ALT }] }),
+      // The other theme's design, held to its own options and properties, and its blocks to their themes.
+      () =>
+        upsert('e3', {
+          slug: 'strict',
+          sections: [
+            { componentId: 'hero.split', packId: ALT, variant: 'sparkle', props: { colour: 'red' } },
+            { componentId: 'layout.section', packId: ALT, slots: { content: [{ componentId: 'block.feature', packId: 'no-such-theme' }, { componentId: 'block.nothing', packId: ALT }] } }
+          ]
+        }),
+      // The site theme named outright is that theme's design, never a project component by its definition ID.
+      () => upsert('e4', { slug: 'strict', sections: [{ componentId: 'own.banner', packId: 'foundation' }] }),
+      () => upsert('e5', { slug: 'strict', sections: [{ componentId: 'own.banner' }] }),
       () => finish()
-    ]);
+    ], (st) => {
+      const { componentId: _c, ...banner } = structuredClone(findTheme('foundation')!.components.find((c) => c.componentId === 'cta.banner')!);
+      st.components['own.banner'] = { ...banner, id: 'own.banner', owner: 'project', provenance: { createdBy: 'user' } };
+    });
     const wrong = resultIn(adapter.requests[1]);
     expect(wrong.ok).toBe(false);
     const first = JSON.stringify(wrong);
@@ -180,9 +195,46 @@ describe('page macros placing a chosen theme’s sections', () => {
     // A block named among the sections is shown where it goes, with its theme.
     expect(text).toContain('sections[2].componentId');
     expect(text).toContain(`\\"componentId\\": \\"block.feature\\", \\"packId\\": \\"${ALT}\\"`);
+    const own = resultIn(adapter.requests[3]);
+    expect(own.ok).toBe(false);
+    const fields = (r: { error: { details: { fields: Array<{ field: string }> } } }) => r.error.details.fields.map((f) => f.field).sort();
+    expect(fields(own)).toEqual(['sections[0].props.colour', 'sections[0].variant', 'sections[1].slots.content[0].packId', 'sections[1].slots.content[1].componentId']);
+    expect(resultIn(adapter.requests[4]).ok).toBe(false);
+    expect(fields(resultIn(adapter.requests[4]))).toEqual(['sections[0].componentId']);
+    // Nothing was placed or installed until the bare project component was sent.
+    expect(resultIn(adapter.requests[5]).ok).toBe(true);
     const s = session.state;
-    expect(Object.values(s.pages).some((p) => p.route === '/strict/')).toBe(false);
+    expect(sectionsOf(s, '/strict/').map((n) => n.definitionId)).toEqual(['own.banner']);
     expect(Object.keys(s.components).some((id) => id.startsWith(`${ALT}.`))).toBe(false);
+  });
+
+  it('keeps a rejected draft’s theme for the sections a repair leaves, and replaces a mixed page’s sections by theme', async () => {
+    const { session, adapter } = await runWith([
+      () =>
+        upsert('r1', {
+          slug: 'repair',
+          sections: [
+            { componentId: 'hero.split', packId: ALT, props: { heading: 'Alt hero', badge: 'Kept' } },
+            { componentId: 'hero.split', props: { heading: 'Site hero', badge: 'Not this one' } }
+          ]
+        }),
+      () => upsert('r2', { slug: 'repair', repair: true, sections: [{ index: 1, componentId: 'hero.split', props: { heading: 'Site hero' } }] }),
+      // Only the other theme's hero is asked for: the site theme's goes, and the other's stays where it is.
+      () => upsert('r3', { slug: 'repair', removeOtherSections: true, sections: [{ componentId: 'hero.split', packId: ALT, props: { heading: 'Alone' } }] }),
+      () => finish()
+    ]);
+    const rejected = resultIn(adapter.requests[1]);
+    expect(rejected.ok).toBe(false);
+    expect(rejected.error.details.fields.map((f: { field: string }) => f.field)).toEqual(['sections[1].props.badge']);
+    const repaired = resultIn(adapter.requests[2]);
+    expect(repaired.ok).toBe(true);
+    expect(repaired.sections.map((x: { componentId: string; packId?: string }) => [x.componentId, x.packId])).toEqual([
+      ['hero.split', ALT],
+      ['hero.split', undefined]
+    ]);
+    const altId = repaired.sections[0].nodeId;
+    expect(resultIn(adapter.requests[3]).ok).toBe(true);
+    expect(sectionsOf(session.state, '/repair/').map((n) => [n.id, n.definitionId, n.props.heading, n.props.badge])).toEqual([[altId, `${ALT}.hero.split`, 'Alone', 'Kept']]);
   });
 
   it('places the named theme’s blocks in a section’s slots, beside the site theme’s, and updates each by its theme', async () => {
@@ -238,9 +290,25 @@ describe('the page tool’s schema for other themes', () => {
     expect(other[0].properties.packId.enum).toEqual(listThemes().map((t) => t.id).filter((id) => id !== 'foundation'));
     // Every other branch is the site theme's or the project's, typed and without a theme.
     expect(branches.filter((b) => !b.required.includes('packId')).every((b) => b.properties.componentId.enum?.length === 1 && !('packId' in b.properties))).toBe(true);
+    // Its componentId and theme, required; its options and props are checked against that theme's design on arrival.
+    expect(other[0].required).toEqual(['componentId', 'packId']);
+    expect(Object.keys(other[0].properties)).toEqual(['componentId', 'packId', 'index', 'variant', 'variants', 'props']);
+    expect(other[0].properties.props).toMatchObject({ type: 'object' });
+    // Asked for blocks, a typed section's slots also take another theme's block, which must name its theme.
+    const withBlocks = upsertToolSchema(state, undefined, false, true) as {
+      $defs: Record<string, { required: string[]; properties: Record<string, { enum?: string[] }> }>;
+      properties: { sections: { items: { oneOf: Array<{ properties: { componentId: { enum?: string[] }; slots?: { properties: Record<string, { items: { oneOf: Array<{ $ref: string }> } }> } } }> } } };
+    };
+    const layout = withBlocks.properties.sections.items.oneOf.find((b) => b.properties.componentId.enum?.[0] === 'layout.section')!;
+    expect(layout.properties.slots!.properties.content.items.oneOf.map((r) => r.$ref)).toContain('#/$defs/otherThemeBlock');
+    expect(withBlocks.$defs.otherThemeBlock.required).toEqual(['componentId', 'packId']);
+    expect(withBlocks.$defs.otherThemeBlock.properties.packId.enum).not.toContain('foundation');
+    expect(JSON.stringify(upsertToolSchema(state))).not.toContain('otherThemeBlock');
+    // A small model's tool, constrained or compact, offers no other theme.
     const small = toolsForRun({ state, selection: null, capabilities: { toolCalling: 'constrained-json', contextWindowTokens: 8000 }, codeEnabled: false, definitionOps: false });
     const focused = small.tools.find((t) => t.name === 'upsert_page_with_sections')!.parameters;
     expect(hasOpenSchema(focused)).toBe(false);
     expect(JSON.stringify(focused)).not.toContain('"packId"');
+    expect(JSON.stringify(upsertToolSchema(state, undefined, true, true, true, true))).not.toContain('"packId"');
   });
 });
