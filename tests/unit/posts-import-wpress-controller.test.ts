@@ -40,6 +40,7 @@ const { createStarterState } = await import('@catalogue/starters');
 const sharp = (await import('sharp')).default;
 const { siteFiles, wpress } = await import('./fixtures/wpress');
 type SiteShape = import('./fixtures/wpress').SiteShape;
+type WpressShape = import('./fixtures/wpress').WpressShape;
 
 const dirs: string[] = [];
 const controllers: Array<InstanceType<typeof Controller>> = [];
@@ -81,9 +82,9 @@ const jpeg = (r: number) => sharp({ create: { width: 16, height: 16, channels: 3
 const pictures = async () => ({ '2019/03/loaf.jpg': await jpeg(120), '2019/03/snow.jpg': await jpeg(40) });
 
 /** A backup of the fixture site, saved under a name that says nothing of what it is. */
-async function backup(shape: SiteShape = {}, name = 'riverside-20240101-120000-abc123.wpress', over: Record<string, unknown> = {}): Promise<string> {
+async function backup(shape: SiteShape = {}, name = 'riverside-20240101-120000-abc123.wpress', over: Record<string, unknown> = {}, archive: WpressShape = {}): Promise<string> {
   const file = join(temp('backup'), name);
-  writeFileSync(file, wpress(siteFiles(await pictures(), shape, over)));
+  writeFileSync(file, wpress(siteFiles(await pictures(), shape, over), archive));
   return file;
 }
 
@@ -175,7 +176,7 @@ describe('importing an All-in-One WP Migration backup (#3703)', { timeout: 60_00
 
   it.each<[string, Record<string, unknown>, string]>([
     ['encrypted', { Encrypted: true, EncryptedSignature: 'x' }, 'site.wpress is protected by a password'],
-    ['compressed', { Compression: { Enabled: true, Type: 'bzip2' } }, 'site.wpress is compressed'],
+    ['compressed in a way the plugin doesn’t write', { Compression: { Enabled: true, Type: 'lzma' } }, 'site.wpress is compressed in a way Import can’t open'],
     ['of a site on SQLite', { Plugins: ['sqlite-database-integration/load.php'] }, 'site.wpress is a backup of a WordPress site that keeps its content in SQLite']
   ])('refuses a backup that is %s, saying why, and reviews nothing', async (_, over, why) => {
     const c = await open();
@@ -187,6 +188,21 @@ describe('importing an All-in-One WP Migration backup (#3703)', { timeout: 60_00
     // Nothing of the refused read is kept on this computer, once its folder is let go of.
     const reviews = join(env.userData, 'post-reviews');
     await vi.waitFor(() => expect(existsSync(reviews) ? readdirSync(reviews) : []).toEqual([]));
+  });
+
+  it.each(['gzip', 'bzip2'] as const)('reviews and imports a %s-compressed backup as it does one uncompressed, its pictures decompressed from inside it (#3708)', async (compression) => {
+    const c = await open();
+    const file = await backup({}, 'riverside.wpress', { Compression: { Enabled: true, Type: compression } }, { compression, chunk: 4096 });
+    const p = await reviewed(c, file);
+    expect(p.posts.map((x) => x.title)).toEqual(['Winter workshop', 'Spring menu']);
+    expect([p.pictures, p.missing]).toEqual([2, []]);
+    const r = await c.commitPostImport(p.id, key(c), false);
+    expect(r).toMatchObject({ ok: true, imported: 2, importedPages: 2 });
+    expect(r.notes).toBeUndefined();
+    const assets = Object.values(c.snapshot()!.state.assets.assets);
+    const loaf = assets.find((a) => a.originalName === 'loaf.jpg')!;
+    const snow = assets.find((a) => a.originalName === 'snow.jpg')!;
+    expect([Math.abs((await red(c, loaf)) - 120) < 8, Math.abs((await red(c, snow)) - 40) < 8]).toEqual([true, true]);
   });
 
   it('calls a backup a backup in its review, where an export is called an export', async () => {

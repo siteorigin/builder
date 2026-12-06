@@ -226,6 +226,8 @@ export type PictureOrigin =
       file: string;
       /** What the backup was when it was read (archiveStamp): the import reads its pictures only from that very file. */
       stamp: string;
+      /** How its members are compressed, as its package.json says (#3708), or null when they aren't. */
+      compression: 'gzip' | 'bzip2' | null;
     };
 
 /**

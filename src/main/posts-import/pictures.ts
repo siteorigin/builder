@@ -13,7 +13,7 @@ import { openRegularFile } from '../regular-file';
 import { isSystemClutter } from '../unzip';
 import { isDupArchive, readDupArchive } from '../dup-archive';
 import { readZipArchive, type IndexProgress, type ZipArchive, type ZipMember, type ZipSource } from '../zip-members';
-import { fileSource, readWpressMember, wpressMemberAt, type WpressMember } from '../wpress';
+import { WpressTooLarge, fileSource, readWpressMember, wpressMemberAt, wpressMemberSize, type WpressMember, type WpressSource } from '../wpress';
 import { archiveStamp, containedFile, fileStamp, oversizeFile, readContained } from './files';
 import type { PictureOrigin } from './source';
 
@@ -244,20 +244,45 @@ const wpressMemberStamp = (m: WpressMember) => `${m.offset}:${m.size}:${m.crc ??
 
 /**
  * Pictures looked for among an All-in-One WP Migration backup's members under `uploads/` (#3703), indexed by their paths
- * as the reader walked the backup: nothing is read until the import reads it.
+ * as the reader walked the backup: nothing is read until the import reads it. In a compressed backup (#3708) a
+ * picture's size is what it gives once decompressed, as wpressMemberSize tells from `source` (the backup, open while
+ * the review looks): a picture that compresses well can be too large however little it takes in the backup.
  */
-export function wpressLookup(members: ReadonlyMap<string, WpressMember>, origin: WpressOrigin): PictureLookup {
+export function wpressLookup(members: ReadonlyMap<string, WpressMember>, origin: WpressOrigin, source: WpressSource): PictureLookup {
   const member = (segments: string[]) => (segments[0] === 'uploads' ? members.get(segments.join('/')) : undefined);
+  const sizes = new Map<string, Promise<number | null>>();
+  /** The members whose chunks can't be read, as sizing them found. */
+  const damaged = new Set<string>();
+  /** Its size once read, or null when its chunks are damaged: neither found nor too large, so a resized copy is still used. */
+  const sizeOf = (m: WpressMember, maxBytes: number) => {
+    const key = `${m.name}\0${maxBytes}`;
+    let size = sizes.get(key);
+    if (!size) {
+      size = wpressMemberSize(source, m, maxBytes, { compression: origin.compression }).catch(() => {
+        damaged.add(m.name);
+        return null;
+      });
+      sizes.set(key, size);
+    }
+    return size;
+  };
   return {
     ...BACKUP_WORDING,
     origin,
     find: async (segments, maxBytes) => {
       const m = member(segments);
-      return m && m.size <= maxBytes ? { path: m.name, stamp: wpressMemberStamp(m) } : null;
+      const size = m ? await sizeOf(m, maxBytes) : null;
+      return m && size !== null && size <= maxBytes ? { path: m.name, stamp: wpressMemberStamp(m) } : null;
     },
     oversize: async (segments, maxBytes) => {
       const m = member(segments);
-      return m && m.size > maxBytes ? m.size : null;
+      const size = m ? await sizeOf(m, maxBytes) : null;
+      return size !== null && size > maxBytes ? size : null;
+    },
+    unreadable: async (segments) => {
+      const m = member(segments);
+      // Asked only once find() has sized every candidate.
+      return m && damaged.has(m.name) ? 'it is damaged in the backup' : null;
     }
   };
 }
@@ -288,11 +313,13 @@ export async function wpressReader(origin: WpressOrigin): Promise<PictureReader>
       const at = /^(\d{1,15}):(\d{1,15}):([0-9]*)$/.exec(stamp ?? '');
       if (!at || !path.startsWith('uploads/')) throw notFound();
       const [offset, size, crc] = [Number(at[1]), Number(at[2]), at[3] === '' ? null : Number(at[3])];
-      if (size > maxBytes) throw new Error(`it is larger than ${Math.round(maxBytes / (1024 * 1024))} MB.`);
+      const larger = () => new Error(`it is larger than ${Math.round(maxBytes / (1024 * 1024))} MB.`);
+      // Compressed (#3708), its size is what it gives once read, which reading it says.
+      if (!origin.compression && size > maxBytes) throw larger();
       const member = await wpressMemberAt(source, offset).catch(() => null);
       if (!member || member.name !== path || member.size !== size || member.crc !== crc) throw notFound();
-      const bytes = await readWpressMember(source, member, { maxBytes }).catch(() => {
-        throw new Error('it is damaged in the backup.');
+      const bytes = await readWpressMember(source, member, { maxBytes, compression: origin.compression }).catch((e: unknown) => {
+        throw e instanceof WpressTooLarge ? larger() : new Error('it is damaged in the backup.');
       });
       if (await changed()) throw new Error('the backup changed after the review.');
       return { bytes, name: basename(path) };

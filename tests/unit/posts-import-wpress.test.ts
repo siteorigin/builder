@@ -6,7 +6,7 @@
  * private in it gets out.
  */
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { open as openFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,7 +19,7 @@ import type { ParsedSource, WordPressBackup } from '../../src/main/posts-import/
 import { archiveStamp } from '../../src/main/posts-import/files';
 import { siteFolder } from '../../src/main/posts-import/review-store';
 import { WPRESS_HEADER, scanWpress, type WpressMember } from '../../src/main/wpress';
-import { PRIVATE, ai1wmDump, siteFiles, siteTables, wpress, type SiteShape, type WpressFile } from './fixtures/wpress';
+import { PRIVATE, ai1wmDump, siteFiles, siteTables, wpress, type SiteShape, type WpressFile, type WpressShape } from './fixtures/wpress';
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'posts-import-wpress-')));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -31,10 +31,10 @@ const pages = Object.fromEntries(Object.values(state.pages).map((p) => [p.id, { 
 const PICTURES = { '2019/03/loaf.jpg': Buffer.from('loaf'), '2019/03/snow.jpg': Buffer.from('snow') };
 
 let made = 0;
-/** A backup of `files` in a file of its own. */
-function backup(files: WpressFile[], name = `site-${++made}.wpress`): string {
+/** A backup of `files` in a file of its own, written as `shape` says (compressed, #3708). */
+function backup(files: WpressFile[], name = `site-${++made}.wpress`, shape: WpressShape = {}): string {
   const file = join(scratch, name);
-  writeFileSync(file, wpress(files));
+  writeFileSync(file, wpress(files, shape));
   return file;
 }
 
@@ -190,7 +190,7 @@ describe('an All-in-One WP Migration backup, read for the import (#3703)', () =>
     };
 
     it('encrypted', () => refused(siteFiles(PICTURES, {}, { Encrypted: true, EncryptedSignature: 'x' }), 'refused.wpress is protected by a password, and Import can’t open an encrypted backup yet.'));
-    it('compressed', () => refused(siteFiles(PICTURES, {}, { Compression: { Enabled: true, Type: 'gzip' } }), 'refused.wpress is compressed, and Import can’t open a compressed backup yet.'));
+    it.each(['zstd', 'GZIP'])('compressed in a way the plugin doesn’t write (%s)', (Type) => refused(siteFiles(PICTURES, {}, { Compression: { Enabled: true, Type } }), 'refused.wpress is compressed in a way Import can’t open.'));
     // Its multisite.json after its database and pictures: they are walked past, never read.
     it('of a WordPress network', () => refused([...siteFiles(PICTURES), { name: 'multisite.json', bytes: '{"Network":true}' }], 'refused.wpress is a backup of a WordPress network (multisite), and Import can’t take one yet.'));
     const sqlite = 'refused.wpress is a backup of a WordPress site that keeps its content in SQLite (as WordPress Playground does), which Import can’t read.';
@@ -281,5 +281,126 @@ describe('an All-in-One WP Migration backup, read for the import (#3703)', () =>
     const abort = new AbortController();
     abort.abort();
     await expect(read(backup(siteFiles(PICTURES)), { signal: abort.signal })).rejects.toBe(abort.signal.reason);
+  });
+});
+
+describe('a compressed All-in-One WP Migration backup, read for the import (#3708)', () => {
+  const compressed = (compression: 'gzip' | 'bzip2', pictures: Record<string, Buffer> = PICTURES, more: WpressFile[] = [], name?: string) =>
+    backup([...siteFiles(pictures, {}, { Compression: { Enabled: true, Type: compression } }), ...more], name, { compression, chunk: 1000 });
+  /** What was read, but the backup's name and where in it each picture is: the same site, whichever way its backup is stored. */
+  const comparable = (s: ParsedSource) => ({ ...s, label: '', pictures: { ...s.pictures, file: '', stamp: '', compression: null }, media: s.media.map((m) => ({ ...m, stamp: undefined })) });
+
+  it.each(['gzip', 'bzip2'] as const)('reads a %s backup as the same backup uncompressed, its pictures read from inside it', async (compression) => {
+    const plain = await read(backup(siteFiles(PICTURES)));
+    const file = compressed(compression);
+    // Its database takes several of the chunks it is written in.
+    const db = (await members(wpress(siteFiles(PICTURES, {}, { Compression: { Enabled: true, Type: compression } }), { compression, chunk: 1000 }))).find((m) => m.name === 'database.sql')!;
+    expect(db.size).toBeGreaterThan(1000);
+    const { source, progress } = await read(file);
+    expect(source.pictures).toMatchObject({ kind: 'wpress', file, compression });
+    expect(comparable(source)).toEqual(comparable(plain.source));
+    // The database's two reads go as far as the backup's bytes of it, twice, never back.
+    const database = progress.filter((p) => p.phase === 'database');
+    expect(database.at(-1)).toEqual({ phase: 'database', done: db.size * 2, total: db.size * 2 });
+    expect(database.map((p) => p.done)).toEqual(database.map((p) => p.done).sort((a, b) => a - b));
+    // A chunk at a time: partway through each read, not all of it at its first chunk.
+    expect(database.some((p) => p.done > 0 && p.done < db.size)).toBe(true);
+    expect(database.some((p) => p.done > db.size && p.done < db.size * 2)).toBe(true);
+    const reader = await openPictures(source.pictures);
+    try {
+      for (const m of source.media.filter((x) => x.path)) {
+        const bytes = PICTURES[m.path!.slice('uploads/'.length) as keyof typeof PICTURES];
+        // Taken up to its size once read, however much more it takes in the backup.
+        expect((await reader.read(m.path!, m.stamp, bytes.length)).bytes).toEqual(bytes);
+        await expect(reader.read(m.path!, m.stamp, bytes.length - 1)).rejects.toThrow('it is larger than 0 MB.');
+      }
+    } finally {
+      await reader.close();
+    }
+  });
+
+  it('reads a review again from the site it kept, finding its pictures in the compressed backup', async () => {
+    const file = compressed('gzip');
+    const dir = await siteFolder(join(scratch, 'again-compressed'));
+    const first = await read(file, { keep: dir.file });
+    const from = { file: dir.file, bytes: first.source.kept!.bytes, sha256: first.source.kept!.sha256 };
+    const again = await read(file, { from, stamp: first.source.pictures.kind === 'wpress' ? first.source.pictures.stamp : '' });
+    const { kept: _, ...fresh } = first.source;
+    expect(again.source).toEqual(fresh);
+    expect(again.source.pictures).toMatchObject({ compression: 'gzip' });
+  });
+
+  it.each(['gzip', 'bzip2'] as const)('says a %s backup whose database has a damaged chunk is damaged', async (compression) => {
+    const file = compressed(compression, PICTURES, [], `damaged-${compression}.wpress`);
+    const bytes = readFileSync(file);
+    const db = (await members(bytes)).find((m) => m.name === 'database.sql')!;
+    const start = db.offset + WPRESS_HEADER;
+    // A byte inside its second chunk.
+    bytes[start + 4 + bytes.readUInt32BE(start) + 4 + 10] ^= 0xff;
+    writeFileSync(file, bytes);
+    await expect(read(file)).rejects.toThrow(`damaged-${compression}.wpress can’t be read: "database.sql" in it is damaged. Download or copy the backup again, then try again.`);
+  });
+
+  it.each(['gzip', 'bzip2'] as const)('refuses a %s backup of a site on SQLite, by its drop-in, read decompressed, and one whose drop-in is damaged', async (compression) => {
+    const dropin = `<?php\ndefine( 'DB_ENGINE', 'sqlite' );\n${'//\n'.repeat(200_000)}`;
+    await expect(read(compressed(compression, PICTURES, [{ name: 'db.php', bytes: dropin }]))).rejects.toThrow('is a backup of a WordPress site that keeps its content in SQLite');
+    const { source } = await read(compressed(compression, PICTURES, [{ name: 'db.php', bytes: '<?php // Query Monitor database class' }]));
+    expect(source.posts).toHaveLength(2);
+    // Its first chunk unreadable: what it would have said is not known.
+    const file = compressed(compression, PICTURES, [{ name: 'db.php', bytes: dropin }], `dropin-${compression}.wpress`);
+    const bytes = readFileSync(file);
+    const db = (await members(bytes)).find((m) => m.name === 'db.php')!;
+    bytes.writeUInt32BE(0, db.offset + WPRESS_HEADER);
+    writeFileSync(file, bytes);
+    await expect(read(file)).rejects.toThrow(`dropin-${compression}.wpress can’t be read: "db.php" in it is damaged.`);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['off', { Enabled: false, Type: 'gzip' }],
+    ['on with no type', { Enabled: true, Type: '' }],
+    ['an empty list for on', { Enabled: [], Type: 'bzip2' }],
+    ['"0" for on', { Enabled: '0', Type: 'gzip' }]
+  ])('reads a backup whose compression is %s as one uncompressed, as the plugin does', async (_, Compression) => {
+    const { source } = await read(backup(siteFiles(PICTURES, {}, { Compression })));
+    expect(source.posts).toHaveLength(2);
+    expect(source.pictures).toMatchObject({ compression: null });
+  });
+
+  it('takes a picture’s resized copy when the original is too large once decompressed, however little it takes in the backup', async () => {
+    // A picture that compresses to almost nothing: 26 MB once read.
+    const huge = Buffer.alloc(26 * 1024 * 1024);
+    const file = backup(siteFiles({ '2019/03/loaf.jpg': huge, '2019/03/loaf-300x200.jpg': Buffer.from('small'), '2019/03/snow.jpg': Buffer.from('snow') }, {}, { Compression: { Enabled: true, Type: 'gzip' } }), undefined, { compression: 'gzip' });
+    const { source } = await read(file);
+    const inline = source.posts[0].body.find((b) => b.type === 'image') as { assetId: string };
+    expect(source.media.find((m) => m.key === inline.assetId)).toMatchObject({ path: 'uploads/2019/03/loaf-300x200.jpg' });
+    // Read at the import all the same, it is refused for its size.
+    const loaf = (await members(readFileSync(file))).find((m) => m.name === 'uploads/2019/03/loaf.jpg')!;
+    expect(loaf.size).toBeLessThan(1024 * 1024);
+    const reader = await openPictures(source.pictures);
+    try {
+      await expect(reader.read(loaf.name, `${loaf.offset}:${loaf.size}:${loaf.crc}`, 25 * 1024 * 1024)).rejects.toThrow('it is larger than 25 MB.');
+    } finally {
+      await reader.close();
+    }
+  });
+
+  it('says an original too large once decompressed is too large, when there is no smaller copy', async () => {
+    const file = backup(siteFiles({ '2019/03/loaf.jpg': Buffer.alloc(26 * 1024 * 1024), '2019/03/snow.jpg': Buffer.from('snow') }, {}, { Compression: { Enabled: true, Type: 'gzip' } }), undefined, { compression: 'gzip' });
+    const { source } = await read(file);
+    const inline = source.posts[0].body.find((b) => b.type === 'image') as { assetId: string };
+    expect(source.media.find((m) => m.key === inline.assetId)?.problem).toMatch(/^it is 2[67] MB, and an import takes pictures up to 25 MB/);
+  });
+
+  it('takes a picture’s resized copy when the original’s chunks are damaged, and says a damaged picture with none is damaged', async () => {
+    const pictures = { '2019/03/loaf.jpg': Buffer.from('loaf'), '2019/03/loaf-300x200.jpg': Buffer.from('small'), '2019/03/snow.jpg': Buffer.from('snow') };
+    const file = compressed('gzip', pictures, [], 'damaged-pictures.wpress');
+    const bytes = readFileSync(file);
+    for (const m of await members(bytes)) if (m.name === 'uploads/2019/03/loaf.jpg' || m.name === 'uploads/2019/03/snow.jpg') bytes.writeUInt32BE(0, m.offset + WPRESS_HEADER);
+    writeFileSync(file, bytes);
+    const { source } = await read(file);
+    const winter = source.posts[0];
+    const inline = winter.body.find((b) => b.type === 'image') as { assetId: string };
+    expect(source.media.find((m) => m.key === inline.assetId)).toMatchObject({ path: 'uploads/2019/03/loaf-300x200.jpg' });
+    expect(source.media.find((m) => m.key === winter.featured)).toMatchObject({ problem: 'it is damaged in the backup' });
   });
 });
