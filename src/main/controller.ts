@@ -6,7 +6,7 @@ import { constants as fsConstants, existsSync, promises as fs, statSync } from '
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { AiTurnCaptures, AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportFormat, ExportNotesChoice, ExportNotesConsent, ExportResult, StaticExportOptions, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
+import type { AiTurnCaptures, AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportDestination, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportFormat, ExportNotesChoice, ExportNotesConsent, ExportResult, StaticExportOptions, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import type { ApplyResult, EditBatch, EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
 import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, ProjectState, SourceDoc } from '@shared/types';
@@ -285,6 +285,10 @@ async function writeChangedDocs(dir: string, prev: ProjectState, next: ProjectSt
   }
 }
 
+
+/** Where an imported post or page opens from the import's result (#3779). */
+const postDestination = (p: PostImportPlan['posts'][number]): PostImportDestination => ({ kind: 'post', id: p.entryId, title: p.title });
+const pageDestination = (p: PostImportPlan['pages'][number]): PostImportDestination => ({ kind: 'page', id: p.pageId, title: p.title });
 
 const STALE_INSERT = 'The page changed while the component was being inserted. Insert it again.';
 const STALE_PASTE = 'The page changed while the component was being pasted. Paste it again.';
@@ -6239,7 +6243,7 @@ export class Controller {
     // Every post and page was already in the project, and they are skipped: there is nothing to do, still for the review it was.
     const newPages = plan.pages.filter((p) => !p.existing).length;
     const updatedPages = plan.pages.length - newPages;
-    if (!plan.posts.length && !plan.pages.length) return !open() ? closed : s.revision !== pending.revision ? stale : { ok: true, imported: 0, updated: 0, importedPages: 0, updatedPages: 0 };
+    if (!plan.posts.length && !plan.pages.length) return !open() ? closed : s.revision !== pending.revision ? stale : { ok: true, imported: 0, updated: 0, importedPages: 0, updatedPages: 0, pages: [], pictureIssues: [], redirects: 0 };
     // The pictures are written before their records exist, so the session holds off sweeping meanwhile.
     return this.serialImport(() =>
       s.withImport(async (): Promise<PostImportResult> => {
@@ -6254,11 +6258,11 @@ export class Controller {
         const added: AssetRecord[] = [];
         const notes: NonNullable<PostImportResult['notes']> = [];
         // The posts and pages each picture is shown in, so a picture that can't be added says where it is missing.
-        const shownIn = (keys: Set<string>) => {
+        const shownIn = (keys: Set<string>): PostImportDestination[] => {
           const is = (key: string | undefined) => key !== undefined && keys.has(key);
           return [
-            ...plan.posts.filter((p) => is(p.featured) || is(p.socialImage) || p.body.some((b) => isImageBlock(b) && is(b.assetId))).map((p) => p.title),
-            ...plan.pages.filter((p) => !p.existing && (is(p.socialImage) || p.sections.some((x) => x.some((b) => isImageBlock(b) && is(b.assetId))) || widgetPictures(p).some(is))).map((p) => p.title)
+            ...plan.posts.filter((p) => is(p.featured) || is(p.socialImage) || p.body.some((b) => isImageBlock(b) && is(b.assetId))).map(postDestination),
+            ...plan.pages.filter((p) => !p.existing && (is(p.socialImage) || p.sections.some((x) => x.some((b) => isImageBlock(b) && is(b.assetId))) || widgetPictures(p).some(is))).map(pageDestination)
           ];
         };
         // The import's pictures, opened when the first is read and closed once the last is (#3692); the review's own
@@ -6326,8 +6330,20 @@ export class Controller {
         } finally {
           if (opened) await opened.then((r) => r.close()).catch(() => undefined);
         }
+        // The posts and pages that show without a picture, each once, to open from the result (#3779): those the review
+        // found missing, and those a picture that could not be added goes in.
+        const pictureIssues = new Map<string, PostImportDestination>();
+        const byKey = new Map<string, PostImportDestination>([...plan.posts.map((p) => [p.key, postDestination(p)] as const), ...plan.pages.map((p) => [p.key, pageDestination(p)] as const)]);
+        for (const m of plan.missing) {
+          const at = m.key === undefined ? undefined : byKey.get(m.key);
+          if (at) pictureIssues.set(`${at.kind}:${at.id}`, at);
+        }
         // One pass over the plan for each file, however many references name it.
-        for (const { note, keys } of refused.values()) note.posts = shownIn(keys);
+        for (const { note, keys } of refused.values()) {
+          const shown = shownIn(keys);
+          note.posts = shown.map((d) => d.title);
+          for (const at of shown) pictureIssues.set(`${at.kind}:${at.id}`, at);
+        }
         if (!open()) return closed;
         if (this.aiBusy()) return busy;
         const updated = plan.posts.filter((p) => p.existing).length;
@@ -6347,7 +6363,9 @@ export class Controller {
         const joined = made?.addedToNavigation;
         const footer = made?.addedToFooter;
         const first = plan.posts.find((p) => !p.existing) ?? plan.posts[0];
-        return { ok: true, imported: n, updated, importedPages: newPages, updatedPages, entryId: r.entryId, revision: r.revision, firstEntryId: first?.entryId, ...(typeof joined === 'boolean' ? { addedToNavigation: joined } : {}), ...(typeof footer === 'boolean' ? { addedToFooter: footer } : {}), ...(notes.length ? { notes } : {}) };
+        // The old addresses this import kept working, each now a redirect in Site settings (#3779).
+        const redirects = operations.filter((o) => o.type === 'redirect.add' || (o.type === 'entry.create' && !!(o as { redirectFrom?: string }).redirectFrom)).length;
+        return { ok: true, imported: n, updated, importedPages: newPages, updatedPages, pages: plan.pages.map(pageDestination), pictureIssues: [...pictureIssues.values()], redirects, entryId: r.entryId, revision: r.revision, firstEntryId: first?.entryId, ...(typeof joined === 'boolean' ? { addedToNavigation: joined } : {}), ...(typeof footer === 'boolean' ? { addedToFooter: footer } : {}), ...(notes.length ? { notes } : {}) };
       })
     );
   }

@@ -1,12 +1,14 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Download, FileDown, TriangleAlert } from 'lucide-react';
-import type { PostImportExisting, PostImportKind, PostImportPreview, PostImportPreviewPage, PostImportPreviewPost, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent } from '@shared/api';
+import { CircleCheck, Download, FileDown, TriangleAlert } from 'lucide-react';
+import type { PostImportDestination, PostImportExisting, PostImportKind, PostImportPreview, PostImportPreviewPage, PostImportPreviewPost, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent } from '@shared/api';
 import { formatCalendarDate } from '@shared/dates';
 import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
 import { api, getState, setState, toast, undoAction, useStore } from '../store';
 import { Modal, Spinner } from '../components/ui';
 import { flushOpenPost } from '../lib/post-draft';
 import { postReadProgressText, withPostRead } from '../lib/post-read';
+import { selectPage, setMode } from '../lib/actions';
+import { openRedirects } from '../lib/open-destination';
 import { enterToggles, ReviewDisclosure, ReviewHeading, ReviewSummary } from './ImportReview';
 import './ImportReview.css';
 
@@ -393,6 +395,8 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
   }, [copied]);
   const [own] = useState(() => getState().modal);
   const resultRef = useRef<HTMLParagraphElement>(null);
+  // A place opened from the result (#3779) is the author's choice: the first post opening late never takes them back.
+  const went = useRef(false);
   // Posts imported before are skipped unless the author chooses to update them from the source (#1519).
   const [existing, setExisting] = useState<PostImportExisting>('skip');
   // The Import button that had focus is gone once the result shows: focus goes to what the result says.
@@ -553,14 +557,18 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     // dialog goes and a notice says the import is done, with its Undo.
     // So do pictures that could not be downloaded from the old site (#2131): the result lists each, with why.
     const notDownloaded = downloadFailed > 0;
-    if (r.notes?.length || notDownloaded) setDone(r);
+    // So does an import that brought somewhere to go next (#3779): its pages, the posts and pages that show without a
+    // picture, and the redirects it kept, each opened from the result.
+    const goesOn = !!(r.pages?.length || r.pictureIssues?.length || r.redirects);
+    const stays = !!r.notes?.length || notDownloaded || goesOn;
+    if (stays) setDone(r);
     else close();
     // The first imported post opens in the writer, but never over a post whose text could not be saved: that one stays,
     // with what to do about it above its text.
-    if (r.firstEntryId && (await flushOpenPost()) && getState().snapshot?.workspaceKey === opening)
+    if (r.firstEntryId && (await flushOpenPost()) && getState().snapshot?.workspaceKey === opening && !went.current)
       setState({ post: { collectionId: preview.collection.id, entryId: r.firstEntryId }, postView: 'write', postReveal: null });
     const leftOut = lostCount ? `${plural(lostCount, 'picture was', 'pictures were')} left out, as the review said.` : '';
-    if (!r.notes?.length && !notDownloaded) toast([importedLabel(r.imported ?? n, r.updated ?? 0, r.importedPages ?? newPages.length, r.updatedPages ?? pageUpdates), leftOut, blogMenuSaid(r, offer)].filter(Boolean).join(' '), 'info', r.entryId && r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: opening }) : undefined);
+    if (!stays) toast([importedLabel(r.imported ?? n, r.updated ?? 0, r.importedPages ?? newPages.length, r.updatedPages ?? pageUpdates), leftOut, blogMenuSaid(r, offer)].filter(Boolean).join(' '), 'info', r.entryId && r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: opening }) : undefined);
   };
 
   if (done) {
@@ -578,6 +586,43 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     const dlSaid = downloadFailed ? `, ${downloadFailed === lostCount ? (downloadFailed === 1 ? 'as it' : 'as they') : `${downloadFailed.toLocaleString()} because ${downloadFailed === 1 ? 'it' : 'they'}`} could not be downloaded from the old site` : '';
     const itsHome = withPagesDone ? 'its post or page' : 'its post';
     const menuSaid = done.addedToNavigation !== undefined || done.addedToFooter !== undefined ? blogMenuSaid(done, offer) : '';
+    // Pictures that did not come through, or none: an import with only places to go says it is done, plainly.
+    const pictureLoss = notes.length > 0 || missing.length > 0;
+    const donePages = done.pages ?? [];
+    const pictureless = done.pictureIssues ?? [];
+    const lacking = new Set(pictureless.filter((d) => d.kind === 'page').map((d) => d.id));
+    const postsLacking = pictureless.filter((d) => d.kind === 'post');
+    const redirectCount = done.redirects ?? 0;
+    /**
+     * Open what the import brought (#3779): a page in the editor, a post in the writer once the one open is saved, or
+     * Site settings at Redirects. Only while the project it was imported into is the one open; one gone since says so.
+     */
+    const go = async (to: PostImportDestination | 'redirects') => {
+      if (getState().snapshot?.workspaceKey !== opening) return close();
+      went.current = true;
+      if (to === 'redirects') {
+        close();
+        return void openRedirects();
+      }
+      if (to.kind === 'page') {
+        if (!Object.hasOwn(getState().snapshot!.state.pages, to.id)) return toast('That page is no longer on the site.', 'info');
+        close();
+        if (getState().mode !== 'edit') setMode('edit');
+        return selectPage(to.id, null);
+      }
+      // Never over a post whose text could not be saved: that one stays, with what to do about it above its text.
+      if (!(await flushOpenPost()) || getState().snapshot?.workspaceKey !== opening) return;
+      const entries = getState().snapshot!.state.collections[preview.collection.id]?.entries;
+      if (!entries || !Object.hasOwn(entries, to.id)) return toast('That post is no longer on the site.', 'info');
+      close();
+      setState({ leftTab: 'posts', post: { collectionId: preview.collection.id, entryId: to.id }, postView: 'write', postReveal: null });
+    };
+    const titled = (d: PostImportDestination) => d.title.trim() || (d.kind === 'page' ? 'Untitled page' : 'Untitled post');
+    const openButton = (d: PostImportDestination) => (
+      <button className="btn" onClick={() => void go(d)} aria-label={`Open ${titled(d)}`} data-testid={`post-import-open-${d.kind}`}>
+        Open
+      </button>
+    );
     // The list of what to put back outlives the dialog: copied as plain lines, a file to a line.
     const copyList = () =>
       void navigator.clipboard
@@ -594,7 +639,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     return (
       <Modal
         title={importedLabel(done.imported ?? n, done.updated ?? 0, done.importedPages ?? newPages.length, done.updatedPages ?? pageUpdates).slice(0, -1)}
-        icon={<TriangleAlert className="import-review-warn" />}
+        icon={pictureLoss ? <TriangleAlert className="import-review-warn" /> : <CircleCheck className="import-result-done" />}
         onClose={close}
         wide
         footer={
@@ -616,9 +661,11 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
               {copied === 'yes' ? 'Copied the list.' : copied === 'no' ? 'The list could not be copied. Select the text in the dialog and copy it instead.' : ''}
             </span>
             {copied === 'no' && <span className="post-import-copy-failed">Could not copy: select the list and copy it.</span>}
-            <button className="btn post-import-copy" onClick={copyList} data-testid="post-import-copy-list">
-              {copied === 'yes' ? 'Copied' : 'Copy list'}
-            </button>
+            {pictureLoss && (
+              <button className="btn post-import-copy" onClick={copyList} data-testid="post-import-copy-list">
+                {copied === 'yes' ? 'Copied' : 'Copy list'}
+              </button>
+            )}
             <button className="btn" onClick={close}>
               Close
             </button>
@@ -626,9 +673,11 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
         }
       >
         <p className="import-result-lead" ref={resultRef} tabIndex={-1} data-testid="post-import-result-lead">
-          {notes.length
-            ? `The ${noun} is done, but ${plural(notes.length, 'picture', 'pictures')} could not be added${lostCount > 0 ? ` and ${lostCount.toLocaleString()} ${allMissing ? `${lostCount === 1 ? 'was' : 'were'} missing` : `more ${lostCount === 1 ? 'was' : 'were'} left out during review`}${dlSaid}` : ''}, so ${without(affected)}.`
-            : `The ${noun} is done, but ${allMissing ? plural(lostCount, 'missing picture was', 'missing pictures were') : plural(lostCount, 'picture was', 'pictures were')} left out${allMissing ? '' : ' during review'}${dlSaid}, so ${without(affected)}.`}
+          {!pictureLoss
+            ? `The ${noun} is done.`
+            : notes.length
+              ? `The ${noun} is done, but ${plural(notes.length, 'picture', 'pictures')} could not be added${lostCount > 0 ? ` and ${lostCount.toLocaleString()} ${allMissing ? `${lostCount === 1 ? 'was' : 'were'} missing` : `more ${lostCount === 1 ? 'was' : 'were'} left out during review`}${dlSaid}` : ''}, so ${without(affected)}.`
+              : `The ${noun} is done, but ${allMissing ? plural(lostCount, 'missing picture was', 'missing pictures were') : plural(lostCount, 'picture was', 'pictures were')} left out${allMissing ? '' : ' during review'}${dlSaid}, so ${without(affected)}.`}
           {undo ? ` Undo ${noun} takes the whole ${noun} back.` : ''}
         </p>
         {notes.length > 0 && (
@@ -677,6 +726,44 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
                 </li>
               ))}
             </ul>
+          </section>
+        )}
+        {postsLacking.length > 0 && (
+          <section className="import-review-group" aria-labelledby="post-import-posts-lacking">
+            <ReviewHeading id="post-import-posts-lacking">{plural(postsLacking.length, 'post shows', 'posts show')} without a picture</ReviewHeading>
+            <ul className="import-review post-import-checks post-import-places">
+              {postsLacking.map((d) => (
+                <li key={d.id} className="import-review-row post-import-row post-import-place">
+                  <b>{titled(d)}</b>
+                  {openButton(d)}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {donePages.length > 0 && (
+          <section className="import-review-group" aria-labelledby="post-import-pages-done">
+            <ReviewHeading id="post-import-pages-done">{plural(donePages.length, 'page', 'pages')}</ReviewHeading>
+            <ul className="import-review post-import-checks post-import-places">
+              {donePages.map((d) => (
+                <li key={d.id} className="import-review-row post-import-row post-import-place">
+                  <b>{titled(d)}</b>
+                  {lacking.has(d.id) && <span className="muted">Shows without a picture</span>}
+                  {openButton(d)}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {redirectCount > 0 && (
+          <section className="import-review-group" aria-labelledby="post-import-redirects-done">
+            <ReviewHeading id="post-import-redirects-done">Redirects</ReviewHeading>
+            <div className="post-import-place">
+              <span>{plural(redirectCount, 'old address now sends visitors to its new one', 'old addresses now send visitors to their new ones')}.</span>
+              <button className="btn" onClick={() => void go('redirects')} data-testid="post-import-review-redirects">
+                Review redirects
+              </button>
+            </div>
           </section>
         )}
         {menuSaid && <p className="import-result-steps import-result-menu">{menuSaid}</p>}
