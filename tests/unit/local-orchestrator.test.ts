@@ -1352,7 +1352,9 @@ describe('the open page in the first request (#513)', () => {
     for (const args of [first, repair]) expect(validate(args), JSON.stringify(validate.errors)).toBe(true);
     const sent = (chatPosts().at(-1)!.body.messages as Array<{ role: string; content: string }>).filter((m) => m.role === 'tool');
     expect(JSON.parse(sent[0].content)).toMatchObject({ ok: false, error: { code: 'VALIDATION_FAILED' } });
-    expect(sent[0].content).toMatch(/sections\[1\]\.props\.notAProp|notAProp/);
+    // It names the failed section's index, which the repair sends back.
+    expect(sent[0].content).toMatch(/sections\[1\]|"index":\s*1|section 1\b/);
+    expect(sent[0].content).toContain('notAProp');
     expect(JSON.parse(sent[1].content)).toMatchObject({ ok: true });
     const page = session.state.pages[home];
     const heading = (componentId: string) => {
@@ -1363,10 +1365,13 @@ describe('the open page in the first request (#513)', () => {
     expect(heading('cta.banner')).toBe('Talk to us today');
   });
 
-  it('gives a page run the compact page tool once the server says its window is 12K, and answers', async () => {
+  // With a brief, the refusal first leaves the brief out, and the request is measured against the 12K window before it
+  // goes again: the compact form is what fits then.
+  it.each([false, true])('gives a page run the compact page tool once the server says its window is 12K, and answers (brief: %s)', async (brief) => {
     // Nothing set or reported, so the run plans for the profile's 32K and sends each section's own props; the server
     // refuses it and names its 12K window, which the compact form fits.
-    const { run } = await setup({ toolMode: 'native' }, { profile: { ...DEFAULT_LOCAL_PROFILE, toolCalling: 'native', contextWindow: 32_768 } });
+    const { run, session } = await setup({ toolMode: 'native' }, { profile: { ...DEFAULT_LOCAL_PROFILE, toolCalling: 'native', contextWindow: 32_768 } });
+    if (brief) session.state = { ...session.state, brief: { schemaVersion: 1, description: 'A calm interiors studio. '.repeat(20), notes: 'Warm, plain words. '.repeat(40) } };
     server.script(llamaOverflow(14_600, 12_288), textReply('It reads well.'));
     const { result } = await run('What would you change on this page?', null, null, undefined, undefined, 'page');
     expect(result?.status, result?.summary).toBe('no-changes');

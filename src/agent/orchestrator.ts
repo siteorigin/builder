@@ -2576,26 +2576,30 @@ export class Orchestrator extends ConversationStore {
     };
 
     /**
-     * Offer only the small tools from now on, when that actually makes the request smaller. A question, a definition
+     * Offer only the small tools from now on, or those a smaller window the server has reported since the run began
+     * chooses (#3862), when that actually makes the request smaller. A question, a definition
      * run the user let change more, or a selection the small tools cannot cover has nothing smaller to fall back to.
      */
     const narrowTools = () => {
       const size = (run: RunTools) => estimateRequestTokens(systemPrompt(readState(), run, destination, constrainedJson, briefShown, mentioned, minimal), wireTools(run).tools, [], constrainedJson, !!capabilities.sharedSchemas);
-      const before = size(runTools());
+      let smallest = size(runTools());
+      let narrowed = false;
       if (!onlyFocused) {
         onlyFocused = true;
-        if (size(runTools()) < before) return true;
-        onlyFocused = false;
+        const focused = size(runTools());
+        if (focused < smallest) [smallest, narrowed] = [focused, true];
+        else onlyFocused = false;
       }
       // A window the server reported since the run began, smaller than the one the tools were chosen for, may take
       // smaller ones still: the page tool's compact form (#3862).
       const reported = ad.adapter.capabilities().contextWindowTokens;
-      if (reported >= toolCaps.contextWindowTokens) return false;
-      const was = toolCaps;
-      toolCaps = { ...toolCaps, contextWindowTokens: reported };
-      if (size(runTools()) < before) return true;
-      toolCaps = was;
-      return false;
+      if (reported < toolCaps.contextWindowTokens) {
+        const was = toolCaps;
+        toolCaps = { ...toolCaps, contextWindowTokens: reported };
+        if (size(runTools()) < smallest) narrowed = true;
+        else toolCaps = was;
+      }
+      return narrowed;
     };
 
     /**
@@ -2735,7 +2739,7 @@ export class Orchestrator extends ConversationStore {
         }
         // A known window that cannot hold the general tools may still hold the small set. Only before this run's
         // first call, so no call in the history names a tool that is no longer offered.
-        if (budget.overflow && turns === 1 && caps.contextWindowKnown && !current.focused && narrowTools()) {
+        if (budget.overflow && turns === 1 && caps.contextWindowKnown && narrowTools()) {
           current = runTools();
           ({ tools, stableTools } = wireTools(current));
           // The list says where the rest are with the tools it now has.
