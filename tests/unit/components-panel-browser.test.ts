@@ -329,10 +329,11 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     const code = places('Promo').getByRole('button', { name: 'In the code of Badge', exact: true });
     expect(await code.getAttribute('aria-description')).toBe(guest ? STUDIO : 'Open Badge in Component Studio');
     expect(await code.getAttribute('aria-disabled')).toBe(guest ? 'true' : null);
-    // The selected card's row holds the card, the host's Edit with AI (#3471) and its places, and nothing else to act on.
+    // The selected card's row holds the card, the host's Edit with AI (#3471), Copy and More (#3473), and its places:
+    // nothing else to act on.
     const row = page.locator('.cmp-row', { has: promoCard() });
     expect(await row.locator('.cmp-ai').count()).toBe(guest ? 0 : 1);
-    expect(await row.getByRole('button').count()).toBe((guest ? 1 : 2) + (await places('Promo').getByRole('button').count()));
+    expect(await row.getByRole('button').count()).toBe((guest ? 1 : 4) + (await places('Promo').getByRole('button').count()));
     expect(await places('Promo').getByRole('button').count()).toBe(3);
     if (guest) {
       // Still reached from the keyboard, to hear why.
@@ -382,7 +383,7 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     await filter('All').click();
     // Nothing that makes or changes a definition: not Edit with AI either, though AI is on here (#3471).
     expect(await page.locator('.cmp-ai').count()).toBe(0);
-    expect(await page.locator('.components-panel').getByRole('button', { name: /^(New component|Ask the AI to build one|Copy|Copy component|Edit with AI|Edit .+ with AI…?|Make an editable copy…?|Rename…?|Delete component…?|Duplicate…)$/ }).count()).toBe(0);
+    expect(await page.locator('.components-panel').getByRole('button', { name: /^(New component|Ask the AI to build one|Copy|Copy component|Copy .+|More for .+|Edit with AI|Edit .+ with AI…?|Make an editable copy…?|Rename…?|Delete component…?|Duplicate…)$/ }).count()).toBe(0);
   });
 
   it('tells a guest the site has none of its own, and offers nothing to make one (#3472)', async () => {
@@ -463,9 +464,9 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     await expect.poll(() => card('Promo').locator('.cmp-card').getAttribute('aria-pressed')).toBe('true');
     await page.keyboard.press('Enter');
     await expect.poll(() => page.evaluate('window.store.getState().definitionMode?.definitionId')).toBe(await idOf('Promo'));
-    // A double-click opens one too; the card's menu, from Shift+F10, offers it with Copy.
+    // A click opens one too (#3470); the card's menu, from Shift+F10, offers it with Copy.
     await page.evaluate('window.store.setState({ definitionMode: null })');
-    await card('Hero band').locator('.cmp-card').dblclick();
+    await card('Hero band').locator('.cmp-card').click();
     await expect.poll(() => page.evaluate('window.store.getState().definitionMode?.definitionId')).toBe('pc_ai');
     await page.evaluate('window.store.setState({ definitionMode: null })');
     await card('Badge').locator('.cmp-card').focus();
@@ -473,6 +474,28 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     expect((await page.getByRole('menu').getByRole('menuitem').allTextContents()).map((t) => t.replace(/\s+/g, ' ').trim())).toEqual(['Open in Component Studio', 'CopyThen paste it']);
     await page.getByRole('menu').getByRole('menuitem', { name: /^Copy/ }).click();
     await expect.poll(copies).toEqual(['pc_ai', await idOf('Badge')]);
+  });
+
+  it.each(['viewer', 'collaborator'] as const)('gives a %s no Copy and no card menu: ⌘C, Enter, a click and the context menu copy and open nothing (#3472)', async (guest) => {
+    await load(withComponents(), { guest, saved: [] });
+    expect(await page.locator('.cmp-acts').count()).toBe(0);
+    const promo = card('Promo').locator('.cmp-card');
+    await promo.focus();
+    await page.keyboard.press('ControlOrMeta+c');
+    // ⌘C selects the card it was pressed on and copies nothing, the page's selection neither.
+    await expect.poll(() => promo.getAttribute('aria-pressed')).toBe('true');
+    await page.keyboard.press('Enter');
+    await promo.click();
+    await page.keyboard.press('Shift+F10');
+    await promo.click({ button: 'right' });
+    expect(await page.getByRole('menu').count()).toBe(0);
+    expect(await copies()).toEqual([]);
+    expect(await page.locator('.cmp-copied').count()).toBe(0);
+    // Component Studio is the host's.
+    expect(await page.evaluate('window.store.getState().definitionMode')).toBeNull();
+    // The arrows still move the selection.
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(() => card('Hero band').locator('.cmp-card').getAttribute('aria-pressed')).toBe('true');
   });
 
   it('copies nothing from the header and footer, and says why, on the button, in the menu and from ⌘C', async () => {

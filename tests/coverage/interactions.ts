@@ -1541,7 +1541,7 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Copy a component from its card in the Components tab, and open one of the author’s own from it (#3473)',
     start: 'A project with a component of its own, and a theme component the author has a version of, in the Components tab',
     routes: ['item:Components:Copy', 'item:Components:Copy original', 'item:Components:Copy your version', 'item:Components:Copy your version: *', 'item:Components:Open in Component Studio'],
-    outcome: 'A card selects with a click or the arrow keys and opens with Enter or a double-click; Copy on the card, its menu, ⌘C and the studio band copy its component and the tab says “Copied: …”; a theme component with the author’s version offers Copy original or Copy your version, and the original pastes beside that version as the theme’s own, never another copy; the header and footer refuse with why; one Undo takes a paste back',
+    outcome: 'The arrow keys choose a card and Enter or a click opens it (#3470); Copy on the card, its menu, ⌘C and the studio band copy its component and the tab says “Copied: …”; a theme component with the author’s version offers Copy original or Copy your version, and the original pastes beside that version as the theme’s own, never another copy; the header and footer refuse with why; one Undo takes a paste back',
     scenario: 'Blank starter · none; unit fixtures',
     proof: [
       { test: 'tests/e2e/component-copy-paste.mjs', kind: 'e2e', step: 'Components tab: Pricing card is copied from its card and pasted on another page, and one Undo takes it back' },

@@ -11,11 +11,12 @@
   .cmp-group-head .cmp-in-use { flex: none; color: var(--text-2); }
   .cmp-group-head .cmp-in-use[aria-pressed='true'] { color: var(--text); background: var(--active); }
   .cmp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-  .cmp-row { position: relative; display: flex; flex-wrap: wrap; align-items: center; }
+  /* The card and its actions on one line, the selected card's places (#3472) under it. */
+  .cmp-line { position: relative; display: flex; align-items: center; }
   .cmp-row[data-depth='1'] { padding-left: 18px; }
   /* Edit with AI (#3471), Copy and the card's menu (#3473), over the card's end: shown on hover, focus or selection, out of the way otherwise. */
   .cmp-acts { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: flex; gap: 2px; padding-left: 4px; border-radius: var(--r-sm); background: var(--panel); opacity: 0; pointer-events: none; }
-  .cmp-row:hover .cmp-acts, .cmp-row:focus-within .cmp-acts, .cmp-row[data-selected] .cmp-acts, .cmp-acts:has([aria-expanded='true']) { opacity: 1; pointer-events: auto; }
+  .cmp-line:hover .cmp-acts, .cmp-line:focus-within .cmp-acts, .cmp-row[data-selected] .cmp-acts, .cmp-acts:has([aria-expanded='true']) { opacity: 1; pointer-events: auto; }
   .cmp-acts [aria-disabled='true'] { opacity: 0.45; cursor: default; }
   .cmp-edited { font-size: 12px; line-height: 16px; color: var(--accent); overflow-wrap: anywhere; }
   .cmp-copied { display: inline-flex; align-items: center; gap: 4px; min-width: 0; margin-left: auto; padding: 1px 6px; border-radius: var(--r-sm); background: var(--accent-soft); color: var(--text-2); font-size: 11px; line-height: 16px; }
@@ -33,7 +34,7 @@
   .cmp-empty p { margin: 0 0 8px; }
   .cmp-empty-actions { display: flex; flex-wrap: wrap; gap: 6px; }
   /* The selected card's places (#3472), under it at the card's text: each a small link-like button to a placement. */
-  .cmp-places { flex: 0 0 calc(100% - 56px); min-width: 0; margin: 2px 0 6px 56px; }
+  .cmp-places { margin: 2px 0 6px 56px; }
   .cmp-places .cmp-note { margin: 0; }
   .cmp-place-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
   .cmp-place-list > li { max-width: 100%; }

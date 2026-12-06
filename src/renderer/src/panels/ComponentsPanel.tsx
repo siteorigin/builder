@@ -220,8 +220,10 @@ export function ComponentsPanel() {
       ...c.versions.map((v): MenuItem => ({ id: `version:${v.definitionId}`, label: one ? 'Copy your version' : `Copy your version: ${v.name}`, icon: <ClipboardCopy />, description: one ? v.name : undefined, onSelect: () => void copyComponent(v.definitionId) }))
     ];
   };
-  // One of the author's own opens in Component Studio, as its card does (#3470), which its menu says.
-  const opens = (entry: LibraryEntry) => entry.source === 'own';
+  // One of the author's own opens in Component Studio, the host's alone in a live session (#3472), which its menu says.
+  // Opening a card (#3470) is the same from its click, Enter or that menu: a guest's is only chosen, or taken to the
+  // shared header or footer on the host's page.
+  const opens = (entry: LibraryEntry) => entry.source === 'own' && !guest;
   const openCard = (entry: LibraryEntry) => openComponentEntry(entry);
   // Copy from the card's button or ⌘C: at once, or the choice of which, under the card; a refusal says why.
   const copyCard = (entry: LibraryEntry, at: HTMLElement) => {
@@ -242,7 +244,8 @@ export function ComponentsPanel() {
     return key ? library.find((e) => e.key === key) : undefined;
   };
   // The list's keys, on a card: the arrows, Home and End move the selection through the cards shown, Enter opens the
-  // selected one, ⌘C copies it (never the page's selection), and the context menu key or Shift+F10 opens its menu.
+  // selected one, ⌘C copies it (never the page's selection), and the context menu key or Shift+F10 opens its menu. A
+  // live session's guest has no Copy and no menu (#3472): ⌘C on a card copies nothing, the page's selection neither.
   const onListKey = (e: KeyboardEvent<HTMLElement>) => {
     const cardEl = (e.target as HTMLElement).closest<HTMLElement>('.cmp-card');
     const entry = entryOf(cardEl);
@@ -252,10 +255,11 @@ export function ComponentsPanel() {
       e.preventDefault();
       e.stopPropagation();
       select(entry);
-      return copyCard(entry, cardEl);
+      return guest ? undefined : copyCard(entry, cardEl);
     }
     if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
       e.preventDefault();
+      if (guest) return;
       select(entry);
       return menu.openAt(cardEl, cardMenu(entry), entry.name);
     }
@@ -293,80 +297,84 @@ export function ComponentsPanel() {
     const editable = askOn && !guest && entry.source !== 'catalog' && entry.source !== 'saved' && entry.def.owner === 'project' && (entry.kind === 'managed' || dev) ? entry.def : null;
     const copy = cardCopy(entry, versions);
     return (
-      <li key={entry.key} className="cmp-row" data-depth={depth} data-selected={on || undefined} onContextMenu={(e) => onCardMenu(e, entry)}>
-        <button
-          type="button"
-          className="cmp-card"
-          aria-pressed={on}
-          tabIndex={entry.key === tabStop ? 0 : -1}
-          data-key={entry.key}
-          data-source={entry.source}
-          aria-label={[entry.name, badge?.label, reach, edited].filter(Boolean).join(', ')}
-          onClick={() => openComponentEntry(entry)}
-        >
-          <span className="insert-lib-pic">
-            <CardThumb entry={entry} st={st} active={open} guest={guest} />
-          </span>
-          <span className="cmp-txt">
-            <strong>{entry.name}</strong>
-            <small className="cmp-reach">{reach}</small>
-            {edited && (
-              <small className="cmp-edited" data-edited>
-                {edited}
-              </small>
+      <li key={entry.key} className="cmp-row" data-depth={depth} data-selected={on || undefined} onContextMenu={guest ? undefined : (e) => onCardMenu(e, entry)}>
+        <div className="cmp-line">
+          <button
+            type="button"
+            className="cmp-card"
+            aria-pressed={on}
+            tabIndex={entry.key === tabStop ? 0 : -1}
+            data-key={entry.key}
+            data-source={entry.source}
+            aria-label={[entry.name, badge?.label, reach, edited].filter(Boolean).join(', ')}
+            onClick={() => openCard(entry)}
+          >
+            <span className="insert-lib-pic">
+              <CardThumb entry={entry} st={st} active={open} guest={guest} />
+            </span>
+            <span className="cmp-txt">
+              <strong>{entry.name}</strong>
+              <small className="cmp-reach">{reach}</small>
+              {edited && (
+                <small className="cmp-edited" data-edited>
+                  {edited}
+                </small>
+              )}
+            </span>
+            {badge && (
+              <span className={`badge cmp-badge${badge.tone === 'neutral' ? '' : ` ${badge.tone}`}`} data-badge={badge.kind}>
+                {badge.label}
+              </span>
             )}
-          </span>
-          {badge && (
-            <span className={`badge cmp-badge${badge.tone === 'neutral' ? '' : ` ${badge.tone}`}`} data-badge={badge.kind}>
-              {badge.label}
+          </button>
+          {/* Edit with AI (#3471) is reached by Tab from its card. Copy and More are out of the tab order: the selected card
+              takes ⌘C, and the context menu key opens the same menu. A guest has none of the three (#3472). */}
+          {!guest && (
+            <span className="cmp-acts">
+              {editable && (
+                <Tooltip side="right" label={`Edit ${editable.name} with AI`} state={readOnly ? 'Not while the project is read-only' : undefined}>
+                  <button
+                    type="button"
+                    className="icon-btn sm cmp-ai"
+                    aria-label={`Edit ${editable.name} with AI`}
+                    data-cmp-ai={editable.id}
+                    disabled={readOnly}
+                    onClick={() => {
+                      // Gone, or no longer the project's own, since the list was drawn: nothing to open.
+                      const def = getState().snapshot?.state.components[editable.id];
+                      if (def?.owner === 'project') askAiAboutComponent(def.id);
+                    }}
+                  >
+                    <Sparkles aria-hidden="true" />
+                  </button>
+                </Tooltip>
+              )}
+              <Tooltip side="right" label={copy.kind === 'choose' ? 'Copy…' : 'Copy'} state={copy.kind === 'refused' ? copy.reason : copy.kind === 'choose' ? 'The theme’s original, or your version' : 'Then paste it on any page'}>
+                <button
+                  type="button"
+                  className="icon-btn sm cmp-copy"
+                  tabIndex={-1}
+                  aria-label={`Copy ${entry.name}`}
+                  aria-disabled={copy.kind === 'refused' || undefined}
+                  {...(copy.kind === 'choose' ? menu.triggerProps(`copy-${entry.key}`) : {})}
+                  onClick={(e) => {
+                    select(entry);
+                    // A copy at once leaves the keyboard on the card; a choice opens a menu, which hands it back there.
+                    if (copy.kind !== 'choose') cardOf(e.currentTarget).focus();
+                    if (copy.kind !== 'refused') copyCard(entry, e.currentTarget);
+                  }}
+                >
+                  <ClipboardCopy />
+                </button>
+              </Tooltip>
+              <Tooltip side="right" label="More">
+                <button type="button" className="icon-btn sm cmp-more" tabIndex={-1} {...menu.triggerProps(`more-${entry.key}`)} aria-label={`More for ${entry.name}`} onClick={(e) => (select(entry), menu.openAt(e.currentTarget, cardMenu(entry), entry.name, { returnTo: cardOf(e.currentTarget) }))}>
+                  <Ellipsis />
+                </button>
+              </Tooltip>
             </span>
           )}
-        </button>
-        {/* Edit with AI is reached by Tab from its card; Copy and More are out of the tab order: the selected card takes ⌘C,
-            and the context menu key opens the same menu. */}
-        <span className="cmp-acts">
-          {editable && (
-            <Tooltip side="right" label={`Edit ${editable.name} with AI`} state={readOnly ? 'Not while the project is read-only' : undefined}>
-              <button
-                type="button"
-                className="icon-btn sm cmp-ai"
-                aria-label={`Edit ${editable.name} with AI`}
-                data-cmp-ai={editable.id}
-                disabled={readOnly}
-                onClick={() => {
-                  // Gone, or no longer the project's own, since the list was drawn: nothing to open.
-                  const def = getState().snapshot?.state.components[editable.id];
-                  if (def?.owner === 'project') askAiAboutComponent(def.id);
-                }}
-              >
-                <Sparkles aria-hidden="true" />
-              </button>
-            </Tooltip>
-          )}
-          <Tooltip side="right" label={copy.kind === 'choose' ? 'Copy…' : 'Copy'} state={copy.kind === 'refused' ? copy.reason : copy.kind === 'choose' ? 'The theme’s original, or your version' : 'Then paste it on any page'}>
-            <button
-              type="button"
-              className="icon-btn sm cmp-copy"
-              tabIndex={-1}
-              aria-label={`Copy ${entry.name}`}
-              aria-disabled={copy.kind === 'refused' || undefined}
-              {...(copy.kind === 'choose' ? menu.triggerProps(`copy-${entry.key}`) : {})}
-              onClick={(e) => {
-                select(entry);
-                // A copy at once leaves the keyboard on the card; a choice opens a menu, which hands it back there.
-                if (copy.kind !== 'choose') cardOf(e.currentTarget).focus();
-                if (copy.kind !== 'refused') copyCard(entry, e.currentTarget);
-              }}
-            >
-              <ClipboardCopy />
-            </button>
-          </Tooltip>
-          <Tooltip side="right" label="More">
-            <button type="button" className="icon-btn sm cmp-more" tabIndex={-1} {...menu.triggerProps(`more-${entry.key}`)} aria-label={`More for ${entry.name}`} onClick={(e) => (select(entry), menu.openAt(e.currentTarget, cardMenu(entry), entry.name, { returnTo: cardOf(e.currentTarget) }))}>
-              <Ellipsis />
-            </button>
-          </Tooltip>
-        </span>
+        </div>
         {on && 'usage' in entry && <CardPlaces entry={entry} st={st} guest={guest} />}
       </li>
     );
