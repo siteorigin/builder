@@ -4112,12 +4112,23 @@ export class Controller {
   }
 
   /**
-   * Whether the website tools are not set up for the project's package files, and any of `provider`'s build tools is
-   * missing from them: the download after its package files were written failed, say. Tools that are set up are taken
-   * as they are, as every build takes them.
+   * The package files (their config hash) whose host build tools were written into a project, until the website tools
+   * have been set up for them: a setup that failed or stopped part way is set up again by the next build for a host.
+   */
+  private readonly hostToolsPending = new WeakMap<ProjectSession, string>();
+
+  /**
+   * Whether the website tools are not set up for the project's package files, and either the host build tools were
+   * written into them and not yet set up (hostToolsPending), or any of `provider`'s build tools is missing from them.
+   * Tools that are set up are taken as they are, as every build takes them.
    */
   private async hostToolsUnset(s: ProjectSession, provider: HostingProviderId): Promise<boolean> {
-    if (await dependenciesReady(s.dir)) return false;
+    if (await dependenciesReady(s.dir)) {
+      this.hostToolsPending.delete(s);
+      return false;
+    }
+    const pending = this.hostToolsPending.get(s);
+    if (pending !== undefined && pending === (await configHash(s.dir))) return true;
     const found = await Promise.all(hostToolsOf(provider).map((name) => fs.stat(join(s.dir, 'node_modules', name, 'package.json')).then(() => true, () => false)));
     return found.includes(false);
   }
@@ -4125,6 +4136,8 @@ export class Controller {
   private async ensureHostToolsNow(s: ProjectSession, provider: HostingProviderId, opts: { signal?: AbortSignal; onSetup?: () => void }): Promise<string | null> {
     const { signal } = opts;
     const host = HOSTING_PROVIDER_LABELS[provider];
+    // Read when said, not narrowed by the look at it below: the project can become read-only while npm runs.
+    const readOnlyReason = (): string => s.readOnly?.reason ?? READ_ONLY;
     const gone = () => this.session !== s || !!this.closing;
     const stopped = () => (gone() ? HOST_TOOLS_CLOSED : signal?.aborted ? HOST_TOOLS_CANCELLED : null);
     const halt = stopped();
@@ -4141,6 +4154,7 @@ export class Controller {
     opts.onSetup?.();
     let files: PackageFiles | null = null;
     let npmrc: string | null = null;
+    let specs: string[] = [];
     if (missing.length) {
       // Registered before anything is waited for: a close or takeover from here on stops npm, as it stops an install.
       const abort = new AbortController();
@@ -4149,7 +4163,6 @@ export class Controller {
       if (signal?.aborted) stop();
       else signal?.addEventListener('abort', stop, { once: true });
       try {
-        let specs: string[];
         try {
           specs = hostToolSpecs(missing, await fs.readFile(join(templateFiles(), 'package.json'), 'utf8'));
           // The project's own npm settings (its registry) decide what npm finds: settings it can't read are never taken for none.
@@ -4162,13 +4175,13 @@ export class Controller {
         try {
           files = await resolvePackageFiles({ 'package.json': before['package.json'], 'package-lock.json': before['package-lock.json'] ?? '', '.npmrc': npmrc }, 'install', ['--save-dev', '--save-exact'], specs, abort.signal);
         } catch (e) {
-          return stopped() ?? (abort.signal.aborted ? (s.readOnly?.reason ?? READ_ONLY) : hostToolsFailure(provider, e));
+          return stopped() ?? (abort.signal.aborted ? readOnlyReason() : hostToolsFailure(provider, e));
         }
       } finally {
         signal?.removeEventListener('abort', stop);
         if (this.prepareAbort === abort) this.prepareAbort = null;
       }
-      const problem = hostToolsResolvedProblem(before['package.json'], files['package.json'], missing);
+      const problem = hostToolsResolvedProblem(before['package.json'], files['package.json'], specs);
       if (problem) return `The build tools for ${host} weren’t added: ${problem}`;
       const halted = stopped();
       if (halted) return halted;
@@ -4184,6 +4197,8 @@ export class Controller {
         try {
           const wrote = await this.writeFence(s)(async () => {
             if (gone()) return void (said = HOST_TOOLS_CLOSED);
+            // Called off while the preview stopped: nothing is written.
+            if (signal?.aborted) return void (said = HOST_TOOLS_CANCELLED);
             // The website tools are changing from here: a website build copying them meanwhile is called off (toolsWork).
             done = this.changingTools();
             // Right before the files are replaced, the build settings and npm settings are still what npm started from.
@@ -4193,6 +4208,8 @@ export class Controller {
             };
             if (!(await writePackageFiles(s.dir, resolved, before, ready))) return void (said = `The project’s build settings changed while the build tools for ${host} were being worked out, so nothing was changed. Publish again.`);
             this.toolsLooked.delete(s);
+            // Set up for these files from here on, by this build or, should it stop or fail, by the next.
+            this.hostToolsPending.set(s, hashConfig({ ...before, ...resolved }));
             try {
               // Trusted as written, with the rest of the build settings as they were trusted.
               await trust(s.dir, hashConfig({ ...before, ...resolved }));
@@ -4200,7 +4217,7 @@ export class Controller {
               said = `The build tools for ${host} were added, but saving the package files as trusted failed (${(e as Error).message}). Restart SiteOrigin Builder to review them.`;
             }
           });
-          if (!wrote) said ??= stopped() ?? s.readOnly?.reason ?? READ_ONLY;
+          if (!wrote) said ??= stopped() ?? readOnlyReason();
         } catch (e) {
           said = `The project’s package files couldn’t be written: ${friendlyError((e as Error).message)}`;
         } finally {
@@ -4211,12 +4228,15 @@ export class Controller {
       const halted = stopped();
       if (halted) return halted;
       const set = await this.setUpTools(s, null, signal);
-      if (set.ok) return null;
+      if (set.ok) {
+        this.hostToolsPending.delete(s);
+        return null;
+      }
       if ('error' in set && set.error !== undefined && !gone() && !signal?.aborted) {
         failed = true;
         return hostToolsFailure(provider, set.error);
       }
-      return stopped() ?? s.readOnly?.reason ?? READ_ONLY;
+      return stopped() ?? readOnlyReason();
     } finally {
       // Queued behind this work, not waited for: the build goes ahead while the preview starts again.
       if (!failed && !gone()) void this.startRuntime().catch(() => undefined);

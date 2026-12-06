@@ -40,19 +40,48 @@ describe('a host’s build tools (#3820)', () => {
     const ranged = JSON.parse(starter);
     ranged.devDependencies.wrangler = '^4.0.0';
     expect(() => hostToolSpecs(['wrangler'], JSON.stringify(ranged))).toThrow(/no version of wrangler/);
+    for (const bad of ['4.0.0-..', '04.1.0', '4.1', '4.1.0-']) {
+      ranged.devDependencies.wrangler = bad;
+      expect(() => hostToolSpecs(['wrangler'], JSON.stringify(ranged)), bad).toThrow(/no version of wrangler/);
+    }
+    ranged.devDependencies.wrangler = '4.169.0-beta.1+build.5';
+    expect(hostToolSpecs(['wrangler'], JSON.stringify(ranged))).toEqual(['wrangler@4.169.0-beta.1+build.5']);
   });
 
-  it('takes npm’s files only when they add what was asked and change nothing the project had', () => {
+  it('takes npm’s files only when they add what was asked, where asked, and change nothing the project had', () => {
     const light = without(['@sveltejs/adapter-vercel']);
-    expect(hostToolsResolvedProblem(light, starter, ['@sveltejs/adapter-vercel'])).toBeNull();
-    expect(hostToolsResolvedProblem(light, light, ['@sveltejs/adapter-vercel'])).toMatch(/didn’t add them/);
-    const moved = JSON.parse(starter);
-    moved.devDependencies.svelte = '5.0.0';
-    expect(hostToolsResolvedProblem(light, JSON.stringify(moved), ['@sveltejs/adapter-vercel'])).toMatch(/would also change “svelte”/);
+    const spec = [`@sveltejs/adapter-vercel@${JSON.parse(starter).devDependencies['@sveltejs/adapter-vercel']}`];
+    expect(hostToolsResolvedProblem(light, starter, spec)).toBeNull();
+    expect(hostToolsResolvedProblem(light, light, spec)).toMatch(/didn’t add them/);
+    // Saved as a dependency, or at another version: not as asked.
+    const elsewhere = JSON.parse(light);
+    elsewhere.dependencies = { '@sveltejs/adapter-vercel': JSON.parse(starter).devDependencies['@sveltejs/adapter-vercel'] };
+    expect(hostToolsResolvedProblem(light, JSON.stringify(elsewhere), spec)).toMatch(/didn’t add them/);
+    expect(hostToolsResolvedProblem(light, starter, ['@sveltejs/adapter-vercel@1.0.0'])).toMatch(/didn’t add them/);
+    const changed = JSON.parse(starter);
+    changed.devDependencies.svelte = '5.0.0';
+    expect(hostToolsResolvedProblem(light, JSON.stringify(changed), spec)).toMatch(/would also change “svelte”/);
+    // A package the author declared moved to another section at the same version, or a peer made required.
+    const own = JSON.parse(light);
+    own.dependencies = { zod: '4.1.0' };
+    own.peerDependencies = { svelte: '^5.0.0' };
+    own.peerDependenciesMeta = { svelte: { optional: true } };
+    const ownAfter = JSON.parse(JSON.stringify(own));
+    ownAfter.devDependencies['@sveltejs/adapter-vercel'] = JSON.parse(starter).devDependencies['@sveltejs/adapter-vercel'];
+    expect(hostToolsResolvedProblem(JSON.stringify(own), JSON.stringify(ownAfter), spec)).toBeNull();
+    const moved = JSON.parse(JSON.stringify(ownAfter));
+    delete moved.dependencies.zod;
+    moved.devDependencies.zod = '4.1.0';
+    expect(hostToolsResolvedProblem(JSON.stringify(own), JSON.stringify(moved), spec)).toMatch(/would also change “zod”/);
+    const required = JSON.parse(JSON.stringify(ownAfter));
+    delete required.peerDependenciesMeta;
+    expect(hostToolsResolvedProblem(JSON.stringify(own), JSON.stringify(required), spec)).toMatch(/would also change “svelte”/);
   });
 
   it('says a download that could not reach the registry can be retried by publishing again', () => {
     expect(hostToolsFailure('netlify', Object.assign(new Error('Installing dependencies failed (exit 1). npm error network'), { code: 'ENOTFOUND' }))).toBe('The build tools for Netlify couldn’t be downloaded (ENOTFOUND). Check the internet connection, then publish again.');
+    // npm told to work offline by the project's own settings: publishing again alone would fail the same way.
+    expect(hostToolsFailure('vercel', Object.assign(new Error('npm error code ENOTCACHED'), { code: 'ENOTCACHED' }))).toMatch(/npm settings \(\.npmrc\) tell npm to work offline/);
     expect(hostToolsFailure('vercel', new Error('Installing dependencies failed (exit 1). npm error ERESOLVE'))).toBe('The build tools for Vercel couldn’t be added to the project: npm error ERESOLVE. Publish again to retry.');
   });
 });

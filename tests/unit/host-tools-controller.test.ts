@@ -38,7 +38,11 @@ const npm = vi.hoisted(() => ({
   /** The next installs fail with this, one each. */
   installFails: [] as Array<Error & { code?: string }>,
   hold: null as null | Promise<void>,
-  installs: 0
+  installs: 0,
+  /** A failing install writes the packages first (a later download failed), rather than nothing. */
+  partial: false,
+  /** Runs as the preview stops. */
+  onStop: null as null | (() => void)
 }));
 vi.mock('../../src/main/runtime/manager', async () => {
   const { existsSync, mkdirSync, readFileSync, writeFileSync } = await import('node:fs');
@@ -56,12 +60,13 @@ vi.mock('../../src/main/runtime/manager', async () => {
       npm.installs++;
       if (existsSync(marker(dir))) writeFileSync(marker(dir), '{}');
       const failure = npm.installFails.shift();
-      if (failure) throw failure;
+      if (failure && !npm.partial) throw failure;
       const pkg = JSON.parse(read(dir, 'package.json'));
       for (const name of Object.keys({ ...pkg.dependencies, ...pkg.devDependencies })) {
         mkdirSync(join(dir, 'node_modules', name), { recursive: true });
         writeFileSync(join(dir, 'node_modules', name, 'package.json'), JSON.stringify({ name, version: '1.0.0' }));
       }
+      if (failure) throw failure;
       mkdirSync(join(dir, '.siteorigin', 'cache'), { recursive: true });
       writeFileSync(marker(dir), JSON.stringify({ lockHash: lockHash(dir) }));
     },
@@ -102,6 +107,7 @@ vi.mock('../../src/main/runtime/manager', async () => {
         this.tell({ state: 'ready', url: this.url });
       }
       async stop() {
+        npm.onStop?.();
         this.tell({ state: 'idle' });
       }
     }
@@ -123,7 +129,7 @@ afterEach(async () => {
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
   settings.trusted.clear();
   settings.trusts = 0;
-  Object.assign(npm, { runs: [], answer: null, fail: null, installFails: [], hold: null, installs: 0 });
+  Object.assign(npm, { runs: [], answer: null, fail: null, installFails: [], hold: null, installs: 0, partial: false, onStop: null });
 });
 
 const until = async (what: () => boolean) => {
@@ -245,6 +251,36 @@ describe('adding a host’s build tools before its first build (#3820)', () => {
     expect(setups).toBe(1);
     expect(npm.installs).toBe(installs + 1);
     expect(existsSync(join(dir, 'node_modules', '@sveltejs', 'adapter-vercel', 'package.json'))).toBe(true);
+    await until(() => c.snapshot()?.runtime.state === 'ready');
+  });
+
+  it('sets the tools up again when a setup that failed part way left the host’s packages behind', async () => {
+    const { c, s, read } = await opened({ light: true });
+    npm.answer = addAll;
+    npm.partial = true;
+    npm.installFails = [Object.assign(new Error('Installing dependencies failed (exit 1). npm error workerd'), { code: 'ECONNRESET' })];
+    expect(await c.ensureHostTools(s, 'cloudflare')).toMatch(/couldn’t be downloaded \(ECONNRESET\)/);
+    expect(JSON.parse(read('package.json')).devDependencies.wrangler).toBe(pinned.wrangler);
+    const installs = npm.installs;
+    expect(await c.ensureHostTools(s, 'cloudflare')).toBeNull();
+    expect(npm.runs).toHaveLength(1);
+    expect(npm.installs).toBe(installs + 1);
+    await until(() => c.snapshot()?.runtime.state === 'ready');
+  });
+
+  it('writes nothing when called off while the preview stops, after npm has worked the files out', async () => {
+    const { c, s, read } = await opened({ light: true });
+    npm.answer = addAll;
+    const before = { pkg: read('package.json'), lock: read('package-lock.json') };
+    const trusts = settings.trusts;
+    const abort = new AbortController();
+    npm.onStop = () => abort.abort();
+    expect(await c.ensureHostTools(s, 'netlify', { signal: abort.signal })).toMatch(/called off/);
+    expect(npm.runs).toHaveLength(1);
+    expect(read('package.json')).toBe(before.pkg);
+    expect(read('package-lock.json')).toBe(before.lock);
+    expect(settings.trusts).toBe(trusts);
+    npm.onStop = null;
     await until(() => c.snapshot()?.runtime.state === 'ready');
   });
 

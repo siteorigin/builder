@@ -417,12 +417,12 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
     <Disclosure className="host-panel-more" summary="Build it at Cloudflare, Netlify or Vercel" testId="git-publish-hosts">
       <p className="host-panel-text">
         Each can build the site from this repository and publish it on every push, when the repository is on a Git host they connect to, such as GitHub or GitLab. Import the repository there, and choose the branch shown here as its production branch.
-        {server && remote && ' This site has a server, which each host builds with its own build tools: Push and import adds them to the project if it lacks them, pushes, then opens the host.'}
+        {server && (remote ? ' This site has a server, which each host builds with its own build tools: Push and import adds them to the project if it lacks them, pushes, then opens the host.' : ' This site has a server, which each host builds with its own build tools: connect the repository first, then push and import from here, which adds them.')}
       </p>
       <div className="host-connect-links">
         {GIT_HOSTS.map((h) =>
-          server && remote ? (
-            <button key={h.name} type="button" className="link-btn host-plan-link" aria-disabled={anyBusy || blocked || readOnly || undefined} data-testid={`git-publish-import-${h.provider}`} onClick={() => void (!readOnly && publish(h))}>
+          server ? (
+            <button key={h.name} type="button" className="link-btn host-plan-link" aria-disabled={anyBusy || blocked || readOnly || !remote || undefined} data-testid={`git-publish-import-${h.provider}`} onClick={() => void (!readOnly && remote && publish(h))}>
               Push and import to {h.name}
             </button>
           ) : (

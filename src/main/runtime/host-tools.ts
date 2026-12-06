@@ -23,6 +23,9 @@ export function missingHostTools(packageJson: string | null, provider: HostingPr
   return hostToolsOf(provider).filter((name) => declaredVersion(packageJson, name) === null);
 }
 
+/** One exact SemVer version, as `--save-exact` pins one (semver.org's grammar). */
+const EXACT_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+
 /**
  * What npm is asked to install for `names`: each at the exact version `starterPackageJson` (the app's starter) declares.
  * Throws when the starter declares one at no exact version, which only a broken app package could do.
@@ -30,26 +33,47 @@ export function missingHostTools(packageJson: string | null, provider: HostingPr
 export function hostToolSpecs(names: readonly string[], starterPackageJson: string): string[] {
   return names.map((name) => {
     const version = declaredVersion(starterPackageJson, name);
-    if (!version || !/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/.test(version)) throw new Error(`The app’s starter has no version of ${name} to add.`);
+    if (!version || !EXACT_VERSION.test(version)) throw new Error(`The app’s starter has no version of ${name} to add.`);
     return `${name}@${version}`;
   });
 }
 
-/**
- * Why npm's package files for adding `names` can't be written: one of them is not declared after all (the project's own
- * npm settings can tell npm to change nothing), or a package the project had changed or went. Null when they are sound.
- */
-export function hostToolsResolvedProblem(before: string, after: string, names: readonly string[]): string | null {
-  if (names.some((name) => declaredVersion(after, name) === null)) return 'npm didn’t add them to the project’s package files. Check the project’s npm settings (.npmrc).';
-  let had: Record<string, unknown>;
+/** The sections of package.json that declare packages, with the one that marks peers optional. */
+const SECTIONS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'peerDependenciesMeta'] as const;
+
+const parsed = (text: string): Record<string, unknown> | null => {
   try {
-    had = JSON.parse(before) as Record<string, unknown>;
+    const v = JSON.parse(text) as unknown;
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
   } catch {
-    return 'The project’s package.json can’t be read.';
+    return null;
   }
-  for (const section of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'])
-    for (const name of Object.keys((had[section] as Record<string, unknown> | undefined) ?? {}))
-      if (declaredVersion(after, name) !== declaredVersion(before, name)) return `npm would also change “${name}”, so nothing was changed. Check the project’s npm settings (.npmrc).`;
+};
+
+const entries = (pkg: Record<string, unknown>, section: string): Record<string, unknown> => {
+  const v = pkg[section];
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+};
+
+/**
+ * Why npm's package files for adding `specs` (name@version, from hostToolSpecs) can't be written: one is not in
+ * devDependencies at its version (the project's own npm settings can tell npm to save elsewhere, or change nothing),
+ * or something the project declared changed or moved, in any section. Null when they are sound.
+ */
+export function hostToolsResolvedProblem(before: string, after: string, specs: readonly string[]): string | null {
+  const had = parsed(before);
+  const now = parsed(after);
+  if (!had || !now) return 'The project’s package.json can’t be read.';
+  const added = new Map(specs.map((spec) => [spec.slice(0, spec.lastIndexOf('@')), spec.slice(spec.lastIndexOf('@') + 1)]));
+  for (const [name, version] of added) if (entries(now, 'devDependencies')[name] !== version) return 'npm didn’t add them to the project’s package files as asked. Check the project’s npm settings (.npmrc).';
+  for (const section of SECTIONS) {
+    const was = entries(had, section);
+    const is = entries(now, section);
+    for (const name of new Set([...Object.keys(was), ...Object.keys(is)])) {
+      if (section === 'devDependencies' && added.has(name) && !Object.hasOwn(was, name)) continue;
+      if (JSON.stringify(was[name]) !== JSON.stringify(is[name])) return `npm would also change “${name}”, so nothing was changed. Check the project’s npm settings (.npmrc).`;
+    }
+  }
   return null;
 }
 
@@ -57,6 +81,8 @@ export function hostToolsResolvedProblem(before: string, after: string, names: r
 export function hostToolsFailure(provider: HostingProviderId, e: unknown): string {
   const host = HOSTING_PROVIDER_LABELS[provider];
   const code = (e as { code?: unknown } | null)?.code;
+  // The project's npm settings ask it to work offline (`offline=true`), and the tools are not in its cache.
+  if (code === 'ENOTCACHED') return `The build tools for ${host} couldn’t be downloaded, because the project’s npm settings (.npmrc) tell npm to work offline. Turn that off, then publish again.`;
   if (typeof code === 'string' && NETWORK_CODES.includes(code)) return `The build tools for ${host} couldn’t be downloaded (${code}). Check the internet connection, then publish again.`;
   const detail = ((e as Error | null)?.message ?? String(e)).replace(/^Installing dependencies failed \(exit [^)]*\)\.\s*/, '').trim();
   return `The build tools for ${host} couldn’t be added to the project${detail ? `: ${/[.!?]$/.test(detail) ? detail : `${detail}.`}` : '.'} Publish again to retry.`;

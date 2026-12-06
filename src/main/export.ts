@@ -2363,10 +2363,16 @@ export async function listFiles(dir: string, base = ''): Promise<string[]> {
 
 const README_INTRO = 'This website was created with [SiteOrigin Builder](https://siteorigin.com).';
 
+/**
+ * What a site with a server needs for each host's build (#3820): that host's adapter in package.json, which SiteOrigin
+ * Builder adds before its first build for that host, and which a build elsewhere adds the same way.
+ */
+const HOST_TOOLS_NOTE = 'Each host\'s build needs that host\'s SvelteKit adapter in `package.json` (`@sveltejs/adapter-vercel`, `@sveltejs/adapter-netlify`, or `@sveltejs/adapter-cloudflare` with `wrangler`). SiteOrigin Builder adds it the first time the site is published to that host; to build for a host whose adapter is not listed there yet, add it first, for example `npm install --save-dev @sveltejs/adapter-netlify`.';
+
 /** The import steps of each host that builds a website from its Git repository, which the starter's vite.config.js tells apart. */
 const hostedBuilds = (node: boolean) => `### When a host builds from the repository
 
-Vercel, Netlify and Cloudflare can build this website from its Git repository. Import the repository there, choosing the branch the website is on: the build detects the host, so there are no environment variables to set for it.${node ? ' Set the variables the site’s code reads (declared in \`src/env.js\`) in the host’s settings.' : ''}
+Vercel, Netlify and Cloudflare can build this website from its Git repository. Import the repository there, choosing the branch the website is on: the build detects the host, so there are no environment variables to set for it.${node ? ` Set the variables the site’s code reads (declared in \`src/env.js\`) in the host’s settings. ${HOST_TOOLS_NOTE}` : ''}
 
 - **Vercel**: Add New > Project, then Import. Keep what Vercel detects for SvelteKit and leave Output Directory unset. If asked for a build command, it is \`npm run build\`.
 - **Netlify**: Add new project > Import an existing project. Build command \`npm run build\`, publish directory \`build\`.
@@ -2391,7 +2397,7 @@ It listens on port 3000 unless \`PORT\` names another. Set \`ORIGIN\` to the add
 
 ### Building for Vercel, Netlify or Cloudflare
 
-The same project also builds for a host that runs server code, with that host's own SvelteKit adapter in place of adapter-node: set \`SITEORIGIN_ADAPTER\` to \`vercel\`, \`netlify\` or \`cloudflare\` for the build. Its pages are still prerendered and served as the host's static files; the endpoints, the server hook and the redirects run as the host's server code. Nothing else changes, and a build on your own computer without the variable is the Node.js server again.
+The same project also builds for a host that runs server code, with that host's own SvelteKit adapter in place of adapter-node: set \`SITEORIGIN_ADAPTER\` to \`vercel\`, \`netlify\` or \`cloudflare\` for the build. ${HOST_TOOLS_NOTE} Its pages are still prerendered and served as the host's static files; the endpoints, the server hook and the redirects run as the host's server code. Nothing else changes, and a build on your own computer without the variable is the Node.js server again.
 
 \`\`\`sh
 SITEORIGIN_ADAPTER=vercel npm run build      # .vercel/output/, for Vercel
