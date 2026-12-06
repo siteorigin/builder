@@ -178,6 +178,15 @@
   .import-result-steps { margin: 6px 0 0; font-size: 12px; color: var(--text-2); }
   .import-review-group > .import-result-steps { margin: 0 0 8px; }
   .import-result-menu { margin-top: 16px; }
+  /* Where to go next (#3779): a title, what is wrong with it if anything, and Open at the row's end. Long lists scroll. */
+  .import-result-done { color: var(--green); }
+  .post-import-places { max-height: 240px; overflow-y: auto; }
+  .post-import-place { display: flex; align-items: center; gap: 4px 12px; font-size: 13px; }
+  .import-review-row.post-import-row.post-import-place { padding: 6px 0; }
+  .post-import-place > b { flex: 1 1 auto; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+  .post-import-place > span:first-child { flex: 1 1 auto; min-width: 0; }
+  .post-import-place > b + .muted { flex: 0 1 auto; font-size: 12px; }
+  .post-import-place > .btn { flex: 0 0 auto; }
   /* The dialog body is the container the post lines and name lists answer to. */
   .modal-body:has(> .import-summary) { container-type: inline-size; }
 
