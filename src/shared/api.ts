@@ -602,6 +602,22 @@ export interface SaveFailure {
  */
 export type RetrySaveResult = { ok: true; finished: boolean; notes: string[] } | { ok: false; message: string };
 
+/** The largest draft kept (its data as JSON, in UTF-8 bytes): room for the longest text a commit takes, as rich text. */
+export const KEPT_DRAFT_BYTES = 2 * 1024 * 1024;
+
+/**
+ * Text typed in the editor and not yet in its project, as this computer keeps it (#3839): `kind` says what it is for and
+ * `data` is that kind's own record. `seq` orders versions of one draft: an older one never replaces a newer one.
+ */
+export interface KeptDraft {
+  id: string;
+  kind: string;
+  seq: number;
+  /** When it was kept (ms since the epoch). */
+  at: number;
+  data: unknown;
+}
+
 export interface LocalWorkspaceState {
   pageId?: string;
   viewport?: number;
@@ -3197,6 +3213,16 @@ export interface BuilderApi {
     setPublishPostsLive(opening: string, on: boolean): Promise<{ ok: boolean; message?: string }>;
     /** `workspaceKey` is the opening of the project the state belongs to (from its snapshot); any other is dropped. */
     saveLocalState(state: LocalWorkspaceState, workspaceKey: string): Promise<void>;
+    /**
+     * Text typed and not yet in the project, kept on this computer so a crash loses none of it (#3839): the drafts kept
+     * for the project open in `opening` (its snapshot's workspaceKey), oldest first. None for another opening, a
+     * read-only one, or a live session's guest.
+     */
+    keptDrafts(opening: string): Promise<KeptDraft[]>;
+    /** Keep a draft for the project open in `opening`, replacing an older version of it: whether it was kept. */
+    keepDraft(opening: string, draft: KeptDraft): Promise<boolean>;
+    /** Drop a kept draft, up to version `upTo` (all when not given): a newer version kept since stays. */
+    dropDraft(opening: string, id: string, upTo?: number): Promise<void>;
     /**
      * Checks a code component's source as saving it would. With `manifest`, the props the code takes are held to the
      * properties given (the editor's draft), or else those of the component `definitionId` names, and to its axes.

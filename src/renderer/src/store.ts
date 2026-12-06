@@ -30,6 +30,7 @@ import type { LayerSet } from './lib/layer-set';
 import { slotTargetHolds, type SlotTarget } from '@shared/slot-target';
 import { leaveField } from './lib/leave-field';
 import type { PostRef } from './lib/posts';
+import type { CanvasDraftOffer } from './lib/canvas-drafts';
 import { asksForPanel, focusWritingShown, focusWritingTarget, type FocusWriting } from './lib/focus-writing';
 import type { ContentRequest, ContentReturn } from './lib/entry-source';
 import { perfCount, perfMark, perfOn, perfSelector } from './lib/perf';
@@ -170,6 +171,14 @@ export interface HeldEdit {
    * request to end, as an edit made while the AI works does. `note` says why.
    */
   waitsForEnd?: boolean;
+  /** The draft kept of the text on this computer (#3839, lib/canvas-drafts), kept until the edit is saved or discarded. */
+  kept?: KeptDraftRef;
+}
+
+/** A draft kept on this computer of text being committed (lib/canvas-drafts): its id and the version kept. */
+export interface KeptDraftRef {
+  id: string;
+  seq: number;
 }
 
 /**
@@ -683,6 +692,10 @@ export interface State {
   heldEdits: HeldEdit[];
   /** Text a guest typed that a live session ended before the host had it (see UnsentCard): kept to copy until discarded. */
   unsentTexts: UnsentCard[];
+  /** Text typed on the canvas that a crash of the editor or its preview ended before it was saved (#3839): offered back. */
+  canvasDrafts: CanvasDraftOffer[];
+  /** A kept canvas draft being put back on its element (lib/canvas-drafts): the canvas begins its edit once it shows it. */
+  canvasRestore: { id: string; opening: string; seen: string } | null;
   aiOutcome: AiOutcome | null;
   /** How library images are listed, in Assets and in every image picker (see setAssetSort). */
   assetSort: AssetSort;
@@ -884,6 +897,8 @@ const live = create<State>((set) => ({
   inspectorFocus: null,
   heldEdits: [],
   unsentTexts: [],
+  canvasDrafts: [],
+  canvasRestore: null,
   aiOutcome: null,
   assetSort: savedAssetSort(),
   serpView: savedSerpView(),
@@ -1841,6 +1856,9 @@ interface DraftOptions {
    *  never held, toasted or counted as refused, and `refused` hears it. The field still holds the text, and sends it as
    *  it is left, when a conflict or a refusal is answered as usual. */
   tentative?: boolean;
+  /** The draft of the text kept on this computer (lib/canvas-drafts): an edit held carries it, so it is kept until the
+   *  edit is saved or discarded. */
+  kept?: KeptDraftRef;
 }
 
 /** Whether the typed edit being committed is a tentative one (see DraftOptions.tentative): its refusal is no refusal. */
@@ -1952,7 +1970,7 @@ export async function commitOps(operations: EditOperation[], label: string, coal
   const at = activeWorkspace(s);
   // A rename being committed goes with its typed edit, so whichever way that edit is held (now, when main answers
   // that the AI has just started, or because the title changed elsewhere) it carries the rename's offer.
-  const typed = draft ? { base: draft.base ?? s.snapshot, text: draft.text, seq: ++commitSeq, check: !!draft.check, shown: draft.shown, review: !!draft.review, rename: renaming, control: draft.control, refused: draft.refused, saved: draft.saved, tentative: !!draft.tentative } : null;
+  const typed = draft ? { base: draft.base ?? s.snapshot, text: draft.text, seq: ++commitSeq, check: !!draft.check, shown: draft.shown, review: !!draft.review, rename: renaming, control: draft.control, refused: draft.refused, saved: draft.saved, tentative: !!draft.tentative, kept: draft.kept } : null;
   coalesceKey ??= draft?.coalesce;
   if (typed) newestCommit.set(fieldOf(typed.base?.workspaceKey, operations), typed.seq);
   // A tentative edit that cannot be written cleanly waits for the field to be left.
@@ -1968,7 +1986,7 @@ export async function commitOps(operations: EditOperation[], label: string, coal
   }
   // Typed while the AI ran: checked against what the author saw before it is applied, never blindly.
   if (typed?.check && typed.base) {
-    const held = holdEdit(typed.base, operations, label, { text: typed.text, seq: typed.seq, rename: typed.rename });
+    const held = holdEdit(typed.base, operations, label, { text: typed.text, seq: typed.seq, rename: typed.rename, kept: typed.kept });
     if (held) {
       const id = held.id;
       if (id === null) landed({ ok: true });
@@ -2097,8 +2115,8 @@ const keptOnLeave = (r: { ok: boolean; error?: { code: string; details?: unknown
  * Keep a typed edit whose save did not reach the project's folder as a held edit, with `note` saying why, so the text
  * can be copied (and tried again, unless the save is `unfinished`). Anything that is not a typed field edit is not kept.
  */
-function keepUnwritten(typed: { base: ProjectSnapshot | null; text: string | null; seq: number; rename: PendingRename | null } | null, operations: EditOperation[], label: string, note: string, save?: HeldSave): ApplyOutcome {
-  const held = typed?.base ? holdEdit(typed.base, operations, label, { text: typed.text, seq: typed.seq, cause: 'elsewhere', phase: 'failed', note, rename: typed.rename, ...(save ? { save } : {}) }) : null;
+function keepUnwritten(typed: { base: ProjectSnapshot | null; text: string | null; seq: number; rename: PendingRename | null; kept?: KeptDraftRef } | null, operations: EditOperation[], label: string, note: string, save?: HeldSave): ApplyOutcome {
+  const held = typed?.base ? holdEdit(typed.base, operations, label, { text: typed.text, seq: typed.seq, cause: 'elsewhere', phase: 'failed', note, rename: typed.rename, kept: typed.kept, ...(save ? { save } : {}) }) : null;
   // The author has committed the same field since: that commit says what became of the field, not this one.
   return held && held.id === null ? { ok: true } : { ok: false, message: note };
 }
@@ -2225,7 +2243,7 @@ function typedGuard(base: ProjectSnapshot | null, operations: EditOperation[]): 
  */
 async function writeTyped(
   guard: { base: ProjectSnapshot; before: unknown[] },
-  typed: { text: string | null; seq: number; shown?: string; review: boolean; rename: PendingRename | null; control?: object; tentative?: boolean },
+  typed: { text: string | null; seq: number; shown?: string; review: boolean; rename: PendingRename | null; control?: object; tentative?: boolean; kept?: KeptDraftRef },
   operations: EditOperation[],
   label: string,
   coalesceKey: string | undefined,
@@ -2237,7 +2255,7 @@ async function writeTyped(
   const hold = (opts: Parameters<typeof holdEdit>[3]): { held: true; outcome: ApplyOutcome } => {
     // A tentative edit is never held: the field still has it, and sends it again as it is left.
     if (typed.tentative) return { held: true, outcome: { ok: true } };
-    const held = holdEdit(base, operations, label, { text: typed.text, seq: typed.seq, cause: 'elsewhere', rename: typed.rename, ...opts });
+    const held = holdEdit(base, operations, label, { text: typed.text, seq: typed.seq, cause: 'elsewhere', rename: typed.rename, kept: typed.kept, ...opts });
     // Nothing to hold: the author has committed the same field again since.
     return { held: true, outcome: held && held.id === null ? { ok: true } : { ok: false, message: HELD_MESSAGE } };
   };
@@ -2365,8 +2383,8 @@ async function writeTyped(
 
 /** A typed field edit is held for the author to apply once the AI stops; anything else is refused. Returns
  *  what became of it, for a save or a leave that is waiting on it. */
-function refuseWhileAiBusy(typed: { base: ProjectSnapshot | null; text: string | null; seq: number; rename: PendingRename | null } | null, operations: EditOperation[], label: string): string {
-  if (typed?.base && holdEdit(typed.base, operations, label, { text: typed.text, seq: typed.seq, rename: typed.rename })) return HELD_MESSAGE;
+function refuseWhileAiBusy(typed: { base: ProjectSnapshot | null; text: string | null; seq: number; rename: PendingRename | null; kept?: KeptDraftRef } | null, operations: EditOperation[], label: string): string {
+  if (typed?.base && holdEdit(typed.base, operations, label, { text: typed.text, seq: typed.seq, rename: typed.rename, kept: typed.kept })) return HELD_MESSAGE;
   // With AI features off (#3385) the request is already stopping, its changes being undone: nothing to stop.
   const off = getState().settings?.ai?.enabled === false;
   const message = off ? 'The AI’s last changes are being undone. Edit again in a moment.' : 'The AI is making changes. Stop it to edit manually.';
@@ -2391,7 +2409,7 @@ export function holdEdit(
   base: ProjectSnapshot,
   operations: EditOperation[],
   label: string,
-  opts: { text?: string | null; seq?: number; cause?: HeldEdit['cause']; phase?: 'changed' | 'gone' | 'failed'; current?: unknown[]; note?: string; rename?: PendingRename | null; save?: HeldSave } = {}
+  opts: { text?: string | null; seq?: number; cause?: HeldEdit['cause']; phase?: 'changed' | 'gone' | 'failed'; current?: unknown[]; note?: string; rename?: PendingRename | null; save?: HeldSave; kept?: KeptDraftRef } = {}
 ): { id: number | null } | null {
   // A reply that arrives after its project closed has nothing to be held in.
   if (getState().snapshot?.workspaceKey !== base.workspaceKey) return { id: null };
@@ -2416,7 +2434,8 @@ export function holdEdit(
     ...(opts.current ? { current: opts.current, currentText: shownField(operations[0], opts.current[0]) } : {}),
     ...(opts.note !== undefined ? { note: opts.note } : {}),
     ...(opts.save ? { save: opts.save } : {}),
-    ...(isRenameOf(operations, opts.rename) ? { rename: opts.rename } : {})
+    ...(isRenameOf(operations, opts.rename) ? { rename: opts.rename } : {}),
+    ...(opts.kept ? { kept: opts.kept } : {})
   };
   // A newer edit of the same fields replaces the older one (and any handoff still running for it).
   // One already being written cannot be called back: it stays until its save answers.

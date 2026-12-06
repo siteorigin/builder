@@ -2,11 +2,13 @@
  * Wires the copies of text typed and not saved yet (lib/draft-copies.ts, #3838) to the page: the set kept for a project
  * is read back as the editor opens it (a reload after a crash returns to the same opening), every change to what the
  * fields hold goes to the main process, and copies read back that no field has taken up yet hold the project open as
- * unsaved, so leaving it asks first. The page going away sends what is held at once.
+ * unsaved, so leaving it asks first, as do canvas text drafts on offer (lib/canvas-drafts). The page going away sends
+ * what is held at once.
  */
 import { useSyncExternalStore } from 'react';
 import { api, markDraft, useStore } from '../store';
 import { RECOVERED_DRAFT } from './pending';
+import { waitingCanvasDrafts } from './canvas-drafts';
 import { attachDraftCopies, beginDraftCopies, detachDraftCopies, draftCopyCards, flushDraftCopies, noDraftCopies, onDraftCopiesChange, setDraftCopyWriter, waitingDraftCopies } from './draft-copies';
 
 setDraftCopyWriter((opening, token, seq, copies) => api.project.keepDraftCopies(opening, token, seq, copies));
@@ -36,7 +38,13 @@ function follow(opening: string | null) {
 useStore.subscribe((s) => follow(s.snapshot?.workspaceKey || null));
 follow(useStore.getState().snapshot?.workspaceKey || null);
 
-onDraftCopiesChange(() => markDraft(RECOVERED_DRAFT, waitingDraftCopies() > 0));
+// Text read back that is still the author's to answer holds the project open as unsaved: the Inspector's and code
+// editors' copies, and text typed on the canvas (lib/canvas-drafts, #3839), under the one draft.
+const markRecovered = () => markDraft(RECOVERED_DRAFT, waitingDraftCopies() > 0 || waitingCanvasDrafts() > 0);
+onDraftCopiesChange(markRecovered);
+useStore.subscribe((s, prev) => {
+  if (s.canvasDrafts !== prev.canvasDrafts || (s.canvasDrafts.length > 0 && s.snapshot !== prev.snapshot)) markRecovered();
+});
 
 if (typeof window !== 'undefined') window.addEventListener('pagehide', () => void flushDraftCopies());
 

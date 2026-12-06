@@ -613,6 +613,10 @@ export function remoteApi(joinId: string): RemoteApi {
       // Nothing of the host's project is saved on this computer: there is nothing to wait for.
       flush: async () => true,
       saveLocalState: async () => undefined,
+      // Text typed for the host's project is the host's: none of it is kept on this computer (#3839).
+      keptDrafts: async () => [],
+      keepDraft: async () => false,
+      dropDraft: async () => undefined,
       // An edit refused as out of date reads the host's project again, as the host has it now.
       reloadFromDisk: async () => {
         const entry = mine();

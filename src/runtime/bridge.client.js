@@ -2655,8 +2655,13 @@ function wordRange(el, node, at) {
  * selected (or a caret, off a word), as a double-click does in any text. Whole text is for Select All. An answer to
  * an earlier double-click than the last one starts nothing: the author has double-clicked something else since.
  */
-/** `copyOnly`: a live session's copy editor (#1318), who rewords text but never adds, retargets or removes its links or lists. */
-function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within) {
+/**
+ * `copyOnly`: a live session's copy editor (#1318), who rewords text but never adds, retargets or removes its links or
+ * lists. `keep`: what is typed is reported as it is typed, for the editor to keep through a crash (#3839). `seed`: text
+ * kept from an edit a crash ended, put back in the element to carry on with: `{ text }`, or `{ rich }` as richCopy made
+ * it. The element's own text is what the edit goes back to (Escape) and was typed over.
+ */
+function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, keep, seed) {
   // An answer to an older double-click leaves the newer one waiting for its own answer.
   const hit = hitId && pendingHit && pendingHit.id === hitId ? pendingHit : null;
   if (hit) pendingHit = null;
@@ -2695,7 +2700,15 @@ function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within) {
   if (node && !el.contains(node)) node = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.nodeValue === hit.at.text);
   const rich = el.classList.contains('so-rich');
   // before: the plain text shown as the edit began, so the editor can tell what the author typed over.
-  editing = { el, desc, editId, original: el.innerHTML, rich, copyOnly: !!copyOnly, before: rich ? null : el.innerText.replace(/\s+/g, ' ').trim(), base: editedForm(el, rich) };
+  editing = { el, desc, editId, original: el.innerHTML, rich, copyOnly: !!copyOnly, before: rich ? null : el.innerText.replace(/\s+/g, ' ').trim(), base: editedForm(el, rich), keep: !!keep, composing: false };
+  // Kept text put back is the element's text from here, typed over the element's own as before. Kept text the element
+  // cannot take (rich text where it now shows a line of text, say) begins no edit: the editor keeps offering it.
+  const seeded = seedEdit(el, rich, seed);
+  if (seed && !seeded) {
+    editing = null;
+    return send('textCancel', { desc, editId, reason: 'seed' });
+  }
+  if (seeded) node = null;
   // Rich text keeps its bold, italic (⌘B, ⌘I) and links (⌘K); everything else is plain text.
   el.setAttribute('contenteditable', rich ? 'true' : 'plaintext-only');
   el.setAttribute('spellcheck', 'true');
@@ -2725,8 +2738,123 @@ function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within) {
   el.addEventListener('paste', onEditPaste);
   el.addEventListener('drop', onEditDrop);
   if (desc.bind) el.addEventListener('input', keepTyped);
+  if (editing.keep) {
+    checkpointAt = 0;
+    el.addEventListener('input', scheduleCheckpoint);
+    el.addEventListener('compositionstart', onEditCompositionStart);
+    el.addEventListener('compositionend', onEditCompositionEnd);
+  }
   if (rich && !copyOnly) openToolbar();
-  send('textEditStarted', { desc });
+  send('textEditStarted', { desc, editId });
+  // Text put back is kept again at once, under this edit, and differs from what the page saved (#3768).
+  if (seeded) {
+    keepTyped();
+    noteChanged();
+    scheduleCheckpoint();
+    scheduleRects();
+  }
+}
+/**
+ * Put text kept from an edit a crash ended (see beginTextEdit's `seed`) into `el`: plain text as its words, rich text
+ * rebuilt from its copy. Whether anything was put there.
+ */
+function seedEdit(el, rich, seed) {
+  if (!seed || typeof seed !== 'object') return false;
+  if (!rich && typeof seed.text === 'string' && seed.text.length <= MAX_COMMIT_CHARS) {
+    el.textContent = seed.text;
+    return true;
+  }
+  if (rich && Array.isArray(seed.rich)) {
+    const nodes = richBuild(seed.rich);
+    if (!nodes) return false;
+    el.replaceChildren(...nodes);
+    return true;
+  }
+  return false;
+}
+/** Elements rich text is rebuilt with: any other is rebuilt as a span holding its words. */
+const RICH_TAGS = new Set(['p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'a', 'span', 'blockquote', 'code', 'sub', 'sup']);
+/** Rich text rebuilt from what richCopy made of it, as elements of this page: null when it is not such a copy. */
+function richBuild(copy) {
+  let budget = 4000;
+  const build = (n, depth) => {
+    if (budget-- <= 0 || depth > 16) throw new Error('too large');
+    if (typeof n === 'string') return document.createTextNode(n);
+    if (!n || typeof n !== 'object' || Array.isArray(n)) throw new Error('not a copy');
+    const tag = typeof n.tag === 'string' && RICH_TAGS.has(n.tag) ? n.tag : 'span';
+    const el = document.createElement(tag);
+    if (typeof n.b === 'boolean') el.style.fontWeight = n.b ? 'bold' : 'normal';
+    if (typeof n.i === 'boolean') el.style.fontStyle = n.i ? 'italic' : 'normal';
+    if (tag === 'ul' && n.check === true) el.classList.add('so-rich--check');
+    // A link keeps where it goes, as the browser reads it: a page or web address, an email or a phone number, never a script.
+    if (tag === 'a' && typeof n.href === 'string' && n.href.length <= 2100 && linkable(n.href)) {
+      el.setAttribute('href', n.href);
+      if (n.newTab === true) el.setAttribute('target', '_blank');
+      if (Array.isArray(n.rel)) {
+        const rel = n.rel.filter((r) => typeof r === 'string' && /^[a-z]{1,20}$/.test(r));
+        if (rel.length) el.setAttribute('rel', rel.join(' '));
+      }
+      // Empty counts clicks under the link's words.
+      if (typeof n.event === 'string') el.setAttribute(LINK_EVENT_ATTR, n.event.slice(0, 200));
+    }
+    for (const c of Array.isArray(n.children) ? n.children : []) el.appendChild(build(c, depth + 1));
+    return el;
+  };
+  try {
+    return copy.map((c) => build(c, 0));
+  } catch {
+    return null;
+  }
+}
+/** Whether a kept link's destination, as the browser reads it, is one rich text links to. */
+function linkable(href) {
+  try {
+    return ['http:', 'https:', 'mailto:', 'tel:'].includes(new URL(href, location.href).protocol);
+  } catch {
+    return false;
+  }
+}
+/**
+ * What is typed in an edit the editor keeps (see beginTextEdit's `keep`) is reported to it as it is typed (#3839): the
+ * first change at once, then at most every CHECKPOINT_MS while typing goes on, so a crash loses no more than that. Never
+ * in the middle of a composition (an accent, an IME's), whose text is not the author's yet: its end reports it.
+ */
+const CHECKPOINT_MS = 750;
+let checkpointTimer = 0;
+let checkpointAt = 0;
+function scheduleCheckpoint(e) {
+  // Typing outside a composition while one is thought open: its end was never heard, and it is over.
+  if (editing && editing.composing && e && e.type === 'input' && e.isComposing === false) editing.composing = false;
+  if (!editing || !editing.keep || checkpointTimer) return;
+  checkpointTimer = setTimeout(sendCheckpoint, Math.max(0, checkpointAt + CHECKPOINT_MS - Date.now()));
+}
+function sendCheckpoint() {
+  checkpointTimer = 0;
+  if (!editing || !editing.keep || editing.composing) return;
+  checkpointAt = Date.now();
+  const { desc, editId, rich, original } = editing;
+  const moved = markMoved(editing);
+  const left = moved ? editing.typed && editing.typed.el : editing.el;
+  if (!left) return;
+  // Typed back to what it was: nothing is left to keep.
+  if (left.innerHTML === original) return send('textDraft', { desc, editId, unchanged: true });
+  const copy = rich ? richCopy(left) : null;
+  // Rich text too large to copy whole is kept as its words, to be copied (the commit says why it can't be saved).
+  if (rich && copy && JSON.stringify(copy).length <= MAX_COMMIT_CHARS) return send('textDraft', { desc, editId, rich: copy });
+  // Plain text longer than a commit takes is kept as far as it goes (its quotes and backslashes counted as sent), to be
+  // copied likewise.
+  const text = (moved ? editing.typed.text : left.innerText).replace(/\s+/g, ' ').trim();
+  let kept = text.slice(0, MAX_COMMIT_CHARS);
+  while (JSON.stringify(kept).length > MAX_COMMIT_CHARS) kept = kept.slice(0, Math.floor(kept.length * 0.9));
+  send('textDraft', { desc, editId, text: kept, ...(rich || kept !== text ? { wordsOnly: true } : {}) });
+}
+function onEditCompositionStart() {
+  if (editing) editing.composing = true;
+}
+function onEditCompositionEnd() {
+  if (!editing) return;
+  editing.composing = false;
+  scheduleCheckpoint();
 }
 /** Space left between the text being edited and what covers the top of the frame, or the frame's edge. */
 const EDIT_CLEAR = 8;
@@ -3364,6 +3492,7 @@ function linkChecked(payload) {
     }
   // The link's options are set after the browser's input: what is kept of the edit has them too.
   keepTyped();
+  scheduleCheckpoint();
   noteChanged();
   // ⌘↩ in the field: the link is in, and the edit is done.
   if (ed.finish && editing) endEditByKey(commitEdit);
@@ -4115,6 +4244,11 @@ function endEdit() {
   el.removeEventListener('paste', onEditPaste);
   el.removeEventListener('drop', onEditDrop);
   el.removeEventListener('input', keepTyped);
+  el.removeEventListener('input', scheduleCheckpoint);
+  el.removeEventListener('compositionstart', onEditCompositionStart);
+  el.removeEventListener('compositionend', onEditCompositionEnd);
+  clearTimeout(checkpointTimer);
+  checkpointTimer = 0;
   el.removeAttribute('contenteditable');
   el.removeAttribute('spellcheck');
   el.style.outline = '';
@@ -4153,6 +4287,11 @@ function commitEdit(detached = false) {
     // Measured before the saved text is put back. Rich text whose structure could not be copied is too intricate,
     // not too long: the editor says which.
     const length = (rich ? (left.innerText ?? '') : payload.text).length;
+    // What was typed since the last report is reported first, kept as its words for the author to copy.
+    if (editing.keep) {
+      clearTimeout(checkpointTimer);
+      sendCheckpoint();
+    }
     if (!moved) el.innerHTML = original;
     endEdit();
     return send('textCancel', { desc, editId, reason: 'too-large', length, ...(rich && !payload.rich ? { structure: true } : {}) });
@@ -6672,7 +6811,7 @@ window.addEventListener('message', async (e) => {
       break;
     case 'beginTextEdit':
       setChrome(m.payload);
-      beginTextEdit(m.payload.desc, m.payload.editId, m.payload.hit, m.payload.rich, m.payload.copyOnly, m.payload.within);
+      beginTextEdit(m.payload.desc, m.payload.editId, m.payload.hit, m.payload.rich, m.payload.copyOnly, m.payload.within, m.payload.keep, m.payload.seed);
       break;
     case 'chromeScale':
       setChrome(m.payload);

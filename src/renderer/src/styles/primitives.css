@@ -710,6 +710,8 @@
   /* What the author typed, quoted: quieter than the sentence that says why it waits, and at most three lines before it
      scrolls (two in a short window), so the row's answers and the notices above stay in view. */
   .toast.held .held-text { color: var(--notice-ink-2); user-select: text; overflow-wrap: anywhere; white-space: pre-line; max-height: calc(3 * 20px); }
+  /* What a changed field shows now, beside text kept from before a crash: one line, quieter still. */
+  .toast.held .held-now { color: var(--notice-ink-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* A short window keeps the canvas: decision cards sit closer, and a quote shows two lines before it scrolls; one,
      once the stack is crowded. */
   @media (max-height: 780px) {

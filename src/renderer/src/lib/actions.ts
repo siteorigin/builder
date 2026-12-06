@@ -1283,6 +1283,34 @@ export async function commitCodeText(t: CodeTextTarget, text: string | RichText,
   if (!(await applyTyped([op], label, text, snapshot.state))) return 'restore';
 }
 
+/**
+ * Where text typed on the canvas would be written in `snapshot`, and what that field shows there now, read as a commit
+ * reads them (commitText, commitCodeText): `key` names the field written (the element's own text, or the property, list
+ * item or object field a placement's text shows), so text kept through a crash (#3839) can tell its element still
+ * writes where it did. Null when the element no longer has text to write.
+ */
+export function canvasTextAt(snapshot: ProjectSnapshot, edit: { ref: ElementRef; code?: CodeTextTarget }): { key: string; value: unknown } | null {
+  if (edit.code) {
+    const t = codeTextIn(snapshot, edit.code);
+    return t ? { key: JSON.stringify(['code', t.owner, t.nodeId, t.prop, t.itemId ?? null, t.field ?? null, t.rich]), value: codeTextShown(snapshot.state, t) } : null;
+  }
+  const ref = edit.ref;
+  const r = resolveRef(snapshot.state, ref);
+  const node = r.node as GraphNode | undefined;
+  const target = inlineField(node);
+  if (!target) return null;
+  const value = shownOrDefault(snapshot.state, ref, target.value);
+  const rich = node?.kind === 'text' && !!node.rich;
+  if (!ref.instancePath.length) return { key: JSON.stringify(['node', ref.owner, ref.nodeId, target.field, rich, isBinding(target.value) ? target.value : null]), value };
+  const binding = target.value;
+  if (!isBinding(binding) || '$entry' in binding) return { key: JSON.stringify(['design', ref.owner, ref.instancePath, ref.nodeId, rich]), value };
+  if ('$prop' in binding) return { key: JSON.stringify(['prop', ref.owner, ref.instancePath, binding.$prop, binding.field ?? null, rich]), value };
+  return { key: JSON.stringify(['item', ref.owner, ref.instancePath, r.def ? (listPropFor(r.def, ref.nodeId) ?? null) : null, ref.itemPath ?? null, binding.$item, rich]), value };
+}
+
+/** Whether `next`, text typed on the canvas, is what a field showing `current` holds (see sameValue). */
+export const sameCanvasText = (current: unknown, next: string | RichText): boolean => sameValue(current, next);
+
 /** Whether a code placement's marked text can be typed over on the canvas now. */
 export function canInlineEditCode(t: CodeTextTarget | null | undefined): t is CodeTextTarget {
   const s = getState();
