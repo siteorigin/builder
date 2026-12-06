@@ -39,7 +39,7 @@ import { copyComponent } from '../../lib/clipboard';
 import { editReach, sharedReach, placementReach, emptyContentWays, emptyContentNote } from '../../lib/component-reach';
 import { slotOverviews } from '../../lib/slot-overview';
 import { isRemoteShell } from '../../lib/remote-session';
-import { treeFor, createComponentTarget } from '../../lib/model';
+import { treeFor, createComponentTarget } from '@shared/model';
 import { partInInteractionGroup } from '@shared/interaction-groups';
 import { canDuplicate } from '../../lib/duplicate-component';
 import { isThemeCode } from '../../lib/editable-copy';

@@ -8,7 +8,7 @@ import { CATEGORY_LABELS } from '@catalogue/index';
 import { matchesWords } from './page-switch';
 import { forkFamilies, type LibraryEntry, type LibraryRow } from './component-library';
 import { mixesThemes, themeToName } from './theme-source';
-import { isRemoteOpening } from './remote-snapshot';
+import { isRemoteOpening } from '@shared/remote-snapshot';
 
 /**
  * Whether the tab offers what makes or changes a component's definition (#3472): creating one, and the card actions

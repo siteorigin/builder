@@ -3,7 +3,7 @@ import { useStore } from '../../store';
 import { Field } from '../../components/ui';
 import { type EntryQuery, feedCollection, publishedEntries, pinState, termsNamed } from '@shared/entry-feed';
 import { entryTitleCounts, entryPickerLabel, findEntry, isDraftEntry } from '@shared/collections';
-import { sampleQuery } from '../../lib/model';
+import { sampleQuery } from '@shared/model';
 
 /** The properties of a post feed's placement that name a collection, its terms and a pinned entry, chosen by name (see FeedQueryField). */
 export const FEED_QUERY_PICKS = ['collection', 'category', 'tag', 'entry'] as const;

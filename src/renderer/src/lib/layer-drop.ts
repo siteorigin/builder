@@ -6,7 +6,7 @@ import type { EditOperation } from '@shared/ops';
 import type { InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { slotChildren, slotFallback } from '@shared/types';
 import { findParent } from '@engine/tree';
-import { shownSlots } from './slot-target';
+import { shownSlots } from '@shared/slot-target';
 
 /** Where a drop puts the dragged layers: a list (a parent and slot), and the layer they go before (null: its end). */
 export type Place = { parentId: string | null; slot?: string; before: string | null };

@@ -8,7 +8,7 @@ import { applyOperations } from '@engine/apply';
 import { FOUNDATION_OBJECT_TEXT, labelKeyFor, missingSectionLinks, renderedContent, shippedCode, siteLinks } from '@generator/checks';
 import { pageText } from '@generator/search';
 import { findTheme } from '@catalogue/index';
-import { contentFields, contentSearch, contentTarget, entryTarget, entryTextAt, findContent, placedSections, planReplace, sampleContactMatches, sampleScan, sectionMatches, type ContentMatch } from '../../src/renderer/src/lib/find-content';
+import { contentFields, contentSearch, contentTarget, entryTarget, entryTextAt, findContent, placedSections, planReplace, sampleContactMatches, sampleScan, sectionMatches, type ContentMatch } from '@shared/find-content';
 import { entryRoute } from '@shared/collections';
 import { ProjectSession } from '../../src/main/project/session';
 import { P, item as dslItem, prop } from '@catalogue/dsl';

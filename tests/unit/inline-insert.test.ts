@@ -3,7 +3,7 @@ import type { ElementNode, ElementRef, InstanceNode, OwnerRef, PageDoc, ProjectS
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
-import { insertOps } from '../../src/renderer/src/lib/insert-at';
+import { insertOps } from '@shared/insert-at';
 import { addPoints, fitting, offeredAt, pointLabel, quickItems, resolvePoint } from '../../src/renderer/src/lib/inline-insert';
 import { installSection } from './fixtures/inline-insert-designs';
 

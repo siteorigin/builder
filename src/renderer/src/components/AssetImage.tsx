@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ImgHTMLAttributes } from 'react';
 import type { AssetRecord } from '@shared/types';
-import { assetUrl } from '../lib/model';
+import { assetUrl } from '@shared/model';
 import { coverWidth, previewFile } from '../lib/thumbs';
 
 type Props = Omit<ImgHTMLAttributes<HTMLImageElement>, 'src' | 'srcSet' | 'sizes'> & {

@@ -5,7 +5,7 @@ import { isTextBlock } from '@shared/richtext';
 import type { GuestRole } from '@shared/live/limits';
 import { checkEditBatch } from '@shared/live/capabilities';
 import { copyBatchProblem } from './copy-only';
-import type { ContentField, ContentMatch } from './find-content';
+import type { ContentField, ContentMatch } from '@shared/find-content';
 
 /**
  * Find and replace for a live session's guest (#2189): which matches its role lets it change. A match outside the role

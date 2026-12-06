@@ -1,10 +1,10 @@
 import type { ProjectState } from '@shared/types';
 import { isShellPart, pagesShowing } from '@shared/page-shell';
 import { quoteNoteFeedback, type LiveNote, type NoteAuthorRole } from '@shared/live/notes';
-import { pageName } from './chatSuggestions';
-import { refExists, refLabel } from './model';
-import type { SeoHandoff } from './seoHandoff';
-import { entryNounLower, isReadOnlyCollection } from './content';
+import { pageName } from '@shared/chatSuggestions';
+import { refExists, refLabel } from '@shared/model';
+import type { SeoHandoff } from '@shared/seoHandoff';
+import { entryNounLower, isReadOnlyCollection } from '@shared/content';
 
 /**
  * Whether a note's element is still on its page as the page shows it: there, and in a header or footer it shows, in

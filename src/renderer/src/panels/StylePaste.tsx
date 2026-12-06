@@ -14,9 +14,9 @@ import { SCOPE_LABELS, STATE_LABELS, captureStyle, changeLabel, changeSize, past
 import { chosenReach } from '../lib/item-reach';
 import { CONTAINER_SCOPES, isContainerScope, styleScopeKey, type StyleState } from '@shared/types';
 import { allSizesReach } from '../lib/style-source';
-import { isRemoteOpening } from '../lib/remote-snapshot';
+import { isRemoteOpening } from '@shared/remote-snapshot';
 import { contentMode } from '../lib/content-mode';
-import { treeFor } from '../lib/model';
+import { treeFor } from '@shared/model';
 import { findParent } from '@engine/tree';
 import { LIVE_BATCH_MAX_OPERATIONS } from '@shared/live/capabilities';
 import { describeStyleValue, isStyleLink, styleLabel, styleSwatch } from './StyleControls';

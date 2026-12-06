@@ -3,7 +3,7 @@ import type { Presence } from '@shared/live/messages';
 import { refKey, type ElementRef, type ProjectState } from '@shared/types';
 import type { State } from '../store';
 import { liveFor, liveRun, previewPathOf, sameRun } from './live-session';
-import { refExists, refLabel } from './model';
+import { refExists, refLabel } from '@shared/model';
 import { admittedRemote, isRemoteShell } from './remote-session';
 
 /**

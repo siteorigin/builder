@@ -66,7 +66,7 @@ const admitted = (extra: Partial<Extract<RemoteState, { phase: 'admitted' }>> = 
 const PATHS = {
   store: '../../src/renderer/src/store',
   session: '../../src/renderer/src/lib/remote-session',
-  snapshots: '../../src/renderer/src/lib/remote-snapshot',
+  snapshots: '@shared/remote-snapshot',
   view: '../../src/renderer/src/lib/remote-view',
   transports: '../../src/renderer/src/lib/transport',
   liveHost: '../../src/renderer/src/lib/live-host',

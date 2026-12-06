@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, ChevronDown, CircleAlert, CircleHelp, Clock, Compon
 import { choiceDescription, codeModeOff, turnQuestions, grantsWider, type ChatContext, type ChatEditScope, type ChatImageRef, type ChatMessage, type ConversationSummary, type ProviderId } from '@shared/api';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
 import { type ProjectState } from '@shared/types';
-import { refLabel } from '../lib/model';
+import { refLabel } from '@shared/model';
 import { setAiFeatures } from '../lib/ai-switch';
 import { api, canvasTarget, getState, layoutChange, refreshProviders, saveLocal, saveSettings, sendPicksAhead, setState, shownRun, toast, useStore, confirmDialog, selectChatDraft, selectChatImages, setChatDraft, openThread, openRunThread, replaceThread } from '../store';
 import { afterSendMessage, afterSendTextFiles, attachableRef, attachImage, draftFor, imagesFor, MAX_CHAT_IMAGES, lastSentText, moveDraft, moveImages, moveTextFiles, textFilesFor, unsentDrafts, withDraft, withImages, withTextFiles } from '../lib/chatDrafts';
@@ -19,13 +19,13 @@ import { holdQueuedAfter, queuedContext, queuedFor, queuedStep, queuedTarget, sa
 import { componentReachText } from '../lib/component-reach';
 import { chatContextFor, codeDesign, composerScope, editScope, layoutName, seoChatView, seoViewName, targetKey, grantedScope, starterScope, untouchedSite, withGrant } from '../lib/chatTarget';
 import { CHAT_FOCUS_WAIT_MS, chatFocusStep, draftFirstResets } from '../lib/page-start';
-import { chatSuggestions, workspaceStarters } from '../lib/chatSuggestions';
+import { chatSuggestions, workspaceStarters } from '@shared/chatSuggestions';
 import { AI_ATTACHMENT_FACTS } from '../lib/ai-privacy';
 import { auditOnce } from '../lib/seo-health';
 import { headroomWarning, replayedWords, smallToolsCover } from '../lib/chatHeadroom';
 import { groupName, liveGroup } from '../lib/actions';
 import { listedCollection, postShown } from '../lib/posts';
-import { entryNounLower, isReadOnlyCollection, nothingOpenStep } from '../lib/content';
+import { entryNounLower, isReadOnlyCollection, nothingOpenStep } from '@shared/content';
 import { activeWorkspace } from '../lib/workspace';
 import { seoDocument } from '../lib/seo-view';
 import { saveOpenPost } from '../lib/post-draft';

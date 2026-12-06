@@ -21,7 +21,7 @@ import { Field, Modal, openMenus, openSection, Tabs } from '../components/ui';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import { BlockedNote, BlockedStatus, aiRunning, projectBlock, readOnlyBlock, useProjectBlock, type Blocked } from '../components/BlockedNote';
 import { isImeComposing } from '../lib/ime';
-import { configuredThemeSection, createComponentTarget, resolveRef, treeFor } from '../lib/model';
+import { configuredThemeSection, createComponentTarget, resolveRef, treeFor } from '@shared/model';
 import { aiFeaturesOn, aiUnconnected, NO_PROVIDER_NOTE } from '../lib/ai-features';
 import { goToShellPart, insertionPoint, openComponentStudio, selectPage, setMode } from '../lib/actions';
 import { duplicateName, duplicateOperation } from '../lib/duplicate-component';

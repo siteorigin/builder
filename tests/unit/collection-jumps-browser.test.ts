@@ -31,7 +31,7 @@ const ENTRY = [
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   `import { useStore } from ${renderer('store')};`,
   `import { backFromContent, backLabel } from ${renderer('lib/collection-jumps')};`,
-  `import { remoteOpening } from ${renderer('lib/remote-snapshot')};`,
+  `import { remoteOpening } from ${JSON.stringify(resolve('src/shared/remote-snapshot'))};`,
   'registerPacks(window.__packs);',
   "const root = createRoot(document.getElementById('root'));",
   'window.store = () => { const s = useStore.getState(); return { leftTab: s.leftTab, workspace: s.workspace, post: s.post, contentCollection: s.contentCollection, contentReturn: s.contentReturn, contentRequest: s.contentRequest, selection: s.selection, pageId: s.pageId, back: backLabel(s) }; };',

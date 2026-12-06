@@ -17,7 +17,7 @@ import { developerModeCheck, developerModeRefusal } from '@engine/developer-mode
 import { validateOperation } from '@shared/ops';
 import { projectSummary } from '../../src/agent/context';
 import { executeTool, SITE_CODE_READ_MAX, type ToolHost } from '../../src/agent/tools';
-import { checkHeld, readField, readFields, shownField, typedText } from '../../src/renderer/src/lib/held';
+import { checkHeld, readField, readFields, shownField, typedText } from '@shared/held';
 import { validateState } from '@engine/validate';
 import { generateProject, GLOBAL_CSS_FILE, STYLES_DIR } from '@generator/index';
 import { GenerationCache } from '@generator/cache';

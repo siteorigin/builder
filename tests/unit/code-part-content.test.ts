@@ -9,7 +9,7 @@ import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@engine/apply';
 import { codePartImageProps, codePartIsLink, codePartLinkProps } from '@generator/checks';
-import { descOf, selectionFromChain } from '../../src/renderer/src/lib/model';
+import { descOf, selectionFromChain } from '@shared/model';
 
 const themeDef = (s: ProjectState, name: string) => getTheme(s.site.themeId).components.find((d) => d.name === name)!;
 

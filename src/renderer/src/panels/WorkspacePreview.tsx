@@ -17,8 +17,8 @@ import { Tooltip, untruncated } from '../components/Tooltip';
 import { Spinner } from '../components/ui';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '../lib/bridge';
 import { MEASURING_SESSION_PREFIX } from '../lib/measuring-frame';
-import { StudioLoads } from '../lib/studio';
-import { shownView } from '../lib/template-view';
+import { StudioLoads } from '@shared/studio';
+import { shownView } from '@shared/template-view';
 import type { WorkspaceFile } from './CodeWorkspace';
 import { previewDefaults } from '../lib/prop-schema';
 

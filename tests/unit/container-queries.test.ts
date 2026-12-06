@@ -20,7 +20,7 @@ import { SPACING_HANDLES, beaten, planHandle } from '../../src/renderer/src/lib/
 import { captureStyle, planStylePaste } from '../../src/renderer/src/lib/style-copy';
 import { containerUnder, stateUnder } from '../../src/renderer/src/lib/style-source';
 import { isGridChild } from '../../src/renderer/src/lib/grid-child';
-import { insertOps } from '../../src/renderer/src/lib/insert-at';
+import { insertOps } from '@shared/insert-at';
 import { checkSvelteSource } from '../../src/main/codecheck';
 import { documentMarkdown } from '@generator/llms';
 import { containerSite, mediaCard } from './container-queries';

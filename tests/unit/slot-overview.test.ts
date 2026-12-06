@@ -5,7 +5,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { slotItems } from '../../src/renderer/src/lib/inline-insert';
-import { insertOps } from '../../src/renderer/src/lib/insert-at';
+import { insertOps } from '@shared/insert-at';
 import { clearSlotOps, moveOutOps, moveOutRefusal, slotCountWords, slotOverviews, slotTally, slotTitle } from '../../src/renderer/src/lib/slot-overview';
 
 /** A placed component's slots as the Inspector lists them (#654), what its Add offers, and how content leaves them. */

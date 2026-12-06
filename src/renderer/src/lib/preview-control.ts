@@ -13,9 +13,9 @@ import { declaredState, stateValueFits } from '@engine/schema';
 import { api, getState, setState, setViewport, type State } from '../store';
 import { selectPage, setMode, setStudioView } from './actions';
 import { VIEWPORT_LIMITS } from './layout';
-import { studioContent, studioStates, studioVariants, type StudioView } from './studio';
-import { STUDIO_SAMPLES, sampleChanges } from './studio-samples';
-import { itemStatePositions } from './ui-state';
+import { studioContent, studioStates, studioVariants, type StudioView } from '@shared/studio';
+import { STUDIO_SAMPLES, sampleChanges } from '@shared/studio-samples';
+import { itemStatePositions } from '@shared/ui-state';
 import { activeWorkspace, canvasCovered } from './workspace';
 
 const presetOf = (width: number): PreviewPreset | null => (Object.entries(VIEWPORT_PRESETS) as Array<[PreviewPreset, number]>).find(([, w]) => w === width)?.[0] ?? null;

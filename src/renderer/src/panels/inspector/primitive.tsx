@@ -18,7 +18,7 @@ import { appearSummary, EntranceField, ImageEntranceField } from '../EntranceCon
 import { useStyleCopyItems, useGroupStyleItems } from '../StylePaste';
 import { layerRef } from '../../lib/layer-set';
 import { useCopyPasteItems } from '../CopyPaste';
-import { refLabel, createComponentTarget } from '../../lib/model';
+import { refLabel, createComponentTarget } from '@shared/model';
 import { liveGroup, planLayers, structuralTarget, groupCount, asPlanned, duplicateLayers, heldByLock, deleteLayers, deleteSelection } from '../../lib/actions';
 import { unlinkedAt } from '../../lib/unlinked';
 import { EntryFieldsSection, EntryBoundNote } from '../EntryFields';

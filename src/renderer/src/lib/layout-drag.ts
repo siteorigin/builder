@@ -7,7 +7,7 @@ import type { InstanceNode, ProjectState, ResponsiveScope, StyleValue } from '@s
 import { STYLE_PROP_MAP, cascadeStyles, gridTemplateShares, styleToCss, tokenVar, type StyleLayer } from '@shared/styles';
 import { designLayers } from '@shared/variants';
 import type { FrameLayout, FrameRect, FrameSides } from './payload';
-import { treeFor } from './model';
+import { treeFor } from '@shared/model';
 import { beaten, customSets, previewMedia, rulesAt, setsSide, spaceScale, type DragValue, type SpaceStop, type SpacingTarget } from './spacing-drag';
 
 type Size = Exclude<ResponsiveScope, 'base'>;

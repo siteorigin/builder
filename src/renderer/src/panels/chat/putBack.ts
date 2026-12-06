@@ -7,7 +7,7 @@ import { retryView, seoViewName } from '../../lib/chatTarget';
 import { readTextFile } from '@shared/chat-text-files';
 import { openPost } from '../../lib/actions';
 import { postWorkspace } from '../../lib/posts';
-import { entryNounLower } from '../../lib/content';
+import { entryNounLower } from '@shared/content';
 import { activeWorkspace } from '../../lib/workspace';
 import { seoDocument } from '../../lib/seo-view';
 import { compactSidePanels } from '../../lib/layout';

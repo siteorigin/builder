@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Collection } from '@shared/types';
-import { entriesCount, termsEmptyNote } from '../../src/renderer/src/lib/content';
+import { entriesCount, termsEmptyNote } from '@shared/content';
 
 const collection = (settings: Record<string, unknown>) => ({ settings: { taxonomies: {}, ...settings }, entries: {} }) as unknown as Collection;
 const categories = { id: 'categories', label: 'Categories' };

@@ -14,7 +14,7 @@ import { explainBuildFailure } from '../../src/main/export';
 import { applyOperations } from '@engine/apply';
 import { publicationPlan } from '@generator/checks';
 import { publishedState } from '@generator/index';
-import { browserCheckByHand, browserCheckHeadline, dialogFixes, dialogFixLines, draftEntriesSentence, editableExtrasText, entryCounts, exportedCounts, failedExportLayout, failedExportPage, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, publishedEntriesSentence, sampleContactsLine, sampleItemsText, siteOwnRoutes, storePagesOf, builtStore, uncheckedAddresses } from '../../src/renderer/src/lib/export-summary';
+import { browserCheckByHand, browserCheckHeadline, dialogFixes, dialogFixLines, draftEntriesSentence, editableExtrasText, entryCounts, exportedCounts, failedExportLayout, failedExportPage, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, publishedEntriesSentence, sampleContactsLine, sampleItemsText, siteOwnRoutes, storePagesOf, builtStore, uncheckedAddresses } from '@shared/export-summary';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const entry = (collectionId: string, id: string, draft: boolean): EditOperation => ({ type: 'entry.create', collectionId, entryId: id, title: `Entry ${id}`, publishedAt: '2026-01-12', draft });

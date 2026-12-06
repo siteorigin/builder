@@ -11,8 +11,8 @@ import { archivePages, archiveWords, groupingName, sameTerm, type ArchivePage, t
 import { publishedState } from '@generator/index';
 import { readableState } from '@engine/readable-state';
 import { readablePath } from '@shared/routes';
-import { fold } from './fold';
-import { walkTimed } from './perf-walks';
+import { fold } from '@shared/fold';
+import { walkTimed } from '@shared/perf-walks';
 
 /**
  * A collection's index, or a term's archive (shared/archives.ts), as the view lists it: one row for its

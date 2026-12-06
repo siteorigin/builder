@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import type { ElementRef, InstanceNode, ListItem, ProjectState } from '@shared/types';
-import { itemStep, refExists, stepItem } from '../../src/renderer/src/lib/model';
+import { itemStep, refExists, stepItem } from '@shared/model';
 import { makeInstance } from '@engine/install';
 import { P } from '@catalogue/dsl';
 import { projectDesign } from './fixtures/packs';

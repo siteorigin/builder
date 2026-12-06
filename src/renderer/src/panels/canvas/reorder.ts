@@ -2,14 +2,14 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import { findParent } from '@engine/tree';
 import { applyOps } from '../../store';
-import { treeFor } from '../../lib/model';
+import { treeFor } from '@shared/model';
 import { editLabel } from '../../lib/edit-label';
 import type { ElementRef } from '@shared/types';
 import { getState, toast, type Rect } from '../../store';
 import { measuredRects } from '../../lib/payload';
 import { dropAt, dropReaches, moveIndex, shownOrder } from '../../lib/reorder';
 import type { EdgeView } from '../../lib/edge-scroll';
-import type { BridgeDesc } from '../../lib/model';
+import type { BridgeDesc } from '@shared/model';
 import { structuralTarget } from '../../lib/actions';
 import { structuralLockWhy } from '../../lib/locks';
 import { type DragPoint, chromeLabel } from './SelectionChrome';

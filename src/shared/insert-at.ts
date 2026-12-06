@@ -10,11 +10,11 @@ import { STICKY_BELOW_HEADER } from '@shared/styles';
 import { childLists, findParent } from '@engine/tree';
 import { restrictsKinds, shownOnceIn, shownOnceSlots, slotAccepts, slotDecl, slotFill, takesComponent } from '@engine/slots';
 import { getTheme } from '@catalogue/index';
-import { ownerLabel, refLabel, treeFor } from './model';
-import type { InsertSpec, LayoutStarter, Primitive } from './insert-search';
+import { ownerLabel, refLabel, treeFor } from '@shared/model';
+import type { InsertSpec, LayoutStarter, Primitive } from '@shared/insert-search';
 import { catalogueRole, definitionRole, type InsertRole } from '@engine/insert-role';
 import { insertsInline } from '@engine/semantic-tags';
-import { slotLabel, slotTargetHolds, type SlotTarget } from './slot-target';
+import { slotLabel, slotTargetHolds, type SlotTarget } from '@shared/slot-target';
 
 /** How a new thing is placed (as one of a page's sections, or as an element inside a layout), and how a component is. */
 export { catalogueRole, definitionRole, type InsertRole };

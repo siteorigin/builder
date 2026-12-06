@@ -1,5 +1,5 @@
 import type { ProjectState } from '@shared/types';
-import { fold } from './fold';
+import { fold } from '@shared/fold';
 
 /** One page as the toolbar switcher and the command menu list it: the title, and the address that tells same-title pages apart. */
 export interface PageChoice {

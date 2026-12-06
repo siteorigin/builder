@@ -11,7 +11,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
-import { refExists } from '../../src/renderer/src/lib/model';
+import { refExists } from '@shared/model';
 import { withManaged } from './fixtures/component-contract-designs';
 
 const browserInstalled = existsSync(chromium.executablePath());

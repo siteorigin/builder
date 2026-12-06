@@ -386,7 +386,7 @@ describe("a collection's archive layout", () => {
 describe('the editor', () => {
   it("inserts a collection list on a page as one change: a Stack whose loop shows each entry's title", async () => {
     const s0 = studio();
-    const { insertOps } = await import('../../src/renderer/src/lib/insert-at');
+    const { insertOps } = await import('@shared/insert-at');
     const ops = insertOps({ owner: home(s0), parentId: null, index: 0 }, { primitive: 'stack', loop: 'projects' }, 'element');
     const s = applyOperations(s0, ops).state;
     expect(errors(s)).toEqual([]);
@@ -397,7 +397,7 @@ describe('the editor', () => {
   });
 
   it("shows a collection's index layout on its index, and leaves it when the layout goes", async () => {
-    const { keepTemplateValid, shownView, templateOwner } = await import('../../src/renderer/src/lib/template-view');
+    const { keepTemplateValid, shownView, templateOwner } = await import('@shared/template-view');
     let s = run(studio(), { type: 'collection.update', collectionId: 'projects', archiveTemplate: 'start' });
     const mode = { collectionId: 'projects', entryId: null, archive: true as const };
     expect(templateOwner(mode)).toEqual({ kind: 'archive', id: 'projects' });
@@ -580,7 +580,7 @@ describe('last review regressions', () => {
     // An entry's row is no item of the placement's own list (#1341).
     expect(rows.every((t) => t.computed && !t.source)).toBe(true);
     // The Team grid's own words are its placement's (#1341); the collection's names are changed in the collection.
-    const { findContent, planReplace } = await import('../../src/renderer/src/lib/find-content');
+    const { findContent, planReplace } = await import('@shared/find-content');
     const found = findContent(s, 'Ana Ruiz').filter((m) => !m.field.entry);
     expect(found.map((m) => [m.field.section, m.blocked])).toEqual([['Team', expect.stringMatching(/collection entry/)]]);
     expect(planReplace(s, found, 'Ana Ross').operations).toEqual([]);

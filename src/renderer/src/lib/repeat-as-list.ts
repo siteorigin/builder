@@ -18,7 +18,7 @@ import { isCardLink } from '@generator/card-links';
 import { designContent, type ContentField } from './design-content';
 import { MAX_PROPERTIES, freeName, newPropSchema, nodeWord, takenPropNames, validPropName } from './component-contract';
 import { toCodeName } from './prop-schema';
-import { treeFor } from './model';
+import { treeFor } from '@shared/model';
 
 /** How many items a new list starts with: the container as it is, and copies of it to show it repeats. */
 export const STARTER_ITEMS = 3;

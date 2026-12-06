@@ -12,8 +12,8 @@ import { projectDesign } from './fixtures/packs';
 import { GALLERY } from './fixtures/image-drop-designs';
 import { ProjectSession } from '../../src/main/project/session';
 import { resetPendingForTests, savesInFlight, settle, trackApply } from '../../src/renderer/src/lib/pending';
-import { BASICS, basicSpec } from '../../src/renderer/src/lib/insert-search';
-import { elementWhere, sectionWhere } from '../../src/renderer/src/lib/insert-at';
+import { BASICS, basicSpec } from '@shared/insert-search';
+import { elementWhere, sectionWhere } from '@shared/insert-at';
 import { imageDropTargets, type ImageTarget } from '../../src/renderer/src/lib/image-drop';
 
 /**

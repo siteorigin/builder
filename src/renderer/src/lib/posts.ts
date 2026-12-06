@@ -9,13 +9,13 @@ import { POSTS_COLLECTION_ID, collectionHasBody, collectionKind, entryRoute, has
 import { newId } from '@shared/ids';
 import { listFieldRows } from '@shared/list-field';
 import { formatCalendarDate, isCalendarDate } from '@shared/dates';
-import { fold, folded } from './fold';
+import { fold, folded } from '@shared/fold';
 import { richTextToPlain } from '@shared/richtext';
 import { featuredPicture } from '@shared/entry-fields';
 import { entryLinkUses } from '@engine/page-links';
 import { recordFacts } from '@shared/entry-feed';
 import { bodyImageProblems, canReplaceEntry, entryReferenceUses } from '@engine/collections';
-import { deleteDestinations } from './content';
+import { deleteDestinations } from '@shared/content';
 
 /** A collection entry the Posts workspace has open. */
 export interface PostRef {

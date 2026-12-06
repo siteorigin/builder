@@ -7,7 +7,7 @@ import { hasArchiveLayout } from '@shared/archives';
 import { normalizeRoute } from '@shared/routes';
 import { entryNeighbours, materializeTemplate } from '@generator/entry-template';
 import type { InspectionDesc, InspectionIssue, InspectionRef, InspectionRhythmNote } from '@shared/inspection';
-import { inspectionRef } from './model';
+import { inspectionRef } from '@shared/model';
 
 interface Report {
   error?: unknown;

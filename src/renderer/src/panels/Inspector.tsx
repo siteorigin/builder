@@ -8,7 +8,7 @@ import { effectiveTokens } from '@generator/index';
 import { selectionLock } from '../lib/locks';
 import { useStore } from '../store';
 import { copyGrant } from '../lib/copy-only';
-import { resolveRef, definitionView, isCodePart, placedSlot, withoutSlot, refLabel } from '../lib/model';
+import { resolveRef, definitionView, isCodePart, placedSlot, withoutSlot, refLabel } from '@shared/model';
 import { LayoutOverview, PostOverview, WorkspaceNote } from './inspector/post-layout';
 import { CopyInspector } from './inspector/copy';
 import { DefinitionNodeInspector } from './inspector/definition-node';

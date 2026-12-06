@@ -11,7 +11,7 @@ import { archivePages } from '@shared/archives';
 import { siteEntries } from '@generator/index';
 import { openComponentStudio, openLayout, openPost, openSiteStyles, selectPage, setMode, showArchiveLayout } from './actions';
 import { formDestinationField } from './destinations';
-import { treeFor } from './model';
+import { treeFor } from '@shared/model';
 import { showAsset, showLibrary } from './place';
 import { showProjectTasks } from './project-tasks';
 import { contentMode } from './content-mode';

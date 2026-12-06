@@ -6,7 +6,7 @@ import { isBinding, isEntryBinding, refKey } from '@shared/types';
 import { displayName, enclosingRepeatProp, findParent, isEmptyLayout } from '@engine/tree';
 import { definitionRole } from '@engine/insert-role';
 import { contentModeOn } from '@shared/content-mode';
-import { isRemoteOpening } from './remote-snapshot';
+import { isRemoteOpening } from '@shared/remote-snapshot';
 import { effectiveItem, followsPage, inheritedValue } from '@shared/page-teasers';
 import type { InspectionDesc, InspectionRef } from '@shared/inspection';
 import { placementItems, repeatedPartList } from '@shared/item-styles';
@@ -16,9 +16,9 @@ import { entryNeighbours, materializeTemplate } from '@generator/entry-template'
 import { connectedListItems } from '@generator/collection-loops';
 import { normalizeConnection } from '@shared/collection-rows';
 import { PREVIEW_NODE_ID, previewCtx } from '@shared/component-preview';
-import { layerLabel } from './layers';
-import { keepTemplateValid, type TemplateMode } from './template-view';
-import type { DefinitionMode } from './studio';
+import { layerLabel } from '@shared/layers';
+import { keepTemplateValid, type TemplateMode } from '@shared/template-view';
+import type { DefinitionMode } from '@shared/studio';
 import { codeTextField, codeTextValue, parseCodeText } from '@shared/code-text';
 import { codePartIsLink } from '@generator/checks';
 

@@ -4,7 +4,7 @@ import { sameRef, type ElementRef, type ProjectState } from '@shared/types';
 import type { OutlineHeading } from '@generator/checks';
 import { applyOps, getState, setState, useStore } from '../store';
 import { openInsertSearch } from '../lib/insert-focus';
-import { headingLevelOps, headingTarget, headingWords, levelField, pageOutline, type OutlineOwner, type OutlineRow } from '../lib/outline';
+import { headingLevelOps, headingTarget, headingWords, levelField, pageOutline, type OutlineOwner, type OutlineRow } from '@shared/outline';
 import { inspectUnlessAi } from '../lib/right-rail';
 import { BlockedNote, BlockedStatus, useProjectBlock } from '../components/BlockedNote';
 import { Tooltip } from '../components/Tooltip';

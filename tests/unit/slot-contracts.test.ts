@@ -13,7 +13,7 @@ import { defFile, generateProject } from '@generator/index';
 import { generateComponentPreview } from '@generator/preview';
 import { checkSvelteSource } from '../../src/main/codecheck';
 import { addPoints, fitting, offeredAt, quickItems, resolvePoint } from '../../src/renderer/src/lib/inline-insert';
-import { slotRefusal, slotRefuses } from '../../src/renderer/src/lib/insert-at';
+import { slotRefusal, slotRefuses } from '@shared/insert-at';
 import { removeRendered, serverHtml } from './generated-site';
 import { restorePacks, withoutThemeMotion } from './fixtures/packs';
 import { registerManaged } from './fixtures/component-contract-designs';

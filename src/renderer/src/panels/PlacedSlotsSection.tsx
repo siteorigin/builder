@@ -8,9 +8,9 @@ import { BlockedNote, BlockedStatus, useProjectBlock } from '../components/Block
 import { getState, useStore, type State } from '../store';
 import { emptySlot, insertHere } from '../lib/actions';
 import { slotItems, type QuickItem } from '../lib/inline-insert';
-import { insertOps, nodeLabel, type InsertAt } from '../lib/insert-at';
-import { layerLabel } from '../lib/layers';
-import { treeFor } from '../lib/model';
+import { insertOps, nodeLabel, type InsertAt } from '@shared/insert-at';
+import { layerLabel } from '@shared/layers';
+import { treeFor } from '@shared/model';
 import { dropRefusal, savingProblems } from '../lib/insert-drop';
 import { moveOutRefusal, slotOverviews, slotTally, type SlotOverview } from '../lib/slot-overview';
 import { QuickInsert } from './QuickInsert';

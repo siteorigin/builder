@@ -44,7 +44,7 @@ import { BRIEF_NOTES_CONSTRAINED_TOKENS, BRIEF_NOTES_TOKENS, NOTES_SHORTENED, br
 import { estimateTokens } from '@shared/tokens';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { runSeoAudit } from '@engine/seo-audit';
-import { findingHandoff } from '../../src/renderer/src/lib/seoHandoff';
+import { findingHandoff } from '@shared/seoHandoff';
 import { managedStarter } from './fixtures/agent-designs';
 import { pagePerformance, PERFORMANCE_BUDGETS, PERFORMANCE_VIEWPORT, type PageSample, type PerformanceReport, type PerformanceStatus } from '@shared/performance';
 
