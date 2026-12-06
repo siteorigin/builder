@@ -116,7 +116,9 @@ export async function ownSave(session: ExternalChangesHost, paths: string[]): Pr
   // A code component's file put back after it was missing (even empty) is read, so the project stops saying so.
   if (paths.some((p) => session.absentSources.has(p))) return false;
   // As is a cloud drive's conflict copy listed in Project health (#3836): gone or changed, the list is read again.
-  if (paths.some((p) => session.cloudCopies.some((c) => p === c.path || p.startsWith(`${c.path}/`)))) return false;
+  // So is the original of one, whose going or coming back changes what the list says of it.
+  const near = (p: string, at: string) => p === at || p.startsWith(`${at}/`);
+  if (paths.some((p) => session.cloudCopies.some((c) => near(p, c.path) || near(p, c.original)))) return false;
   // A lock taken over is noticed now, as any reload notices it.
   if (!(await session.stillOwner())) return false;
   try {

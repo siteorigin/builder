@@ -390,6 +390,24 @@ const PAGE_ID_RE = /^[A-Za-z0-9_-]+$/;
 
 const CLOUD_COPY_SUFFIX = /^(?: (?:[2-9]|[1-9][0-9]+)| \([1-9][0-9]*\)| \([^()]*conflicted copy[^()]*\)|-[A-Za-z0-9][A-Za-z0-9-]*)$/i;
 
+/**
+ * Whether `text`, the file at the canonical-looking path `path`, is a cloud drive's conflict copy of a page or a
+ * component the project holds (`has`), as reading the project takes it: `home-LAPTOP.json` storing `home`, beside it.
+ */
+export function isCloudCopyDocument(path: string, text: string | null, has: (path: string) => boolean): boolean {
+  const page = /^siteorigin\/pages\/([^/]+)\.json$/.exec(path)?.[1];
+  const component = /^siteorigin\/components\/([^/]+)\/component\.json$/.exec(path)?.[1];
+  const name = page ?? component;
+  if (name === undefined || text === null) return false;
+  let id: unknown;
+  try {
+    id = (JSON.parse(text) as { id?: unknown } | null)?.id;
+  } catch {
+    return false;
+  }
+  return id !== name && isCloudCopyName(name, id) && has(page !== undefined ? `${DOC_DIR}/pages/${id}.json` : componentDocPath(id as string));
+}
+
 /** Whether `name` (a file's without `.json`, or a folder's) is a cloud drive's conflict copy of the document `id`. */
 export function isCloudCopyName(name: string, id: unknown): boolean {
   return typeof id === 'string' && id.length > 0 && name.length > id.length && name.startsWith(id) && CLOUD_COPY_SUFFIX.test(name.slice(id.length));

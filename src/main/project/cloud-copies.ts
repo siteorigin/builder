@@ -7,14 +7,15 @@ import { promises as fs } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import type { CloudCopy } from '@shared/api';
 import { isCanonicalPath } from './documents';
-import { ensureDir, safeJoin } from './fsutil';
+import { ensureDir, safeJoin, sha } from './fsutil';
 
 /** Where the copies settled in Project health go, inside the project. */
 export const CLOUD_COPIES_DIR = '.siteorigin/recovery/cloud-copies';
 
 /**
  * The documents a copy holds, as the project document each stands for, by the copy's file (both project-relative): a
- * page's or an entry's one file, or each document in a copied folder. Only plain files, never through a link.
+ * page's or an entry's one file, or each document in a copied folder. Only plain files: a folder that cannot be read
+ * whole, or that holds a link or anything else, throws, so a document it holds is never taken as missing.
  */
 export async function cloudCopyFiles(dir: string, copy: CloudCopy): Promise<Map<string, string>> {
   const files = new Map<string, string>();
@@ -26,10 +27,11 @@ export async function cloudCopyFiles(dir: string, copy: CloudCopy): Promise<Map<
   if (!st?.isDirectory()) return files;
   const walk = async (rel: string): Promise<void> => {
     const at = rel ? `${copy.path}/${rel}` : copy.path;
-    for (const e of await fs.readdir(safeJoin(dir, at), { withFileTypes: true }).catch(() => [])) {
+    for (const e of await fs.readdir(safeJoin(dir, at), { withFileTypes: true })) {
       const inner = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) await walk(inner);
-      else if (e.isFile() && isCanonicalPath(`${copy.original}/${inner}`)) files.set(`${copy.original}/${inner}`, `${copy.path}/${inner}`);
+      else if (!e.isFile()) throw new Error(`${at}/${e.name} is not a plain file or folder.`);
+      else if (isCanonicalPath(`${copy.original}/${inner}`)) files.set(`${copy.original}/${inner}`, `${copy.path}/${inner}`);
     }
   };
   await walk('');
@@ -47,6 +49,24 @@ export function comparedText(copy: CloudCopy, docs: Map<string, string>): string
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([name, text]) => `── ${name} ──\n${text.replace(/\n$/, '')}\n`)
     .join('\n');
+}
+
+/**
+ * What a choice between an original and its copy is made against: the two as compared (`original` null when the
+ * original is gone), as the SHA-256 the renderer works out from the same texts.
+ */
+export function comparedDigest(original: string | null, copy: string): string {
+  return sha(`${original ?? ''}\u0000${copy}`);
+}
+
+/**
+ * The document of a copy that a document of the project could be named like (`home-LAPTOP.json`, `hero-LAPTOP/`):
+ * told for a copy only while its original is there, so the original is not removed before the copy is settled. Null
+ * for a copy no document could be named like.
+ */
+export function anchoredOriginal(copy: CloudCopy): string | null {
+  const doc = (at: string) => (copy.kind === 'page' || copy.kind === 'entry' ? at : `${at}/${copy.kind}.json`);
+  return isCanonicalPath(doc(copy.path)) ? doc(copy.original) : null;
 }
 
 /**

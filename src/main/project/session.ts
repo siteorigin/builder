@@ -19,7 +19,7 @@ import { sourceConnectRefusal, sourceRemoveRefusal, sourceWriteRefusal } from '.
 import type { ApplyResult, EditBatch, EditOperation, ToolError } from '@shared/ops';
 import type { AiTurnReview, CloudCopy, ConflictChoice, FileText, RestoreVersionResult, SavedCopy, SaveFailure, StorageInfo, VersionReview, VersionsInfo } from '@shared/api';
 import { validateOperation } from '@shared/ops';
-import { axesOf } from '@shared/variants';
+import { axesOf, choicesLost } from '@shared/variants';
 import { formatRefusal, isOtherFormat } from '@shared/format';
 import { applyOperations, assetUsages, captureClipboard, convertEditedDesign, walkOperations, type Clipboard } from '@engine/apply';
 import { frozen } from '@engine/draft';
@@ -71,7 +71,7 @@ import { collectionDocPath, collectionPathOf, converterPathOf, CUSTOM_SOURCE_RE,
 import { perf, timed } from '../perf';
 import { svelteCompiler } from '../lazy-packages';
 import { checkHeld, readFields, sameValue } from '../../renderer/src/lib/held';
-import { archiveCloudCopy, cloudCopyFiles, comparedText } from './cloud-copies';
+import { anchoredOriginal, archiveCloudCopy, cloudCopyFiles, comparedDigest, comparedText } from './cloud-copies';
 import { absent, handleStamp, hashFileAt, isMissing, lookAt, readFileAt, stampOf, statTrusted, readTextAt } from './stable-read';
 
 export { statTrusted };
@@ -1739,10 +1739,20 @@ export class ProjectSession extends EventEmitter {
    * changed, for the caller to say so.
    */
   noteCloudCopies(copies: CloudCopy[]): boolean {
-    const key = (list: CloudCopy[]) => list.map((c) => `${c.kind}\0${c.path}\0${c.original}`).join('\n');
+    const key = (list: CloudCopy[]) => list.map((c) => `${c.kind}\0${c.path}\0${c.original}\0${c.originalMissing ? 1 : 0}`).join('\n');
     const changed = key(copies) !== key(this.cloudCopies);
     this.cloudCopies = copies;
     return changed;
+  }
+
+  /** The copies listed again from the folder as it is now, said when that changed; false when it cannot be read. */
+  private async relistCloudCopies(): Promise<boolean> {
+    try {
+      if (this.noteCloudCopies((await readProject(this.dir, { overlay: this.pending })).cloudCopies)) this.emit('history');
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -1754,15 +1764,21 @@ export class ProjectSession extends EventEmitter {
     if (!copy) return { ok: false, message: 'That copy is no longer listed.' };
     const read = await this.readCloudCopy(copy);
     if (!read) return { ok: false, message: `${path} could not be read. Check that it is still there, then try again.` };
-    const original = this.originalOf(copy);
+    const original = this.originalText(copy);
     // One gone since the copy was made is shown as missing, never as an empty file.
-    return { ok: true, original: original.size ? textOf(comparedText(copy, original)) : { state: 'missing' }, copy: textOf(read.text) };
+    return { ok: true, original: original === null ? { state: 'missing' } : textOf(original), copy: textOf(read.text) };
   }
 
   /** The documents the project holds where `copy` stands, by path: its original's one, or each in the original folder. */
   private originalOf(copy: CloudCopy): Map<string, string> {
     if (copy.kind === 'page' || copy.kind === 'entry') return new Map(this.docs.has(copy.original) ? [[copy.original, this.docs.get(copy.original)!]] : []);
     return new Map([...this.docs].filter(([p]) => p.startsWith(`${copy.original}/`)));
+  }
+
+  /** The original of `copy` as it is compared, or null when the project holds none. */
+  private originalText(copy: CloudCopy): string | null {
+    const original = this.originalOf(copy);
+    return original.size ? comparedText(copy, original) : null;
   }
 
   /** The documents `copy` holds now, by the project document each stands for, with the text they compare as; null when one cannot be read. */
@@ -1780,30 +1796,38 @@ export class ProjectSession extends EventEmitter {
 
   /**
    * Settle a cloud drive's conflict copy (#3836). "original" keeps the project as it is; "copy" makes the copy's
-   * documents the original's, checked as any document changed outside the app is, as one step of History that Undo takes
-   * back, with the original's documents kept under Saved copies first. Either way the copy then goes, whole, to the
-   * project's recovery folder (`movedTo`). `expect`: the SHA-256 of the copy as the author compared it; a copy that
-   * changed since is refused.
+   * documents the original's (a page whose original has gone goes back in the page order too), checked as any document
+   * changed outside the app is, as one step of History that Undo takes back, with the original's documents kept under
+   * Saved copies first (`saved`). Only the copy is taken: the rest of the project is the one the app holds, so an edit
+   * made outside the app meanwhile makes it wait. Either way the copy then goes, whole, to the project's recovery folder
+   * (`movedTo`). `expect`: comparedDigest of the two as the author compared them; either changed since is refused.
    */
-  resolveCloudCopy(path: string, choice: 'original' | 'copy', expect?: string): Promise<{ ok: boolean; message?: string; movedTo?: string }> {
+  resolveCloudCopy(path: string, choice: 'original' | 'copy', expect?: string): Promise<{ ok: boolean; message?: string; movedTo?: string; saved?: number }> {
     return this.serialize(() => this.publishing(async () => {
       if (!(await this.stillOwner())) return { ok: false, message: this.readOnly?.reason ?? LOCK_UNCHECKED };
       if (this.activeRun) return { ok: false, message: 'Stop the AI before settling a cloud copy.' };
       if (this.unsettled) return { ok: false, message: UNSETTLED };
+      // Looked at again first: a copy listed may have been settled, replaced, or become a document of its own since.
+      if (!(await this.relistCloudCopies())) return { ok: false, message: 'The project’s files could not be read just now, so nothing was changed. Try again in a moment.' };
       const copy = this.cloudCopies.find((c) => c.path === path);
       if (!copy) return { ok: false, message: 'That copy is no longer listed.' };
       const read = await this.readCloudCopy(copy);
-      if (!read) return { ok: false, message: `${path} could not be read, so nothing was changed. Check that it is still there, then try again.` };
-      if (expect !== undefined && sha(read.text) !== expect) return { ok: false, message: `${path} changed since you compared it, so nothing was changed. Compare again, then choose.` };
+      if (!read) return { ok: false, message: `${path} could not be read whole, so nothing was changed. Check that it is still there, then try again.` };
+      const compared = comparedDigest(this.originalText(copy), read.text);
+      if (expect !== undefined && compared !== expect) return { ok: false, message: `The copy or its original changed since you compared them, so nothing was changed. Compare again, then choose.` };
+      let saved = 0;
       if (choice === 'copy') {
         if (contentModeOn(this.state) && copy.kind === 'component') return { ok: false, message: `Keeping a copy of a component changes the site’s design. ${CONTENT_MODE_UNLOCK}` };
         const original = this.originalOf(copy);
-        const overlay = new Map(this.pending);
-        for (const p of original.keys()) if (!read.docs.has(p)) overlay.set(p, null);
-        for (const [p, text] of read.docs) overlay.set(p, text);
+        const only = new Map([...this.docs, ...stateToAuthoredSources(this.state)]);
+        for (const p of original.keys()) if (!read.docs.has(p)) only.delete(p);
+        for (const [p, text] of read.docs) only.set(p, text);
+        // A page put back whose original was removed goes back where a new page goes: at the end of the page order.
+        const pageId = copy.kind === 'page' && copy.originalMissing ? copy.original.slice(`${DOC_DIR}/pages/`.length, -'.json'.length) : null;
+        if (pageId !== null && !this.state.site.pageOrder.includes(pageId)) only.set(`${DOC_DIR}/site.json`, toJson({ ...this.state.site, pageOrder: [...this.state.site.pageOrder, pageId] }));
         let next: ProjectState;
         try {
-          next = (await readProject(this.dir, { overlay })).state;
+          next = (await readProject(this.dir, { only })).state;
         } catch (e) {
           return { ok: false, message: `The copy could not be used, so nothing was changed: ${(e as Error).message}` };
         }
@@ -1811,7 +1835,14 @@ export class ProjectSession extends EventEmitter {
         if (errors.length) return { ok: false, message: `Keeping the copy would leave the site inconsistent, so nothing was changed: ${errors.slice(0, 3).map((d) => d.message).join(' ')}` };
         const pin = themePinProblem(next);
         if (pin) return { ok: false, message: `The copy was not kept: ${pin}` };
-        for (const [p, text] of original) if (read.docs.get(p) !== text) await this.saveCopy(p, 'canonical', 'builder', text);
+        // An older copy of a component can lack an option placements chose since: they would quietly show its default.
+        const lost = choicesLost(this.state, next);
+        if (lost.length) return { ok: false, message: `The copy was not kept: ${lost[0]} Choose another option on those placements first, or keep the original.` };
+        for (const [p, text] of original) {
+          if (read.docs.get(p) === text) continue;
+          await this.saveCopy(p, 'canonical', 'builder', text);
+          saved++;
+        }
         const before = this.state;
         try {
           await this.persist(next, { label: 'Keep cloud copy', source: 'user', wholeProject: true });
@@ -1821,16 +1852,24 @@ export class ProjectSession extends EventEmitter {
           return { ok: false, message: e instanceof DiskConflictError ? `${why} Nothing was changed.` : `The copy could not be saved, so nothing was changed: ${why}` };
         }
       }
+      // The copy moved is the one chosen: one replaced meanwhile stays where it is.
+      const still = await this.readCloudCopy(copy);
+      if (!still || still.text !== read.text) {
+        if (choice === 'copy') return { ok: true, saved, message: `The copy was kept, but ${path} changed meanwhile, so it was left where it is.` };
+        return { ok: false, message: `${path} changed meanwhile, so nothing was changed. Compare again, then choose.` };
+      }
       let movedTo: string;
       try {
         movedTo = await archiveCloudCopy(this.dir, copy);
       } catch (e) {
-        if (choice === 'copy') return { ok: true, message: `The copy was kept, but ${path} could not be moved out of the project: ${(e as Error).message} Move it yourself.` };
+        if (choice === 'copy') return { ok: true, saved, message: `The copy was kept, but ${path} could not be moved out of the project: ${(e as Error).message} Move it yourself.` };
         return { ok: false, message: `${path} could not be moved out of the project, so it is still there: ${(e as Error).message}` };
       }
+      // Listed again from the folder: another copy of the same original may have one now, or none.
       this.cloudCopies = this.cloudCopies.filter((c) => c !== copy);
+      await this.relistCloudCopies();
       this.emit('history');
-      return { ok: true, movedTo };
+      return { ok: true, movedTo, saved };
     }));
   }
 
@@ -2645,6 +2684,13 @@ export class ProjectSession extends EventEmitter {
     // A source's converter goes before its settings, which name it.
     const deleteRank = (p: string) => (CUSTOM_SOURCE_RE.test(p) || converterPathOf(p) !== null ? 0 : collectionPathOf(p)?.entryId !== undefined ? 1 : 2);
     deletes.sort((a, b) => deleteRank(a.path) - deleteRank(b.path));
+    // A cloud drive's conflict copy that a document could be named like (`home-LAPTOP.json`, #3836) is told for a copy
+    // only while its original is there: removing that first would leave a file that stops the project opening.
+    for (const copy of this.cloudCopies) {
+      const anchor = anchoredOriginal(copy);
+      if (anchor && changed[anchor]?.after === null)
+        throw new GuardRefusal({ code: 'VALIDATION_FAILED', message: `A cloud drive kept a copy of ${anchor} (${copy.path}), so it was not removed. Keep the original or the copy in Project health first.`, recoverable: true });
+    }
     // A change worked out from the whole project (a theme update or switch, a format update) also depends on files it
     // does not write: what builds on a component, what its placements hold. One changed outside the app since it was
     // read (an edit the watcher has not delivered yet) makes those checks stale, so the change waits for it. The

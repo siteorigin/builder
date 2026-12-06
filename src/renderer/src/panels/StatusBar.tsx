@@ -1316,7 +1316,7 @@ export function HealthModal() {
   // Settling a problem (or removing a saved copy) removes the row holding the focused button, and one that failed may
   // have left focus nowhere: carry on from the summary, which says what is left.
   // The Search & AI readiness count too: the summary's jump to it goes once its last finding is fixed.
-  const listed = [diagnostics.length, snap?.conflicts.length ?? 0, snap?.themeUpdates?.available.length ?? 0, snap?.savedCopies?.length ?? 0, !!snap?.saveFailure, runtime.state, !!pageIssue, seoAudit?.ok ? seoAudit.findings.length : -1].join();
+  const listed = [diagnostics.length, snap?.conflicts.length ?? 0, snap?.cloudCopies?.length ?? 0, snap?.themeUpdates?.available.length ?? 0, snap?.savedCopies?.length ?? 0, !!snap?.saveFailure, runtime.state, !!pageIssue, seoAudit?.ok ? seoAudit.findings.length : -1].join();
   useEffect(() => {
     const active = document.activeElement;
     if (!active || active === document.body) summaryRef.current?.focus();
@@ -1851,7 +1851,7 @@ export function HealthModal() {
                 </h4>
                 <p className="health-place-note" id={cloudCopiesNote}>
                   <Archive aria-hidden="true" />
-                  The file changed on two computers before it synced, so the drive kept both. The project opened with the originals. {readOnly ? 'Once the project is editable, compare each copy and keep one.' : 'Compare each copy and keep one: the other version is kept, not deleted.'}
+                  The file changed on two computers before it synced, so the drive kept both. The project opened with the originals. {readOnly ? 'Compare each copy now, and keep one once the project is editable.' : 'Compare each copy and keep one: the other version is kept, not deleted.'}
                 </p>
                 <ul>
                   {copies.map((c) => (
@@ -2454,17 +2454,19 @@ function CloudCopyRow({ copy: c, state, dir, readOnly, canUnlock, note }: { copy
   const choose = async (choice: 'original' | 'copy') => {
     if (held) return;
     setPending(choice);
-    const opening = getState().snapshot?.workspaceKey;
-    // The copy compared is the one chosen: one changed since is refused, and compared again.
-    const expect = shown?.copy.state === 'text' ? await textDigest(shown.copy.text) : undefined;
-    const r = await api.project.resolveCloudCopy(c.path, choice, { expect, opening }).catch((e: Error) => ({ ok: false as const, message: e.message, movedTo: undefined }));
+    const opening = getState().snapshot?.workspaceKey ?? '';
+    // The versions compared are the ones chosen between: either changed since is refused, and compared again.
+    const original = shown ? (shown.original.state === 'text' ? shown.original.text : shown.original.state === 'missing' ? '' : null) : null;
+    const expect = original !== null && shown?.copy.state === 'text' ? await textDigest(`${original}\u0000${shown.copy.text}`) : undefined;
+    const r = await api.project.resolveCloudCopy(c.path, choice, { expect, opening }).catch((e: Error) => ({ ok: false as const, message: e.message, movedTo: undefined, saved: undefined }));
     setPending(null);
     if (!r.ok) {
       if (shown) void load();
       return toast(r.message ?? 'The copy could not be settled.', 'error');
     }
     const where = r.movedTo ? ` The copy was moved to ${r.movedTo}.` : '';
-    toast(r.message ?? (choice === 'copy' ? `Kept the copy of the ${subject}.${where} The version it replaced is under Saved copies.` : `Kept the ${subject} as it was.${where}`), r.message ? 'info' : 'success');
+    const kept = r.saved ? ' The version it replaced is under Saved copies.' : '';
+    toast(r.message ?? (choice === 'copy' ? `Kept the copy of the ${subject}.${where}${kept}` : `Kept the ${subject} as it was.${where}`), r.message ? 'info' : 'success');
   };
   const button = (choice: 'original' | 'copy', label: string) => (
     // Held, not disabled, while a choice is being made: focus stays where it was.

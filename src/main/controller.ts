@@ -2314,15 +2314,16 @@ export class Controller {
   }
 
   /** Keep the original or a cloud drive's conflict copy of it, in the opening of the project it was chosen in (#3836). */
-  async resolveCloudCopy(path: unknown, choice: unknown, opts?: { expect?: unknown; opening?: unknown }): Promise<{ ok: boolean; message?: string; movedTo?: string }> {
+  async resolveCloudCopy(path: unknown, choice: unknown, opts?: { expect?: unknown; opening?: unknown }): Promise<{ ok: boolean; message?: string; movedTo?: string; saved?: number }> {
     const s = this.session;
     if (!s) return { ok: false, message: 'No project is open.' };
+    // Settled only in the opening of the project it was chosen in, never another opened at the same folder since.
+    if (this.closing || typeof opts?.opening !== 'string' || opts.opening !== this.workspaceKey) return { ok: false, message: 'The project was closed before this could be settled.' };
     if (this.aiBusy()) return { ok: false, message: 'Wait for the AI to finish first.' };
     // Only an exact choice is acted on: a missing or mistyped one must never change a file.
     if (typeof path !== 'string' || (choice !== 'original' && choice !== 'copy')) return { ok: false, message: 'Choose which version to keep.' };
     const expect = opts?.expect;
     if (expect !== undefined && (typeof expect !== 'string' || !/^[0-9a-f]{64}$/.test(expect))) return { ok: false, message: 'Choose which version to keep.' };
-    if (opts?.opening !== undefined && opts.opening !== this.workspaceKey) return { ok: false, message: 'The project was closed before this could be settled.' };
     return s.resolveCloudCopy(path, choice, expect);
   }
 

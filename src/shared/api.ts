@@ -3076,10 +3076,11 @@ export interface BuilderApi {
     compareCloudCopy(path: string): Promise<{ ok: boolean; original?: FileText; copy?: FileText; message?: string }>;
     /**
      * Keep the original (`original`) or the copy (`copy`, one step of History) of a cloud drive's conflict copy; either
-     * way the copy then goes to the project's recovery folder, `movedTo`. `expect` is the SHA-256 of the copy's text as
-     * the author compared it, and `opening` the snapshot's `workspaceKey` it was chosen in.
+     * way the copy then goes to the project's recovery folder, `movedTo`, and `saved` original documents it replaced went
+     * to Saved copies. `expect` is the SHA-256 of the original's compared text (empty when missing), a NUL, and the
+     * copy's, as the author compared them; `opening` is the snapshot's `workspaceKey` it was chosen in.
      */
-    resolveCloudCopy(path: string, choice: 'original' | 'copy', opts?: { expect?: string; opening?: string }): Promise<{ ok: boolean; message?: string; movedTo?: string }>;
+    resolveCloudCopy(path: string, choice: 'original' | 'copy', opts: { expect?: string; opening: string }): Promise<{ ok: boolean; message?: string; movedTo?: string; saved?: number }>;
     /** What a saved copy (`SavedCopy.id`) holds. */
     readSavedCopy(id: string): Promise<{ ok: boolean; content?: FileText; message?: string }>;
     /** Take a saved copy off the list in Project health. The file itself stays in the project's recovery folder. */
