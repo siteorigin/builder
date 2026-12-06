@@ -50,7 +50,8 @@ interface Kind {
   scope: string;
   nameOf(name: string): string;
   nameOk: RegExp;
-  where(slug: string): string;
+  /** `subdomain`: the account's workers.dev subdomain, where it has one. */
+  where(slug: string, subdomain?: string): string;
   make: string;
 }
 
@@ -78,7 +79,7 @@ export const CLOUDFLARE_KINDS: Record<HostingPublishMode, Kind> = {
     scope: 'Workers Scripts Write',
     nameOf: workerName,
     nameOk: WORKER_NAME_RE,
-    where: (slug) => `https://${slug}.<your-subdomain>.workers.dev`,
+    where: (slug, subdomain) => `https://${slug}.${subdomain ?? '<your-subdomain>'}.workers.dev`,
     make: 'Make Worker'
   }
 };
@@ -920,7 +921,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
                     slug ? (
                       mode === 'full' ? (
                         <>
-                          It will be made as <code>{slug}</code>, served at <bdi dir="ltr">{k.where(slug)}</bdi> once it is first published.
+                          It will be made as <code>{slug}</code>, served at <bdi dir="ltr">{k.where(slug, accounts?.find((a) => a.id === account)?.workersSubdomain)}</bdi> once it is first published.
                         </>
                       ) : (
                         <>

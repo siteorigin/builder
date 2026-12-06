@@ -1837,7 +1837,9 @@ describe('the kinds of target a token may not use (#2530)', () => {
             { id: 'acc-1', name: 'Studio', denied: ['worker'] },
             { id: 'acc-2', name: 'Agency', denied: ['pages', 'site', 'bucket'] },
             { id: 'acc-3', name: 'Shop', denied: [] },
-            { id: 'acc-4', name: 'Odd', denied: 'worker' }
+            { id: 'acc-4', name: 'Odd', denied: 'worker' },
+            { id: 'acc-5', name: 'Subdomain', workersSubdomain: 'studio-team' },
+            { id: 'acc-6', name: 'Bad subdomain', workersSubdomain: 7 }
           ] as never,
           sites: []
         })
@@ -1851,7 +1853,9 @@ describe('the kinds of target a token may not use (#2530)', () => {
         { id: 'acc-1', name: 'Studio', denied: ['worker'] },
         { id: 'acc-2', name: 'Agency', denied: ['pages'] },
         { id: 'acc-3', name: 'Shop' },
-        { id: 'acc-4', name: 'Odd' }
+        { id: 'acc-4', name: 'Odd' },
+        { id: 'acc-5', name: 'Subdomain', workersSubdomain: 'studio-team' },
+        { id: 'acc-6', name: 'Bad subdomain' }
       ],
       sites: []
     });
