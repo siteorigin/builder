@@ -224,6 +224,9 @@ function heroOf(el: Obj, read: Read[]): SoWidget | null {
   return { kind: 'hero', frames: [{ html: heading.html + texts.map((t) => (/<p\b/i.test(t) ? t : `<p>${t}</p>`)).join(''), buttons, picture }] };
 }
 
+/** A heading a section can take: words and their inline marks, never a link, a picture or anything left open. */
+const HEADING_WORDS = /^(?:[^<]|<\/?(?:strong|b|em|i|span|mark|sub|sup|small|u|s|br)\b[^<>]*>)*$/i;
+
 /** Widgets that a heading right above them heads (#3654): their section's heading, never a text section of its own. */
 const HEADED = new Set(['image-gallery', 'video', 'accordion', 'toggle', 'tabs']);
 
@@ -238,7 +241,7 @@ function headed(read: Read[]): Read[] {
     const r = read[i];
     const next = read[i + 1];
     const h = r.type === 'heading' && r.widgets.length === 1 ? r.widgets[0] : null;
-    const html = h?.kind === 'text' && /^<h[1-6]>[\s\S]*<\/h[1-6]>$/.test(h.html) && !/<a\b|<\/?h[1-6]\b/i.test(h.html.slice(4, -5)) && wordsOf(h.html) ? h.html : null;
+    const html = h?.kind === 'text' && /^<h[1-6]>[\s\S]*<\/h[1-6]>$/.test(h.html) && HEADING_WORDS.test(h.html.slice(4, -5)) && wordsOf(h.html) ? h.html : null;
     const w = next?.widgets ?? [];
     if (!html || !next || next.parent !== r.parent || next.at !== r.at + 1 || !HEADED.has(next.type) || !w.length) out.push(r);
     else if (next.type === 'image-gallery') {
@@ -315,18 +318,25 @@ export function elementorParts(editMode: string | undefined, data: string | unde
     }
   };
   const widgets: SoWidget[] = [];
+  let counted = 0;
   for (const top of tree) {
     if (cut) break;
     const read: Read[] = [];
     walk([top], 0, read);
     const hero = heroOf(obj(top), read);
     const own = hero ? [hero] : merged(headed(read).flatMap((r) => r.widgets));
-    for (const w of own) {
-      if (widgets.length >= MAX_LAYOUT_WIDGETS) {
-        cut = true;
-        break;
+    // A gallery counts as its heading and pictures, as they were read; one that doesn't fit is them again, as far as fits.
+    for (const x of own) {
+      const fits = x.kind !== 'gallery' || counted + x.pictures.length + 1 <= MAX_LAYOUT_WIDGETS;
+      for (const w of fits || x.kind !== 'gallery' ? [x] : [{ kind: 'text' as const, title: '', html: x.heading, autop: false }, ...x.pictures]) {
+        if (counted >= MAX_LAYOUT_WIDGETS) {
+          cut = true;
+          break;
+        }
+        widgets.push(w);
+        counted += w.kind === 'gallery' ? w.pictures.length + 1 : 1;
       }
-      widgets.push(w);
+      if (cut) break;
     }
   }
   // A layout none of whose elements could be read is a damaged one; one with no widget in it at all brings its content.

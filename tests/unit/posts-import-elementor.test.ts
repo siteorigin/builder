@@ -54,8 +54,8 @@ const read = (file: string, s: ProjectState) => readWordPress(file, pagesOf(s), 
 const text = (body: RichText) => body.map((b) => ('spans' in b ? `${b.type}:${b.spans.map((x) => x.text).join('')}` : 'items' in b ? `${b.type}:${b.items.map((i) => i.map((x) => x.text).join('')).join(' | ')}` : 'assetId' in b ? `[${b.alt}${b.caption ? ` / ${b.caption}` : ''}]` : '---'));
 
 let pictures = 0;
-function commit(state: ProjectState, source: ParsedSource) {
-  const plan = selectPlan(planPostImport(state, source, '2026-11-30'), 'skip');
+function commit(state: ProjectState, source: ParsedSource, existing: 'skip' | 'update' = 'skip') {
+  const plan = selectPlan(planPostImport(state, source, '2026-11-30'), existing);
   expect(plan.problems).toEqual([]);
   const assets = plan.media.filter((m) => m.path).map((m) => ({ id: `a_el${pictures}`, name: m.key, file: `static/assets/el${pictures}-1a2b3c4d.jpg`, mime: 'image/jpeg', bytes: 10, hash: `el${pictures++}`, kind: 'image' as const, createdAt: '2026-01-01T00:00:00.000Z' }));
   const byKey = new Map(plan.media.filter((m) => m.path).map((m, i) => [m.key, assets[i].id]));
@@ -436,7 +436,31 @@ describe('a heading above a section of its own in an Elementor container (#3654)
       ['faq.list', 'More questions'],
       ['tabs.showcase', 'What we make']
     ]);
-    expect(shown[0].props).toMatchObject({ url: { url: 'https://www.youtube.com/watch?v=abc123def45' } });
+    // Its words head the section; the player's own title is not them.
+    expect(shown[0].props).toMatchObject({ title: '', url: { url: 'https://www.youtube.com/watch?v=abc123def45' } });
+  });
+
+  it('heads galleries one after another each with its own, and an update with the same export leaves the page as it is', async () => {
+    const s = site();
+    const layout = [
+      container({}, heading('The rooms'), GALLERY()),
+      container({}, heading('The staff'), GALLERY()),
+      container({}, widget('text-editor', { editor: '<p>Middle.</p>' })),
+      container({}, heading('The garden'), GALLERY()),
+      container({}, widget('text-editor', { editor: '<p>End.</p>' }))
+    ];
+    const file = wxr([entry('page', 20, 'Clinic', 'clinic', COPY, elementor(layout)), ...ATTACHMENTS], FILES);
+    const { after } = commit(s, await read(file, s));
+    const shown = sections(after, '/clinic/').slice(1);
+    expect(shown.map((x) => [x.componentId, x.props.heading])).toEqual([
+      ['media.gallery', 'The rooms'],
+      ['media.gallery', 'The staff'],
+      ['content.text', ''],
+      ['media.gallery', 'The garden'],
+      ['content.text', '']
+    ]);
+    const { after: again } = commit(after, await read(file, after), 'update');
+    expect(sections(again, '/clinic/')).toEqual(sections(after, '/clinic/'));
   });
 
   it('keeps a heading with text between it and the gallery over that text, as before', async () => {
@@ -470,6 +494,32 @@ describe('a heading above a section of its own in an Elementor container (#3654)
       ['content.text', 'Our clip']
     ]);
     expect(text(shown[4].props.body as RichText)).toEqual(['p:http://old.example/clip.mp4']);
+  });
+
+  it('heads only a widget beside it in its own element, and never with a heading a section can’t hold', async () => {
+    const shown = await imported([
+      container({}, container({}, heading('Watch us bake')), VIDEO()),
+      container({}, widget('heading', { title: 'Watch us bake', header_size: 'p' }), VIDEO()),
+      container({}, widget('heading', { title: 'Our <img src="https://old.example/logo.png"> clinic' }), QUESTIONS('accordion'))
+    ]);
+    expect(shown.map((x) => [x.componentId, x.props.heading])).toEqual([
+      ['content.text', 'Watch us bake'],
+      ['media.video', ''],
+      ['content.text', ''],
+      ['media.video', ''],
+      // As the text has a heading with a picture in it: never the questions' heading.
+      ['content.text', 'Our'],
+      ['content.text', 'clinic'],
+      ['faq.list', '']
+    ]);
+    expect(text(shown[2].props.body as RichText)).toEqual(['p:Watch us bake']);
+  });
+
+  it('keeps the heading over a video the export has no file for, and the pictures under a heading left open', async () => {
+    const s = site();
+    const layout = [container({}, heading('Our clip'), widget('video', { video_type: 'hosted', hosted_url: { id: 999 } })), container({}, widget('heading', { title: 'Tour<!--' }), GALLERY())];
+    const source = await read(wxr([entry('post', 1, 'Clinic', 'clinic', COPY, elementor(layout)), ...ATTACHMENTS], FILES), s);
+    expect(text(source.posts[0].body)).toEqual(expect.arrayContaining(['h2:Our clip', '[The oven]', '[Ada]']));
   });
 
   it('keeps the heading as it was in a post’s text', async () => {

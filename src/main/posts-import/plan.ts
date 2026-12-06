@@ -2392,10 +2392,12 @@ function planPageText(
       const words = r.heading?.length === 1 && 'spans' in r.heading[0] ? clip(r.heading[0].spans.map((x) => x.text).join('').replace(/\s+/g, ' ').trim(), gallery!.headingMax) : null;
       if (!fit.length || !words?.text) toText(r.heading ?? []);
       if (!fit.length) continue;
-      if (words?.text) {
-        if (words.cut) headingsShortened++;
-        laid.push({ galleries: [[{ type: 'h2', spans: [{ text: words.text }] }, ...fit[0]], ...fit.slice(1)] });
-      } else laid.push({ galleries: fit });
+      if (words?.text && words.cut) headingsShortened++;
+      const made = words?.text ? [[{ type: 'h2', spans: [{ text: words.text }] } as RichBlock, ...fit[0]], ...fit.slice(1)] : fit;
+      // Galleries one after another are one run, as a page already here counts them (see plannedPageHere).
+      const last = laid[laid.length - 1];
+      if (last && 'galleries' in last) last.galleries.push(...made);
+      else laid.push({ galleries: made });
     }
   }
   if (headingsShortened) notes.push(`${headingsShortened === 1 ? 'A gallery’s heading was' : `${headingsShortened} galleries’ headings were`} shortened to the ${gallery!.headingMax} characters a gallery’s heading takes.`);
@@ -2718,7 +2720,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
       // shows. Its heading (#3654) goes to the next of its run's galleries then, as a gallery right after it.
       const gallery = plan.pageGallery;
       const own = sectionHeading(body).heading;
-      const heading = own ?? ((p.widgets ?? []).some((w) => w.at === at) ? null : carried);
+      const heading: string | null = own ?? ((p.widgets ?? []).some((w) => w.at === at) ? null : carried);
       carried = null;
       const images = body.flatMap((b) => {
         const id = isImageBlock(b) ? assetIds.get(b.assetId) : undefined;

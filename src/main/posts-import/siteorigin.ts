@@ -641,7 +641,7 @@ export function widgetHtml(w: SoWidget, src: PictureSource, autop: (html: string
     case 'video': {
       // Its own file when the export lists it, else its address.
       const url = (w.file ? (src({ id: w.file, url: '', alt: '' })?.src ?? '') : '') || w.url;
-      return url ? `${w.heading ?? ''}<p><a href="${esc(url)}">${esc(w.title || url)}</a></p>` : '';
+      return (w.heading ?? '') + (url ? `<p><a href="${esc(url)}">${esc(w.title || url)}</a></p>` : '');
     }
     case 'gallery':
       return w.heading + w.pictures.map((p) => widgetHtml(p, src, autop)).join('');
@@ -709,7 +709,7 @@ function headingOf(html: string): { heading: string; rest: string } {
 export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[] | null {
   const link = (b: SoButton | null) => (b?.href ? r.link(b.href, b.newTab) : null);
   // The words of a heading above it on the old site (#3654), its section's heading.
-  const above = 'heading' in w && typeof w.heading === 'string' ? r.plain(w.heading) : '';
+  const above = (w.kind === 'accordion' || w.kind === 'video') && w.heading ? r.plain(w.heading) : '';
   const action = (b: SoButton | null, label: string, to: string) => (b && b.label ? { [label]: b.label, ...(link(b) ? { [to]: link(b) } : {}) } : {});
   switch (w.kind) {
     case 'cta': {
