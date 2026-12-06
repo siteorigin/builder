@@ -5,10 +5,11 @@ join it from an invite link; the relay passes their frames between them and tunn
 guests. It is this one Worker and one Durable Object class, kept in this repository so anyone can read exactly what
 the relay does.
 
-It stores no project files, accounts or personal data. Each room lives in its `SessionRoom` object's memory and, so it
-survives the object hibernating, as a copy in the attachments of the room's own WebSockets. Durable Object storage
-holds only the room's alarm. When the session ends, expires, or its host stays away past the reconnect grace, every
-socket is closed and nothing of the room is kept.
+It stores no project files or accounts. Each room lives in its `SessionRoom` object's memory and, so it survives the
+object being evicted, hibernating or restarted by a deployment, in that object's Durable Object storage: the room's ID,
+its host's public key, the project's name, its times and lock, the page and preview path the host is on, and each
+guest's display name, place, grant, unused preview ticket and resume token. When the session ends, expires, or its host stays away past the reconnect grace, every socket is closed
+and the stored room is deleted with its alarm.
 
 The wire protocol, its limits and its Ed25519 helpers are shared with the app in `src/shared/live/`.
 
@@ -78,7 +79,9 @@ cookies are not sent on its subresources, and storage and `history.pushState` th
 
 - **Host.** The room is bound to the Ed25519 public key it was created with. Only the socket that created the room, or
   one that has since signed a fresh challenge with the matching private key, may admit, decline, kick, change roles or
-  access, lock, or end. A newly proven host connection replaces the old one.
+  access, lock, or end. A newly proven host connection replaces the old one. A host whose connection drops has the
+  room's reconnect grace (`HOST_RECONNECT_GRACE_MS`, fixed when the room opens) to prove itself again; `room:ready`
+  tells the host that grace, and Builder tries to take the room back for exactly as long.
 - **Guests** wait as `pending` until the host admits them as a `viewer`, `copy-editor` or `collaborator`. Pending guests
   see nothing of the room and cannot call anything. A guest keeps its place for a short grace after its socket drops and
   takes it back with its resume token.
@@ -193,7 +196,7 @@ This provisions everything: one Worker, `siteorigin-builder-relay`, with the vie
 limiters, and one SQLite-backed Durable Object class, `SessionRoom`, created by the `v1` migration. Each live session
 gets its own object of that class. There is no database, bucket or queue to create. WebSocket Hibernation needs no
 setting: the object accepts its sockets with `ctx.acceptWebSocket()`, so it can sleep between frames and restore the
-room from its sockets' attachments when it wakes. The `release-relay` skill (`.agents/skills/release-relay/`) runs
+room back from the object's own storage when it wakes. The `release-relay` skill (`.agents/skills/release-relay/`) runs
 this whole sequence, with a local check first and a smoke test after.
 
 ### 3. Set the signing key
@@ -237,13 +240,13 @@ while. What happens next differs from room to room:
   guest's place back and gets a new cookie. If part of the preview just stops loading and there is no button, reload the
   invite page in the same tab. A guest in Builder leaves the session, joins again and is admitted again; if the room is locked, the host must
   unlock it first.
-- **The room is reset before it hibernates.** Its sockets are disconnected, and the room, which lived only in memory and
-  on those sockets, is gone for good. The host must stop the session, start a new one and send the new link, and guests
-  must be admitted again. Left alone, the host's Builder keeps trying to reconnect for up to 15 minutes, because it
-  cannot tell a room that is gone from a network that is down. Guests also retry for a few minutes before saying the
-  connection was lost; reconnecting or reloading the old invite cannot bring the room back.
+- **The room is reset before it hibernates.** Its sockets are disconnected, but the room is kept in storage. When the
+  room next wakes, the host and every guest count as having just dropped: the host's Builder reconnects and proves
+  itself again, and guests take their places back with their resume tokens, as after any lost connection. Each admitted
+  guest that comes back is sent a fresh preview ticket, and so gets a cookie signed with the new key. A host that does
+  not come back within the room's reconnect grace loses the room, as after any drop.
 
-Any `wrangler deploy` can reset rooms in the same way, so deploy between sessions too.
+Any `wrangler deploy` can reset rooms in the same way, and they carry on as above once their host and guests reconnect.
 
 **If the key may have leaked**, rotate it without waiting for sessions to finish. Until a room picks up the new key,
 someone holding the old one who also knows an admitted guest's current grant (the room and guest IDs, role, end of
@@ -291,9 +294,14 @@ the hosting Builder at your origin. No source change is needed. If your account 
 
 - **No accounts.** A host is the holder of the room's Ed25519 key, made for that session. A guest gives a name and
   waits for the host to let them in.
-- **The relay keeps no record of a session.** It writes no project content, guest records or names to Durable Object
-  storage, which holds only the room's alarm; ending a session clears it. A room lives in its object's memory and, to
-  survive hibernation, in its open sockets' attachments. Other things can outlast a session outside the relay: the host's
+- **The relay keeps no record of a session once it is over.** While a session runs, its room is kept in its object's
+  Durable Object storage, so it survives restarts: the host's public key, the project's name, the session's times, the
+  page and preview path (with its query) the host is on, and each guest's display name, place, grant, unused preview
+  ticket and resume token, but no project content. Ending the session, its expiry, or its host staying away past the
+  grace deletes the stored room and its alarm. Cloudflare can restore a Durable Object's storage to any point in the
+  last 30 days (SQLite point-in-time recovery), so a deleted room is gone from the relay but not at once from that
+  history. A host or guest that drops without the relay hearing of it (a restart that drops every socket) is counted
+  as away from when the room next wakes. Other things can outlast a session outside the relay: the host's
   Builder saves guests' notes, with their names, alongside the project; a guest's tab can hold the name and resume token
   in `sessionStorage` (for instance after a lost connection); and a guest's browser can hold the preview cookie, which
   no longer opens an ended room, until its original expiry.

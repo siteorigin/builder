@@ -17,7 +17,7 @@ port.on('message', async ({ data: m }) => {
     // How far it has got, sent from inside the work itself (a parse included): a reader that stops, stops saying so,
     // and is ended (#3691).
     const progress = throttledProgress((p) => port.postMessage({ id: m.id, progress: p }));
-    const source = m.kind === 'wordpress' ? await readWordPress(m.path, m.pages, emit, m.known, !!m.withPages, m.postTypes, progress) : await readMarkdownFolder(m.path, m.pages, emit, progress, m.known);
+    const source = m.kind === 'wordpress' ? await readWordPress(m.path, m.pages, emit, m.known, !!m.withPages, m.postTypes, progress, m.keeping) : await readMarkdownFolder(m.path, m.pages, emit, progress, m.known);
     port.postMessage({ id: m.id, ok: true, source });
     // Read once the answer is sent, so the copy sending it made is in the peak.
     if (m.stats) port.postMessage({ id: m.id, stats: { ms: performance.now() - start, peakRss: process.resourceUsage().maxRSS * 1024 } });

@@ -8,7 +8,8 @@
 import { basename } from 'node:path';
 import { POST_READ_PHASES, type PostReadProgress } from '@shared/api';
 import type { RichPages } from '@shared/richtext';
-import type { KnownPosts, ParsedSource, SourceKind, SourcePost } from './source';
+import type { KnownPosts, SourceKind, SourcePost } from './source';
+import type { SiteKeeping, WordPressRead } from './wxr';
 
 export interface ReadRequest {
   id: number;
@@ -22,6 +23,8 @@ export interface ReadRequest {
   withPages?: boolean;
   /** The WordPress post types read as posts (#2132); the reader's default without. */
   postTypes?: string[];
+  /** A WordPress review's site, kept by its first read or converted again from what it kept (#3699). */
+  keeping?: SiteKeeping;
   /** Report what the read cost (asked only while performance marks are on). */
   stats?: boolean;
 }
@@ -55,7 +58,7 @@ function progressOf(p: unknown): ReadProgress | null {
  * The reader's messages for a read: its progress and its posts in batches as they are read, then its answer (holding
  * the posts read after the last batch), and, when asked for, what the read cost.
  */
-export type ReadReply = { id: number; progress: ReadProgress } | { id: number; posts: SourcePost[] } | { id: number; ok: true; source: ParsedSource } | { id: number; ok: false; error: string } | { id: number; stats: ReadStats };
+export type ReadReply = { id: number; progress: ReadProgress } | { id: number; posts: SourcePost[] } | { id: number; ok: true; source: WordPressRead } | { id: number; ok: false; error: string } | { id: number; stats: ReadStats };
 /** How long a reader that answered is left for the report of what its read cost, when one was asked for. */
 const STATS_WAIT_MS = 1000;
 /** How long a reader may go without moving on (progress, posts or its answer) before its read is ended as stuck. */
@@ -90,6 +93,8 @@ export interface ReadOptions {
   onProgress?: (progress: ReadProgress) => void;
   /** Aborted: the read ends at once, rejecting with ReadStopped, and its reader process is ended. */
   signal?: AbortSignal;
+  /** A WordPress review's site, kept by its first read or converted again from what it kept (#3699). */
+  keeping?: SiteKeeping;
 }
 
 /** The reader process as the client uses it: Electron's UtilityProcess, or a stand-in in tests. */
@@ -102,8 +107,11 @@ export interface ReaderHandle {
 }
 
 export interface SourceReader {
-  /** The posts in `path`, and with `withPages` a WordPress export's pages. Rejects with a reason the author can read. */
-  read(kind: SourceKind, path: string, pages: RichPages, known?: KnownPosts, withPages?: boolean, postTypes?: string[], opts?: ReadOptions): Promise<ParsedSource>;
+  /**
+   * The posts in `path`, and with `withPages` a WordPress export's pages. With `opts.keeping`, a WordPress review's site
+   * is kept, or converted again from what was kept (#3699). Rejects with a reason the author can read.
+   */
+  read(kind: SourceKind, path: string, pages: RichPages, known?: KnownPosts, withPages?: boolean, postTypes?: string[], opts?: ReadOptions): Promise<WordPressRead>;
   /** End every read in progress; each rejects with ReadStopped. */
   stop(): void;
 }
@@ -122,9 +130,9 @@ export function createSourceReader(spawn: () => ReaderHandle, opts: { idleMs?: n
     }
   };
   return {
-    read(kind, path, pages, known, withPages, postTypes, { onProgress, signal } = {}) {
+    read(kind, path, pages, known, withPages, postTypes, { onProgress, signal, keeping } = {}) {
       const name = basename(path);
-      return new Promise<ParsedSource>((resolve, reject) => {
+      return new Promise<WordPressRead>((resolve, reject) => {
         if (signal?.aborted) return reject(new ReadStopped('The import was stopped.'));
         const id = ++ids;
         let w: ReaderHandle;
@@ -197,7 +205,7 @@ export function createSourceReader(spawn: () => ReaderHandle, opts: { idleMs?: n
         w.on('exit', () => fail(`${name} could not be read: the reader stopped. It may be damaged, or larger than an import can read.`));
         w.on('error', () => fail(`${name} could not be read: the reader stopped.`));
         try {
-          w.postMessage({ id, kind, path, pages, ...(known ? { known } : {}), ...(withPages ? { withPages: true } : {}), ...(postTypes ? { postTypes } : {}), ...(opts.onStats ? { stats: true } : {}) });
+          w.postMessage({ id, kind, path, pages, ...(known ? { known } : {}), ...(withPages ? { withPages: true } : {}), ...(postTypes ? { postTypes } : {}), ...(keeping ? { keeping } : {}), ...(opts.onStats ? { stats: true } : {}) });
         } catch {
           fail(`${name} could not be read: the reader did not start.`);
         }

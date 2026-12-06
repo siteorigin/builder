@@ -13,6 +13,11 @@ export interface LocalModelProfile {
   temperature: number;
   /** The largest context the model itself takes, named when a server has loaded it with less than its profile. */
   capacity?: { name: string; tokens: number };
+  /**
+   * The model takes pictures (#3864). What the server reports about the model it has loaded wins over this: the same
+   * weights can be served without their vision part.
+   */
+  vision?: boolean;
 }
 
 /** Any model without its own entry: grammar-constrained JSON, which does not depend on its chat template. */
@@ -20,22 +25,23 @@ export const DEFAULT_LOCAL_PROFILE: LocalModelProfile = { toolCalling: 'constrai
 
 /** Per-model overrides, first match wins. A model the app ships with is added here as one entry. */
 export const LOCAL_MODEL_PROFILES: Array<{ match: RegExp; profile: Partial<LocalModelProfile> }> = [
+  // Qwen3.5 models take pictures as well as text.
   // Qwen3.5-2B, as servers name it: a repository or alias, a GGUF file name with its quantization, or Ollama's
   // `qwen3.5:2b`. Only the last part of a path counts, so a folder never names another model's file. Half the native
   // context keeps llama.cpp's cache (about 12 KiB a token in f16) near 1.5 GiB, within an ordinary laptop's memory.
   {
     match: /(?<![a-z0-9])qwen[-_]?3\.5[-_:]2b(?![a-z0-9])(?![^\\/]*[\\/])/i,
-    profile: { contextWindow: 131_072, maxOutput: 16_384, capacity: { name: 'Qwen3.5-2B', tokens: 262_144 } }
+    profile: { contextWindow: 131_072, maxOutput: 16_384, capacity: { name: 'Qwen3.5-2B', tokens: 262_144 }, vision: true }
   },
   // Qwen3.5-0.8B has the 2B's attention layers, so the same context costs the same cache.
   {
     match: /(?<![a-z0-9])qwen[-_]?3\.5[-_:]0\.8b(?![a-z0-9])(?![^\\/]*[\\/])/i,
-    profile: { contextWindow: 131_072, maxOutput: 16_384, capacity: { name: 'Qwen3.5-0.8B', tokens: 262_144 } }
+    profile: { contextWindow: 131_072, maxOutput: 16_384, capacity: { name: 'Qwen3.5-0.8B', tokens: 262_144 }, vision: true }
   },
   // Qwen3.5-4B keeps about 32 KiB a token in f16, so a quarter of its native context holds the cache near 2 GiB.
   {
     match: /(?<![a-z0-9])qwen[-_]?3\.5[-_:]4b(?![a-z0-9])(?![^\\/]*[\\/])/i,
-    profile: { contextWindow: 65_536, maxOutput: 16_384, capacity: { name: 'Qwen3.5-4B', tokens: 262_144 } }
+    profile: { contextWindow: 65_536, maxOutput: 16_384, capacity: { name: 'Qwen3.5-4B', tokens: 262_144 }, vision: true }
   }
 ];
 

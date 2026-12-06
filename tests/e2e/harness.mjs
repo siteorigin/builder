@@ -19,6 +19,17 @@ export const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
  * through a symlinked project path (the macOS temp folder is one). Call `cleanup()` once the script has
  * passed; a failed run keeps its folder for inspection, and its path is printed at the start.
  */
+/**
+ * The name a component's generated file and classes take from its ID: the generator's `defKey`
+ * (src/generator/index.ts), copied here because the scripts run as plain Node.
+ */
+export function defKey(id) {
+  if (/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(id)) return id.replace(/[.-]/g, (c) => (c === '.' ? '-' : '_'));
+  let n = 1n;
+  for (const b of new TextEncoder().encode(id)) n = n * 256n + BigInt(b);
+  return `x-_${n.toString(36)}`;
+}
+
 export function scratch(name) {
   const parent = resolve(process.env.WORK ?? realpathSync(tmpdir()));
   const shots = resolve(process.env.SHOTS ?? join(realpathSync(tmpdir()), 'so-e2e-shots'));

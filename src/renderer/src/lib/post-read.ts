@@ -18,6 +18,8 @@ export function postReadProgressText(p: PostReadProgress | null, kind: PostImpor
       return `Opening the file${share(p)}`;
     case 'parse':
       return `Reading the export${share(p)}`;
+    case 'keep':
+      return `Keeping what was read for the review${share(p)}`;
     case 'items':
       return `Reading ${kind === 'wordpress' ? 'posts and pages' : 'posts'} · ${outOf(p)}`;
     case 'folder':

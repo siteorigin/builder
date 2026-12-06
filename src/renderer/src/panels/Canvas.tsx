@@ -2,7 +2,7 @@ import './Canvas.css';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { canvasFoot } from '../lib/canvas-foot';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, ArrowRight, Ban, CircleHelp, Eye, GripVertical, Image, Pencil, Plus, Sparkles, Square, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Ban, CircleHelp, Eye, ExternalLink, GripVertical, Image, Pencil, Plus, Sparkles, Square, TriangleAlert } from 'lucide-react';
 import { findParent } from '@engine/tree';
 import { newId } from '@shared/ids';
 import { VIEWPORT_PRESETS } from '@shared/styles';
@@ -16,6 +16,7 @@ import { openInsertSearch } from '../lib/insert-focus';
 import { editLabel } from '../lib/edit-label';
 import type { ElementRef, OwnerRef } from '@shared/types';
 import { isContainerScope, refKey, sameRef } from '@shared/types';
+import { canOpenInBrowser, openPreviewInBrowser, setPreviewAddress } from '../lib/open-in-browser';
 import { aiActivity, api, errorText, getOverlay, getState, markDraft, openRunThread, questionShownInChat, saveLocal, setOverlay, setState, setViewport, stepHistory, toast, useOverlay, useStore, type Rect } from '../store';
 import { appliedSteps, errorComponent, revertStep, stillNewest } from '../lib/preview-error';
 import { newSessionId, postToFrame, type BridgeMessage, type FrameView } from '../lib/bridge';
@@ -633,6 +634,10 @@ export function Canvas() {
     ro.observe(el);
     return () => ro.disconnect();
   }, [mode, !!studioView]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    setPreviewAddress(address);
+    return () => setPreviewAddress('');
+  }, [address]);
   const elided = elideAddress(address, addressFit);
   // Nothing to read whole once the address fits again.
   useEffect(() => {
@@ -3143,6 +3148,13 @@ export function Canvas() {
               )}
             </output>
               </>
+            )}
+            {!studioView && canOpenInBrowser(getState()) && (
+              <Tooltip label="Open in browser">
+                <button className="pill-step" aria-label="Open in browser" onClick={openPreviewInBrowser}>
+                  <ExternalLink />
+                </button>
+              </Tooltip>
             )}
             <button ref={exitRef} onClick={() => (entryPreview ? setState({ postView: 'write', leftTab: 'posts' }) : setMode('edit'))}>
               <Pencil size={13} /> {entryPreview ? 'Back to writing' : 'Back to editing'}
