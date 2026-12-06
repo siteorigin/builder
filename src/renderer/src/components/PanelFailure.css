@@ -7,5 +7,8 @@
   .panel-failure h3 { margin: 0; font-size: 13px; font-weight: 600; outline-offset: 2px; }
   .panel-failure p { margin: 0; color: var(--text-2); }
   .panel-failure-detail { margin: 6px 0 0; padding: 8px 10px; max-height: 180px; overflow: auto; border-radius: var(--r-sm); background: var(--panel); border: 1px solid var(--border); color: var(--text-2); font: 11px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+  /* The canvas holder lays out as its content (display: contents): the canvas's failure takes the canvas's place in
+     the workspace row, not just the width of its words. */
+  .canvas-holder > .panel-failure { flex: 1 1 0; min-width: 0; align-self: flex-start; }
   .panel-failure-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 }

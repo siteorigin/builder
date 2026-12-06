@@ -114,7 +114,10 @@ describe.skipIf(!browserInstalled)('a panel that fails while rendering (#3887)',
   it('builds the panel afresh on Try again, and shows the way back again if it still fails', async () => {
     await page.locator('#layers-count').click();
     await page.evaluate("window.breakPanel('layers')");
+    // Try again really builds the panel again, which fails again: its way back shows once more.
+    const before = (await page.evaluate("window.panelRenders.layers")) as number;
     await failure('Layers').getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(() => page.evaluate("window.panelRenders.layers")).toBeGreaterThan(before);
     await failure('Layers').getByRole('button', { name: 'Try again' }).waitFor();
     expect(await page.locator('#layers').count()).toBe(0);
 

@@ -16,7 +16,7 @@ const SITE = 'http://panel-failure-editor.test';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 
 /** The panels the test can make fail: each component's file and its exported name. */
-const PANELS: Record<string, string> = { Inspector: 'panels/Inspector.tsx', LayersPanel: 'panels/LayersPanel.tsx', Canvas: 'panels/Canvas.tsx', Chat: 'panels/Chat.tsx' };
+const PANELS: Record<string, string> = { Inspector: 'panels/Inspector.tsx', SiteStyles: 'panels/SiteStyles.tsx', LayersPanel: 'panels/LayersPanel.tsx', Canvas: 'panels/Canvas.tsx', Chat: 'panels/Chat.tsx' };
 
 const ENTRY = [
   `import ${renderer('styles/index.css')};`,
@@ -25,6 +25,8 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { Editor } from ${renderer('Editor')};`,
   `import { setState, useStore } from ${renderer('store')};`,
+  `import { cyclePane } from ${renderer('lib/pane-cycle')};`,
+  'window.__cycle = cyclePane;',
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   'registerPacks(window.__packs);',
   'window.__store = useStore;',
@@ -38,7 +40,7 @@ const ENTRY = [
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Editor)));"
 ].join('\n');
 
-/** The preload bridge, on macOS: every call answers nothing. */
+/** The preload bridge, on macOS: every call answers nothing, except what a panel needs to open at all. */
 const BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
@@ -46,7 +48,9 @@ const BRIDGE = `
   });
   const keyless = ['openai', 'anthropic', 'local'].map((id) => ({ id, label: id, configured: false, source: null, storage: 'local-file', models: [] }));
   const ai = new Proxy({}, { get: (_, key) => (key === 'providers' ? async () => keyless : key === 'then' ? undefined : any('ai.' + String(key))) });
-  window.builder = new Proxy({}, { get: (_, key) => (key === 'ai' ? ai : key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(String(key))) });
+  // Site styles asks which build this is as it opens.
+  const app = new Proxy({}, { get: (_, key) => (key === 'info' ? async () => ({ dev: false }) : key === 'then' ? undefined : any('app.' + String(key))) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'ai' ? ai : key === 'app' ? app : key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(String(key))) });
 `;
 
 async function bundle(): Promise<{ script: string; styles: string }> {
@@ -134,14 +138,34 @@ describe.skipIf(!browserInstalled)('a panel of the real editor that fails while 
     expect(await p.locator('#editor-sidebar .side-panel-view:not([hidden])').innerText()).toContain('Home');
     expect(await p.locator('.canvas-holder .panel-failure').count()).toBe(0);
     expect(await p.locator('.canvas-holder > *').count()).toBeGreaterThan(0);
-    await p.evaluate("window.__set({ leftTab: 'layers' })");
-    await p.locator('#editor-sidebar .side-panel-view:not([hidden])').getByText('Layers', { exact: false }).first().waitFor();
+    // The sidebar still answers its rail: Layers opens, built and working, beside the failed Inspector.
+    await p.getByRole('toolbar', { name: 'Panels' }).getByRole('button', { name: 'Layers', exact: true }).click();
+    await expect.poll(() => p.evaluate("window.__store.getState().leftTab")).toBe('layers');
+    await expect.poll(() => p.locator('#editor-sidebar .side-panel-view:not([hidden])').evaluate((v) => v.querySelectorAll('button, [role="tree"], [role="treeitem"]').length)).toBeGreaterThan(0);
     expect(await p.locator('#editor-sidebar .panel-failure').count()).toBe(0);
+    expect(await inspector.isVisible()).toBe(true);
 
     await mend(p, 'Inspector');
     await inspector.getByRole('button', { name: 'Try again' }).click();
     await expect.poll(() => p.locator('#dock-panel-inspect .panel-failure').count()).toBe(0);
     expect((await p.locator('#dock-panel-inspect').innerText()).trim().length).toBeGreaterThan('Inspector'.length);
+  });
+
+  it('keeps Site styles’ failure to its own view, with the Inspector beside it working', async () => {
+    const p = await open(['SiteStyles']);
+    await p.evaluate("window.__set({ rightTab: 'styles' })");
+    await failure(p, 'Site styles').waitFor();
+    expect(await p.locator('#dock-panel-styles').getByRole('region', { name: 'Site styles stopped working' }).count()).toBe(1);
+    await p.evaluate("window.__set({ rightTab: 'inspect' })");
+    await expect.poll(() => p.locator('#dock-panel-inspect').isVisible()).toBe(true);
+    expect(await p.locator('#dock-panel-inspect .panel-failure').count()).toBe(0);
+    expect((await p.locator('#dock-panel-inspect').innerText()).trim().length).toBeGreaterThan('Inspector'.length);
+    // A new project opening builds the failed view afresh, once it shows again (hidden, it is held as it was).
+    await mend(p, 'SiteStyles');
+    await p.evaluate("window.__set({ snapshot: { ...window.__store.getState().snapshot, workspaceKey: 'w2' } })");
+    await p.evaluate("window.__set({ rightTab: 'styles' })");
+    await expect.poll(() => p.locator('#dock-panel-styles .panel-failure').count()).toBe(0);
+    expect((await p.locator('#dock-panel-styles').innerText()).trim().length).toBeGreaterThan('Site styles'.length);
   });
 
   it('shows the failure in the Layers view alone, and the other views still open', async () => {
@@ -154,12 +178,23 @@ describe.skipIf(!browserInstalled)('a panel of the real editor that fails while 
     expect(await p.locator('#editor-sidebar .side-panel-view:not([hidden])').innerText()).toContain('Home');
   });
 
-  it('keeps the canvas’s failure to the canvas', async () => {
+  it('keeps the canvas’s failure to the canvas, in the canvas’s place, and F6 still reaches it', async () => {
     const p = await open(['Canvas']);
     await failure(p, 'Canvas').waitFor();
     expect(await p.locator('.canvas-holder').getByRole('region', { name: 'Canvas stopped working' }).count()).toBe(1);
     expect(await p.locator('#dock-panel-inspect .panel-failure').count()).toBe(0);
     expect(await p.locator('#editor-sidebar .side-panel-view:not([hidden])').innerText()).toContain('Home');
+    // It takes the canvas's width between the sidebar and the dock, not just the width of its words.
+    const [card, sidebar, dock] = await Promise.all([failure(p, 'Canvas'), p.locator('#editor-sidebar'), p.locator('#editor-dock')].map((l) => l.boundingBox()));
+    expect(card!.x).toBeGreaterThanOrEqual(sidebar!.x + sidebar!.width);
+    expect(card!.x + card!.width).toBeGreaterThan(dock!.x - 40);
+    // The keyboard's way between the panes stops at its way back.
+    const reached: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      await p.evaluate('window.__cycle(1)');
+      reached.push((await p.evaluate("document.activeElement.closest('.canvas-holder') ? document.activeElement.textContent : ''")) as string);
+    }
+    expect(reached.filter(Boolean)[0]).toContain('Technical details');
   });
 
   it('keeps the AI chat’s failure to its column, and a new project opening builds it afresh', async () => {

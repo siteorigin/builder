@@ -19,6 +19,8 @@ interface State {
   where?: string;
   /** Bumped by Try again, so the panel is built afresh rather than from the state that failed. */
   attempt: number;
+  /** The opening the panel is showing: a failure belongs to it. */
+  key?: string;
 }
 
 /** What the panel's failure is called, here and in its report. */
@@ -31,12 +33,8 @@ export const panelStopped = (name: string) => `${name} stopped working`;
  * A failure here is not the editor's: RenderFailure's count, which holds File menu commands, is left alone.
  */
 export class PanelFailure extends Component<Props, State> {
-  state: State = { error: null, attempt: 0 };
+  state: State = { error: null, attempt: 0, key: this.props.resetKey };
   private heading = createRef<HTMLHeadingElement>();
-  /** What had focus as the failure was caught, while the panel was still on the page. */
-  private focusedBefore: Element | null = null;
-  /** The failure `focusedBefore` was taken for. */
-  private noted: Error | null = null;
 
   static getDerivedStateFromError(error: unknown): Partial<State> {
     if (error instanceof Error) return { error };
@@ -49,32 +47,32 @@ export class PanelFailure extends Component<Props, State> {
     return { error: new Error(text) };
   }
 
+  /** Another opening is shown: a failure left from the one before is dropped before the panel renders for the new one. */
+  static getDerivedStateFromProps(props: Props, state: State): Partial<State> | null {
+    if (props.resetKey === state.key) return null;
+    return state.error ? { key: props.resetKey, error: null, where: undefined, attempt: state.attempt + 1 } : { key: props.resetKey };
+  }
+
   componentDidCatch(error: unknown, info: ErrorInfo) {
     console.error(`The editor's ${this.props.name} panel failed while showing.`, error, info.componentStack);
     if (info.componentStack) this.setState({ where: info.componentStack });
   }
 
-  componentDidUpdate(prevProps: Props, prev: State) {
+  /** As the failure replaces the panel, while the panel is still on the page: what has focus, which it may take away. */
+  getSnapshotBeforeUpdate(_: Props, prev: State): Element | null {
+    return !prev.error && this.state.error ? document.activeElement : null;
+  }
+
+  componentDidUpdate(_: Props, __: State, focused: Element | null) {
     // Focus inside the panel went with it: its way back takes it. Focus anywhere else in the editor stays where it is,
     // and a hidden panel's way back cannot take it.
-    if (!prev.error && this.state.error) {
-      const lost = this.focusedBefore && !this.focusedBefore.isConnected;
-      this.focusedBefore = null;
-      if (lost) this.heading.current?.focus();
-    }
-    if (prevProps.resetKey !== this.props.resetKey && this.state.error) this.retry();
+    if (focused && !focused.isConnected && (!document.activeElement || document.activeElement === document.body)) this.heading.current?.focus();
   }
 
   private retry = () => this.setState((s) => ({ error: null, where: undefined, attempt: s.attempt + 1 }));
 
   render() {
     const { error, where, attempt } = this.state;
-    // The render that replaces the panel runs before its elements leave the page: what has focus now is what the
-    // failure may take away.
-    if (error && this.noted !== error) {
-      this.noted = error;
-      this.focusedBefore = document.activeElement;
-    }
     if (!error) return <Fragment key={attempt}>{this.props.children}</Fragment>;
     const title = panelStopped(this.props.name);
     return <PanelFailureView title={title} detail={failureDetail(error, where)} heading={this.heading} retry={this.retry} />;
