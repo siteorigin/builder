@@ -4446,6 +4446,107 @@ describe('library images in the chat (#12)', () => {
     state.assets.assets.a_numbered = { ...second, id: 'a_numbered', name: 42 as never };
     expect(imageRef(libraryImage(state, 'a_numbered')!)).toEqual({ assetId: 'a_numbered', name: 'Untitled image' });
   });
+
+  describe('alt text of a photo the author picks by sight (#3967)', () => {
+    const lastSaid = (req: CanonicalModelRequest) => (req.items.at(-1) as { text?: string }).text ?? '';
+    const heroAlt = (s: ProjectState) => (heroImage(s) as { alt?: string } | undefined)?.alt;
+    /** The Home hero's photo set to the second import (no altSuggestion) with the alt text given. */
+    const setHero = (env: Awaited<ReturnType<typeof setup>>, id: string, alt: string) => {
+      const home = env.session.state.pages[env.session.state.site.homePageId];
+      return [call(id, 'apply_operations', { expectedRevision: env.session.revision, operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: home.id }, nodeId: home.rootIds[0], prop: 'image', value: { assetId: second.id, alt } }] })];
+    };
+    const issues = (result: { checks?: Array<{ status: string; text: string }> } | undefined) => result?.checks?.filter((c) => c.status === 'issue').map((c) => c.text) ?? [];
+
+    it.each([
+      ['a large model', undefined],
+      ['a small model', { toolCalling: 'constrained-json' as const }]
+    ])('tells %s editing the site, when it has room, to ask what a photo shows when nothing says, and a question nothing of it', async (_, capabilities) => {
+      const env = await setup([() => finish('Done.'), () => finish('It shows a room.')], { capabilities });
+      await withLibrary(env);
+      await env.run('Put a photo in the Home hero');
+      const edit = env.adapter.requests[0].system;
+      // A small model's instructions have no room for the rule: the run's finish asks it, whatever the model (below).
+      expect(edit.includes('ask them with request_clarification what it shows, with a choice to set it later')).toBe(!capabilities);
+      expect(edit.includes("Never leave a photo's alt text blank without asking")).toBe(!capabilities);
+      await env.run('What does the hero photo show?', { mode: 'ask' });
+      expect(env.adapter.requests[1].system).not.toContain("Never leave a photo's alt text blank without asking");
+    });
+
+    it('sends a run that left a picked photo without alt text back once to ask, and keeps the words the author gives', async () => {
+      let nudge = '';
+      let shown = '';
+      const env = await setup([
+        () => setHero(env, 'e1', ''),
+        () => finish('Set the hero photo.'),
+        (req) => {
+          nudge = lastSaid(req);
+          shown = env.events.filter((e) => e.kind === 'message').at(-1)?.message?.text ?? '';
+          return [call('q1', 'request_clarification', { question: 'What does the hero photo show?', choices: ['Set it later'] })];
+        },
+        (req) => setHero(env, 'e2', toolResult(req, 'q1')?.answer as string),
+        () => finish('Set the hero photo and its alt text.')
+      ]);
+      await withLibrary(env);
+      const pending = env.run('Use the second hero photo in the Home hero');
+      const q = await waiting(env);
+      expect(env.orch.answer(runIdOf(env), q.id!, 'A sunlit kitchen with an oak table')).toBe(true);
+      const { result } = await pending;
+      const home = env.session.state.pages[env.session.state.site.homePageId];
+      expect(nudge).toContain('Pictures this request placed have no alt text');
+      expect(nudge).toContain(`Home: an image has no alternative text. (page ${home.id}, node ${home.rootIds[0]}, prop image)`);
+      expect(nudge).toContain('Otherwise ask the author with request_clarification what each shows');
+      // The first answer is not shown as final while the model is sent back.
+      expect(shown).toBe('');
+      expect(result?.status).toBe('completed');
+      expect(heroImage(env.session.state)?.assetId).toBe(second.id);
+      expect(heroAlt(env.session.state)).toBe('A sunlit kitchen with an oak table');
+      expect(issues(result)).toEqual([]);
+    });
+
+    it('names a photo the author leaves for later on the result, sending the run back only once', async () => {
+      const env = await setup([() => setHero(env, 'e1', ''), () => finish('Set the hero photo.'), () => finish('Set the hero photo; its alt text still needs writing.')]);
+      await withLibrary(env);
+      const { result } = await env.run('Use the second hero photo in the Home hero');
+      expect(env.adapter.requests).toHaveLength(3);
+      expect(lastSaid(env.adapter.requests[2])).toContain('Otherwise ask the author with request_clarification what each shows');
+      expect(result?.status).toBe('completed');
+      expect(result?.canUndo).toBe(true);
+      expect(result?.summary).toBe('Set the hero photo; its alt text still needs writing.');
+      expect(heroAlt(env.session.state)).toBe('');
+      expect(issues(result)).toEqual(['Home: an image has no alternative text. Add a few words saying what it shows.']);
+    });
+
+    it('asks about a blank photo put in place of another blank one', async () => {
+      const env = await setup([() => setHero(env, 'e1', ''), () => finish('Set the hero photo.'), () => finish('Set the hero photo; its alt text still needs writing.')]);
+      await withLibrary(env);
+      const home = env.session.state.pages[env.session.state.site.homePageId];
+      const was = await env.session.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: home.id }, nodeId: home.rootIds[0], prop: 'image', value: { assetId: third.id, alt: '' } }] }, { label: 'Photo', source: 'user' });
+      expect(was.ok).toBe(true);
+      expect(env.session.diagnostics().filter((d) => d.code === 'ALT_MISSING' && d.nodeId === home.rootIds[0])).toHaveLength(1);
+      const { result } = await env.run('Use the second hero photo in the Home hero');
+      // The same field, still blank, but another picture: the author picked it and was never asked.
+      expect(env.adapter.requests).toHaveLength(3);
+      expect(lastSaid(env.adapter.requests[2])).toContain('Pictures this request placed have no alt text');
+      expect(heroImage(env.session.state)?.assetId).toBe(second.id);
+      expect(issues(result)).toEqual(['Home: an image has no alternative text. Add a few words saying what it shows.']);
+    });
+
+    it('leaves alone a photo that was already blank, and one placed with words', async () => {
+      const env = await setup([() => setHero(env, 'e1', 'An oak kitchen'), () => finish('Set the hero photo.')]);
+      await withLibrary(env);
+      // A blank photo on another page, the author's own before the run: the run never names it.
+      const about = Object.values(env.session.state.pages).find((p) => p.title === 'About')!;
+      const imaged = Object.values(about.nodes).find((n) => n.kind === 'instance' && (n.props as Record<string, unknown>).image) as InstanceNode | undefined;
+      expect(imaged).toBeDefined();
+      const blank = await env.session.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: about.id }, nodeId: imaged!.id, prop: 'image', value: { assetId: third.id, alt: '' } }] }, { label: 'Photo', source: 'user' });
+      expect(blank.ok).toBe(true);
+      expect(env.session.diagnostics().filter((d) => d.code === 'ALT_MISSING' && d.nodeId === imaged!.id)).toHaveLength(1);
+      const { result } = await env.run('Use the second hero photo in the Home hero');
+      expect(env.adapter.requests).toHaveLength(2);
+      expect(result?.status).toBe('completed');
+      expect(issues(result)).toEqual([]);
+    });
+  });
 });
 
 describe('run budget, parallel calls and validation', () => {
