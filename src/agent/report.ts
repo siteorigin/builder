@@ -614,11 +614,14 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       }
       case 'instance.editTable': {
         const label = inSentence(propSchema(op.owner, op.nodeId, op.prop)?.label ?? op.prop);
-        // Typed text is a content edit like any other; a row or column added, removed or moved is counted.
-        if (op.action === 'setCell' || op.action === 'renameColumn') return contentEdit(op, op.action === 'setCell' ? `a cell in the ${label}` : `a column name in the ${label}`);
+        // A cell or column name, a row or column added, removed or moved: each is counted.
         const count = (n: number, one: string) => (n === 1 ? `a ${one}` : `${n} ${one}s`);
         const what = (n: number) => {
           switch (op.action) {
+            case 'setCell':
+              return `Changed ${count(n, 'cell')} in the ${label}`;
+            case 'renameColumn':
+              return `Renamed ${count(n, 'column')} in the ${label}`;
             case 'insertRow':
               return `Added ${count(n, 'row')} to the ${label}`;
             case 'duplicateRow':

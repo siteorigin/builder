@@ -4,7 +4,8 @@ import { applyOperations } from '@pipeline/apply';
 import { describeOps, InspectionLog, inspectionChecks, joinWords, pagesTouched } from '@agent/report';
 import { fitInspection, serializeResult } from '@agent/tools';
 import { OPERATION_SCHEMAS, type EditOperation } from '@shared/ops';
-import type { ProjectState } from '@shared/types';
+import type { InstanceNode, ProjectState } from '@shared/types';
+import { installComponent, makeInstance } from '@engine/install';
 import { withPublished } from '@shared/published';
 import { P, prop } from '@catalogue/dsl';
 import { projectDesign } from './fixtures/packs';
@@ -41,6 +42,25 @@ function run(start: ProjectState, steps: Array<(s: ProjectState, results: unknow
 const RAW = new RegExp(`\\b(${Object.keys(OPERATION_SCHEMAS).join('|').replace(/\./g, '\\.')})\\b`);
 
 describe('change descriptions', () => {
+  it('counts table cell edits and column renames instead of repeating "a cell" (#3987)', () => {
+    const { state } = project();
+    const home = { kind: 'page' as const, id: state.site.homePageId };
+    const s = structuredClone(state);
+    const table = makeInstance(s.components[installComponent(s, 'data.table')]);
+    s.pages[home.id].nodes[table.id] = table;
+    s.pages[home.id].rootIds.push(table.id);
+    const def = s.components[(table as InstanceNode).definitionId];
+    const prop = Object.keys(def.properties).find((k) => def.properties[k].type === 'table')!;
+    const value = ((table as InstanceNode).props[prop] ?? def.properties[prop].default) as { rows: Array<{ id: string }>; columns: Array<{ id: string }> };
+    const cell = (c: number, text: string): EditOperation => ({ type: 'instance.editTable', owner: home, nodeId: table.id, prop, action: 'setCell', rowId: value.rows[0].id, columnId: value.columns[c].id, value: text });
+    const rename = (c: number): EditOperation => ({ type: 'instance.editTable', owner: home, nodeId: table.id, prop, action: 'renameColumn', columnId: value.columns[c].id, value: 'Renamed' });
+    const labels = (ops: EditOperation[]) => run(s, [() => ops]).changes.map((c) => c.label);
+    expect(labels([cell(0, 'One')])).toEqual([expect.stringMatching(/^Changed a cell in the .+ of .+ on Home$/)]);
+    expect(labels([cell(0, 'One'), cell(1, 'Two')])).toEqual([expect.stringMatching(/^Changed 2 cells in the .+ of .+ on Home$/)]);
+    expect(labels([rename(0)])).toEqual([expect.stringMatching(/^Renamed a column in the .+ of .+ on Home$/)]);
+    expect(labels([rename(0), rename(1)])).toEqual([expect.stringMatching(/^Renamed 2 columns in the .+ of .+ on Home$/)]);
+  });
+
   it('names both address changes, the address kept working and the menu links to check when a page becomes Home (#37)', () => {
     // Exported before: its old address is kept working (#890).
     const made = createStarterState('business', 'Test', false);
