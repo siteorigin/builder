@@ -98,12 +98,14 @@ export function linkEventsScript(site: Pick<SiteDoc, 'integrations' | 'privacyCo
 		for (; n && (n.nodeType === 8 || (n.nodeType === 3 && !n.nodeValue.trim())); n = back ? n.previousSibling : n.nextSibling) if (n.nodeType === 3) gap = ' ';
 		return n && n.nodeType === 1 && n.localName === 'a' && same(n) === same(a) && marks(n) !== marks(a) ? { n, gap } : null;
 	};
-	// All of a link's words, from its first part to its last.
+	// All of a link's words, from its first part to its last, as a visitor reads them: without a soft hyphen or a word
+	// joiner, which only say where a line may or may not break (the header's notice joins its link's last word to its
+	// arrow with one).
 	const words = (a) => {
 		let first = a, text = '';
 		for (let m = beside(first, true); m; m = beside(first, true)) first = m.n;
 		for (let m = { n: first, gap: '' }; m; m = beside(m.n, false)) text += m.gap + m.n.innerText;
-		return text;
+		return text.replace(/[\\u00ad\\u2060]/g, '');
 	};
 	// A counted link with no name of its own is named by its words as a visitor sees them, else by what names it to
 	// assistive technology, else by its picture's description, else by the file it downloads or the site it goes to.
