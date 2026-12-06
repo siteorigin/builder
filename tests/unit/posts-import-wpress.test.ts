@@ -443,10 +443,15 @@ describe('an All-in-One WP Migration backup, read for the import (#3703)', () =>
 });
 
 describe('a compressed All-in-One WP Migration backup, read for the import (#3708)', () => {
-  const compressed = (compression: 'gzip' | 'bzip2', pictures: Record<string, Buffer> = PICTURES, more: WpressFile[] = [], name?: string) =>
+  const compressed = (
+    compression: 'gzip' | 'bzip2',
+    pictures: Record<string, Buffer> = PICTURES,
+    more: WpressFile[] = [],
+    { name, chunk = 1000 }: { name?: string; chunk?: number } = {}
+  ) =>
     backup([...siteFiles(pictures, {}, { Compression: { Enabled: true, Type: compression } }), ...more], name, {
       compression,
-      chunk: 1000
+      chunk
     });
   /** What was read, but the backup's name and where in it each picture is: the same site, whichever way its backup is stored. */
   const comparable = (s: ParsedSource) => ({
@@ -502,7 +507,7 @@ describe('a compressed All-in-One WP Migration backup, read for the import (#370
   });
 
   it.each(['gzip', 'bzip2'] as const)('says a %s backup whose database has a damaged chunk is damaged', async (compression) => {
-    const file = compressed(compression, PICTURES, [], `damaged-${compression}.wpress`);
+    const file = compressed(compression, PICTURES, [], { name: `damaged-${compression}.wpress` });
     const bytes = readFileSync(file);
     const db = (await members(bytes)).find((m) => m.name === 'database.sql')!;
     const start = db.offset + WPRESS_HEADER;
@@ -518,15 +523,14 @@ describe('a compressed All-in-One WP Migration backup, read for the import (#370
     'refuses a %s backup of a site on SQLite, by its drop-in, read decompressed, and one whose drop-in is damaged',
     async (compression) => {
       const dropin = `<?php\ndefine( 'DB_ENGINE', 'sqlite' );\n${'//\n'.repeat(200_000)}`;
-      await expect(read(compressed(compression, PICTURES, [{ name: 'db.php', bytes: dropin }]))).rejects.toThrow(
-        'is a backup of a WordPress site that keeps its content in SQLite'
-      );
-      const { source } = await read(
-        compressed(compression, PICTURES, [{ name: 'db.php', bytes: '<?php // Query Monitor database class' }])
-      );
+      // The read limit still spans several chunks without spawning bzip2 for every kilobyte of the large drop-in.
+      const dropinBackup = (bytes: string, name?: string) =>
+        compressed(compression, PICTURES, [{ name: 'db.php', bytes }], { name, chunk: 64 * 1024 });
+      await expect(read(dropinBackup(dropin))).rejects.toThrow('is a backup of a WordPress site that keeps its content in SQLite');
+      const { source } = await read(dropinBackup('<?php // Query Monitor database class'));
       expect(source.posts).toHaveLength(2);
       // Its first chunk unreadable: what it would have said is not known.
-      const file = compressed(compression, PICTURES, [{ name: 'db.php', bytes: dropin }], `dropin-${compression}.wpress`);
+      const file = dropinBackup(dropin, `dropin-${compression}.wpress`);
       const bytes = readFileSync(file);
       const db = (await members(bytes)).find((m) => m.name === 'db.php')!;
       bytes.writeUInt32BE(0, db.offset + WPRESS_HEADER);

@@ -24,8 +24,7 @@ import {
 
 let relay: Relay;
 beforeAll(async () => {
-  // Distinct deadlines, so a test can tell which one fired.
-  relay = await startRelay({ PREVIEW_HEAD_TIMEOUT_MS: '1000', PREVIEW_IDLE_TIMEOUT_MS: '4000' });
+  relay = await startRelay();
 }, 60_000);
 afterAll(() => relay?.dispose());
 
@@ -114,10 +113,10 @@ describe('tunnelled responses', () => {
   it('holds a host back while its guest is not reading, and streams a response far past the relay’s window once it reads', async () => {
     const room = await openRoom(relay);
     const ann = await admittedGuest(relay, room);
+    const body = randomBytes(30 * 1024 * 1024);
     // Over the real port and uncompressed, so the guest's own connection is what drains the relay.
     const responding = relay.http(`${room.previewOrigin}/video.mp4`, { headers: { cookie: ann.cookie, 'accept-encoding': 'identity' } });
     const request = await room.host.next('preview:request');
-    const body = randomBytes(30 * 1024 * 1024);
     const sender = streamPreview(
       room.host,
       request,
@@ -273,17 +272,21 @@ describe('tunnelled responses', () => {
 
 describe('stopping responses', () => {
   it('answers 504 and tells the host to stop when no head arrives in time', async () => {
-    const room = await openRoom(relay);
-    const ann = await admittedGuest(relay, room);
-    const started = Date.now();
-    const responding = relay.fetch(`${room.previewOrigin}/slow`, { headers: { cookie: ann.cookie } });
-    const request = await room.host.next('preview:request');
-    expect((await responding).status).toBe(504);
-    // The head deadline (1 s here), not the idle one (4 s).
-    expect(Date.now() - started).toBeLessThan(3000);
-    expect(await room.host.next('preview:abort')).toEqual({ type: 'preview:abort', requestId: request.requestId, code: 'TIMEOUT' });
-    room.host.close();
-  });
+    const timedRelay = await startRelay({ PREVIEW_HEAD_TIMEOUT_MS: '1000', PREVIEW_IDLE_TIMEOUT_MS: '4000' });
+    try {
+      const room = await openRoom(timedRelay);
+      const ann = await admittedGuest(timedRelay, room);
+      const started = Date.now();
+      const responding = timedRelay.fetch(`${room.previewOrigin}/slow`, { headers: { cookie: ann.cookie } });
+      const request = await room.host.next('preview:request');
+      expect((await responding).status).toBe(504);
+      // The head deadline (1 s here), not the idle one (4 s).
+      expect(Date.now() - started).toBeLessThan(3000);
+      expect(await room.host.next('preview:abort')).toEqual({ type: 'preview:abort', requestId: request.requestId, code: 'TIMEOUT' });
+    } finally {
+      await timedRelay.dispose();
+    }
+  }, 60_000);
 
   it('answers 502 when the host breaks the stream’s order, and fails a body whose chunks skip ahead', async () => {
     const room = await openRoom(relay);
