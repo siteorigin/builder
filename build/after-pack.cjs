@@ -4,7 +4,9 @@
 //    cache shipped with the app, so creating a project needs no network on first use.
 // 3. Writes THIRD_PARTY_NOTICES.txt beside LICENSE.txt: everything the bundles compile in, the node_modules in the
 //    archive, npm, the starter's cached packages and the theme packs' fonts (build/notices.cjs).
-// 4. macOS: adds the app icon's asset catalog (build/Assets.car), which macOS 26 draws with Liquid Glass. It is
+// 4. Makes the copies of the shipped themes' sample photos (scripts/build-samples.ts), when the app is for this
+//    machine's platform and architecture, so a first project copies them and encodes nothing (#3833).
+// 5. macOS: adds the app icon's asset catalog (build/Assets.car), which macOS 26 draws with Liquid Glass. It is
 //    compiled by scripts/app-icon/build.mjs, so the build machines need no Xcode 26; electron-builder.yml names it.
 const { cpSync, mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } = require('node:fs');
 const { execFileSync } = require('node:child_process');
@@ -26,6 +28,7 @@ exports.default = async function afterPack(context) {
   copyNpm(join(root, 'node_modules', 'npm'), join(resources, 'npm'));
 
   const arch = ARCH[context.arch] ?? 'x64';
+  writeSamples(root, resources, context.electronPlatformName, arch);
   const work = mkdtempSync(join(tmpdir(), 'so-deps-'));
   const cache = join(resources, 'npm-cache');
   rmSync(cache, { recursive: true, force: true });
@@ -79,6 +82,25 @@ exports.default = async function afterPack(context) {
     execFileSync('codesign', ['--force', '--deep', '--sign', '-', app], { stdio: 'inherit' });
   }
 };
+
+/**
+ * The shipped themes' sample photos with their copies, in `resources/starter-samples`, which the packaged app reads
+ * (src/main/controller.ts, sampleCache). The copies are the bytes of this machine's image library, and an entry names
+ * the platform, architecture and library it was made with, so an app for any other gets none and makes them with its
+ * first project, as an app without them does. The release workflows build each app on its own platform and hardware.
+ */
+function writeSamples(root, resources, platform, arch) {
+  const out = join(resources, 'starter-samples');
+  rmSync(out, { recursive: true, force: true });
+  if (platform !== process.platform || arch !== process.arch) {
+    console.log(`Sample photos not made for ${platform}-${arch} on ${process.platform}-${process.arch}: its first project makes them.`);
+    return;
+  }
+  // The image library's settings as the app's media worker has them (src/main/project/assets.ts, workerEnv): none from
+  // the build's environment, where a thread count, say, would change the AVIF copies' bytes.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(VIPS|SHARP)_/i.test(k)));
+  execFileSync(process.execPath, [require.resolve('tsx/cli'), '--tsconfig', join(root, 'tsconfig.node.json'), join(root, 'scripts', 'build-samples.ts'), out], { cwd: root, stdio: 'inherit', env });
+}
 
 /**
  * THIRD_PARTY_NOTICES.txt in `resources`. The archive's node_modules are listed from app.asar itself, so the file covers
