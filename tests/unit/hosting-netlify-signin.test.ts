@@ -463,7 +463,7 @@ describe('signing in to Netlify through the browser', () => {
     const { c, svc } = signInController(await freePorts(1));
     expect(await c.hostingSignIn('netlify')).toMatchObject({ ok: true });
     svc.forbidSites = true;
-    expect(await c.hostingListSites('netlify')).toEqual({ ok: false, code: 'auth-rejected', message: expect.stringMatching(/did not let this token do that/) });
+    expect(await c.hostingListSites('netlify')).toEqual({ ok: false, code: 'auth-rejected', message: expect.stringMatching(/did not let this connection do that/) });
   });
 
   it('keeps the host’s own address when a sign-in is refused while its custom domain is checked', async () => {
