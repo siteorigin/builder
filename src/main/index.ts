@@ -2293,7 +2293,7 @@ function updateProjectMenu() {
     const item = Menu.getApplicationMenu()?.getMenuItemById(id);
     if (item) item.enabled = open;
   }
-  const importWp = Menu.getApplicationMenu()?.getMenuItemById('import-wordpress');
+  const importWp = Menu.getApplicationMenu()?.getMenuItemById('import');
   if (importWp) importWp.enabled = open && !controller.remote.active;
   const duplicate = Menu.getApplicationMenu()?.getMenuItemById('duplicate-project');
   if (duplicate) duplicate.enabled = open && !controller.remote.active;

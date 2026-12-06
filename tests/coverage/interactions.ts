@@ -3038,7 +3038,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'posts',
     intent: 'Bring my blog over from WordPress or a folder of Markdown',
     start: 'Business site, a WordPress export with its uploads folder and a folder of Markdown posts',
-    routes: ['panel:Posts › Import…', 'panel:Pages › Pages options', 'item:Posts:Import…', 'item:Pages:Import…', 'dialog:Import › Choose a file…', 'dialog:Import › Choose a folder…', 'dialog:Import › Drop a file or folder', 'menu:File > Import from WordPress…', 'item:Toolbar:Import from WordPress…'],
+    routes: ['panel:Posts › Import…', 'panel:Pages › Pages options', 'item:Posts:Import…', 'item:Pages:Import…', 'dialog:Import › Choose a file…', 'dialog:Import › Choose a folder…', 'dialog:Import › Drop a file or folder', 'menu:File > Import…', 'item:Toolbar:Import…'],
     outcome: 'One Import dialog, from Content, Pages or the File menu, tells a WordPress export (whatever it is called) from a folder of Markdown posts by what it holds and names anything else, pointing a project’s ZIP file to Open Project; the review takes its place and says what would come, and Cancel brings nothing; importing is one change Undo and Redo take whole; pictures become library images with responsive copies, old WordPress addresses keep working, nothing unsafe arrives, and a hostile export is refused in the dialog while the editor keeps answering',
     scenario: 'Business starter · none',
     proof: [

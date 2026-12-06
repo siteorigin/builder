@@ -5,14 +5,14 @@ import { runsOnNode } from '@shared/deploy-target';
 import { integrationKeywords } from '@shared/integrations';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AppWindow, Building2, ShoppingBag, Image as ImageIcon, Settings2, Type, ArrowRightLeft, Keyboard, BadgeCheck, Bot, Code2, Globe, Languages, PlugZap, Server, SearchCode, MessageSquareText, FileQuestion, ShieldCheck, BookmarkPlus, FileImage, ListChecks, ListTodo, Radio, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Library, Link2, Newspaper, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, EyeOff, LogOut, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft, PanelTop, LockOpen } from 'lucide-react';
+import { AppWindow, Building2, ShoppingBag, Image as ImageIcon, Settings2, Type, ArrowRightLeft, Keyboard, BadgeCheck, Bot, Code2, Globe, Languages, PlugZap, Server, SearchCode, MessageSquareText, FileQuestion, ShieldCheck, BookmarkPlus, FileImage, ListChecks, ListTodo, Radio, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Library, Link2, Newspaper, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, EyeOff, LogOut, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft, PanelTop, LockOpen, FileDown } from 'lucide-react';
 import { useDialogFocus, sendCommand } from '../components/ui';
 import { closeProject } from '../lib/leave';
 import { api, KEYBOARD_SHORTCUTS, projectHistory, setState, setViewport, toast, toggleRightPanel, toggleSidebar as toggleStoreSidebar, useStore } from '../store';
 import { focusWritingShown } from '../lib/focus-writing';
 import { showGetStarted } from './FirstSteps';
 import { pageShowing, partName } from '@shared/page-shell';
-import { insert, revealSection, selectPage, askAiAbout, aiConversationCommand, aiChatMode, openSeoChat, setMode, openSiteStyles, openOutline, openComponentStudio, planLayers, currentOwner, openFromMenu, openAddPage } from '../lib/actions';
+import { insert, revealSection, selectPage, askAiAbout, aiConversationCommand, aiChatMode, openSeoChat, setMode, openSiteStyles, openOutline, openComponentStudio, planLayers, currentOwner, openFromMenu, openAddPage, importIntoSite, importReadBusy, IMPORT_READ_BUSY } from '../lib/actions';
 import { showProjectTasks } from '../lib/project-tasks';
 import { editHeaderMenu } from '../lib/edit-header-menu';
 import { shellMenus } from '@engine/tree';
@@ -350,6 +350,8 @@ export function CommandMenu() {
       { id: 'undo', kbd: '⌘Z', label: 'Undo', group: 'Edit', icon: <Undo2 />, run: () => projectHistory('undo') },
       { id: 'redo', kbd: '⇧⌘Z', label: 'Redo', group: 'Edit', icon: <Redo2 />, run: () => projectHistory('redo') },
       { id: 'newproject', kbd: '⇧⌘N', label: 'New project…', action: 'Start a new project', group: 'App', icon: <Plus />, run: () => sendCommand('new-project') },
+      // The one Import dialog (#3695) with no destination chosen: what it reads says where it goes (#3697).
+      { id: 'import', label: 'Import…', keywords: 'wordpress export xml markdown folder posts pages spreadsheet csv json records bring in', action: 'Choose a file or folder to import', group: 'Project', icon: <FileDown />, run: () => void importIntoSite() },
       { id: 'openproject', kbd: '⌘O', label: 'Open project…', action: 'Choose a project to open', group: 'App', icon: <FolderOpen />, run: () => sendCommand('open-project') },
       // Edit and Preview are the canvas's, as the toolbar's Mode switch is: not offered while the canvas is covered (#2887).
       ...(covered ? [] : [{ id: 'preview', label: mode === 'edit' ? 'Switch to preview' : 'Switch to editing', keywords: 'edit preview mode', action: undefined, group: 'View', icon: <Eye />, run: () => setMode(useStore.getState().mode === 'edit' ? 'preview' : 'edit') }]),
@@ -568,6 +570,7 @@ export function CommandMenu() {
   // The page on screen: none while a workspace is in front of it, so going to the page under it is offered.
   const pageShown = workspace ? null : pageId;
   const readOnly = !!snap?.readOnly;
+  const importBusy = useStore(() => importReadBusy());
   const unavailable = (c: Cmd) => {
     if (c.locked) return 'Locked in Content mode';
     if (c.id === 'undo') return history?.canUndo ? undefined : 'Nothing to undo';
@@ -582,6 +585,8 @@ export function CommandMenu() {
     if (c.id === `panel:${leftTab}` && (!workspace || workspaceFor(leftTab))) return 'Already open';
     if (c.id === 'copy') return !editing ? 'Edit mode only' : copyable ? undefined : 'Nothing to copy';
     if (c.id === 'newpage' && readOnly) return 'Read-only';
+    // The files an import reads are the project's own computer's (#1964); one read at a time (#3691).
+    if (c.id === 'import') return remote || role !== null ? 'Not in a live session' : readOnly ? 'Read-only' : importBusy ? IMPORT_READ_BUSY : undefined;
     if (c.id === 'paste') return !editing ? 'Edit mode only' : !pasteable ? 'Nothing copied' : readOnly ? 'Read-only' : undefined;
     return undefined;
   };
