@@ -251,16 +251,20 @@ const wpressMemberStamp = (m: WpressMember) => `${m.offset}:${m.size}:${m.crc ??
 export function wpressLookup(members: ReadonlyMap<string, WpressMember>, origin: WpressOrigin, source: WpressSource): PictureLookup {
   const member = (segments: string[]) => (segments[0] === 'uploads' ? members.get(segments.join('/')) : undefined);
   const sizes = new Map<string, Promise<number | null>>();
+  /** The members whose chunks can't be read, as sizing them found. */
+  const damaged = new Set<string>();
   /** Its size once read, or null when its chunks are damaged: neither found nor too large, so a resized copy is still used. */
   const sizeOf = (m: WpressMember, maxBytes: number) => {
     const key = `${m.name}\0${maxBytes}`;
     let size = sizes.get(key);
-    if (!size) sizes.set(key, (size = wpressMemberSize(source, m, maxBytes, { compression: origin.compression }).catch(() => null)));
+    if (!size) {
+      size = wpressMemberSize(source, m, maxBytes, { compression: origin.compression }).catch(() => {
+        damaged.add(m.name);
+        return null;
+      });
+      sizes.set(key, size);
+    }
     return size;
-  };
-  const damaged = async (m: WpressMember) => {
-    for (const [key, size] of sizes) if (key.startsWith(`${m.name}\0`) && (await size) === null) return true;
-    return false;
   };
   return {
     ...BACKUP_WORDING,
@@ -277,7 +281,8 @@ export function wpressLookup(members: ReadonlyMap<string, WpressMember>, origin:
     },
     unreadable: async (segments) => {
       const m = member(segments);
-      return m && (await damaged(m)) ? 'it is damaged in the backup' : null;
+      // Asked only once find() has sized every candidate.
+      return m && damaged.has(m.name) ? 'it is damaged in the backup' : null;
     }
   };
 }
