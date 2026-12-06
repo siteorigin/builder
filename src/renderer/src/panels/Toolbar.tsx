@@ -1,6 +1,6 @@
 import './Toolbar.css';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { BookmarkPlus, Check, ChevronDown, ChevronRight, CircleAlert, Component, Copy, FilePlus, Plus, Eye, FileText, FolderOpen, FolderSearch, History, House, Keyboard, LayoutGrid, Library, LogOut, Monitor, Moon, MousePointer2, Newspaper, Pencil, Radio, Redo2, SearchCheck, Settings, Settings2, ShieldCheck, Smartphone, Sparkles, Sun, SunMoon, Tablet, Undo2, LoaderCircle, LayoutTemplate } from 'lucide-react';
+import { BookmarkPlus, Check, ChevronDown, ChevronRight, CircleAlert, Component, Copy, FileDown, FilePlus, Plus, Eye, FileText, FolderOpen, FolderSearch, History, House, Keyboard, LayoutGrid, Library, LogOut, Monitor, Moon, MousePointer2, Newspaper, Pencil, Radio, Redo2, SearchCheck, Settings, Settings2, ShieldCheck, Smartphone, Sparkles, Sun, SunMoon, Tablet, Undo2, LoaderCircle, LayoutTemplate } from 'lucide-react';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { VIEWPORT_PRESETS } from '@shared/styles';
 import { projectDisplayName } from '@shared/project-name';
@@ -449,6 +449,7 @@ export function Toolbar() {
         { separator: true },
         { label: 'New project…', icon: <Plus />, shortcut: keys('⇧⌘N'), onSelect: () => sendCommand('new-project') },
         { label: 'Open project…', icon: <FolderOpen />, shortcut: keys('⌘O'), onSelect: () => sendCommand('open-project') },
+        { label: 'Import from WordPress…', icon: <FileDown />, disabled: !!snap.readOnly, onSelect: () => sendCommand('import-wordpress') },
         { label: 'Join live session…', icon: <Radio />, onSelect: () => sendCommand('join-live') },
         { separator: true },
         ...appSettings

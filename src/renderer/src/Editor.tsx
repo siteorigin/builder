@@ -63,7 +63,7 @@ import './panels/SourceDialog.css';
 import { PasteStyleModal } from './panels/StylePaste';
 import { DuplicateProjectModal, NewProjectModal, TrustProjectModal } from './components/ProjectDialogs';
 import { REDESIGN_EVENT } from './lib/redesign';
-import { askAiAbout, askAiAboutComponent, deleteLayers, duplicateLayers, leaveLayout, leaveStudioToEdit, moveLayers, openComponentStudio, planLayers, setMode, setStudioView, ungroupLayers, wrapLayers } from './lib/actions';
+import { importIntoSite, askAiAbout, askAiAboutComponent, deleteLayers, duplicateLayers, leaveLayout, leaveStudioToEdit, moveLayers, openComponentStudio, planLayers, setMode, setStudioView, ungroupLayers, wrapLayers } from './lib/actions';
 import { StudioControls } from './panels/StudioControls';
 import { copyComponent, copySelection, pasteCopy, restoreHeldCopy } from './lib/clipboard';
 import { clipKeyIsEditors, deleteKeyIsEditors } from './lib/clip-keys';
@@ -816,6 +816,7 @@ export function Editor() {
         perfMark('newProject.requested', { from: 'menu' });
         setSwitching({ kind: 'new' });
       }
+      if (cmd === 'import-wordpress') void importIntoSite('wordpress');
       if (cmd === 'duplicate-project') setSwitching({ kind: 'duplicate' });
     };
     // The project behind a switch dialog has closed (the switch happened): the dialog was about it, so it goes too.
