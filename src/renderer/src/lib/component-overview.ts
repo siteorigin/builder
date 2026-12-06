@@ -23,6 +23,8 @@ export interface OverviewPlace {
   label: string;
   /** How many placements of the component the place holds. */
   count: number;
+  /** Every placement the place holds, in the order they appear there: the first is `nodeId`. */
+  nodeIds: string[];
   /**
    * Why the editor has nowhere to show it now: an archive layout whose archive pages are off, or for a live session's
    * guest, a place that is the host's to open (placeRefusal).
@@ -56,11 +58,12 @@ export function overviewPlaces(state: ProjectState, def: Pick<ComponentDefinitio
     // on other pages, so the first one is not a way to the rest.
     if (last && r.owner.kind !== 'shell' && last.owner.kind === r.owner.kind && last.owner.id === r.owner.id) {
       last.count++;
+      last.nodeIds.push(r.nodeId);
       last.label = `${r.place} · ${last.count} placements`;
       continue;
     }
     const unavailable = guest ? placeRefusal(state, r) : archiveRefusal(state, r.owner);
-    out.push({ owner: r.owner, nodeId: r.nodeId, label: r.owner.kind === 'shell' && r.where ? `${r.place} · ${r.where}` : r.place, count: 1, ...(unavailable ? { unavailable } : {}) });
+    out.push({ owner: r.owner, nodeId: r.nodeId, label: r.owner.kind === 'shell' && r.where ? `${r.place} · ${r.where}` : r.place, count: 1, nodeIds: [r.nodeId], ...(unavailable ? { unavailable } : {}) });
   }
   return out;
 }

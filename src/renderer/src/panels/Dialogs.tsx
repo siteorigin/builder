@@ -386,7 +386,8 @@ export function NewComponentModal() {
   useHeldFocus(input);
   const close = useCloseOwn();
   const [own] = useState(() => getState().modal);
-  const [name, setName] = useState('');
+  // Opened from a search that found nothing, it starts with what was searched for, clipped to what a name may hold.
+  const [name, setName] = useState(() => (own?.kind === 'new-component' && own.name ? own.name.trim().slice(0, NAME_MAX) : ''));
   const [description, setDescription] = useState('');
   // Asked for only once the author has typed or tried to start, so the dialog never opens on an error.
   const [touched, setTouched] = useState(false);
