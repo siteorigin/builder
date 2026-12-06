@@ -226,6 +226,11 @@ describe('reading a DupArchive', () => {
     // Where a review found a file, too: the password is checked before any file is looked for.
     await expect(readDupArchive(source(bytes), { password: 'wrong', locate: true })).rejects.toBeInstanceOf(ArchivePasswordWrong);
     await expect(readDupArchive(source(bytes), { locate: true })).rejects.toBeInstanceOf(DupArchiveLocked);
+    // A digest whose last character carries more than its two bits is no hash crypt() makes: damaged, not locked.
+    const impossible = Buffer.from(bytes.toString('latin1').replace(/(\$6\$rounds=50000\$[./0-9A-Za-z]{16}\$[./0-9A-Za-z]{85})[./0-9A-Za-z]/, '$1x'), 'latin1');
+    expect(impossible.equals(bytes)).toBe(false);
+    expect(await dupArchiveHeader(impossible)).toBe('damaged');
+    for (const password of [PASSWORD, undefined]) await expect(readDupArchive(source(impossible), { password })).rejects.toThrow(/^That backup is damaged or incomplete/);
     // Nothing it says carries the password tried.
     const said = await readDupArchive(source(bytes), { password: 'Sentinel-Wrong-✓' }).catch((e: Error) => e);
     expect(said).toBeInstanceOf(ArchivePasswordWrong);

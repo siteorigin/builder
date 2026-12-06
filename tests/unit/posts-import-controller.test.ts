@@ -22,6 +22,8 @@ const env = vi.hoisted(() => ({
   hold: undefined as undefined | (() => Promise<void>),
   /** A read that is not of a folder (#3692): what the reader answers in place of reading the file. */
   source: undefined as undefined | (() => Promise<unknown>),
+  /** What a Duplicator backup's read answers, changed from what it read (#3711). */
+  forge: undefined as undefined | ((read: { pictures?: Record<string, unknown> }) => unknown),
   /**
    * The test source's members, each with its version now, and how the import used them: how often it was opened and
    * closed, what it read, and a read a test holds until it lets it go.
@@ -65,7 +67,10 @@ vi.mock('../../src/main/posts-import/process', async () => {
     if (kind === 'markdown') return readMarkdownFolder(file, pages, undefined, undefined, known);
     // A WordPress database dump (#3701), or a backup of the whole site (#3704), read by its own reader as the reader's process does.
     const kept = from ?? (keeping && 'keep' in keeping ? keeping : undefined);
-    if (opts.backup) return structuredClone(await readDuplicator(file, pages, undefined, known, withPages, postTypes, undefined, kept, opts.backup.stamp, opts.backup.site, opts.password));
+    if (opts.backup) {
+      const read = structuredClone(await readDuplicator(file, pages, undefined, known, withPages, postTypes, undefined, kept, opts.backup.stamp, opts.backup.site, opts.password));
+      return env.forge ? env.forge(read as { pictures?: Record<string, unknown> }) : read;
+    }
     if (opts.dump) return structuredClone(await readWordPressDump(file, pages, undefined, known, withPages, postTypes, undefined, kept));
     return structuredClone(await readWordPress(file, pages, undefined, known, withPages, postTypes, undefined, kept, opts.zip));
   };
@@ -117,6 +122,7 @@ beforeEach(() => {
   env.exportReads = 0;
   env.fresh = false;
   env.hold = undefined;
+  env.forge = undefined;
   env.source = undefined;
   env.opened = undefined;
 });
@@ -350,6 +356,32 @@ describe('importing a Duplicator backup protected by a password (#3711)', { time
         vi.restoreAllMocks();
       }
     });
+
+  it('refuses a read of a Duplicator backup whose pictures are not that backup’s as Import opened it', async () => {
+    const c = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    const { duplicatorZip } = await import('./duplicator-fixture');
+    const plain = join(temp('backup'), 'plain_archive.zip');
+    writeFileSync(plain, await duplicatorZip({ layout: 'foldered', perTable: true }));
+    const forged: Array<(p: Record<string, unknown>) => Record<string, unknown>> = [
+      (p) => ({ ...p, stamp: 'another' }),
+      (p) => ({ ...p, file: join(temp('elsewhere'), 'other.zip') }),
+      (p) => ({ ...p, kind: 'wpress' }),
+      (p) => ({ ...p, encrypted: true })
+    ];
+    for (const forge of forged) {
+      env.forge = (read) => ({ ...read, pictures: forge(read.pictures!) });
+      expect(await c.reviewContentImport(key(), { collectionId: null }, { path: plain })).toEqual({ ok: false, message: expect.stringMatching(/could not be read\.$/) });
+    }
+    // A protected backup's, read with its password, without saying it is protected: its pictures would be read without it.
+    const file = await protectedBackup('zip');
+    env.forge = (read) => ({ ...read, pictures: Object.fromEntries(Object.entries(read.pictures!).filter(([k]) => k !== 'encrypted')) });
+    const asked = await c.reviewContentImport(key(), { collectionId: null }, { path: file });
+    if (asked.ok || !asked.password) throw new Error('no password asked');
+    expect(await c.unlockBackup(key(), asked.password.id, PASSWORD)).toEqual({ ok: false, message: expect.stringMatching(/could not be read\.$/) });
+    env.forge = undefined;
+    expect(await c.reviewContentImport(key(), { collectionId: null }, { path: plain })).toMatchObject({ ok: true, kind: 'posts' });
+  });
 
   it('lets go of a protected backup’s password with its review: its pictures are not read after', async () => {
     const c = await open();

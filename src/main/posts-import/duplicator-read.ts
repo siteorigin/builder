@@ -86,23 +86,27 @@ const VERIFIERS = 3;
  * verifiers of its encrypted files tell: its description's, its database's, then any other's, up to VERIFIERS of them
  * (each its own salt, so each its own check), since Duplicator protects every file of a backup with the one password.
  * Nothing of what they protect is read. A BackupLocked when it needs one and has none, or has another; nothing when none
- * of its files is encrypted.
+ * of its files is encrypted. A file of the backup's own that can't be checked is damage; another (a picture) is passed
+ * over for the next, and left to be named when it is read, as a damaged picture is.
  */
 async function unlockZip(archive: ZipArchive, files: { description: ZipMember; dumps: readonly ZipMember[] }, password: string | undefined, name: string): Promise<void> {
   const sealed = (m: ZipMember) => m.encrypted === 'aes' && !m.directory && !m.special;
-  const asked: ZipMember[] = [];
-  for (const m of [files.description, ...files.dumps, ...archive.members]) {
-    if (asked.length >= VERIFIERS) break;
-    if (sealed(m) && !asked.includes(m)) asked.push(m);
-  }
-  if (!asked.length) return;
+  const own = new Set<ZipMember>([files.description, ...files.dumps]);
+  const candidates = [...new Set([...own, ...archive.members])].filter(sealed);
+  if (!candidates.length) return;
   if (password === undefined || !archive.unlocks) throw new BackupLocked(false);
-  for (const m of asked) {
+  let told = 0;
+  for (const m of candidates) {
+    if (told >= VERIFIERS) break;
     const opens = await archive.unlocks(m).catch(() => {
-      throw refused(damagedBackup(name));
+      if (own.has(m)) throw refused(damagedBackup(name));
+      return null;
     });
-    if (!opens) throw new BackupLocked(true);
+    if (opens === false) throw new BackupLocked(true);
+    if (opens) told++;
   }
+  // Not one of them could tell the password.
+  if (!told) throw refused(damagedBackup(name));
 }
 
 /**

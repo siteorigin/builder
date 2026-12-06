@@ -14,6 +14,7 @@ import { readDescription } from '../../src/main/posts-import/duplicator';
 import { BackupLocked } from '../../src/main/posts-import/source';
 import { zipEntries } from '../../src/main/zip';
 import { ArchivePasswordWrong } from '../../src/main/zip-members';
+import { pbkdf2Sync } from 'node:crypto';
 import { openImportZip, openPictures } from '../../src/main/posts-import/pictures';
 import { wordpressStart } from '../../src/main/wordpress-start';
 import type { WordPressBackup } from '../../src/main/posts-import/source';
@@ -486,6 +487,27 @@ describe('a Duplicator backup protected by a password (#3711)', () => {
     } finally {
       await reader.close();
     }
+  });
+
+  it('asks again for a wrong password that one file’s verifier lets through, by the next files’, and passes over a damaged picture', async () => {
+    // Every file's salt the same, so the verifier the wrong password makes is known; given to the description and the
+    // database, as one password in 65,536 finds it.
+    const salt = Buffer.alloc(16, 9);
+    const verifier = pbkdf2Sync('wrong', salt, 1000, 66, 'sha1').subarray(64);
+    const collide = (p: string, stored: Buffer) => (p.endsWith('.txt') || p.endsWith('.sql') ? Buffer.concat([stored.subarray(0, 16), verifier, stored.subarray(18)]) : stored);
+    const file = await backup({ layout: 'hashed', password: PASSWORD, aes: { salt, damage: collide } });
+    await locked(read(file, { password: 'wrong' }), true);
+    // A picture whose local header is damaged is no reason to refuse the backup: it is passed over, and named when read.
+    // Only the backup's own files and its pictures encrypted, so a picture is the third file asked.
+    const pictureHeader = await backup({ layout: 'hashed', password: PASSWORD, aes: { plain: (p) => !/\.(txt|sql)$|\/uploads\//.test(p) } });
+    const bytes = readFileSync(pictureHeader);
+    const at = bytes.indexOf(Buffer.from('wp-content/uploads/2026/03/loaf.jpg'));
+    // Its local header's AES extra field, after its name: another key strength.
+    const local = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x03, 0x04]), at);
+    bytes[local + 30 + bytes.readUInt16LE(local + 26) + 8] = 1;
+    writeFileSync(pictureHeader, bytes);
+    const { source } = await read(pictureHeader, { password: PASSWORD });
+    expect(source.posts.map((p) => p.title).sort()).toEqual(['Gone', 'Summer loaf']);
   });
 
   it('refuses a protected ZIP file whose database was changed, by its authentication code', async () => {
