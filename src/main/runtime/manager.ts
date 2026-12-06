@@ -247,7 +247,7 @@ export async function prepareDependencies(dir: string, onLine: (line: string) =>
   // writes one.
   const began = existsSync(join(dir, 'package-lock.json')) ? await lockHash(dir) : null;
   // Where the install that serves the project is, and whether it must stay the project's own (project-tools.ts).
-  const tools = await projectTools(dir);
+  const tools = await projectTools(dir, {}, { platform: process.platform, arch: process.arch, libc: npmLibc(npmDir()) });
   trace('preview', `setting up the website tools in the project${tools.private ? ` (kept there: ${tools.private})` : ''}, for install ${tools.identity?.key.slice(0, 12) ?? 'of no lock'}`);
   const keep = await keepable(tools.root);
   // Tools npm leaves part done (it failed, the app quit) must never pass for set up, nor be kept by the next setup, so
@@ -314,6 +314,8 @@ export async function unmarkTools(dir: string, stillMine: () => Promise<void>): 
   await stillMine();
   await fs.rm(toolsMarker(dir), { force: true });
   const tools = toolsLocation(dir);
+  // npm's record and the app's note of it belong to the install: one the project does not own is never unmarked here.
+  if (tools.owner !== 'project') return;
   // Through a link it would be another folder's: tools behind one are never found set up by npm's record, nor kept.
   const folder = await fs.lstat(tools.modules).then(
     (st) => st.isDirectory(),

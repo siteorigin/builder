@@ -187,8 +187,8 @@ describe('the open’s look for files left in the cloud only', () => {
     const named: Array<{ depth: number; regex: RegExp }> = [];
     for (let i = 0; i < args.length; i++) if (args[i] === '-depth') named.push({ depth: Number(args[i + 1]), regex: new RegExp(`^${args[i + 3]}$`) });
     const passed = (rel: string) => named.some((t) => rel.split('/').length === t.depth && t.regex.test(`/p [1]/${rel}`));
-    for (const rel of ['node_modules 2', 'node_modules 13', '.svelte-kit 2', 'build 12', '.siteorigin/cache 2', '.siteorigin/lock 2.json', '.siteorigin/state 3.json', '.vercel/output 2', '.netlify/v1 2', '.wrangler/deploy 2']) expect(passed(rel), rel).toBe(true);
-    for (const rel of ['node_modules', 'node_modules 1', 'node_modules 02', 'node_modules 2b', 'src/node_modules 2', 'src/build 2', 'xbuild 2', 'build', '.siteorigin/lock.json', '.siteorigin/lock 2.jsonx', '.siteorigin/lockx 2.json', '.siteorigin/lock 2xjson', 'siteorigin/cache 2', '.siteorigin/history 2', 'src/.siteorigin/lock 2.json', '.vercel 2', '.svelte-kit/output 2'])
+    for (const rel of ['node_modules 2', 'node_modules 13', '.svelte-kit 2', 'build 12', '.siteorigin/cache 2', '.siteorigin/lock 2.json', '.siteorigin/state 3.json', '.vercel/output 2', '.netlify/v1 2', '.wrangler/deploy 2', '.svelte-kit/cache']) expect(passed(rel), rel).toBe(true);
+    for (const rel of ['node_modules', 'node_modules 1', 'node_modules 02', 'node_modules 2b', 'src/node_modules 2', 'src/build 2', 'xbuild 2', 'build', '.siteorigin/lock.json', '.siteorigin/lock 2.jsonx', '.siteorigin/lockx 2.json', '.siteorigin/lock 2xjson', 'siteorigin/cache 2', '.siteorigin/history 2', 'src/.siteorigin/lock 2.json', '.vercel 2', '.svelte-kit/output 2', '.svelte-kit/cachex', 'src/.svelte-kit/cache', '.svelte-kit/generated'])
       expect(passed(rel), rel).toBe(false);
     // Folders are passed over with all in them, files on their own, and only the rest are tested as the caller asks.
     expect(args.slice(-4)).toEqual(['-type', 'f', '-print0', ')']);
@@ -197,9 +197,11 @@ describe('the open’s look for files left in the cloud only', () => {
 
   it.runIf(process.platform === 'darwin')('passes over the website tools and the copies of what the app generates, and walks the author’s copies', async () => {
     const dir = temp('look');
-    files(dir, [...GENERATED_COPIES, ...KEPT, 'workers/api/node_modules 2/x.js']);
+    files(dir, [...GENERATED_COPIES, ...KEPT, 'workers/api/node_modules 2/x.js', '.svelte-kit/cache/vite/deps/svelte.js', '.svelte-kit/generated/root.js']);
     const reached = await walked(dir);
-    for (const p of [...GENERATED_COPIES, 'node_modules/vite/package.json']) expect(reached, p).not.toContain(p);
+    // Vite's cache too, as when it lived among the tools (project-tools.ts); SvelteKit's generated files are looked at.
+    for (const p of [...GENERATED_COPIES, 'node_modules/vite/package.json', '.svelte-kit/cache/vite/deps/svelte.js']) expect(reached, p).not.toContain(p);
+    expect(reached).toContain('.svelte-kit/generated/root.js');
     // A copy is passed over only where its original is: a page may import from a folder of its own of that name.
     for (const p of [...KEPT.filter((p) => !p.startsWith('node_modules/')), 'workers/api/node_modules 2/x.js']) expect(reached, p).toContain(p);
   });

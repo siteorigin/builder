@@ -65,13 +65,22 @@ export function toolsRun(project: string): ToolsRun {
   return { root: toolsLocation(project).root, viteCache: VITE_CACHE };
 }
 
-/** Which install serves a project: one made from the same lock, for the same platform and architecture, is the same. */
+/** A computer, as npm picks the packages a lock installs on it: on Linux, also by its C library. */
+export interface ToolsMachine {
+  platform: string;
+  arch: string;
+  libc?: string;
+}
+
+/** Which install serves a project: one made from the same lock, for the same kind of computer, is the same. */
 export interface ToolsIdentity {
-  /** The digest of the lock, the project's own name in it left out (each new project is named after its folder). */
+  /** The digest of the lock, the project's own name and version in it left out (each new project is named after its folder). */
   lock: string;
   platform: string;
   arch: string;
-  /** All three as one key. */
+  /** The C library npm picked native packages for, on Linux. */
+  libc?: string;
+  /** All of them as one key. */
   key: string;
 }
 
@@ -100,43 +109,64 @@ const parse = (text: string | null | undefined): Record<string, unknown> | null 
 
 const record = (value: unknown): Record<string, unknown> | null => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
 
+const HERE: ToolsMachine = { platform: process.platform, arch: process.arch };
+
 /**
- * The identity of the install `lock` (package-lock.json's text) makes on `platform` and `arch`, or null without a lock
- * that names its packages. Only the project's own name and version are left out: every package's name, version,
- * digest, source and place count, as do the dependencies the project asks for.
+ * The identity of the install `lock` (the lock's text) makes on `machine`, or null without a lock that names its
+ * packages and what the project itself asks for (its root entry). Only the project's own name and version are left
+ * out: every package's name, version, digest, source and place count, as do the dependencies the project asks for.
  */
-export function toolsIdentity(lock: string | null | undefined, platform: string = process.platform, arch: string = process.arch): ToolsIdentity | null {
+export function toolsIdentity(lock: string | null | undefined, machine: ToolsMachine = HERE): ToolsIdentity | null {
   const parsed = parse(lock);
   const packages = record(parsed?.packages);
-  if (!parsed || !packages) return null;
+  const rootEntry = record(packages?.['']);
+  if (!parsed || !packages || !rootEntry) return null;
   const { name: _name, version: _version, ...rest } = parsed;
-  const { name: _rootName, version: _rootVersion, ...root } = record(packages['']) ?? {};
+  const { name: _rootName, version: _rootVersion, ...root } = rootEntry;
   const digest = sha(canonical({ ...rest, packages: { ...packages, '': root } }));
-  return { lock: digest, platform, arch, key: sha(`${digest}\0${platform}\0${arch}`) };
+  const { platform, arch, libc } = machine;
+  return { lock: digest, platform, arch, ...(libc ? { libc } : {}), key: sha(`${digest}\0${platform}\0${arch}\0${libc ?? ''}`) };
 }
 
 /** Why a project's tools must be its own install in its own folder. */
 export type PrivateInstall = 'workspaces' | 'local-packages';
 
 const DEPENDENCY_SECTIONS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'] as const;
-/** A package spec npm takes from a folder or file on this computer: `file:`, `link:`, or a path (`~/` too; a bare `~` is a range). */
-const LOCAL_SPEC = /^(file:|link:|\.\.?([/\\]|$)|~?[/\\]|[a-z]:[/\\])/i;
+/**
+ * A package spec npm takes from a folder or file on this computer: `file:`, `link:`, a local Git repository, a path
+ * (`~/` too; a bare `~` is a range), or a tarball named by its file alone (`vendor.tgz`). `workspace:` is another
+ * package manager's, and a project with it is kept to itself all the same.
+ */
+const LOCAL_SPEC = /^(file:|link:|git\+file:|workspace:|\.\.?([/\\]|$)|~?[/\\]|[a-z]:[/\\])/i;
+/** A protocol (`npm:`, `https:`, `git+ssh:`), never a Windows drive letter. */
+const PROTOCOL = /^[a-z][a-z0-9+.-]+:/i;
+const localSpec = (spec: string) => LOCAL_SPEC.test(spec) || (!PROTOCOL.test(spec) && /\.(tgz|tar\.gz|tar)$/i.test(spec));
+
+/** Whether any spec in `value` (a dependency list, or overrides at any depth) is a local one. */
+function hasLocal(value: unknown): boolean {
+  if (typeof value === 'string') return localSpec(value.trim());
+  const map = record(value);
+  return !!map && Object.values(map).some(hasLocal);
+}
 
 /**
  * Whether the project with `packageJson` and `lock` must keep a private install in its own folder, and why: workspaces,
- * or packages from its own folders or files (a `file:` or `link:` dependency, a local tarball, a linked package), which
- * npm resolves from the project. Null when the install could be kept anywhere.
+ * or packages from its own folders or files (a `file:` or `link:` dependency or override, a local tarball or Git
+ * repository, a linked package), which npm resolves from the project. Null when the install could be kept anywhere.
  */
 export function privateInstall(packageJson: string | null | undefined, lock: string | null | undefined): PrivateInstall | null {
   const pkg = parse(packageJson);
   const packages = record(parse(lock)?.packages);
   if (pkg?.workspaces !== undefined || record(packages?.[''])?.workspaces !== undefined) return 'workspaces';
-  const local = (deps: unknown) => Object.values(record(deps) ?? {}).some((spec) => typeof spec === 'string' && LOCAL_SPEC.test(spec.trim()));
-  if (pkg && DEPENDENCY_SECTIONS.some((section) => local(pkg[section]))) return 'local-packages';
+  if (pkg && (DEPENDENCY_SECTIONS.some((section) => hasLocal(pkg[section])) || hasLocal(pkg.overrides))) return 'local-packages';
   for (const [location, value] of Object.entries(packages ?? {})) {
     const entry = record(value);
-    if (location === '' || !entry) continue;
-    if (entry.link === true || !location.startsWith('node_modules/') || (typeof entry.resolved === 'string' && entry.resolved.startsWith('file:')) || DEPENDENCY_SECTIONS.some((section) => local(entry[section]))) return 'local-packages';
+    if (!entry) continue;
+    if (DEPENDENCY_SECTIONS.some((section) => hasLocal(entry[section]))) return 'local-packages';
+    if (location === '') continue;
+    const resolved = typeof entry.resolved === 'string' ? entry.resolved.trim() : null;
+    // A place outside node_modules is a folder of the project's own; a source with no protocol is a path.
+    if (entry.link === true || !location.startsWith('node_modules/') || (resolved !== null && (localSpec(resolved) || !PROTOCOL.test(resolved)))) return 'local-packages';
   }
   return null;
 }
@@ -153,11 +183,14 @@ export interface ProjectTools extends ToolsLocation {
 export interface ToolsPackageFiles {
   'package.json'?: string | null;
   'package-lock.json'?: string | null;
+  /** npm's other lock, which it installs from in place of package-lock.json when a project has one. */
+  'npm-shrinkwrap.json'?: string | null;
 }
 
-/** What the contract says of `project`'s tools, from `files` when given, else read from the project. */
-export async function projectTools(project: string, files: ToolsPackageFiles = {}): Promise<ProjectTools> {
+/** What the contract says of `project`'s tools on `machine`, from `files` when given, else read from the project. */
+export async function projectTools(project: string, files: ToolsPackageFiles = {}, machine: ToolsMachine = HERE): Promise<ProjectTools> {
   const read = (name: keyof ToolsPackageFiles) => (files[name] !== undefined ? Promise.resolve(files[name] ?? null) : fs.readFile(join(project, name), 'utf8').catch(() => null));
-  const [packageJson, lock] = await Promise.all([read('package.json'), read('package-lock.json')]);
-  return { ...toolsLocation(project), identity: toolsIdentity(lock), private: privateInstall(packageJson, lock) };
+  const [packageJson, packageLock, shrinkwrap] = await Promise.all([read('package.json'), read('package-lock.json'), read('npm-shrinkwrap.json')]);
+  const lock = shrinkwrap ?? packageLock;
+  return { ...toolsLocation(project), identity: toolsIdentity(lock, machine), private: privateInstall(packageJson, lock) };
 }

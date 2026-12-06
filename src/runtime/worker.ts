@@ -27,7 +27,8 @@ import { allowLinksWithoutPrivilege } from './windows-links';
 import type { ToolsRun } from '../main/runtime/project-tools';
 
 type Msg =
-  | { type: 'start'; dir: string; port?: number; packaged?: boolean; perf?: boolean }
+  /** `tools`: the website tools the editor named for the project (project-tools.ts). */
+  | { type: 'start'; dir: string; tools: ToolsRun; port?: number; packaged?: boolean; perf?: boolean }
   /** `ticket`: the editor's number for this notification, given back with the revision's publication. */
   | { type: 'revision'; revision: number; ticket?: number }
   | { type: 'hold'; id: string }
@@ -35,7 +36,7 @@ type Msg =
   | { type: 'warmRoute'; route: string }
   | { type: 'release'; id: string; files: string[] }
   /** `bundlePackages`: a Node.js server's own packages go in its server code (bundle-packages.ts). */
-  | { type: 'build'; dir: string; bundlePackages?: boolean }
+  | { type: 'build'; dir: string; tools: ToolsRun; bundlePackages?: boolean }
   /** Serve a website built as a Node.js server (its adapter-node folder) on loopback, for the export's checks. */
   | { type: 'serve-built'; dir: string }
   | { type: 'stop' };

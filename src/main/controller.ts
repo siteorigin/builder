@@ -4016,6 +4016,9 @@ export class Controller {
         // Only an install the project owns (project-tools.ts) is removed: one it shares is never this project's to clear.
         const tools = toolsLocation(s.dir);
         if (tools.owner === 'project') await fs.rm(tools.modules, { recursive: true, force: true });
+        // Vite's cache is always the project's own, and goes too: what it optimized from the old tools is no use to the new.
+        await stillOwned();
+        await fs.rm(tools.viteCache, { recursive: true, force: true });
       } catch (e) {
         // Taken over or closed meanwhile: the tools are someone else's now.
         if ((e as Error).message === 'Canceled') return;
