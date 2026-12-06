@@ -182,6 +182,12 @@ try {
     });
   }, nativeFiles);
   assert.deepEqual(loaded.filter(Boolean), [], "every native binding of the starter's tools loads in the app");
+  // Its JavaScript loads as well: the tools' entry points, imported from inside the tree the way a project's code
+  // resolves them, in a Node of their own.
+  const probe = `const vite = await import('vite'); const { compile } = await import('svelte/compiler'); const kit = await import('@sveltejs/kit/vite');
+console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { generate: 'client' }).js.code.includes('Hi'), typeof kit.sveltekit]));`;
+  const imported = execFileSync(process.execPath, ['--input-type=module', '-e', probe], { cwd: toolchainDir, encoding: 'utf8' }).trim().split('\n').pop();
+  assert.deepEqual(JSON.parse(imported), ['function', true, 'function'], "the starter's Vite, Svelte compiler and SvelteKit load from the tree");
   console.log('starter toolchain', `${natives.length} native bindings loaded:`, natives.map((l) => l.replace(/^node_modules\//, '')).join(', '));
   // The development fixtures stay out of every installer (#2336), and the app starts with its own theme alone.
   assert.ok(existsSync(join(resources, 'resources', 'packs', 'foundation', 'pack.json')), 'the app ships Foundation');
