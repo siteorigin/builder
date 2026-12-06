@@ -11,6 +11,7 @@ import { decodeEntities } from '@shared/html-entities';
 import { MAX_POST_GALLERY_PICTURES, autop, emptyReport, htmlToPlain, htmlToRichText, wordpressHtml, type GalleryPicture, type ReadHtmlOptions } from './html';
 import { MAX_LAYOUT_WIDGETS, pageBuilderParts, unsupportedWidgets, widgetHtml, widgetName, widgetSections, type SoPart, type SoPicture } from './siteorigin';
 import { ELEMENTOR, elementorParts, elementorWidgetName } from './elementor';
+import { BLOCK_EDITOR, gutenbergParts, gutenbergSections } from './gutenberg';
 import { MediaTable } from './media';
 import type { PictureLookup } from './pictures';
 import { MAX_IMPORT_PAGES, MAX_IMPORT_POSTS, PICTURE_EXTENSIONS, POSTS_PER_BATCH, importedPageId, overLimit, type KnownPosts, type ParsedSource, type ReportProgress, type SourcePage, type SourcePost, type SourceTerm, type SourceWidget } from './source';
@@ -435,9 +436,13 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
     // Built with Elementor (#2491): its layout, which its text is only a plain copy of, whatever Page Builder kept too.
     // One that can't be read leaves that copy, said to be all the import could read.
     const elementor = elementorParts(meta('_elementor_edit_mode'), meta('_elementor_data'));
-    const builder = Array.isArray(elementor) ? ELEMENTOR : 'Page Builder';
+    let builder = Array.isArray(elementor) ? ELEMENTOR : 'Page Builder';
     try {
-      const parts: SoPart[] | null = elementor === 'damaged' || elementor === 'empty' ? null : (elementor ?? pageBuilderParts(content, meta('panels_data')));
+      const pageBuilder = elementor === null ? pageBuilderParts(content, meta('panels_data')) : null;
+      // A page's block-editor layouts (#3874): around a Page Builder layout in it, in the text Page Builder leaves.
+      const blockEditor = asPage && blocks && elementor === null ? (pageBuilder ? pageBuilder.flatMap((p) => ('html' in p ? (gutenbergParts(p.html) ?? [p]) : [p])) : gutenbergParts(content)) : null;
+      if (blockEditor && !pageBuilder) builder = BLOCK_EDITOR;
+      const parts: SoPart[] | null = elementor === 'damaged' || elementor === 'empty' ? null : (elementor ?? blockEditor ?? pageBuilder);
       if (!parts) {
         body = htmlToRichText(prose(content), opts, report);
         if (elementor === 'damaged') {
@@ -520,7 +525,7 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
                 if (headingRead && pictures && body.slice(at + 1).every(isImageBlock)) galleryHeadings.push({ at, pictures });
                 continue;
               }
-              const sections = widgetSections(w, reader);
+              const sections = w.kind === 'gutenberg' ? gutenbergSections(w.layout, reader) : widgetSections(w, reader);
               if (!sections) {
                 pending += `${asHtml(w)}\n`;
                 if (alone) flush();

@@ -68,6 +68,8 @@ export interface PlannedWidget {
   at: number;
   componentId: string;
   props: Record<string, unknown>;
+  /** Its options by axis (#3874), each one the design has. */
+  variants?: Record<string, string>;
 }
 
 export interface PlannedPost {
@@ -2140,7 +2142,9 @@ function widgetPlacer(state: ProjectState, p: SourcePage, media: Map<string, Sou
       } catch {
         return null;
       }
-      out.push({ componentId, props: whole });
+      // Its options the design has: one it lacks leaves the design's own.
+      const variants = Object.fromEntries(Object.entries(section.variants ?? {}).filter(([axis, option]) => !!def.variantAxes && Object.hasOwn(def.variantAxes, axis) && Object.hasOwn(def.variantAxes[axis].options, option)));
+      out.push({ componentId, props: whole, ...(Object.keys(variants).length ? { variants } : {}) });
     }
     if (record && out.length) {
       missing.push(...lost);
@@ -2782,7 +2786,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
       for (const w of p.widgets ?? []) {
         if (w.at !== at) continue;
         const props = mapPropValues(w.props, { image: (img) => ({ assetId: assetIds.get(img.assetId) ?? null, alt: assetIds.has(img.assetId) ? img.alt : '' }) });
-        ops.push({ type: 'node.insert', newNodeId: importedWidgetNodeId(filled++), owner, componentId: w.componentId, props } as EditOperation);
+        ops.push({ type: 'node.insert', newNodeId: importedWidgetNodeId(filled++), owner, componentId: w.componentId, props, ...(w.variants ? { variants: w.variants } : {}) } as EditOperation);
       }
     };
     let carried: string | null = null;
