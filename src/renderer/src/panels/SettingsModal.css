@@ -164,6 +164,8 @@
   /* Settings → Themes (MyThemes.tsx). */
   .my-themes { display: grid; gap: 20px; }
   .my-themes section { display: grid; gap: 10px; justify-items: start; }
+  .my-themes .settings-group-title { margin: 0; }
+  .my-themes section > .note { margin: 0; color: var(--text-2); }
   .my-theme-list, .my-license-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; width: 100%; }
   .my-theme { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r-md); box-shadow: var(--card-ring); }
   .my-theme-text { flex: 1; min-width: 0; }
