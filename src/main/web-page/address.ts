@@ -82,10 +82,10 @@ const LOCAL_NAME = /(?:^|\.)(?:localhost|local|localdomain|internal|intranet|lan
 /** Why `u` is not an address the assistant reads, by the address as written, or null. */
 export function addressProblem(u: URL): string | null {
   if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'Only http:// and https:// addresses can be read.';
-  if (u.username || u.password) return 'An address that signs in (user:password@) cannot be read.';
-  if (u.port) return 'Only addresses at the web’s own ports can be read, without a port number.';
   const host = hostName(u);
   // URL writes every spelling of an IPv4 address (decimal, octal, short) the one way.
   if (isIP(host) ? !isPublicAddress(host) : !host.includes('.') || LOCAL_NAME.test(host)) return 'That address is on this computer or a private network, which is never read. Only public web pages can be.';
+  if (u.username || u.password) return 'An address that signs in (user:password@) cannot be read.';
+  if (u.port) return 'Only addresses at the web’s own ports can be read, without a port number.';
   return null;
 }
