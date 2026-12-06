@@ -1863,8 +1863,10 @@ describe('Cloudflare Pages custom domains with a browser sign-in (#2637)', () =>
     cf.dnsReadOnly.add(cf.zones[0].id);
     cf.domains.set(`${ACCOUNT}/bookshop`, [{ name: 'www.example.com', states: [PENDING_TO_ACTIVE[0]], read: 0 }]);
     const e = await failure(signedIn(adapter, [...PAGES, 'dns.write'].sort()).addDomain(TOKEN, TARGET, 'www.example.com'));
-    expect(e).toMatchObject({ code: 'auth-rejected', message: expect.stringMatching(/your role in this Cloudflare account/) });
+    expect(e).toMatchObject({ code: 'auth-rejected', message: expect.stringMatching(/your role in this Cloudflare account.* www\.example\.com stays attached to the project/) });
     expect(cf.domains.get(`${ACCOUNT}/bookshop`)!.map((d) => d.name)).toEqual(['www.example.com']);
+    // A pasted token adding it again is given the record to add, as before (#3352).
+    expect(await adapter.addDomain(TOKEN, TARGET, 'www.example.com')).toMatchObject({ status: 'waiting-dns', records: [{ type: 'CNAME', name: 'www.example.com', value: PAGES_DEV }], cloudflareDns: { zone: 'example.com' } });
   });
 
   it('offers no adding of a record the sign-in was just refused, though it allows DNS Write', async () => {

@@ -767,10 +767,10 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         if (late && !replacing.length) throw new HostingError('cancelled', 'Canceled.');
         // No token that reaches the zone may add the record (#3352): the domain stays attached, and the author is given
         // the record to add in that zone's account. Records in the way are never left half replaced: that is said below.
-        // Added again while attached already (its record asked for from its row, #4006), the refusal is said: nothing else
-        // changed to tell the author of it.
+        // Added again while attached already by a sign-in that allows DNS Write (its record asked for from its row, #4006),
+        // the refusal is said: nothing else changed to tell the author of it.
         if (made === false && !replacing.length && permissionRefused(e)) {
-          if (!attached) throw dnsEdit(zone.name);
+          if (!attached && signInGrant() && !permissionNeed('pages-dns')) throw dnsEdit(zone.name, ` ${name} stays attached to the project: add the CNAME record to ${pagesHost} in Cloudflare’s DNS settings, or remove the domain.`);
           return report(token, domain, { ...where, routed: false }, pagesHost, false);
         }
         if (made !== true) {

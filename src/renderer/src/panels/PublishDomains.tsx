@@ -684,7 +684,7 @@ function recordsText(d: HostingDomain, host: string, dns: DnsManager | null): st
   const records = one ? 'this record' : 'these records';
   const where = !d.cloudflareDns
     ? d.dnsAction?.kind === 'allow'
-      ? `${whereToAdd(d.name, records, dns)} Or allow DNS Write, and SiteOrigin Builder adds ${one ? 'it' : 'them'} itself if its zone is on this Cloudflare account.`
+      ? `${whereToAdd(d.name, records, dns)} Or allow DNS Write: if its zone is on this Cloudflare account, SiteOrigin Builder can then add the CNAME record itself.`
       : whereToAdd(d.name, records, dns)
     : d.dnsAction?.kind === 'add'
       ? `SiteOrigin Builder can add ${records} in the Cloudflare DNS of ${d.cloudflareDns.zone} (${d.cloudflareDns.account}), or you can add ${one ? 'it' : 'them'} there yourself.`

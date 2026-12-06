@@ -7425,7 +7425,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       });
       await openDomains();
       const row = domain('shop.test-studio.org');
-      await expect.poll(() => text('shop.test-studio.org')).toContain('Or allow DNS Write, and SiteOrigin Builder adds it itself if its zone is on this Cloudflare account.');
+      await expect.poll(() => text('shop.test-studio.org')).toContain('Or allow DNS Write: if its zone is on this Cloudflare account, SiteOrigin Builder can then add the CNAME record itself.');
       await row.getByRole('button', { name: 'Allow DNS Write' }).click();
       await expect.poll(() => page.evaluate('typeof window.__settleSignIn')).toBe('function');
       expect((await page.evaluate<unknown[][]>("window.__calls.filter((c) => c[0] === 'signIn')")).at(-1)).toEqual(['signIn', 'cloudflare', { features: ['pages-dns'], connectionId: ID }]);
