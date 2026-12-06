@@ -476,7 +476,7 @@ describe('the exported website with WebMCP on', () => {
     s = run(s, { type: 'node.insert', owner: home(s), definitionId: 'proj.enquiry-a1b2c' } as EditOperation, { type: 'node.insert', owner: home(s), definitionId: 'proj.enquiry-a1b2c' } as EditOperation);
     s = connected(s);
     const files = generateProject(on(s));
-    const design = [...files].find(([p]) => p.endsWith('proj-enquiry-a1b2c.svelte'))![1];
+    const design = [...files].find(([p]) => p.endsWith('proj-enquiry_a1b2c.svelte'))![1];
     expect(toolsIn(design)).toEqual([expect.objectContaining({ name: 'contact', unique: true })]);
     const html = await serverHtml(files, 'webmcp-nested-');
     const names = [...html.matchAll(/toolname="([^"]+)"/g)].map((m) => m[1]);

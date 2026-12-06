@@ -348,8 +348,8 @@ describe('theme switching (P06, I03)', () => {
     expect(validateState(s).filter((d) => d.severity === 'error')).toEqual([]);
     // The hero the site shows is the new theme's: its own file, which the page imports.
     const files = generateProject(s);
-    expect(files.has('src/lib/siteorigin/generated/foundation-alt-hero_split.svelte')).toBe(true);
-    expect(files.get('src/routes/+page.svelte')).toContain('generated/foundation-alt-hero_split.svelte');
+    expect(files.has('src/lib/siteorigin/generated/foundation_alt-hero-split.svelte')).toBe(true);
+    expect(files.get('src/routes/+page.svelte')).toContain('generated/foundation_alt-hero-split.svelte');
   });
 
   it('moves a Foundation site to another theme and back with its content, links, images, styles and forks intact (#390)', () => {
@@ -403,8 +403,8 @@ describe('theme switching (P06, I03)', () => {
     // Its own sections and site styles reach the site: the page shows its hero's file in place of Foundation's, and
     // a site style the project leaves to the theme takes the new theme's value.
     const files = generateProject(switched);
-    expect(files.has('src/lib/siteorigin/generated/foundation-alt-hero_split.svelte')).toBe(true);
-    expect(files.get('src/routes/+page.svelte')).toContain('generated/foundation-alt-hero_split.svelte');
+    expect(files.has('src/lib/siteorigin/generated/foundation_alt-hero-split.svelte')).toBe(true);
+    expect(files.get('src/routes/+page.svelte')).toContain('generated/foundation_alt-hero-split.svelte');
     expect(files.has('src/lib/siteorigin/generated/foundation-hero-split.svelte')).toBe(false);
     const background = (themeId: string) => getTheme(themeId).tokens.find((t) => t.id === 'color.background')!.value as string;
     expect(background('foundation-alt')).not.toBe(background('foundation'));

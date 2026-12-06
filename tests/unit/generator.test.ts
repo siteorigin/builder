@@ -901,7 +901,7 @@ describe('SEO and performance', () => {
     const s = fresh();
     s.site.themeId = 'foundation-alt';
     addToHome(s, 'hero.split');
-    const hero = [...generateProject(s).entries()].find(([p]) => p.endsWith('foundation-alt-hero_split.svelte'))![1];
+    const hero = [...generateProject(s).entries()].find(([p]) => p.endsWith('foundation_alt-hero-split.svelte'))![1];
     expect(hero.match(/<SoImage[^>]*\ssizes="[^"]*"/g)).toEqual(['<SoImage {image} eager={so_eager} sizes="(min-width: 1024px) 59vw, 100vw"']);
   });
 
