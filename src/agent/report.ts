@@ -178,6 +178,28 @@ export function joinWords(items: string[]): string {
   return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 }
 
+/** The scripts a font library file can be for, as its file name spells them, with how a change reads them. */
+const FONT_SCRIPTS: Array<[string, string]> = [
+  ['latin-ext', 'Latin Extended'],
+  ['latin', 'Latin'],
+  ['cyrillic-ext', 'Cyrillic Extended'],
+  ['cyrillic', 'Cyrillic'],
+  ['greek-ext', 'Greek Extended'],
+  ['greek', 'Greek'],
+  ['vietnamese', 'Vietnamese'],
+  ['devanagari', 'Devanagari'],
+  ['hebrew', 'Hebrew'],
+  ['arabic', 'Arabic'],
+  ['thai', 'Thai']
+];
+
+/** The script a library font file is for, from its name ("outfit-latin-ext-wght-normal-….woff2"), when it says. */
+function fontScript(originalName: string | undefined): string | undefined {
+  const name = originalName?.toLowerCase();
+  if (!name) return undefined;
+  return FONT_SCRIPTS.find(([token]) => new RegExp(`(^|[-_.])${token}([-_.]|$)`).test(name))?.[1];
+}
+
 interface Draft {
   key: string;
   operations: Set<string>;
@@ -841,8 +863,21 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
         return plain(op, `Updated the ${list} component${names.length === 1 ? '' : 's'} to the theme's newer version`);
       }
-      case 'asset.add':
+      case 'asset.add': {
+        // A library font lands as one file per script: one line for the family, naming the scripts it came in.
+        if (op.asset.kind === 'font') {
+          const script = fontScript(op.asset.originalName);
+          const name = quoted(op.asset.name);
+          return add(
+            op,
+            `font:${op.asset.name}`,
+            (scripts) => `Added the font ${name} to the library${scripts.length > 1 ? ` (${joinWords(scripts)})` : ''}`,
+            view({ kind: 'assets', assetId: op.asset.id }),
+            script
+          );
+        }
         return plain(op, `Added the ${op.asset.kind === 'font' ? 'font' : 'image'} ${quoted(op.asset.name)} to the library`, view({ kind: 'assets', assetId: op.asset.id }));
+      }
       case 'asset.update':
         return plain(op, `Changed the details of ${quoted(assetName(op.assetId))} in the library`, view({ kind: 'assets', assetId: op.assetId }));
       case 'asset.remove':
