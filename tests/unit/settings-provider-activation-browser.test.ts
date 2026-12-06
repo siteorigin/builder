@@ -33,8 +33,10 @@ const ENTRY = [
   `import { useStore } from ${src('renderer/src/store')};`,
   `import { hostAiProblem } from ${src('renderer/src/lib/live-session')};`,
   `import { ConfirmHost } from ${src('renderer/src/components/ConfirmDialog')};`,
-  'window.mount = (providers, provider, viewed) => {',
-  "  const settings = { appearance: 'system', developerMode: false, externalEditor: { kind: 'system' }, gitSnapshots: false, liveRelayUrl: null, shortcuts: { askAi: 'Mod+J' }, ai: { provider, models: { openai: 'gpt-a', anthropic: 'claude-a', local: '' }, local: { baseURL: 'http://127.0.0.1:9/v1', allowRemote: false, toolMode: 'native', contextWindow: null, modelsByServer: {} }, sendOnEnter: true, setupAcknowledged: false } };",
+  'window.mount = (providers, provider, viewed, { enabled = true, baseURL = "http://127.0.0.1:9/v1", toolMode = "native", localModels, holdFirst = false } = {}) => {',
+  '  window.bridge.held = holdFirst;',
+  '  if (localModels) window.bridge.answers["ai.localModels"] = () => localModels;',
+  "  const settings = { appearance: 'system', developerMode: false, externalEditor: { kind: 'system' }, gitSnapshots: false, liveRelayUrl: null, shortcuts: { askAi: 'Mod+J' }, ai: { provider, models: { openai: 'gpt-a', anthropic: 'claude-a', local: '' }, local: { baseURL, allowRemote: false, toolMode, contextWindow: null, modelsByServer: {} }, sendOnEnter: true, setupAcknowledged: false, ...(enabled ? {} : { enabled: false }) } };",
   '  window.bridge.settings = settings;',
   '  window.bridge.providers = providers;',
   "  flushSync(() => useStore.setState({ settings, providers, modal: { kind: 'settings', tab: 'ai', ...(viewed ? { provider: viewed } : {}) } }));",
@@ -73,7 +75,8 @@ const BRIDGE = `
       b.providers = b.providers.map((p) => (p.id === id ? { ...p, configured: true, source: 'stored', keyHint: key.slice(-4), keyCheck: { ok: true, message: result.message } } : p));
       return { result, providers: b.providers };
     },
-    'ai.localModels': () => ({ ok: true, models: ['first-model'], server: 'http://127.0.0.1:9/v1' })
+    // Main answers nothing about the server while AI features are off.
+    'ai.localModels': () => (b.held ? new Promise((r) => ((b.held = false), (b.release = r))) : b.settings.ai.enabled === false ? { ok: false, models: [], message: 'AI features are off, so nothing was sent.' } : { ok: true, models: ['first-model'], server: 'http://127.0.0.1:9/v1' })
   });
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
@@ -124,7 +127,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     await browser?.close();
   }, 60_000);
 
-  const mount = async (providers: ProviderStatus[], provider: 'openai' | 'anthropic' | 'local' | null, viewed?: 'openai' | 'anthropic' | 'local', before?: string) => {
+  const mount = async (providers: ProviderStatus[], provider: 'openai' | 'anthropic' | 'local' | null, viewed?: 'openai' | 'anthropic' | 'local', before?: string, opts: { enabled?: boolean; baseURL?: string; toolMode?: string; holdFirst?: boolean; localModels?: { ok: boolean; models: string[]; message?: string; server?: string } } = {}) => {
     context = await browser.newContext({ viewport: { width: 1000, height: 900 } });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
@@ -136,7 +139,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     );
     await page.goto(`${SITE}/`);
     if (before) await page.evaluate(before);
-    await page.evaluate(([list, p, v]) => (globalThis as unknown as { mount(...a: unknown[]): void }).mount(list, p, v), [providers, provider, viewed ?? null] as unknown[]);
+    await page.evaluate(([list, p, v, on]) => (globalThis as unknown as { mount(...a: unknown[]): void }).mount(list, p, v, on), [providers, provider, viewed ?? null, opts] as unknown[]);
   };
   const providerWrites = () =>
     page.evaluate(() =>
@@ -447,6 +450,77 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     await expect.poll(enabled).toBe(true);
     await expect.poll(defaultChoice).toBe('Automatic');
     expect(await providerWrites()).toEqual([]);
+  });
+
+  describe('a local server that does not answer (#3769)', () => {
+    const DEFAULT_URL = 'http://127.0.0.1:8080/v1';
+    const offline = (server: string) => ({ ok: false, models: [], server, message: `Could not connect to the local model server at ${server}.` });
+    const said = () => page.locator('.settings-providers [role="status"]').textContent();
+
+    it('is not set up yet at the untouched default on a first run, not one that stopped answering', async () => {
+      await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai', undefined, { baseURL: DEFAULT_URL, toolMode: 'auto', localModels: offline(DEFAULT_URL) });
+      await expect.poll(said).toBe('Local model: Not set up.');
+      expect(await toggle('local').textContent()).toContain('Not set up');
+      expect(await toggle('local').textContent()).not.toContain('Not answering');
+    });
+
+    it('is not answering once it is the provider in use', async () => {
+      await mount([hosted('openai', false), hosted('anthropic', false), local()], 'local', 'openai', undefined, { baseURL: DEFAULT_URL, toolMode: 'auto', localModels: offline(DEFAULT_URL) });
+      await expect.poll(said).toBe('Local model: Not answering.');
+    });
+
+    it('is not answering at an address the user saved', async () => {
+      await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai', undefined, { toolMode: 'auto', localModels: offline('http://127.0.0.1:9/v1') });
+      await expect.poll(said).toBe('Local model: Not answering.');
+    });
+
+    it('lists the models of a server already running at the default', async () => {
+      await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai', undefined, { baseURL: DEFAULT_URL, toolMode: 'auto', localModels: { ok: true, models: ['first-model'], server: DEFAULT_URL } });
+      await expect.poll(said).toBe('Local model: 1 model.');
+    });
+  });
+
+  it('asks nothing of the local server while AI features are off, and asks afresh when they come back (#3769)', async () => {
+    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai', undefined, { enabled: false });
+    const master = page.getByRole('switch', { name: 'AI features' });
+    expect(await master.getAttribute('aria-checked')).toBe('false');
+    await page.waitForTimeout(200);
+    expect(await asked('ai.localModels')).toBe(0);
+    await master.click();
+    await expect.poll(enabled).toBe(true);
+    await expect.poll(() => toggle('local').textContent()).toContain('1 model');
+    expect(await toggle('local').textContent()).not.toContain('Can’t list models');
+    expect(await asked('ai.localModels')).toBe(1);
+  });
+
+  it('drops a listing asked before AI features went off, and asks afresh when they come back (#3769)', async () => {
+    // The first question about the server is held until after AI features are off and on again.
+    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai', undefined, { holdFirst: true });
+    await expect.poll(() => toggle('local').textContent()).toContain('Checking server');
+    const master = page.getByRole('switch', { name: 'AI features' });
+    await master.click();
+    await expect.poll(enabled).toBe(false);
+    await master.click();
+    await expect.poll(enabled).toBe(true);
+    await expect.poll(() => toggle('local').textContent()).toContain('1 model');
+    await page.evaluate("bridge.release({ ok: false, models: [], message: 'AI features are off, so nothing was sent.' })");
+    await page.waitForTimeout(200);
+    expect(await toggle('local').textContent()).toContain('1 model');
+    expect(await asked('ai.localModels')).toBe(2);
+  });
+
+  it('forgets what the server said when AI features go off, and checks it again when they come back (#3769)', async () => {
+    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai');
+    await expect.poll(() => toggle('local').textContent()).toContain('1 model');
+    const master = page.getByRole('switch', { name: 'AI features' });
+    await master.click();
+    await expect.poll(enabled).toBe(false);
+    await page.evaluate('bridge.held = true');
+    await master.click();
+    await expect.poll(enabled).toBe(true);
+    await expect.poll(() => toggle('local').textContent()).toContain('Checking server');
+    await page.evaluate("bridge.release({ ok: true, models: ['first-model', 'second-model'], server: 'http://127.0.0.1:9/v1' })");
+    await expect.poll(() => toggle('local').textContent()).toContain('2 models');
   });
 
   it('drops a connection test that started before AI features were turned off (#3385)', async () => {
