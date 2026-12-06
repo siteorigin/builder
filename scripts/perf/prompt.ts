@@ -27,6 +27,19 @@
  *   finish.
  * Each iteration starts from a fresh copy of the fixture's project.
  *
+ * Profiles (`--profile`, all by default): the two cloud providers run every scenario whole, as above. Four local
+ * profiles run each scenario's first request only, through the app's local adapter against a scripted
+ * `/chat/completions` server that ends the run with a final answer (#3867): `local-lean`, a model fine-tuned for
+ * Builder on the minimal system message (#3862) with grammar-constrained JSON, as the bundled Qwen3.5 profiles call
+ * tools, in a 12,288-token window; `local-lean-native`, the same model calling tools natively in a 16,384-token window,
+ * the largest that gets the compact page tool, measured on the scenarios whose first request is limited to a page or
+ * reads only (a whole-site request's native tool schemas do not fit that window, and the app refuses it); `local-json`,
+ * a general model on the full prompt with grammar-constrained JSON in 12,288 tokens; and `local-json-32k`, the same at
+ * the default local window. Every profile reports its first turn's budget (prompt-budget.ts): `systemTokens`,
+ * `selectedTools` and `toolTokens`, `firstTurnTokens` (the model's input as the app estimates it to fit the window),
+ * `windowTokens`, and the body as sent (`firstTurnWireBytes`, `firstTurnWireTokens`, and the grammar's
+ * `responseFormatBytes`).
+ *
  * Checks, every iteration: the run asked for each scripted turn and every request ended with its scripted answer, every
  * tool call it made succeeded, and the project holds each change. A case with a failed iteration has no metrics.
  *
@@ -49,11 +62,16 @@ import { FIXTURES, fixtureHash, fixtureState, ROOT, type FixtureName } from './f
 import { changedParts, commonPrefix, PromptCache, renderMessages, renderResponses, type RenderedRequest, type Served } from './prompt-cache';
 import { loadBundledPacks } from '../../src/main/packs/installed';
 import { caseTable, median, summarizeCase, type CaseResult, type Iteration, type Measured, type RunResult } from './results';
+import { capturingFirstTurn, finalChatReply, firstTurnBudget, type FirstTurn } from './prompt-budget';
+import { DEFAULT_LOCAL_PROFILE, type PromptProfile } from '../../src/shared/local-models';
+import { DEFAULT_LOCAL_CONTEXT_WINDOW } from '../../src/shared/local';
+import { COMPACT_PAGE_TOOL_WINDOW_TOKENS } from '../../src/shared/tokens';
 
 const { values } = parseArgs({
   options: {
     fixture: { type: 'string', default: 'small,large' },
     scenario: { type: 'string' },
+    profile: { type: 'string' },
     iterations: { type: 'string', default: '3' },
     out: { type: 'string' },
     app: { type: 'string' },
@@ -71,6 +89,18 @@ const FONT = 'Work Sans';
 const DESCRIPTION = 'Calm, practical rooms designed and built with you, start to finish.';
 const MODELS = { anthropic: 'claude-sonnet-5-5', openai: 'gpt-6.2-sol' } as const;
 type Provider = keyof typeof MODELS;
+
+/** The local profiles, measured on each scenario's first turn (see the top of this file). */
+const LOCAL_PROFILES = {
+  'local-lean': { model: 'builder-fine-tuned-2b', toolMode: 'constrained-json', contextWindow: 12_288, prompt: 'minimal' },
+  'local-lean-native': { model: 'builder-fine-tuned-2b', toolMode: 'native', contextWindow: COMPACT_PAGE_TOOL_WINDOW_TOKENS, prompt: 'minimal', scenarios: ['page', 'selection', 'ask', 'grant'] },
+  'local-json': { model: 'general-local', toolMode: 'constrained-json', contextWindow: 12_288, prompt: 'full' },
+  'local-json-32k': { model: 'general-local', toolMode: 'constrained-json', contextWindow: DEFAULT_LOCAL_CONTEXT_WINDOW, prompt: 'full' }
+} as const satisfies Record<string, { model: string; toolMode: 'native' | 'constrained-json'; contextWindow: number; prompt: PromptProfile; scenarios?: readonly string[] }>;
+type LocalProfile = keyof typeof LOCAL_PROFILES;
+type Profile = Provider | LocalProfile;
+const PROFILES = [...Object.keys(MODELS), ...Object.keys(LOCAL_PROFILES)] as Profile[];
+const isLocal = (p: Profile): p is LocalProfile => Object.hasOwn(LOCAL_PROFILES, p);
 
 /** What a scripted turn's arguments, or what it does when served, can read: the project as it is then, and the run. */
 interface Live {
@@ -428,14 +458,16 @@ async function runOnce(name: string, scenario: Scenario, provider: Provider, fix
         }, 5);
       }
     };
-    let adapter: AgentModelAdapter;
+    let wire: AgentModelAdapter;
     if (provider === 'anthropic') {
       const { AnthropicAdapter } = await import('../../src/agent/anthropic');
-      adapter = new AnthropicAdapter('sk-ant-bench', MODELS.anthropic, { fetch: messagesServer(turns, sent, live) });
+      wire = new AnthropicAdapter('sk-ant-bench', MODELS.anthropic, { fetch: messagesServer(turns, sent, live) });
     } else {
       const { OpenAIAdapter } = await import('../../src/agent/openai');
-      adapter = new OpenAIAdapter('sk-bench', MODELS.openai, { fetch: responsesServer(turns, sent, live) });
+      wire = new OpenAIAdapter('sk-bench', MODELS.openai, { fetch: responsesServer(turns, sent, live) });
     }
+    let first: Omit<FirstTurn, 'body'> | null = null;
+    const adapter = capturingFirstTurn(wire, (request, capabilities) => (first = { request, capabilities }));
     /** When each tool call finished: the run reports its step done or failed as it ends. */
     const toolEnds: number[] = [];
     const seen = new Map<string, string>();
@@ -509,7 +541,9 @@ async function runOnce(name: string, scenario: Scenario, provider: Provider, fix
     scenario.check(before, session.state, session.revision);
     await session.close();
 
-    const m: Record<string, Measured> = {};
+    const captured = first as Omit<FirstTurn, 'body'> | null;
+    expect(captured, 'the run handed its adapter no first turn');
+    const m: Record<string, Measured> = firstTurnBudget({ ...captured!, body: JSON.stringify(sent[0].body) });
     const count = (name: string, value: number) => (m[name] = { unit: 'count', value });
     const bytes = (name: string, value: number) => (m[name] = { unit: 'bytes', value });
     const ms = (name: string, value: number) => (m[name] = { unit: 'ms', value });
@@ -554,6 +588,81 @@ async function runOnce(name: string, scenario: Scenario, provider: Provider, fix
   }
 }
 
+/**
+ * A local profile's first turn of the scenario's first request: the run starts as the app starts it, its first request
+ * is captured, and the scripted server ends the run with a final answer (any later turn, such as a nudge, gets the same
+ * answer). A run that never sends its first turn, because it cannot fit the window, fails here with what it said.
+ */
+async function runFirstTurn(name: string, scenario: Scenario, profile: LocalProfile, fixture: FixtureName, base: { state: ProjectState; files: Map<string, Buffer> }, iteration: number | 'warm'): Promise<Record<string, Measured>> {
+  const { ProjectSession } = await import('../../src/main/project/session');
+  const { Orchestrator } = await import('../../src/agent/orchestrator');
+  const { LocalAdapter } = await import('../../src/agent/local');
+  const p = LOCAL_PROFILES[profile];
+  const dir = mkdtempSync(join(tmpdir(), `so-perf-prompt-${fixture}-`));
+  try {
+    for (const [path, bytes] of base.files) {
+      mkdirSync(join(dir, path, '..'), { recursive: true });
+      writeFileSync(join(dir, path), bytes);
+    }
+    const session = await ProjectSession.create(dir, structuredClone(base.state));
+    const request = scenario.requests(session.state)[0];
+    const constrained = p.toolMode === 'constrained-json';
+    const bodies: string[] = [];
+    const server = (async (input: string | URL | Request, init?: RequestInit) => {
+      const raw = String(init?.body ?? (input instanceof Request ? await input.text() : ''));
+      bodies.push(raw);
+      return finalChatReply('No edits were made.', constrained);
+    }) as typeof fetch;
+    const wire = new LocalAdapter({ baseURL: 'http://127.0.0.1:8080/v1', model: p.model, toolMode: p.toolMode, contextWindow: p.contextWindow }, { fetch: server, profile: { ...DEFAULT_LOCAL_PROFILE, prompt: p.prompt } });
+    let first: Omit<FirstTurn, 'body'> | null = null;
+    const adapter = capturingFirstTurn(wire, (req, capabilities) => (first = { request: req, capabilities }));
+    let result: ChatMessage['result'] | undefined;
+    let busy = false;
+    const orch = new Orchestrator({
+      session: () => session,
+      adapter: async () => ({ adapter, model: p.model, provider: 'local' }),
+      emit: (e: AiEvent) => {
+        if (e.message?.result) result = e.message.result;
+      },
+      compileAll: async () => [],
+      inspectLayout: async () => ({ issues: [] }),
+      onBusyChange: (b: boolean) => (busy = b),
+      codeEnabled: async () => false,
+      fontLibrary: () => ({ add: (runId: string, id: string) => addLibraryFont(session, runId, id) })
+    } as ConstructorParameters<typeof Orchestrator>[0]);
+    try {
+      const started = await orch.send(request.text, request.context(session.state));
+      expect(started.ok, `the request did not start: ${JSON.stringify(started)}`);
+      const deadline = Date.now() + 120_000;
+      while (orch.busy || busy) {
+        expect(Date.now() < deadline, 'the run did not end within two minutes');
+        await new Promise((r) => setTimeout(r, 5));
+      }
+    } finally {
+      // A run still going (past the deadline) stops before its project folder goes.
+      if (orch.busy || busy) {
+        orch.stop();
+        const until = Date.now() + 5_000;
+        while ((orch.busy || busy) && Date.now() < until) await new Promise((r) => setTimeout(r, 5));
+      }
+      if (values.dump) {
+        mkdirSync(values.dump, { recursive: true });
+        bodies.forEach((b, i) => writeFileSync(join(values.dump!, `${fixture}-${name}-${profile}-${iteration}-${String(i + 1).padStart(2, '0')}.json`), JSON.stringify(JSON.parse(b), null, 1)));
+      }
+      await session.close();
+    }
+    const captured = first as Omit<FirstTurn, 'body'> | null;
+    const ended = result as ChatMessage['result'] | undefined;
+    expect(captured && bodies.length, `the first turn was never sent: the run ended ${ended?.status ?? 'without a result'}: ${ended?.summary ?? ''}`);
+    // The scripted answer ends the run cleanly; a run that failed on it (an answer the adapter would not take) measured
+    // a turn the app does not complete.
+    expect(ended?.status === 'no-changes' || ended?.status === 'completed', `the run ended ${ended?.status ?? 'without a result'} after its first turn: ${ended?.summary ?? ''}`);
+    return firstTurnBudget({ ...captured!, body: bodies[0] });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 // ---------------------------------------------------------------------------
 // The run
 // ---------------------------------------------------------------------------
@@ -568,7 +677,7 @@ async function main() {
   if (values.app && resolve(values.app) !== ROOT) {
     // That checkout's own copy of this script, so its own source is what runs.
     const app = resolve(values.app);
-    const r = spawnSync('npx', ['tsx', '--tsconfig', join(app, 'tsconfig.node.json'), join(app, 'scripts/perf/prompt.ts'), '--fixture', values.fixture!, ...(values.scenario ? ['--scenario', values.scenario] : []), ...(values.dump ? ['--dump', resolve(values.dump)] : []), '--iterations', values.iterations!, '--out', out], { cwd: app, stdio: 'inherit' });
+    const r = spawnSync('npx', ['tsx', '--tsconfig', join(app, 'tsconfig.node.json'), join(app, 'scripts/perf/prompt.ts'), '--fixture', values.fixture!, ...(values.scenario ? ['--scenario', values.scenario] : []), ...(values.profile ? ['--profile', values.profile] : []), ...(values.dump ? ['--dump', resolve(values.dump)] : []), '--iterations', values.iterations!, '--out', out], { cwd: app, stdio: 'inherit' });
     process.exit(r.status ?? 2);
   }
   // The theme releases committed in resources/, as the app loads them at startup.
@@ -578,19 +687,27 @@ async function main() {
   const iterations = Math.max(1, Number(values.iterations));
   const scenarios = (values.scenario ?? Object.keys(SCENARIOS).join(',')).split(',').map((s) => s.trim());
   for (const s of scenarios) if (!Object.hasOwn(SCENARIOS, s)) throw new Error(`Unknown scenario ${s}: ${Object.keys(SCENARIOS).join(', ')}.`);
+  const profiles = (values.profile ? values.profile.split(',').map((s) => s.trim()) : PROFILES) as Profile[];
+  for (const p of profiles) if (!PROFILES.includes(p)) throw new Error(`Unknown profile ${p}: ${PROFILES.join(', ')}.`);
   const cases: CaseResult[] = [];
   for (const fixture of fixtures) {
     const base = fixtureState(FIXTURES[fixture]);
     const hash = fixtureHash(base.state, base.files);
     for (const name of scenarios)
-      for (const provider of Object.keys(MODELS) as Provider[]) {
+      for (const provider of profiles) {
+        const only = isLocal(provider) ? (LOCAL_PROFILES[provider] as { scenarios?: readonly string[] }).scenarios : undefined;
+        if (only && !only.includes(name)) {
+          console.log(`perf: prompt.${name}.${provider} ${fixture}: skipped (measured on ${only.join(', ')} only)`);
+          continue;
+        }
         const id = `prompt.${name}.${provider}`;
+        const run = (i: number | 'warm') => (isLocal(provider) ? runFirstTurn(name, SCENARIOS[name], provider, fixture, base, i) : runOnce(name, SCENARIOS[name], provider, fixture, base, i));
         // One untimed run first, as the app has run its code before a person's second request.
-        await runOnce(name, SCENARIOS[name], provider, fixture, base, 'warm').catch(() => undefined);
+        await run('warm').catch(() => undefined);
         const its: Iteration[] = [];
         for (let i = 1; i <= iterations; i++) {
           try {
-            its.push({ index: i, ok: true, trace: '', metrics: await runOnce(name, SCENARIOS[name], provider, fixture, base, i) });
+            its.push({ index: i, ok: true, trace: '', metrics: await run(i) });
             console.log(`perf: ${id} ${fixture} #${i}: ok`);
           } catch (e) {
             const message = e instanceof Error ? e.message : String(e);
@@ -602,6 +719,7 @@ async function main() {
         cases.push({ scenario: id, fixture, fixtureHash: hash, status: metrics ? 'passed' : 'failed', iterations: its, ...(metrics ? { metrics } : {}) });
       }
   }
+  if (!cases.length) throw new Error(`Nothing to measure: ${profiles.join(', ')} on ${scenarios.join(', ')} has no case.`);
   const head = git(['rev-parse', 'HEAD'], ROOT);
   const dirty = git(['status', '--porcelain', '--', 'src', 'scripts/perf'], ROOT);
   const result: RunResult = {
@@ -610,7 +728,7 @@ async function main() {
     // Run from source, not a build: the commit is the checkout's, and the fingerprint its source tree's.
     build: { commit: head ? head.slice(0, 12) : null, builtAt: null, fingerprint: createHash('sha256').update(git(['rev-parse', 'HEAD:src'], ROOT) ?? '').update(dirty ?? '').digest('hex').slice(0, 16), head, dirty: dirty === null ? null : dirty !== '', appDir: ROOT, counters: null },
     machine: { platform: platform(), arch: arch(), osRelease: release(), cpu: cpus()[0]?.model ?? null, cores: cpus().length, memoryGiB: Math.round(totalmem() / 2 ** 30), node: process.versions.node, electron: null },
-    config: { iterations, scenarios: scenarios.flatMap((n) => (Object.keys(MODELS) as Provider[]).map((p) => `prompt.${n}.${p}`)), fixtures, settleMs: 0 },
+    config: { iterations, scenarios: cases.map((c) => c.scenario).filter((id, i, all) => all.indexOf(id) === i), fixtures, settleMs: 0 },
     cases
   };
   mkdirSync(dirname(out), { recursive: true });

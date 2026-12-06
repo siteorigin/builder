@@ -15,10 +15,17 @@
  * A model on this computer is free, needs no key and runs without --yes:
  *   npm run eval:agent -- --live --provider local [--base-url http://127.0.0.1:8080/v1] [--model id]
  * Without --model it uses the first model the loopback server lists. --tool-mode auto|native|constrained-json
- * overrides the model's capability profile. A server on another machine is never queried for its models:
+ * overrides the model's capability profile, --prompt full|minimal the system message it is sent (minimal: a model
+ * fine-tuned for Builder) and --context-window the window it plans against. A server on another machine (such as
+ * the free hosted fine-tuned tier) is never queried for its models:
  *   npm run eval:agent -- --live --provider local --base-url http://host:8080/v1 --model id --allow-remote --yes
+ *
+ * Comparing tiers (#3867): every run also writes a summary (pass rate, invalid ops, scope violations, latency) beside
+ * its report, as `<report>.summary.json` or at --summary, tagged with its tier (local, hosted, frontier or scripted,
+ * inferred unless --tier names it) and --label. --compare reads summaries or reports back into one table:
+ *   npm run eval:agent -- --compare .tmp/eval/a.summary.json .tmp/eval/b.summary.json [--json]
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ProviderId } from '@shared/api';
@@ -28,6 +35,10 @@ import { OpenAIAdapter } from '@agent/openai';
 import { EVAL_CASES, SUITE_VERSION } from './eval/cases';
 import { resolveLocalRun } from './eval/local';
 import { estimateCostUsd, runSuite, ScriptedAdapter, scriptedAdapter, tracesToJsonl, type EvalCase, type EvalReport, type RunOptions } from './eval/harness';
+import { formatComparison, inferTier, parseTier, readSummary, tierSummary, type SavedReport } from './eval/summary';
+
+/** The summary's default place: beside the report, `<report>.summary.json`. */
+const summaryPath = (report: string) => report.replace(/\.json$/, '') + '.summary.json';
 
 const ASSUMED_PRICES = { inputPerMillion: 5, outputPerMillion: 25 };
 
@@ -57,7 +68,8 @@ function printSummary(report: EvalReport) {
 }
 
 async function main(): Promise<number> {
-  const { values } = parseArgs({
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
     options: {
       list: { type: 'boolean' },
       cases: { type: 'string' },
@@ -70,10 +82,29 @@ async function main(): Promise<number> {
       'base-url': { type: 'string' },
       'tool-mode': { type: 'string' },
       'allow-remote': { type: 'boolean' },
+      prompt: { type: 'string' },
+      'context-window': { type: 'string' },
+      tier: { type: 'string' },
+      label: { type: 'string' },
+      summary: { type: 'string' },
+      compare: { type: 'boolean' },
+      json: { type: 'boolean' },
       'input-price': { type: 'string' },
       'output-price': { type: 'string' }
     }
   });
+  if ((values.prompt !== undefined || values['context-window'] !== undefined) && !(values.live && values.provider === 'local')) throw new Error('--prompt and --context-window apply only to --live --provider local.');
+  if (values.compare) {
+    if (!positionals.length) throw new Error('--compare needs the summary or report files to compare.');
+    const rows = positionals.map((file) => readSummary(JSON.parse(readFileSync(file, 'utf8')), file));
+    console.log(values.json ? JSON.stringify(rows, null, 2) : formatComparison(rows));
+    return 0;
+  }
+  if (positionals.length) throw new Error(`Unexpected argument: ${positionals.join(' ')}.`);
+  // Each file the run writes is its own: one named twice would leave only the last written.
+  const named = [values.out && resolve(values.out), values.summary ? resolve(values.summary) : values.out && summaryPath(resolve(values.out)), values.trace && resolve(values.trace)].filter((f): f is string => !!f);
+  if (new Set(named).size < named.length) throw new Error('--out, --summary and --trace must name different files.');
+  const tier = values.tier === undefined ? undefined : parseTier(values.tier);
   if (values.list) {
     for (const c of EVAL_CASES) console.log(`${c.id}@${c.version}\t${c.category}\t${c.prompt}`);
     return 0;
@@ -88,10 +119,11 @@ async function main(): Promise<number> {
 
   let options = scripted;
   let capabilities = new ScriptedAdapter([]).capabilities();
+  let remote = false;
   if (values.live) {
     if (!values.provider || (values.provider !== 'local' && !values.model)) throw new Error('--live needs --provider and --model.');
     if (values.provider !== 'local' && (values['tool-mode'] !== undefined || values['allow-remote'] || values['base-url'] !== undefined)) throw new Error('--base-url, --tool-mode and --allow-remote apply only to --provider local.');
-    const local = values.provider === 'local' ? await resolveLocalRun({ baseURL: values['base-url'], model: values.model, toolMode: values['tool-mode'], allowRemote: values['allow-remote'] }) : null;
+    const local = values.provider === 'local' ? await resolveLocalRun({ baseURL: values['base-url'], model: values.model, toolMode: values['tool-mode'], allowRemote: values['allow-remote'], prompt: values.prompt, contextWindow: values['context-window'] }) : null;
     const model = local?.model ?? values.model!;
     const make = local?.make ?? liveAdapter(values.provider, model);
     // A model on this computer costs nothing and sends nothing anywhere, so there is nothing to confirm.
@@ -110,6 +142,7 @@ async function main(): Promise<number> {
     }
     options = { adapterName: values.provider, model, adapter: make, provider: values.provider as ProviderId };
     capabilities = make().capabilities();
+    remote = local?.remote ?? false;
   }
 
   const { report, traces } = await runSuite(
@@ -121,8 +154,16 @@ async function main(): Promise<number> {
 
   const out = resolve(values.out ?? join('.tmp', 'eval', `agent-${report.generatedAt.replace(/[:.]/g, '-')}.json`));
   mkdirSync(dirname(out), { recursive: true });
-  writeFileSync(out, `${JSON.stringify({ suiteVersion: SUITE_VERSION, ...report }, null, 2)}\n`);
+  const runTier = tier ?? inferTier(values.live ? values.provider : undefined, remote);
+  const label = values.label || runTier;
+  const saved: SavedReport = { suiteVersion: SUITE_VERSION, tier: runTier, label, ...report };
+  writeFileSync(out, `${JSON.stringify(saved, null, 2)}\n`);
   console.log(`Report: ${out}`);
+  const summary = tierSummary(report, { tier: runTier, label, suiteVersion: SUITE_VERSION });
+  const summaryFile = values.summary ? resolve(values.summary) : summaryPath(out);
+  mkdirSync(dirname(summaryFile), { recursive: true });
+  writeFileSync(summaryFile, `${JSON.stringify(summary, null, 2)}\n`);
+  console.log(`Summary: ${summaryFile}`);
   if (values.trace) {
     const file = resolve(values.trace);
     mkdirSync(dirname(file), { recursive: true });
@@ -133,7 +174,8 @@ async function main(): Promise<number> {
 }
 
 main().then(
-  (code) => process.exit(code),
+  // Exits once stdout has taken everything written to it, so a piped --json comparison arrives whole.
+  (code) => process.stdout.write('', () => process.exit(code)),
   (e) => {
     console.error((e as Error).message);
     process.exit(2);

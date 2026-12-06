@@ -1153,12 +1153,12 @@ servers answered through the adapters' `fetch`. No network and no live provider 
 `--dump <folder>` (every request's body, as `<fixture>-<scenario>-<provider>-<iteration>-NN.json`, written whether or
 not the checks pass) and `--app <checkout>`, which runs that checkout's own copy of the script in that checkout, so its
 source is what is measured. A checkout whose script predates a scenario, or measures it differently, cannot be compared
-case by case: to measure older source with this script, copy `prompt.ts` and `prompt-cache.ts` into a detached worktree
+case by case: to measure older source with this script, copy `prompt.ts`, `prompt-cache.ts` and `prompt-budget.ts` into a detached worktree
 of it and run them there. The result is a benchmark result like `perf:run`'s, with the checkout's commit as its build,
 and `perf:compare` reads it.
 
 Scenarios, each scripted the same for both providers (cases `prompt.<scenario>.anthropic` and
-`prompt.<scenario>.openai`, per fixture):
+`prompt.<scenario>.openai`, per fixture; the local profiles below take each one's first request):
 
 - `site`: a whole-site request of ten model turns: read the project, read the home page, change the hero's heading,
   read the home page again, change the brand color, add a page of three sections, build a new component (which changes
@@ -1200,6 +1200,27 @@ request reaching the server: the run putting it together). Anthropic's also: `ca
 `freshBytes` (written or uncached: what the provider processed rather than read), and per turn `turnNN.cacheRead` and
 `turnNN.fresh`. A live provider's time to first token, and whether its cache does what the rule says, are not measured
 here: a handful of live runs outside the harness settle that.
+
+### Small-model prompt budgets
+
+Beside the two cloud providers, `--profile` (default all) takes four local profiles (#3867), each run through the
+app's local adapter against a scripted `/chat/completions` server, and each measured on its scenario's first request
+only (cases `prompt.<scenario>.<profile>`): the first turn is captured and the server ends the run with a final answer.
+A first turn the app refuses because it cannot fit the window fails the case, with the app's own message.
+
+- `local-lean`: a model fine-tuned for Builder, on the minimal system message (#3862), calling tools through
+  grammar-constrained JSON as the bundled Qwen3.5 profiles do, in a 12,288-token window.
+- `local-lean-native`: the same model calling tools natively in a 16,384-token window, the largest that gets the page
+  tool's compact form; on `page`, `selection`, `ask` and `grant` only, since a whole-site request's native tool
+  schemas do not fit that window.
+- `local-json`: a general model on the full prompt with grammar-constrained JSON, in 12,288 tokens.
+- `local-json-32k`: the same, at the default local window of 32,768 tokens.
+
+Every profile, cloud ones included, reports its first turn's budget (`prompt-budget.ts`): `systemTokens` (the system
+prompt), `selectedTools` and `toolTokens` (the tools selected for the turn, as schemas, or for constrained JSON as the
+signatures and instructions the model reads), `firstTurnTokens` (the whole input, as the app estimates it to fit a run
+into the window), `windowTokens`, and the body as sent: `firstTurnWireBytes`, `firstTurnWireTokens`, and on
+constrained JSON `responseFormatBytes`, the grammar the server enforces and the model never reads.
 
 ## The trace format
 
