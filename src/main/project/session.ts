@@ -53,7 +53,7 @@ import type { VersionsGit } from './versions-git';
 import { HashMemo } from './hash-memo';
 import { projectFilesIn } from './authored-files';
 import type { ActiveRunInfo, Attempt, CommitOptions, Conflict, DroppedRun, GeneratedManifest, HistoryEntry, HistoryFile, Journal, PendingNotes, PersistOptions, ReadOnlyInfo, RunMarker, SessionEvent } from './session-types';
-import { assertKnownRollback, browserGlobalDiagnostics, BUILD_FILES, DiskConflictError, FATAL_CODES, foreignJournal, GuardRefusal, LOCAL_DIR, missingCodeMessage, sameContent, UNSETTLED, writtenByHand } from './session-shared';
+import { assertKnownRollback, browserGlobalDiagnostics, BUILD_FILES, DiskConflictError, FATAL_CODES, foreignJournal, GuardRefusal, LOCAL_DIR, LOCK_UNCHECKED, missingCodeMessage, sameContent, textOf, UNSETTLED, writtenByHand } from './session-shared';
 import * as savedVersions from './session-saved-versions';
 import { BEFORE_THEME, type CaptureOptions, type ExportedVersion, ORIGINAL_HANDOVER, type SavedVersionsHost, STARTING_VERSION } from './session-saved-versions';
 import * as aiRuns from './session-ai-runs';
@@ -63,7 +63,6 @@ import type { EditedSource, ExternalChangesHost, RefusedSource } from './session
 import { judgeLock, LOCK_HEARTBEAT_MS, LOCK_STALE_MS, type LockOwner, NO_LOCK, ProjectLockedError, readLock, ThemeUnavailableError } from './project-lock';
 import * as projectLocking from './session-lock';
 import * as canonicalConflicts from './session-conflicts';
-import { textOf } from './session-conflicts';
 import type { ConvertOptions } from './session-conflicts';
 import * as canonicalWrites from './session-writes';
 import { CLEAN_HASHES } from './session-writes';

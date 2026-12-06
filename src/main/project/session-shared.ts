@@ -12,6 +12,7 @@ import { DOC_DIR, foreignFormat, ProjectFormatError } from './documents';
 import { heldAsMedia } from './versions';
 import type { HistoryEntry, HistoryFile, PendingNotes } from './session-types';
 import type { ToolError } from '@shared/ops';
+import type { FileText } from '@shared/api';
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import type { Diagnostic } from '@engine/validate';
 import { browserGlobalLine } from '../codecheck';
@@ -178,3 +179,15 @@ export function withNotesPending(h: HistoryFile, pending: PendingNotes[] | undef
 /** Compare disk content with the expected document, ignoring JSON formatting and treating a missing authored source as empty. */
 /** The list of saved copies, in the recovery folder beside them. */
 export const SAVED_COPIES = 'copies.json';
+
+/** The largest version shown as text when comparing or reading a saved copy. */
+export const TEXT_LIMIT = 512 * 1024;
+
+/** A version of a file as text to show, or why it is not shown: too large, or not text (a font, an image). */
+export function textOf(content: string | Buffer): FileText {
+  if (typeof content === 'string') return Buffer.byteLength(content) > TEXT_LIMIT ? { state: 'too-large' } : { state: 'text', text: content };
+  if (content.length > TEXT_LIMIT) return { state: 'too-large' };
+  const text = content.toString('utf8');
+  if (content.includes(0) || !Buffer.from(text, 'utf8').equals(content)) return { state: 'binary' };
+  return { state: 'text', text };
+}

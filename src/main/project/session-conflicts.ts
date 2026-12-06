@@ -32,7 +32,7 @@ import { isApiEndpointFile } from '@shared/endpoints';
 import { collectionPathOf, CUSTOM_SOURCE_RE, DOC_DIR, foreignFormat, isCanonicalPath, ProjectFormatError, readProject, shareUnchanged, stateToDocs } from './documents';
 import { absent, handleStamp, isMissing, readFileAt } from './stable-read';
 import type { ActiveRunInfo, Attempt, CommitOptions, Conflict, GeneratedManifest, HistoryEntry, HistoryFile, Journal, PersistOptions, ReadOnlyInfo, RunMarker, SessionEvent } from './session-types';
-import { assertKnownRollback, DiskConflictError, foreignJournal, LOCAL_DIR, LOCK_UNCHECKED, notesOf, sameContent, SAVED_COPIES, settledOnDisk, UNSETTLED } from './session-shared';
+import { assertKnownRollback, DiskConflictError, foreignJournal, LOCAL_DIR, LOCK_UNCHECKED, notesOf, sameContent, SAVED_COPIES, settledOnDisk, TEXT_LIMIT, textOf, UNSETTLED } from './session-shared';
 import type { RefusedSource } from './session-external-changes';
 
 /** A change stopped part way by a file saved outside the app: this change, not an earlier one, waits on reopening. */
@@ -65,8 +65,6 @@ function usableJournalHistory(h: unknown): h is HistoryFile {
   return schemaVersion === SCHEMA_VERSION && Array.isArray(entries) && Number.isInteger(cursor) && cursor! >= 0 && cursor! <= entries.length;
 }
 
-/** The largest version shown as text when comparing or reading a saved copy. */
-const TEXT_LIMIT = 512 * 1024;
 
 function isSavedCopy(c: unknown): c is SavedCopy {
   const o = c as Record<string, unknown> | null;
@@ -85,15 +83,6 @@ function isSavedCopy(c: unknown): c is SavedCopy {
     /^\.siteorigin\/recovery\/[A-Za-z0-9._-]+$/.test(o.file) &&
     !o.file.endsWith(`/${SAVED_COPIES}`)
   );
-}
-
-/** A version of a file as text to show, or why it is not shown: too large, or not text (a font, an image). */
-export function textOf(content: string | Buffer): FileText {
-  if (typeof content === 'string') return Buffer.byteLength(content) > TEXT_LIMIT ? { state: 'too-large' } : { state: 'text', text: content };
-  if (content.length > TEXT_LIMIT) return { state: 'too-large' };
-  const text = content.toString('utf8');
-  if (content.includes(0) || !Buffer.from(text, 'utf8').equals(content)) return { state: 'binary' };
-  return { state: 'text', text };
 }
 
 /** A file as text to show; one too large to show is never read whole. */
