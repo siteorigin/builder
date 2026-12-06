@@ -4,8 +4,9 @@
 // `<resources>/starter-toolchain`, for the platform and processor the app is packaged for: every package the lock puts
 // on that computer, its native bindings included. Installed files, unlike the tarballs of an npm cache, are what
 // electron-builder signs: on macOS it signs every native binary in the bundle with the app's identity, so Apple's notary
-// accepts them and nothing is left out (scripts/release/verify-macos.sh checks each one). Nothing in the app reads the
-// tree yet; setting a first project up from it is #3828.
+// accepts them and nothing is left out (scripts/release/verify-macos.sh checks each one). The app copies the tree into
+// its shared store of website tools for a project with the starter's lock, with no npm and no network (#3828,
+// src/main/runtime/manager.ts, installShipped).
 //
 // The install runs no package scripts and links no commands: a `.bin` link is a symbolic link, which macOS code
 // signing and the update zip both have to carry, and nothing runs the tools by command name from here.

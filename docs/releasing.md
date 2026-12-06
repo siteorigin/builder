@@ -22,7 +22,7 @@ The skill proves the release pipeline; these need a person:
 
 And after it:
 
-- [ ] Download each installer from `https://downloads.siteorigin.com/releases/` on a clean machine, install it, create a project (the first project downloads its website tools until new projects are set up from the toolchain the app ships, #3828), export it and build the export. On a second Mac, `scripts/release/verify-macos.sh D9674SJ8J4 <dmg>` checks a downloaded DMG the way the workflow did.
+- [ ] Download each installer from `https://downloads.siteorigin.com/releases/` on a clean machine, install it, create a project with networking off (its website tools come from the toolchain the app ships, #3828, and its preview shows), then with networking back on export it and build the export. On a second Mac, `scripts/release/verify-macos.sh D9674SJ8J4 <dmg>` checks a downloaded DMG the way the workflow did.
 
 ## The release workflows
 

@@ -2,7 +2,7 @@
 // 1. Copies the complete npm package (including its bundled node_modules, which packaging filters drop).
 // 2. Installs the website starter's tools for the target platform and processor as a tree in the app
 //    (build/starter-toolchain.cjs), whose native bindings electron-builder signs with the app's identity on macOS.
-//    Nothing in the app reads it yet: setting a first project up from it is #3828.
+//    The app sets the shared store's entry for the starter's lock up from it, with no npm (#3828).
 // 3. Writes THIRD_PARTY_NOTICES.txt beside LICENSE.txt: everything the bundles compile in, the node_modules in the
 //    archive, npm, the starter's tools and the theme packs' fonts (build/notices.cjs).
 // 4. Makes the copies of the shipped themes' sample photos (scripts/build-samples.ts), when the app is for this
