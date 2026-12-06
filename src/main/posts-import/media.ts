@@ -10,7 +10,7 @@ import { extname } from 'node:path';
 import type { SourceMedia } from './source';
 import { MAX_PICTURE_BYTES, PICTURE_EXTENSIONS } from './source';
 import { safeSegments } from './files';
-import { CONVERT_MAX_BYTES } from '../project/assets';
+import { CONVERT_MAX_BYTES } from '@shared/picture-formats';
 import { downloadAddressProblem } from './download';
 import { FOLDER_WORDING, type PictureLookup, type PictureWording } from './pictures';
 

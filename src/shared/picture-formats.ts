@@ -27,6 +27,9 @@ export const MODERN_FORMATS = ['image/avif', 'image/webp'] as const satisfies re
  */
 export const MAX_VARIANT_PIXELS = 100_000_000;
 
+/** The largest photo the library reads to make a web-sized copy of; what it stores is still held to 25 MB. */
+export const CONVERT_MAX_BYTES = 64 * 1024 * 1024;
+
 /** Whether a picture of these recorded dimensions is too large for the library to make copies of (an SVG never is). */
 export const overPixelLimit = (mime: unknown, width: unknown, height: unknown): boolean =>
   mime !== 'image/svg+xml' && typeof width === 'number' && typeof height === 'number' && width * height > MAX_VARIANT_PIXELS;
