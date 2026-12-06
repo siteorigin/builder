@@ -1197,13 +1197,14 @@ export class Controller {
       // Missing image files are for the author, not the AI: it cannot bring them back, and its checks compare messages.
       diagnostics: [...s.diagnostics(), ...safeMissingDiagnostics(s), ...s.refusedSourceDiagnostics()],
       runtime: this.runtimeStatus(),
-      recoveryNotes: s.recoveryNotes,
+      recoveryNotes: s.openNotes.length ? [...s.recoveryNotes, ...s.openNotes] : s.recoveryNotes,
       aiBusy: this.aiBusy(),
       aiRunId: this.aiRunId(),
       assetUsage: safeUsages(s),
       missingAssets: s.missingAssets,
       conflicts: s.shownConflicts,
       savedCopies: s.savedCopies,
+      cloudCopies: s.cloudCopies,
       keptPageModules: s.keptPageModules,
       readOnly: s.readOnly,
       themeUpdates: s.readOnly ? undefined : s.themeUpdates(),
@@ -2302,6 +2303,27 @@ export class Controller {
     const s = this.session;
     if (!s) return { ok: false, message: 'No project is open.' };
     return s.compareConflict(path);
+  }
+
+  /** A cloud drive's conflict copy and its original, for the author to compare before choosing (#3836). */
+  async compareCloudCopy(path: unknown): Promise<{ ok: boolean; original?: FileText; copy?: FileText; message?: string }> {
+    const s = this.session;
+    if (!s) return { ok: false, message: 'No project is open.' };
+    if (typeof path !== 'string') return { ok: false, message: 'That copy is no longer listed.' };
+    return s.compareCloudCopy(path);
+  }
+
+  /** Keep the original or a cloud drive's conflict copy of it, in the opening of the project it was chosen in (#3836). */
+  async resolveCloudCopy(path: unknown, choice: unknown, opts?: { expect?: unknown; opening?: unknown }): Promise<{ ok: boolean; message?: string; movedTo?: string }> {
+    const s = this.session;
+    if (!s) return { ok: false, message: 'No project is open.' };
+    if (this.aiBusy()) return { ok: false, message: 'Wait for the AI to finish first.' };
+    // Only an exact choice is acted on: a missing or mistyped one must never change a file.
+    if (typeof path !== 'string' || (choice !== 'original' && choice !== 'copy')) return { ok: false, message: 'Choose which version to keep.' };
+    const expect = opts?.expect;
+    if (expect !== undefined && (typeof expect !== 'string' || !/^[0-9a-f]{64}$/.test(expect))) return { ok: false, message: 'Choose which version to keep.' };
+    if (opts?.opening !== undefined && opts.opening !== this.workspaceKey) return { ok: false, message: 'The project was closed before this could be settled.' };
+    return s.resolveCloudCopy(path, choice, expect);
   }
 
   /** What a saved copy of a conflict version holds. */

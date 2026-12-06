@@ -5,7 +5,7 @@
  */
 import type { ProjectState } from '@shared/types';
 import { PUBLISHED_FILE } from '@shared/published';
-import { EXTERNAL_SOURCE_REFUSED } from '@shared/api';
+import { EXTERNAL_SOURCE_REFUSED, type CloudCopy } from '@shared/api';
 import { choicesLost } from '@shared/variants';
 import { frozen } from '@engine/draft';
 import { themePinProblem } from '@catalogue/index';
@@ -45,6 +45,7 @@ export interface EditedSource {
 export interface ExternalChangesHost {
   absentSources: Set<string>;
   readonly activeRun: ActiveRunInfo | null;
+  readonly cloudCopies: CloudCopy[];
   codeOwnerOf: (path: string) => string | undefined;
   readonly conflicts: Conflict[];
   declaredPackages: () => Promise<Set<string>>;
@@ -57,6 +58,7 @@ export interface ExternalChangesHost {
   holdDeletedCode: (next: ProjectState, raw: Map<string, string>) => Promise<boolean>;
   introducedProblems: (next: ProjectState) => Diagnostic[];
   noteAbsentSources: (state: ProjectState, raw: Map<string, string>) => void;
+  noteCloudCopies: (copies: CloudCopy[]) => boolean;
   ownSave: (paths: string[]) => Promise<boolean>;
   readonly pending: Map<string, string | null>;
   publishInstalled: () => Promise<string[]>;
@@ -113,6 +115,8 @@ export async function ownSave(session: ExternalChangesHost, paths: string[]): Pr
   if (!paths.length || session.activeRun || session.readOnly || session.unsettled || session.pending.size || session.refusedSources.size) return false;
   // A code component's file put back after it was missing (even empty) is read, so the project stops saying so.
   if (paths.some((p) => session.absentSources.has(p))) return false;
+  // As is a cloud drive's conflict copy listed in Project health (#3836): gone or changed, the list is read again.
+  if (paths.some((p) => session.cloudCopies.some((c) => p === c.path || p.startsWith(`${c.path}/`)))) return false;
   // A lock taken over is noticed now, as any reload notices it.
   if (!(await session.stillOwner())) return false;
   try {
@@ -175,6 +179,8 @@ export async function readBack(session: ExternalChangesHost): Promise<{ ok: bool
     const read = await readProject(session.dir, { overlay: session.pending });
     next = read.state;
     raw = read.raw;
+    // The copies found are listed whatever becomes of the rest of what was read.
+    if (session.noteCloudCopies(read.cloudCopies)) session.emit('history');
   } catch (e) {
     if (settled) session.emit('history');
     return { ok: false, message: (e as Error).message };
@@ -354,7 +360,9 @@ export async function reloadReadOnly(session: ExternalChangesHost): Promise<{ ok
   let next: ProjectState;
   let raw: Map<string, string>;
   try {
-    ({ state: next, raw } = await readProject(session.dir));
+    let cloudCopies: CloudCopy[];
+    ({ state: next, raw, cloudCopies } = await readProject(session.dir));
+    if (session.noteCloudCopies(cloudCopies)) session.emit('history');
   } catch (e) {
     return { ok: false, message: (e as Error).message };
   }

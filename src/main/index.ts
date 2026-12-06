@@ -1519,6 +1519,8 @@ function registerIpc() {
   handle('project:restoreGenerated', (p: unknown) => controller.restoreGenerated(p));
   handle('project:resolveConflict', (p: string, choice: ConflictChoice, opts?: { expect?: unknown; opening?: unknown }) => controller.resolveConflict(p, choice, opts && typeof opts === 'object' ? opts : undefined));
   handle('project:compareConflict', (p: unknown) => (typeof p === 'string' ? controller.compareConflict(p) : { ok: false, message: 'That file is no longer in conflict.' }));
+  handle('project:compareCloudCopy', (p: unknown) => controller.compareCloudCopy(p));
+  handle('project:resolveCloudCopy', (p: unknown, choice: unknown, opts?: { expect?: unknown; opening?: unknown }) => controller.resolveCloudCopy(p, choice, opts && typeof opts === 'object' ? opts : undefined));
   handle('project:readSavedCopy', (id: unknown) => (typeof id === 'string' ? controller.readSavedCopy(id) : { ok: false, message: 'That saved copy is no longer listed.' }));
   handle('project:dismissSavedCopy', (id: unknown) => (typeof id === 'string' ? controller.dismissSavedCopy(id) : { ok: false, message: 'That saved copy is no longer listed.' }));
   handle('project:restoreSavedCopy', (id: unknown) => (typeof id === 'string' ? controller.restoreSavedCopy(id) : { ok: false, message: 'That saved copy can’t be put back on the list.' }));

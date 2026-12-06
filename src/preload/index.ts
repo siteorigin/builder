@@ -210,6 +210,8 @@ const api: BuilderApi = {
     restoreGenerated: invoke('project:restoreGenerated'),
     resolveConflict: invoke('project:resolveConflict'),
     compareConflict: invoke('project:compareConflict'),
+    compareCloudCopy: invoke('project:compareCloudCopy'),
+    resolveCloudCopy: invoke('project:resolveCloudCopy'),
     readSavedCopy: invoke('project:readSavedCopy'),
     dismissSavedCopy: invoke('project:dismissSavedCopy'),
     restoreSavedCopy: invoke('project:restoreSavedCopy'),

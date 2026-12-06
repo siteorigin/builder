@@ -17,7 +17,7 @@ import { collectionGrantRefusal, type CollectionWriteGrant } from '@shared/colle
 import type { SourceConnectGrant, SourceRemoveGrant, SourceWriteGrant } from '@shared/sources';
 import { sourceConnectRefusal, sourceRemoveRefusal, sourceWriteRefusal } from '../sources/grant';
 import type { ApplyResult, EditBatch, EditOperation, ToolError } from '@shared/ops';
-import type { AiTurnReview, ConflictChoice, FileText, RestoreVersionResult, SavedCopy, SaveFailure, StorageInfo, VersionReview, VersionsInfo } from '@shared/api';
+import type { AiTurnReview, CloudCopy, ConflictChoice, FileText, RestoreVersionResult, SavedCopy, SaveFailure, StorageInfo, VersionReview, VersionsInfo } from '@shared/api';
 import { validateOperation } from '@shared/ops';
 import { axesOf } from '@shared/variants';
 import { formatRefusal, isOtherFormat } from '@shared/format';
@@ -71,6 +71,7 @@ import { collectionDocPath, collectionPathOf, converterPathOf, CUSTOM_SOURCE_RE,
 import { perf, timed } from '../perf';
 import { svelteCompiler } from '../lazy-packages';
 import { checkHeld, readFields, sameValue } from '../../renderer/src/lib/held';
+import { archiveCloudCopy, cloudCopyFiles, comparedText } from './cloud-copies';
 import { absent, handleStamp, hashFileAt, isMissing, lookAt, readFileAt, stampOf, statTrusted, readTextAt } from './stable-read';
 
 export { statTrusted };
@@ -688,8 +689,12 @@ export class ProjectSession extends EventEmitter {
   /** Holds read back from conflicts.json when the project opened. */
   private loadedHolds = new Set<string>();
   recoveryNotes: string[] = [];
+  /** What opening the project has to tell beside its recovery notes, the project on disk being as the app holds it (#3836). */
+  openNotes: string[] = [];
   /** Copies of the versions the author chose against when settling conflicts, newest first (see SavedCopy). */
   savedCopies: SavedCopy[] = [];
+  /** The cloud drives' conflict copies the last read of the folder found (#3836), listed in Project health. */
+  cloudCopies: CloudCopy[] = [];
   /** Saved copies taken off the list in this opening of the project, by ID, so Undo can put one back as it was. */
   private dismissedCopies = new Map<string, SavedCopy>();
   /** Set when the project is open for inspection only: nothing is ever written. */
@@ -938,6 +943,8 @@ export class ProjectSession extends EventEmitter {
     s.readOnly = info;
     const read = await readProject(dir);
     s.state = read.state;
+    s.cloudCopies = read.cloudCopies;
+    if (read.cloudCopies.length) s.openNotes.push(cloudCopiesNote(read.cloudCopies.length));
     s.noteAbsentSources(read.state, read.raw);
     s.docs = stateToDocs(s.state);
     s.history = usableHistory(await readIfExists(s.local('history', 'history.json')).then((t) => (t ? (JSON.parse(t) as HistoryFile) : null)).catch(() => null));
@@ -1008,6 +1015,8 @@ export class ProjectSession extends EventEmitter {
     const reading = perf.span('session.open.read');
     const read = await readProject(dir, { overlay: s.pending, known: await s.stillScanned() });
     s.state = read.state;
+    s.cloudCopies = read.cloudCopies;
+    if (read.cloudCopies.length) s.openNotes.push(cloudCopiesNote(read.cloudCopies.length));
     s.noteAbsentSources(read.state, read.raw);
     s.docs = stateToDocs(s.state);
     reading({ docs: s.docs.size });
@@ -1510,6 +1519,7 @@ export class ProjectSession extends EventEmitter {
           const read = await readProject(this.dir, { overlay });
           next = read.state;
           raw = read.raw;
+          this.noteCloudCopies(read.cloudCopies);
         } catch (e) {
           return { ok: false, message: `The external version of ${path} could not be read, so it was not kept: ${(e as Error).message}` };
         }
@@ -1722,6 +1732,104 @@ export class ProjectSession extends EventEmitter {
     const disk = await readText(safeJoin(this.dir, path));
     const shown = (v: string | Buffer | null | undefined): FileText => (v === undefined ? { state: 'unreadable' } : v === null ? { state: 'missing' } : textOf(v));
     return { ok: true, builder: shown(builder), disk, ...(conflict.aiRun ? { attempted: shown(await this.attemptContent(path)) } : {}) };
+  }
+
+  /**
+   * Take the cloud drives' conflict copies a read of the folder found (#3836) as the ones to list: whether the list
+   * changed, for the caller to say so.
+   */
+  noteCloudCopies(copies: CloudCopy[]): boolean {
+    const key = (list: CloudCopy[]) => list.map((c) => `${c.kind}\0${c.path}\0${c.original}`).join('\n');
+    const changed = key(copies) !== key(this.cloudCopies);
+    this.cloudCopies = copies;
+    return changed;
+  }
+
+  /**
+   * A cloud drive's conflict copy beside its original, as text to compare (#3836): the original as the project holds it,
+   * and the copy as it is on disk now. A copied folder is compared document by document, each under its name.
+   */
+  async compareCloudCopy(path: string): Promise<{ ok: boolean; original?: FileText; copy?: FileText; message?: string }> {
+    const copy = this.cloudCopies.find((c) => c.path === path);
+    if (!copy) return { ok: false, message: 'That copy is no longer listed.' };
+    const read = await this.readCloudCopy(copy);
+    if (!read) return { ok: false, message: `${path} could not be read. Check that it is still there, then try again.` };
+    return { ok: true, original: textOf(comparedText(copy, this.originalOf(copy))), copy: textOf(read.text) };
+  }
+
+  /** The documents the project holds where `copy` stands, by path: its original's one, or each in the original folder. */
+  private originalOf(copy: CloudCopy): Map<string, string> {
+    if (copy.kind === 'page' || copy.kind === 'entry') return new Map(this.docs.has(copy.original) ? [[copy.original, this.docs.get(copy.original)!]] : []);
+    return new Map([...this.docs].filter(([p]) => p.startsWith(`${copy.original}/`)));
+  }
+
+  /** The documents `copy` holds now, by the project document each stands for, with the text they compare as; null when one cannot be read. */
+  private async readCloudCopy(copy: CloudCopy): Promise<{ docs: Map<string, string>; text: string } | null> {
+    const files = await cloudCopyFiles(this.dir, copy).catch(() => null);
+    if (!files?.size) return null;
+    const docs = new Map<string, string>();
+    for (const [original, file] of files) {
+      const read = await readFileAt(safeJoin(this.dir, file));
+      if (typeof read === 'string') return null;
+      docs.set(original, read.bytes.toString('utf8'));
+    }
+    return { docs, text: comparedText(copy, docs) };
+  }
+
+  /**
+   * Settle a cloud drive's conflict copy (#3836). "original" keeps the project as it is; "copy" makes the copy's
+   * documents the original's, checked as any document changed outside the app is, as one step of History that Undo takes
+   * back, with the original's documents kept under Saved copies first. Either way the copy then goes, whole, to the
+   * project's recovery folder (`movedTo`). `expect`: the SHA-256 of the copy as the author compared it; a copy that
+   * changed since is refused.
+   */
+  resolveCloudCopy(path: string, choice: 'original' | 'copy', expect?: string): Promise<{ ok: boolean; message?: string; movedTo?: string }> {
+    return this.serialize(() => this.publishing(async () => {
+      if (!(await this.stillOwner())) return { ok: false, message: this.readOnly?.reason ?? LOCK_UNCHECKED };
+      if (this.activeRun) return { ok: false, message: 'Stop the AI before settling a cloud copy.' };
+      if (this.unsettled) return { ok: false, message: UNSETTLED };
+      const copy = this.cloudCopies.find((c) => c.path === path);
+      if (!copy) return { ok: false, message: 'That copy is no longer listed.' };
+      const read = await this.readCloudCopy(copy);
+      if (!read) return { ok: false, message: `${path} could not be read, so nothing was changed. Check that it is still there, then try again.` };
+      if (expect !== undefined && sha(read.text) !== expect) return { ok: false, message: `${path} changed since you compared it, so nothing was changed. Compare again, then choose.` };
+      if (choice === 'copy') {
+        if (contentModeOn(this.state) && copy.kind === 'component') return { ok: false, message: `Keeping a copy of a component changes the site’s design. ${CONTENT_MODE_UNLOCK}` };
+        const original = this.originalOf(copy);
+        const overlay = new Map(this.pending);
+        for (const p of original.keys()) if (!read.docs.has(p)) overlay.set(p, null);
+        for (const [p, text] of read.docs) overlay.set(p, text);
+        let next: ProjectState;
+        try {
+          next = (await readProject(this.dir, { overlay })).state;
+        } catch (e) {
+          return { ok: false, message: `The copy could not be used, so nothing was changed: ${(e as Error).message}` };
+        }
+        const errors = this.introducedProblems(next);
+        if (errors.length) return { ok: false, message: `Keeping the copy would leave the site inconsistent, so nothing was changed: ${errors.slice(0, 3).map((d) => d.message).join(' ')}` };
+        const pin = themePinProblem(next);
+        if (pin) return { ok: false, message: `The copy was not kept: ${pin}` };
+        for (const [p, text] of original) if (read.docs.get(p) !== text) await this.saveCopy(p, 'canonical', 'builder', text);
+        const before = this.state;
+        try {
+          await this.persist(next, { label: 'Keep cloud copy', source: 'user', wholeProject: true });
+        } catch (e) {
+          const why = (e as Error).message;
+          if (this.state !== before || this.unsettled) return { ok: false, message: `The copy could not be kept: ${why} Close and reopen the project to finish it.` };
+          return { ok: false, message: e instanceof DiskConflictError ? `${why} Nothing was changed.` : `The copy could not be saved, so nothing was changed: ${why}` };
+        }
+      }
+      let movedTo: string;
+      try {
+        movedTo = await archiveCloudCopy(this.dir, copy);
+      } catch (e) {
+        if (choice === 'copy') return { ok: true, message: `The copy was kept, but ${path} could not be moved out of the project: ${(e as Error).message} Move it yourself.` };
+        return { ok: false, message: `${path} could not be moved out of the project, so it is still there: ${(e as Error).message}` };
+      }
+      this.cloudCopies = this.cloudCopies.filter((c) => c !== copy);
+      this.emit('history');
+      return { ok: true, movedTo };
+    }));
   }
 
   /** What a saved copy holds. Only a copy on the list is read, and only as the plain file it was saved as. */
@@ -5346,6 +5454,7 @@ type SessionHost = SavedVersionsHost & AiRunsHost & ExternalChangesHost;
 type SessionSees = {
   absentSources: ProjectSession['absentSources'];
   activeRun: ProjectSession['activeRun'];
+  cloudCopies: ProjectSession['cloudCopies'];
   aiTurnReview: ProjectSession['aiTurnReview'];
   captureAuto: ProjectSession['captureAuto'];
   captureGitVersion: ProjectSession['captureGitVersion'];
@@ -5381,6 +5490,7 @@ type SessionSees = {
   listAuto: ProjectSession['listAuto'];
   local: ProjectSession['local'];
   noteAbsentSources: ProjectSession['noteAbsentSources'];
+  noteCloudCopies: ProjectSession['noteCloudCopies'];
   notesPending: ProjectSession['notesPending'];
   otherAtRoute: ProjectSession['otherAtRoute'];
   otherFiles: ProjectSession['otherFiles'];
@@ -5748,6 +5858,11 @@ function isSavedCopy(c: unknown): c is SavedCopy {
     /^\.siteorigin\/recovery\/[A-Za-z0-9._-]+$/.test(o.file) &&
     !o.file.endsWith(`/${SAVED_COPIES}`)
   );
+}
+
+/** What opening a project says of the cloud drives' conflict copies it found beside its documents (#3836). */
+export function cloudCopiesNote(count: number): string {
+  return `A cloud drive kept ${count === 1 ? 'a second copy of a file' : `second copies of ${count} files`} in this project. It opened with the originals, and the ${count === 1 ? 'copy is' : 'copies are'} still there: compare and choose in Project health.`;
 }
 
 /** A version of a file as text to show, or why it is not shown: too large, or not text (a font, an image). */

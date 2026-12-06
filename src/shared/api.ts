@@ -496,6 +496,19 @@ export interface SavedCopy {
   removed?: boolean;
 }
 
+/**
+ * A cloud drive's conflict copy of a project document found beside it (#3836): `home (conflicted copy).json`,
+ * `home-LAPTOP.json`, `home 2.json`. The project opens with the original; the copy stays where it is until the author
+ * compares the two and chooses which to keep.
+ */
+export interface CloudCopy {
+  /** The copy, relative to the project folder: a file for a page or an entry, a folder for a component or a collection. */
+  path: string;
+  /** The project document (a folder, for a component or a collection) it is a copy of. */
+  original: string;
+  kind: 'page' | 'entry' | 'component' | 'collection';
+}
+
 /** A version of a file as text to show, or why it is not shown as text. */
 export type FileText = { state: 'text'; text: string } | { state: 'missing' } | { state: 'binary' } | { state: 'too-large' } | { state: 'unreadable' };
 
@@ -535,6 +548,8 @@ export interface ProjectSnapshot {
   conflicts: Array<{ path: string; reason: string; kind: 'canonical' | 'generated'; builderMissing?: boolean; aiRun?: boolean; convert?: { definitionId: string }; deletedCode?: { definitionId: string } }>;
   /** Copies of the versions the author chose against when settling conflicts, newest first. */
   savedCopies?: SavedCopy[];
+  /** The cloud drives' conflict copies found beside the project's documents (#3836), for the author to settle. */
+  cloudCopies?: CloudCopy[];
   /**
    * Route modules of pages served as plain HTML that the project's files on disk keep out (its own route files, or
    * generated code edited outside the app), so those pages load their scripts (see generator/static-pages.ts).
@@ -3049,6 +3064,17 @@ export interface BuilderApi {
      * for a conflict an AI request's rollback left (`aiRun`), the version that request tried to save.
      */
     compareConflict(path: string): Promise<{ ok: boolean; builder?: FileText; disk?: FileText; attempted?: FileText; message?: string }>;
+    /**
+     * A cloud drive's conflict copy (`cloudCopies[].path`) and its original, to compare before choosing (#3836): the
+     * original as the project holds it, and the copy as it is on disk.
+     */
+    compareCloudCopy(path: string): Promise<{ ok: boolean; original?: FileText; copy?: FileText; message?: string }>;
+    /**
+     * Keep the original (`original`) or the copy (`copy`, one step of History) of a cloud drive's conflict copy; either
+     * way the copy then goes to the project's recovery folder, `movedTo`. `expect` is the SHA-256 of the copy's text as
+     * the author compared it, and `opening` the snapshot's `workspaceKey` it was chosen in.
+     */
+    resolveCloudCopy(path: string, choice: 'original' | 'copy', opts?: { expect?: string; opening?: string }): Promise<{ ok: boolean; message?: string; movedTo?: string }>;
     /** What a saved copy (`SavedCopy.id`) holds. */
     readSavedCopy(id: string): Promise<{ ok: boolean; content?: FileText; message?: string }>;
     /** Take a saved copy off the list in Project health. The file itself stays in the project's recovery folder. */
