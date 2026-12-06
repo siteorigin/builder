@@ -223,6 +223,18 @@ describe('automatic routing through the orchestrator (#3866)', () => {
     expect(turn).toMatchObject({ tier: 'frontier', escalatedFrom: { tier: 'hosted', reason: 'malformed' } });
   });
 
+  it('gives the project back when the frontier attempt ends before its work', async () => {
+    // The frontier adapter answers for another model than routing named, so the handed-off attempt sends nothing.
+    const env = await setup(landsThenFails, () => [], { options: { frontier: { provider: 'openai', model: 'gpt-other' } } });
+    const { result } = await env.run('Rewrite the hero heading');
+    expect(result).toMatchObject({ status: 'failed', summary: expect.stringMatching(/^Nothing was sent\./) });
+    expect(env.top.requests).toHaveLength(0);
+    expect(hero(env.session.state).props.heading).toBe(env.original);
+    // The checkpoint the rollback took for it is released: the next request can take the project.
+    expect(await env.session.beginRun('run_after')).toBeNull();
+    await env.session.abortRun();
+  });
+
   it('never routes or escalates a chat that names its own model', async () => {
     const env = await setup(landsThenFails, () => []);
     const { result, turn } = await env.run('Rewrite the hero heading', {}, HOSTED);

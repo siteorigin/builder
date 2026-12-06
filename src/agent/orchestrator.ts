@@ -834,13 +834,20 @@ export class Orchestrator extends ConversationStore {
 
     // Routed (#3866): the tier routing chose, or the one an earlier attempt opened before handing the request to it.
     const ad = ctl.carried?.adapter ?? (await this.deps.adapter(signal, ctl.target?.recipient ?? run.recipient));
+    // A handed-off attempt already holds the checkpoint the rollback took for it (#3866): one that ends before its work
+    // gives the project back. Nothing was changed under it, so nothing is undone.
+    const letGo = async () => {
+      if (ctl.carried && !ask) await session.abortRun().catch(() => undefined);
+    };
     // Stopped while the adapter was prepared (a local server is asked about its model first): nothing is locked yet.
     if (signal.aborted) {
+      await letGo();
       await finish('cancelled', 'Stopped.');
       return;
     }
     if ('error' in ad) {
       // Nothing was started, let alone changed; a question could never change anything, so it does not say so.
+      await letGo();
       await finish('failed', ask ? ad.error : `${ad.error} ${UNCHANGED}`, { error: ad.error, ...(ad.repair ? { repair: ad.repair } : {}) });
       return;
     }
@@ -857,6 +864,7 @@ export class Orchestrator extends ConversationStore {
         { provider: ad.provider, id: ad.model, label, localServer: server }
       ]);
       const why = `Nothing was sent. This message was for ${meant}, but it would now go to ${now}. Check where your next message goes, then send it again.`;
+      await letGo();
       await finish('failed', why, { error: 'recipient changed' });
       return;
     }
