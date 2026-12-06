@@ -13,7 +13,7 @@ import { ComputedList } from './computed-list';
 import { ListEditor } from './list-editor';
 import { ScalarField } from './scalar-field';
 
-export function PropField({ name, schema, value, onChange, onField, onList, onTable, read, alive, itemAlive, state, openItem, label, hint, annotate, hiddenFields, itemField, linkPairs, error, action, place, everywhere, template, pickImages, pickOnly, fill, order, refused, setProps, copyOnly, sameTab, typedAt }: {
+export function PropField({ name, schema, value, onChange, onField, onList, onTable, read, alive, itemAlive, state, openItem, label, hint, annotate, hiddenFields, itemField, linkPairs, error, action, place, everywhere, template, pickImages, pickOnly, fill, order, refused, setProps, copyOnly, sameTab, typedAt, tooLong }: {
   name: string;
   schema: PropSchema;
   value: unknown;
@@ -79,6 +79,8 @@ export function PropField({ name, schema, value, onChange, onField, onList, onTa
   sameTab?: boolean;
   /** For a text property of a code placement: the placement, so what is typed shows on the page before it is saved. */
   typedAt?: ElementRef;
+  /** For a text property with a length limit: what to say about text over it in place of the count (see DraftInput). */
+  tooLong?: (text: string) => string | undefined;
 }) {
   // Any feed set at all, even a hand-edited one this version does not have, is never offered as items to write.
   if (schema.type === 'list' && schema.feed !== undefined) return <ComputedList name={name} schema={schema} state={state} place={place} setProps={setProps} />;
@@ -97,7 +99,7 @@ export function PropField({ name, schema, value, onChange, onField, onList, onTa
       </FieldHome>
     );
   const field = (onLive?: (text: string) => void, onRevert?: () => void) => (
-    <ScalarField schema={schema} value={value} onChange={onChange} read={read} state={state} label={label} hint={hint} error={refused?.({}) ?? error} action={action} everywhere={everywhere} template={template} copyOnly={copyOnly} sameTab={sameTab} onLive={onLive} onRevert={onRevert} />
+    <ScalarField schema={schema} value={value} onChange={onChange} read={read} state={state} label={label} hint={hint} error={refused?.({}) ?? error} action={action} everywhere={everywhere} template={template} copyOnly={copyOnly} sameTab={sameTab} onLive={onLive} onRevert={onRevert} tooLong={tooLong} />
   );
   return (
     <FieldHome part={`prop:${name}`} alive={alive}>

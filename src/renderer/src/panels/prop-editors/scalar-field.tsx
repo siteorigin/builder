@@ -15,7 +15,7 @@ import { ScalarEditor } from './scalar-editor';
  * link can also offer an `action` that fixes its problem. `everywhere` is for a value in a component's design,
  * which shows on every page that places it (see LinkEditor).
  */
-export function ScalarField({ schema, value, onChange, read, state, label, hint, error, action, onLive, onRevert, placeholder, everywhere, template, notedBy, copyOnly, sameTab, clearable }: { schema: ScalarPropSchema; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; read?: () => ReadValue | undefined; state: ProjectState; label?: string; hint?: ReactNode; error?: string; action?: FieldAction; onLive?: (text: string) => void; onRevert?: () => void; placeholder?: string; everywhere?: boolean; template?: CatalogueKind | null; notedBy?: string; copyOnly?: boolean; sameTab?: boolean; clearable?: boolean }) {
+export function ScalarField({ schema, value, onChange, read, state, label, hint, error, action, onLive, onRevert, placeholder, everywhere, template, notedBy, copyOnly, sameTab, clearable, tooLong }: { schema: ScalarPropSchema; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; read?: () => ReadValue | undefined; state: ProjectState; label?: string; hint?: ReactNode; error?: string; action?: FieldAction; onLive?: (text: string) => void; onRevert?: () => void; placeholder?: string; everywhere?: boolean; template?: CatalogueKind | null; notedBy?: string; copyOnly?: boolean; sameTab?: boolean; clearable?: boolean; tooLong?: (text: string) => string | undefined }) {
   const id = useId();
   const shown = label ?? schema.label;
   // A hint the caller gives is what the field is doing now, under it; the schema's description says what the field is
@@ -86,7 +86,7 @@ export function ScalarField({ schema, value, onChange, read, state, label, hint,
     );
   return (
     <Field label={named} infoLabel={shown} hint={note} info={info} error={error} controlId={id}>
-      <ScalarEditor schema={schema} value={value} onChange={onChange} state={state} id={id} describedBy={[note || error ? `${id}-note` : '', info ? `${id}-info` : ''].filter(Boolean).join(' ') || undefined} invalid={!!error} onLive={onLive} onRevert={onRevert} placeholder={placeholder} everywhere={everywhere} template={template} copyOnly={copyOnly} clearable={clearable} />
+      <ScalarEditor schema={schema} value={value} onChange={onChange} state={state} id={id} describedBy={[note || error ? `${id}-note` : '', info ? `${id}-info` : ''].filter(Boolean).join(' ') || undefined} invalid={!!error} onLive={onLive} onRevert={onRevert} placeholder={placeholder} everywhere={everywhere} template={template} copyOnly={copyOnly} clearable={clearable} tooLong={tooLong} />
     </Field>
   );
 }

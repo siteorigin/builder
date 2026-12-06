@@ -69,7 +69,7 @@ function DateProp({ wired, value, onChange, name }: { wired: { id?: string; 'ari
  * The control for one scalar value. With `id`, a visible <label htmlFor> names it and `describedBy` points at
  * its hint; without, it names itself with aria-label.
  */
-export function ScalarEditor({ schema, value, onChange, state, label, id, describedBy, invalid, onLive, onRevert, placeholder, everywhere, template, copyOnly, clearable }: { schema: ScalarPropSchema; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; state: ProjectState; label?: string; id?: string; describedBy?: string; invalid?: boolean; onLive?: (text: string) => void; onRevert?: () => void; placeholder?: string; everywhere?: boolean; template?: CatalogueKind | null; copyOnly?: boolean; clearable?: boolean }) {
+export function ScalarEditor({ schema, value, onChange, state, label, id, describedBy, invalid, onLive, onRevert, placeholder, everywhere, template, copyOnly, clearable, tooLong }: { schema: ScalarPropSchema; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; state: ProjectState; label?: string; id?: string; describedBy?: string; invalid?: boolean; onLive?: (text: string) => void; onRevert?: () => void; placeholder?: string; everywhere?: boolean; template?: CatalogueKind | null; copyOnly?: boolean; clearable?: boolean; tooLong?: (text: string) => string | undefined }) {
   const name = id ? undefined : (label ?? schema.label);
   const wired = { id, 'aria-describedby': describedBy, 'aria-invalid': invalid || undefined };
   switch (schema.type) {
@@ -80,7 +80,7 @@ export function ScalarEditor({ schema, value, onChange, state, label, id, descri
       // In the content's language, but running the way its own text starts: a text property may be copy (a heading in
       // Arabic) or an address, a key or a field's name, which stay left to right.
       // A one-line text wraps rather than hiding its end (a heading, a button's words), and Enter still saves it.
-      return <DraftInput {...wired} autosave multiline={schema.multiline} wrap={!schema.multiline} className={schema.multiline ? undefined : 'input input-wrap'} rows={schema.multiline ? 2 : undefined} value={String(value ?? '')} onCommit={onChange} onLive={onLive} onRevert={onRevert} ariaLabel={name} placeholder={placeholder} prose="auto" {...(schema.maxLength !== undefined ? { limit: schema.maxLength, quietCount: true } : {})} />;
+      return <DraftInput {...wired} autosave multiline={schema.multiline} wrap={!schema.multiline} className={schema.multiline ? undefined : 'input input-wrap'} rows={schema.multiline ? 2 : undefined} value={String(value ?? '')} onCommit={onChange} onLive={onLive} onRevert={onRevert} ariaLabel={name} placeholder={placeholder} prose="auto" {...(schema.maxLength !== undefined ? { limit: schema.maxLength, quietCount: true, tooLong } : {})} />;
     case 'richtext':
       return (
         <RichTextField

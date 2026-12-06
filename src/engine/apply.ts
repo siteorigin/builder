@@ -121,7 +121,7 @@ import { MAX_TASKS, projectTasks } from '@shared/tasks';
 import { clone, definitionHash, freshListIds, installComponent, installedDefinition, makeInstance, placedItemId, placedItemIndex } from './install';
 import { assetIconValue, isSvgIconAsset } from '@shared/asset-icons';
 import { countsLinks, linkCount } from '@shared/link-count';
-import { iconProblem, normalizeImage, normalizeItem, normalizeLink, normalizeProp, normalizeRichText, normalizeScalar, itemPath, refuseTopLevelGrowth, requireValue, storedAlt, tableCell } from './values';
+import { iconProblem, normalizeImage, normalizeItem, normalizeLink, normalizePlacedProp, normalizeProp, normalizeRichText, normalizeScalar, itemPath, refuseTopLevelGrowth, requireValue, storedAlt, tableCell } from './values';
 import { editTable } from './table';
 import { acceptedTypes, bindingProblem, bindingSlots, boundSchema, checkPropName, enclosingList, isProtoKey, itemStateProblems, normalizeProperties, usesState, wordsCapable } from './schema';
 import { darkBlocksKeep, declaredTokens, findTokenCycle, findTokenCycleIn, forEachTokenRef, literalTokenUses, missingScrimColor, tokenPropUsageCounts, tokenUsageCounts } from './tokens';
@@ -2499,7 +2499,7 @@ function nodeInsert(state: ProjectState, op: Op<'node.insert'>): OpResult {
       for (const [k, v] of Object.entries(op.props)) {
         const schema = def.properties[k];
         if (!schema) fail(`"${def.name}" has no property "${k}". Properties: ${Object.keys(def.properties).join(', ')}.`);
-        inst.props[k] = normalizeProp(schema, v, state, `${def.name} → ${schema.label}`);
+        inst.props[k] = normalizePlacedProp(def, k, schema, v, state, `${def.name} → ${schema.label}`);
       }
       // Every field of a new form is new, so each gets a key of its own unless its name already decides one.
       if (Array.isArray(inst.props.fields) && 'fields' in op.props && namesFormFields(def)) inst.props.fields = settleFormKeys([], inst.props.fields as ListItem[], new Set(), formDefaults(def));
@@ -3927,7 +3927,7 @@ function instanceSetProp(state: ProjectState, op: Op<'instance.setProp'>, ctx: A
     settleKeeps(node.props[op.prop]);
     return {};
   }
-  const value = normalizeProp(schema, op.value, state, `${def.name} → ${schema.label}`, node.props[op.prop]);
+  const value = normalizePlacedProp(def, op.prop, schema, op.value, state, `${def.name} → ${schema.label}`, node.props[op.prop]);
   refuseUncounted(def, schema, Object.hasOwn(node.props, op.prop) ? node.props[op.prop] : schema.default, value, `${def.name} → ${schema.label}`);
   node.props[op.prop] = value;
   releaseKept(node, op.prop);
