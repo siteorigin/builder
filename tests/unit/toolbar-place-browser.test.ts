@@ -358,7 +358,7 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     expect(await mark().getAttribute('aria-label')).toBe('App');
     // The project's full name is in its tooltip only when the trigger shortens it; shown whole, the tooltip says what it holds.
     expect(await hoverTip(page, projectMenu())).toEqual({ name: null, keys: [], state: 'Home page, project folder, versions and Close project' });
-    expect(await openMenu(mark())).toEqual(['All projects', 'New project…', 'Open project…', 'Join live session…', 'App settings…', 'Keyboard shortcuts']);
+    expect(await openMenu(mark())).toEqual(['All projects', 'New project…', 'Open project…', 'Import from WordPress…', 'Join live session…', 'App settings…', 'Keyboard shortcuts']);
     await closeMenu();
     expect(await openMenu(projectMenu())).toEqual(['Home', 'Show project folder', 'Duplicate project…', 'Version history…', 'Save version…', 'Lock design (Content mode)', 'Close project']);
     // It opens on Home with its house (#3313), not on the name its trigger shows.
@@ -536,7 +536,7 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
 
   it('carries the project’s actions in the App menu while a narrow window lets the Project menu go', async () => {
     await page.addStyleTag({ content: '.toolbar-crumbs > :is(.toolbar-project, .sep) { display: none; }' });
-    expect(await openMenu(mark())).toEqual(['All projects', 'New project…', 'Open project…', 'Join live session…', 'App settings…', 'Keyboard shortcuts', 'Home', 'Show project folder', 'Duplicate project…', 'Version history…', 'Save version…', 'Lock design (Content mode)', 'Close project']);
+    expect(await openMenu(mark())).toEqual(['All projects', 'New project…', 'Open project…', 'Import from WordPress…', 'Join live session…', 'App settings…', 'Keyboard shortcuts', 'Home', 'Show project folder', 'Duplicate project…', 'Version history…', 'Save version…', 'Lock design (Content mode)', 'Close project']);
     // Under the project's name, so they don't read as the app's.
     expect(await page.locator('[role="menu"] .menu-label').allInnerTexts()).toEqual([expect.stringContaining('Test Studio')]);
     const first = page.locator('[role="menu"] .menu-label + [role="menuitem"]');
@@ -622,6 +622,6 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     await openMenu(mark());
     expect(await menuRows()).not.toContain('Version history…');
     await page.addStyleTag({ content: '.toolbar-crumbs > :is(.toolbar-project, .sep) { display: none; }' });
-    await expect.poll(menuRows).toEqual(['All projects', 'New project…', 'Open project…', 'Join live session…', 'App settings…', 'Keyboard shortcuts', 'Home', 'Show project folder', 'Duplicate project…', 'Version history…', 'Save version…', 'Lock design (Content mode)', 'Close project']);
+    await expect.poll(menuRows).toEqual(['All projects', 'New project…', 'Open project…', 'Import from WordPress…', 'Join live session…', 'App settings…', 'Keyboard shortcuts', 'Home', 'Show project folder', 'Duplicate project…', 'Version history…', 'Save version…', 'Lock design (Content mode)', 'Close project']);
   });
 });

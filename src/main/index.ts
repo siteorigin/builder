@@ -2234,6 +2234,8 @@ function updateProjectMenu() {
     const item = Menu.getApplicationMenu()?.getMenuItemById(id);
     if (item) item.enabled = open;
   }
+  const importWp = Menu.getApplicationMenu()?.getMenuItemById('import-wordpress');
+  if (importWp) importWp.enabled = open && !controller.remote.active;
   const duplicate = Menu.getApplicationMenu()?.getMenuItemById('duplicate-project');
   if (duplicate) duplicate.enabled = open && !controller.remote.active;
   // While this app is in another computer's live session, or asking to join one, no project of its own opens.

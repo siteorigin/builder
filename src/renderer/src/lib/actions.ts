@@ -2217,6 +2217,28 @@ function chatUnavailable(o: EditorOpening): string | null {
 }
 
 /**
+ * Review importing a WordPress export, or a folder of Markdown posts, into the open project from the File menu, the app
+ * menu or Content's empty state (#3776): the entry open in the writer is saved first, then the author chooses the
+ * source and reviews what it would import before anything is. A project that can't be changed says so.
+ */
+let siteImporting = false;
+export async function importIntoSite(kind: 'wordpress' | 'markdown') {
+  const snap = getState().snapshot;
+  // One at a time: a second request would cancel the first's read in the main process.
+  if (!snap || siteImporting) return;
+  if (snap.readOnly) return toast(snap.readOnly.reason, 'info');
+  const opening = snap.workspaceKey;
+  siteImporting = true;
+  try {
+    if (!(await saveOpenPost())) return toast('The entry you are writing has a change that is not saved yet. See the note beside it.', 'error');
+    const { reviewPostImport } = await import('../panels/PostImportReview');
+    await reviewPostImport(kind, null, opening);
+  } finally {
+    siteImporting = false;
+  }
+}
+
+/**
  * The import of posts Chat opens (#1964), as Content's Import posts does: the entry open in the writer is saved first,
  * then the author chooses the WordPress export or the folder, and reviews what it would import before anything is.
  */
