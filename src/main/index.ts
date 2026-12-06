@@ -3,6 +3,7 @@ import type { BaseWindow, KeyboardEvent, MenuItem, SaveDialogOptions, WebContent
 import { basename, join, dirname, normalize, relative, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { availableParallelism, release } from 'node:os';
+import { statfsSync, statSync } from 'node:fs';
 import { mkdir, open as fsOpen, rm } from 'node:fs/promises';
 // First, so the trace (src/main/perf.ts) starts before anything else this module imports is evaluated.
 import { perf } from './perf';
@@ -25,7 +26,7 @@ import { createLeaveGate, type LeaveAnswer } from './leave-gate';
 import { forwardsKey, menuKeyCopy } from './history-keys';
 import { createMenuCommands, type MenuCommand } from './menu-commands';
 import { appMenuTemplate, noticesFile, offersDeveloperItems, viewMenuAiAvailable } from './app-menu';
-import { createAppUpdates, updatesEnabled, type AppUpdates, type Updater } from './app-updates';
+import { startAppUpdates, type AppUpdates, type Updater } from './app-updates';
 import type { GuestRole } from '@shared/live/limits';
 import { DEFAULT_SHORTCUTS } from '@shared/shortcuts';
 import { isEditorViewMenuSnapshot, type EditorViewMenuSnapshot, type EditorViewMenuState, type ViewMenuAction } from '@shared/view-menu';
@@ -2018,6 +2019,8 @@ async function createWindow() {
     if (headless) return;
     win?.maximize();
     win?.show();
+    // An update downloaded while there was no window to ask over is asked about now.
+    updates?.remind();
   });
   // An editor page loaded afresh (a navigation of the window's own page that went ahead) starts with the computer's own
   // setting, as its toolbar does (#3491).
@@ -2424,55 +2427,79 @@ function updateDialog(options: Electron.MessageBoxOptions) {
  * loaded, so no check reaches the network and nothing is asked.
  */
 function startUpdates() {
-  if (!updatesEnabled({ packaged: app.isPackaged, automated }) || !onlyInstance) return;
-  let updater: Updater;
-  try {
-    updater = electronUpdater().autoUpdater as unknown as Updater;
-  } catch (e) {
-    console.warn('In-app updates are unavailable:', errorText(e));
-    return;
-  }
-  updates = createAppUpdates({
-    updater,
-    currentVersion: app.getVersion(),
-    platform: process.platform,
-    native: process.platform === 'darwin' ? nativeUpdater : null,
-    quit: () => app.quit(),
-    relaunch: (execPath) => app.relaunch({ execPath }),
-    onChange: () => buildMenu(),
-    onProgress: (fraction) => {
-      if (win && !win.isDestroyed()) win.setProgressBar(fraction ?? -1);
-    },
-    log: (message) => (logging ? mainLog.write('update', message) : console.info(message)),
-    prompts: {
-      upToDate: async (version) => {
-        await updateDialog({ type: 'info', icon: aboutPicture(), title: 'Check for Updates', message: 'SiteOrigin Builder is up to date.', detail: `Version ${version} is the newest version.`, buttons: ['OK'] });
+  if (!onlyInstance) return;
+  const macOS = process.platform === 'darwin';
+  const appImage = process.platform === 'linux' ? process.env.APPIMAGE : undefined;
+  let updater: Updater | null = null;
+  updates = startAppUpdates(
+    { packaged: app.isPackaged, automated },
+    () => (updater = electronUpdater().autoUpdater as unknown as Updater),
+    {
+      currentVersion: app.getVersion(),
+      platform: process.platform,
+      native: macOS ? nativeUpdater : null,
+      appImage,
+      quit: () => app.quit(),
+      // With the arguments it was started with: Electron starts only the executable when given one without them.
+      relaunch: (execPath) => app.relaunch({ execPath, args: process.argv.slice(1) }),
+      installProblem: () => (appImage && updater ? appImageRoom(appImage, (updater as { installerPath?: string | null }).installerPath ?? null) : null),
+      onChange: () => buildMenu(),
+      onProgress: (fraction) => {
+        if (win && !win.isDestroyed()) win.setProgressBar(fraction ?? -1);
       },
-      downloading: async (version) => {
-        await updateDialog({ type: 'info', icon: aboutPicture(), title: 'Check for Updates', message: `Version ${version} is available.`, detail: 'It is downloading now. Once it is ready, you can restart SiteOrigin Builder to install it.', buttons: ['OK'] });
-      },
-      failed: async (message) => {
-        await updateDialog({ type: 'warning', title: 'Update', message: 'SiteOrigin Builder could not be updated.', detail: message, buttons: ['OK'] });
-      },
-      unsupported: async () => {
-        await updateDialog({ type: 'info', title: 'Check for Updates', message: 'This copy of SiteOrigin Builder cannot update itself.', detail: 'Download the newest version from the SiteOrigin website to update it.', buttons: ['OK'] });
-      },
-      restart: async (version) => {
-        const { response } = await updateDialog({
-          type: 'info',
-          icon: aboutPicture(),
-          title: 'Update Ready',
-          message: `Version ${version} is ready to install.`,
-          detail: 'Restart SiteOrigin Builder now to install it, or it installs the next time you quit.',
-          buttons: ['Restart Now', 'Later'],
-          defaultId: 0,
-          cancelId: 1
-        });
-        return response === 0;
+      log: (message) => (logging ? mainLog.write('update', message) : console.info(message)),
+      prompts: {
+        upToDate: async (version) => {
+          await updateDialog({ type: 'info', icon: aboutPicture(), title: 'Check for Updates', message: 'SiteOrigin Builder is up to date.', detail: `Version ${version} is the newest version.`, buttons: ['OK'] });
+        },
+        downloading: async (version) => {
+          await updateDialog({ type: 'info', icon: aboutPicture(), title: 'Check for Updates', message: `Version ${version} is available.`, detail: 'It is downloading now. Once it is ready, you can restart SiteOrigin Builder to install it.', buttons: ['OK'] });
+        },
+        failed: async (message) => {
+          await updateDialog({ type: 'warning', title: 'Update', message: 'SiteOrigin Builder could not be updated.', detail: message, buttons: ['OK'] });
+        },
+        unsupported: async () => {
+          await updateDialog({ type: 'info', title: 'Check for Updates', message: 'This copy of SiteOrigin Builder cannot update itself.', detail: 'Download the newest version from the SiteOrigin website to update it.', buttons: ['OK'] });
+        },
+        restart: async (version, manual) => {
+          // Unasked for, it waits for an editor window to ask over: macOS keeps running with none, and a question with
+          // no window would hold the whole app until answered.
+          if (!manual && (!win || win.isDestroyed() || !win.isVisible())) return null;
+          const { response } = await updateDialog({
+            type: 'info',
+            icon: aboutPicture(),
+            title: 'Update Ready',
+            message: `Version ${version} is ready to install.`,
+            detail: macOS
+              ? 'Restart SiteOrigin Builder now to install it, or it installs the next time you quit.'
+              : 'Restart SiteOrigin Builder now to install it, or later from Restart to Install Update in the Help menu.',
+            buttons: ['Restart Now', 'Later'],
+            defaultId: 0,
+            cancelId: 1
+          });
+          return response === 0;
+        }
       }
     }
-  });
-  updates.start();
+  );
+}
+
+/**
+ * Why a downloaded AppImage cannot replace the running one, or null. The updater deletes the running image before it
+ * moves the new one in, and a move to another disk copies: without room for the copy, the app would be left with
+ * neither.
+ */
+function appImageRoom(image: string, downloaded: string | null): string | null {
+  if (!downloaded) return null;
+  try {
+    const folder = dirname(image);
+    if (statSync(folder).dev === statSync(downloaded).dev) return null;
+    const free = statfsSync(folder);
+    if (free.bavail * free.bsize >= statSync(downloaded).size + 16 * 1024 * 1024) return null;
+    return `There is not enough free space in ${folder} for the new version. Free some space there and try again.`;
+  } catch {
+    return null;
+  }
 }
 
 /** A restart into an update the installer could not take: the app goes on running (the project it closed stays closed). */
@@ -2480,6 +2507,8 @@ function updateInstallFailed() {
   quitState = 'idle';
   quitAccepted = false;
   controller.quitting = false;
+  // macOS closed its windows for the installer: one opens again.
+  if (!BrowserWindow.getAllWindows().length) void createWindow();
 }
 
 function buildMenu() {
@@ -2757,7 +2786,13 @@ app.on('will-quit', () => {
 let quitState: 'idle' | 'asking' | 'closing' | 'done' = 'idle';
 /** Set once a quit goes ahead without asking the editor. */
 let quitAccepted = false;
+/** From a restart's quit going ahead until the installer has been handed the app: any other quit meanwhile waits. */
+let handingOver = false;
 app.on('before-quit', (e) => {
+  if (handingOver) {
+    e.preventDefault();
+    return;
+  }
   if (quitState === 'done' || (quitState === 'idle' && !controller.session && !controller.remote.active && !controller.isClosing && !controller.isCreating && !controller.isDuplicating && !controller.isWarm)) {
     // Learning mode's last records are written first (a project closed just before may have left some), and saved credentials.
     if (quitState === 'idle' && writesLeft()) {
@@ -2776,7 +2811,14 @@ app.on('before-quit', (e) => {
     if (updates?.takeInstall()) {
       e.preventDefault();
       quitState = 'done';
-      setImmediate(() => updates?.install(updateInstallFailed));
+      handingOver = true;
+      setImmediate(() => {
+        handingOver = false;
+        // macOS: the windows go first, as the project already has. Squirrel.Mac then quits at once; left open, it would
+        // close them itself and, if its install failed, try again at a later close of the last window.
+        if (process.platform === 'darwin') for (const w of BrowserWindow.getAllWindows()) w.destroy();
+        updates?.install(updateInstallFailed);
+      });
     }
     return;
   }

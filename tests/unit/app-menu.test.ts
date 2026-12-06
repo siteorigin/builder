@@ -74,16 +74,28 @@ describe('the application menu (#810)', () => {
       const items = menu(p, where, false, a, { updates: { stage: 'idle' } })!;
       const at = items.findIndex((i) => i.id === 'check-for-updates');
       const item = items[at]!;
-      expect(item, p).toMatchObject({ label: 'Check for Updates…', enabled: true });
+      expect(item, p).toMatchObject({ label: 'Check for Updates…' });
+      expect(item.enabled, p).not.toBe(false);
       // Right after the macOS About, right before About elsewhere.
       if (p === 'darwin') expect(items[at - 1]?.role).toBe('about');
       else expect(items[at + 1]?.label).toBe('About SiteOrigin Builder');
       click(item);
       expect(a.updates).toHaveBeenCalledOnce();
-      const at2 = (updates: AppMenuOptions['updates']) => menu(p, where, false, a, { updates })!.find((i) => i.id === 'check-for-updates');
-      expect(at2({ stage: 'checking' }), p).toMatchObject({ label: 'Checking for Updates…', enabled: false });
-      expect(at2({ stage: 'downloading', version: '1.2.0', percent: 45 }), p).toMatchObject({ label: 'Downloading Update… 45%', enabled: false });
-      expect(at2({ stage: 'ready', version: '1.2.0' }), p).toMatchObject({ label: 'Restart to Install Update…', enabled: true });
+      const at2 = (updates: AppMenuOptions['updates']) => menu(p, where, false, a, { updates })!.find((i) => i.id === 'check-for-updates')!;
+      // Every stage can be chosen: during a check or download, choosing it asks to hear how that ends.
+      const stages: [AppMenuOptions['updates'], string][] = [
+        [{ stage: 'checking' }, 'Checking for Updates…'],
+        [{ stage: 'downloading', version: '1.2.0', percent: 45 }, 'Downloading Update… 45%'],
+        [{ stage: 'downloading', version: '1.2.0', percent: 90 }, 'Downloading Update… 90%'],
+        [{ stage: 'ready', version: '1.2.0' }, 'Restart to Install Update…']
+      ];
+      for (const [state, label] of stages) {
+        const it = at2(state);
+        expect(it.label, p).toBe(label);
+        expect(it.enabled, p).not.toBe(false);
+        click(it);
+      }
+      expect(a.updates).toHaveBeenCalledTimes(1 + stages.length);
     }
   });
 

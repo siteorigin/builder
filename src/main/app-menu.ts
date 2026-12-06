@@ -61,17 +61,18 @@ export interface AppMenuOptions {
   updates?: UpdateState | null;
 }
 
-/** The update item's label and whether it can be chosen, for each stage of updating. */
-export function updateMenuItem(state: UpdateState): { label: string; enabled: boolean } {
+/** The update item's label for each stage of updating. It can always be chosen: during a check or download it says how
+ *  that ends (app-updates.ts). */
+export function updateMenuLabel(state: UpdateState): string {
   switch (state.stage) {
     case 'checking':
-      return { label: 'Checking for Updates…', enabled: false };
+      return 'Checking for Updates…';
     case 'downloading':
-      return { label: `Downloading Update… ${state.percent}%`, enabled: false };
+      return `Downloading Update… ${state.percent}%`;
     case 'ready':
-      return { label: 'Restart to Install Update…', enabled: true };
+      return 'Restart to Install Update…';
     default:
-      return { label: 'Check for Updates…', enabled: true };
+      return 'Check for Updates…';
   }
 }
 
@@ -101,7 +102,7 @@ export const WEBSITE_URL = 'https://siteorigin.com';
 export function appMenuTemplate(platform: NodeJS.Platform, { projectOpen, remoteActive = false, developer, askAiShortcut, aiFeatures = true, guestRole = null, view, updates = null }: AppMenuOptions, actions: AppMenuActions): MenuItemConstructorOptions[] {
   const isMac = platform === 'darwin';
   // After About in the macOS app menu, before About in Help elsewhere; none in a launch that never updates.
-  const updateItems: MenuItemConstructorOptions[] = updates ? [{ id: 'check-for-updates', ...updateMenuItem(updates), click: () => actions.updates?.() }] : [];
+  const updateItems: MenuItemConstructorOptions[] = updates ? [{ id: 'check-for-updates', label: updateMenuLabel(updates), click: () => actions.updates?.() }] : [];
   const settings: MenuItemConstructorOptions = { id: 'settings', label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => actions.command('settings') };
   const send = (cmd: MenuCommand) => () => actions.command(cmd);
   const editorView = view !== undefined ? view : projectOpen ? { sidebar: false, rightPanel: false, ai: false, mode: 'edit' as const } : null;

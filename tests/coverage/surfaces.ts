@@ -68,10 +68,10 @@ export function nativeMenu(): Surface[] {
   };
   // With a project open and without, for an author and a developer: an item offered only at Welcome, or only to
   // developers, is found too. Check for Updates… is offered only in a launch that updates itself (a packaged app a
-  // person launched), so the menu is read both with it and without.
+  // person launched), so the menu is read without it, and with it as it first is and once an update is downloaded.
   const actions = { command: () => undefined, history: () => () => undefined, view: () => () => undefined, pastePlain: () => undefined, openLink: () => undefined, about: () => undefined, copyBuildDetails: () => undefined, showLog: () => undefined, openNotices: () => undefined };
   for (const p of PLATFORMS)
-    for (const projectOpen of [true, false]) for (const developer of [true, false]) for (const updates of [null, { stage: 'idle' as const }]) walk(appMenuTemplate(p, { projectOpen, developer, updates }, actions), [], p);
+    for (const projectOpen of [true, false]) for (const developer of [true, false]) for (const updates of [null, { stage: 'idle' as const }, { stage: 'ready' as const, version: '2.0.0' }]) walk(appMenuTemplate(p, { projectOpen, developer, updates }, actions), [], p);
   return [...found].map(([key, ps]) => ({ key, file: 'src/main/app-menu.ts', platforms: PLATFORMS.filter((p) => ps.has(p)) }));
 }
 

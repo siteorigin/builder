@@ -3490,9 +3490,9 @@ export const INTERACTIONS: Interaction[] = [
     area: 'desktop',
     intent: 'Get the newest version of Builder without downloading an installer myself',
     start: 'The installed app, with a newer version on the release feed',
-    routes: ['menu:SiteOrigin Builder > Check for Updates…', 'menu:Help > Check for Updates…'],
+    routes: ['menu:SiteOrigin Builder > Check for Updates…', 'menu:Help > Check for Updates…', 'menu:SiteOrigin Builder > Restart to Install Update…', 'menu:Help > Restart to Install Update…'],
     outcome:
-      'The installed app checks the release feed in the background and when asked; a newer version downloads, verified against the feed, with its progress in the menu item and on the Dock or taskbar icon, and once it is ready the app asks to restart to install it (Later installs it at the next quit); Restart Now quits through the ordinary quit, which saves and closes the project first; a check the author asked for says when the app is up to date or what went wrong; a build run from the source and every automated launch never check and never ask',
+      'The installed app checks the release feed in the background and when asked; a newer version downloads, verified against the feed, with its progress in the menu item and on the Dock or taskbar icon, and once it is ready the app asks to restart to install it (Later leaves Restart to Install Update… in the menu, and macOS installs it at the next quit); Restart Now quits through the ordinary quit, which saves and closes the project first; a check the author asked for says when the app is up to date or what went wrong; a build run from the source and every automated launch never check and never ask',
     scenario: 'welcome · none',
     proof: [
       { test: 'tests/unit/app-updates.test.ts', kind: 'unit' },
