@@ -17,7 +17,7 @@ import type { CanonicalItem, CanonicalModelRequest, ModelEvent, ToolDefinition, 
 import type { WebsiteDesign, WebsitePageResult } from '@shared/website-design';
 import { ProjectSession } from '../../src/main/project/session';
 import { createWebPageHost } from '../../src/main/web-page/host';
-import { envelopeReply, MockOpenAIServer, renderStrictTemplate, textReply } from './mock-openai-server';
+import { envelopeReply, MockOpenAIServer, renderStrictTemplate, textReply, toolCallReply } from './mock-openai-server';
 
 const TOOLS: ToolDefinition[] = [{ name: 'read_page', description: 'Read a page', parameters: { type: 'object', properties: { pageId: { type: 'string' } }, required: ['pageId'] } }];
 const IMAGE: ToolImage = { mediaType: 'image/jpeg', data: '/9j/AAEC', width: 768, height: 1558, bytes: 6 };
@@ -42,11 +42,11 @@ async function send(a: LocalAdapter, items: CanonicalItem[]) {
   return out;
 }
 /** Every image part anywhere in a chat request's messages. */
-const imageParts = (body: { messages: Array<{ content: unknown }> }) => body.messages.flatMap((m) => (Array.isArray(m.content) ? m.content.filter((p: { type: string }) => p.type === 'image_url') : []));
+const imageParts = (body: Record<string, any>): unknown[] => (body.messages as Array<{ content: unknown }>).flatMap((m) => (Array.isArray(m.content) ? m.content.filter((p: { type: string }) => p.type === 'image_url') : []));
 
 describe('whether a local model takes pictures', () => {
   it('follows the profile when the server says nothing, and what the server says when it does', () => {
-    expect(localModelProfile('qwen3.5:4b').vision).toBe(true);
+    for (const id of ['qwen3.5:4b', 'Qwen3.5-2B-Q4_K_M.gguf', 'qwen3.5:0.8b']) expect(localModelProfile(id).vision).toBe(true);
     expect(localModelProfile('some-model-q4.gguf').vision).toBeUndefined();
     expect(adapter({ model: 'Qwen3.5-4B-Q4_K_M.gguf' }).capabilities().vision).toBe(true);
     expect(adapter().capabilities().vision).toBe(false);
@@ -66,6 +66,32 @@ describe('whether a local model takes pictures', () => {
     server.models = { data: [{ id: 'test-model', architecture: { input_modalities: ['text', 'image'] } }, { id: 'other', architecture: { input_modalities: ['text'] } }] };
     expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' })).toEqual({ vision: true });
     expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'other' })).toEqual({ vision: false });
+  });
+
+  it('takes no word from a malformed report, so the profile still decides', async () => {
+    server.routes['/props'] = { body: { default_generation_settings: { n_ctx: 4096 }, modalities: { vision: 'false' } } };
+    expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' })).toEqual({ windowTokens: 4096, server: 'llama.cpp' });
+    server.routes = { '/api/ps': { body: { models: [] } }, '/api/show': { body: { capabilities: [null] } } };
+    expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' })).toEqual({});
+    server.routes = {};
+    server.models = { data: [{ id: 'test-model', architecture: { input_modalities: 'text, image' } }] };
+    expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' })).toEqual({});
+    server.routes['/api/v0/models/test-model'] = { body: { id: 'test-model', type: 'embeddings' } };
+    expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' })).toEqual({});
+  });
+
+  it("opens a profiled model text-only when the server says it takes no pictures", async () => {
+    server.models = { data: [{ id: 'qwen3.5:4b' }] };
+    server.routes['/props'] = { body: { default_generation_settings: { n_ctx: 32768 }, modalities: { vision: false } } };
+    const opened = await openLocalAdapter({ baseURL: server.baseURL, model: 'qwen3.5:4b' });
+    expect('adapter' in opened && opened.adapter.capabilities()).toMatchObject({ contextWindowTokens: 32768, vision: false });
+  });
+
+  it("asks Ollama straight away, without waiting on another server's report", async () => {
+    server.routes['/props'] = { body: {}, delayMs: 2000 };
+    server.routes['/api/ps'] = { body: { models: [] } };
+    server.routes['/api/show'] = { body: { capabilities: ['completion', 'vision'] } };
+    expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' }, { timeoutMs: 300 })).toEqual({ vision: true });
   });
 
   it("reads LM Studio's model type", async () => {
@@ -149,11 +175,51 @@ describe('a picture on the wire', () => {
     server.script(textReply('Read.'), envelopeReply('finish', { message: 'Read.' }));
     await send(adapter({ toolMode: 'native' }), batch());
     await send(adapter(), batch());
+    expect(chats()).toHaveLength(2);
     for (const req of chats()) {
       expect(imageParts(req.body)).toEqual([]);
       expect(req.body.messages.every((m: { content: unknown }) => typeof m.content === 'string')).toBe(true);
       expect(JSON.stringify(req.body)).not.toContain('/9j/AAEC');
     }
+    const [nativeReq, constrainedReq] = chats().map((r) => r.body.messages as Array<{ role: string; content: string }>);
+    expect(nativeReq.filter((m) => m.role === 'tool').map((m) => m.content)).toEqual(['{"page":"one"}', '{"page":"two"}']);
+    expect(constrainedReq.some((m) => m.role === 'user' && m.content.includes('Result of read_page:\n{"page":"one"}'))).toBe(true);
+  });
+});
+
+describe('a picture the server will not take', () => {
+  const pictured: CanonicalItem[] = [
+    { kind: 'user', text: 'Match the site' },
+    { kind: 'assistant', text: 'Inspecting', toolCalls: [{ id: 'aaaaaaaa1', name: 'read_page', arguments: '{"pageId":"one"}' }] },
+    { kind: 'tool_result', callId: 'aaaaaaaa1', name: 'read_page', content: '{"page":"one"}', image: IMAGE }
+  ];
+  const refusal = (status: number, message: string, param?: string) => ({ status, body: JSON.stringify({ error: { code: status, message, ...(param ? { param } : {}) } }) });
+  const errorOf = (events: ModelEvent[]) => events.find((e): e is Extract<ModelEvent, { type: 'error' }> => e.type === 'error');
+
+  it.each([
+    ['a 400 that names images', refusal(400, 'image input is not supported - hint: you may need to provide the mmproj')],
+    ["llama.cpp's 500 for a model loaded without its vision part", refusal(500, 'image input is not supported')],
+    ['a refusal of the content a picture made a list', refusal(422, 'Expected a string', 'messages[3].content')]
+  ])('is handed to the run at once, as an image refusal: %s', async (_, reply) => {
+    server.script(reply, envelopeReply('finish', { message: 'Seen.' }));
+    const error = errorOf(await send(adapter({}, { context: { vision: true } }), pictured));
+    expect(chats()).toHaveLength(1);
+    expect(error).toMatchObject({ code: 'invalid_request', message: expect.stringMatching(/would not take the image/) });
+  });
+
+  it('still drops an option the server names, keeping the picture', async () => {
+    server.script(refusal(400, 'Vision backend does not support stream_options', 'stream_options'), envelopeReply('finish', { message: 'Seen.' }));
+    const events = await send(adapter({}, { context: { vision: true } }), pictured);
+    expect(errorOf(events)).toBeUndefined();
+    expect(chats()).toHaveLength(2);
+    expect(chats()[1].body.stream_options).toBeUndefined();
+    expect(imageParts(chats()[1].body)).toHaveLength(1);
+  });
+
+  it('is an ordinary failure for a model that takes none', async () => {
+    server.script(refusal(500, 'image input is not supported'));
+    const error = errorOf(await send(adapter({}, { context: { vision: false } }), pictured));
+    expect(error?.code).toBe('overloaded');
   });
 });
 
@@ -213,6 +279,28 @@ describe('inspect_website on a local model', () => {
     const { result, images } = inspected();
     expect(result.picture).toMatchObject({ attached: true });
     expect(images).toEqual([{ type: 'image_url', image_url: { url: DATA_URI } }]);
+  });
+
+  it('sends the picture after the native tool result, in a native run', async () => {
+    const env = await setup({ model: 'qwen3.5:4b', toolMode: 'native' }, {});
+    server.script(toolCallReply('inspect_website', { url: 'https://kloof.example.com' }, { id: 'w1' }), textReply('Seen.'));
+    await env.run('Match https://kloof.example.com');
+    expect(env.inspectWebsite.mock.calls[0][1]).toMatchObject({ picture: true });
+    const messages = chats()[1].body.messages as Array<{ role: string; content: unknown; tool_call_id?: string }>;
+    const tool = messages.findIndex((m) => m.role === 'tool' && String(m.content).includes('"untrusted"'));
+    expect(JSON.parse(messages[tool].content as string).picture).toMatchObject({ attached: true });
+    expect(messages.slice(tool + 1).map((m) => m.role)).toEqual(['assistant', 'user']);
+    expect(messages.at(-1)!.content).toEqual([{ type: 'text', text: 'The picture that result describes:' }, { type: 'image_url', image_url: { url: DATA_URI } }]);
+  });
+
+  it('asks for no picture for a model with no vision in its profile, and sends text alone', async () => {
+    const env = await setup({ model: 'some-model-q4.gguf' }, {});
+    server.script(envelopeReply('inspect_website', { url: 'https://kloof.example.com' }, 'Inspecting'), envelopeReply('finish', { message: 'Read.' }));
+    await env.run('Match https://kloof.example.com');
+    expect(env.inspectWebsite.mock.calls[0][1]).toMatchObject({ picture: false });
+    const { result, images } = inspected();
+    expect(result.picture).toMatchObject({ attached: false });
+    expect(images).toEqual([]);
   });
 
   it('asks for no picture for a model the server says takes none, and sends text alone', async () => {

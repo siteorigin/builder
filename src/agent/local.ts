@@ -640,6 +640,19 @@ export class LocalAdapter implements AgentModelAdapter {
   }
 
   /**
+   * Whether a failed request was refused for the picture it carried (#3864): its error names images, or the message
+   * content a picture made a list of parts, rather than an option the server can do without, or the context's size.
+   * llama.cpp answers a model loaded without its vision part with a 500, so any failure counts.
+   */
+  private refusesPicture(status: number, body: string, items: CanonicalItem[]): boolean {
+    if (status < 400 || !this.vision || !items.some((it) => it.kind === 'tool_result' && !!it.image)) return false;
+    const text = serverMessage(body);
+    const param = serverParam(body);
+    if (CONTEXT_FULL.test(text) || /^(?:response_format|stream_options)\b/.test(param)) return false;
+    return PICTURE_WORDS.test(text) || /^messages\[\d+\]\.content\b/.test(param);
+  }
+
+  /**
    * Drop a request option the server refused by name. The reply is still checked when the grammar is gone. A compact
    * schema the server cannot read steps down to the same schema written out in full before the grammar is given up.
    */
@@ -726,8 +739,11 @@ export class LocalAdapter implements AgentModelAdapter {
       }
       if (result.kind === 'http') {
         // A picture the server will not take is the run's to leave out (#3864): it asks the same step again without it.
-        const pictureRefused = this.vision && req.items.some((it) => it.kind === 'tool_result' && !!it.image) && PICTURE_WORDS.test(serverMessage(result.body));
-        if (!pictureRefused && fallbacks < MAX_FALLBACKS && this.fallBack(result.status, result.body, constrained, req.tools)) {
+        if (this.refusesPicture(result.status, result.body, req.items)) {
+          yield fail({ code: 'invalid_request', message: `The local server would not take the image: ${serverMessage(result.body, this.endpoint.apiKey) || `status ${result.status}`}` }, corrections.length > 0);
+          return;
+        }
+        if (fallbacks < MAX_FALLBACKS && this.fallBack(result.status, result.body, constrained, req.tools)) {
           fallbacks++;
           note?.({ kind: 'resend', reason: 'server fallback', status: result.status, message: serverMessage(result.body, this.endpoint.apiKey) });
           continue;
@@ -1041,20 +1057,22 @@ export async function discoverLocalContext(endpoint: Pick<LocalEndpoint, 'baseUR
     // Every probe settles by the deadline, even through a transport that ignores the abort.
     const late = new Promise<undefined>((resolve) => ctl.signal.addEventListener('abort', () => resolve(undefined), { once: true }));
     const probe = (target: string | null, post?: unknown) => (target ? Promise.race([get(target, post), late]) : Promise.resolve(undefined));
-    const [models, props, lmStudio, ollama] = await Promise.all([probe(`${url.url}/models`), probe(`${root}/props`), probe(modelPath && `${root}/api/v0/models/${modelPath}`), probe(`${root}/api/ps`)]);
+    // Ollama names what a model takes only in its details, asked for by name as soon as `/api/ps` shows it is Ollama.
+    const ps = probe(`${root}/api/ps`);
+    const show = ps.then((v) => (Array.isArray(v?.models) ? probe(`${root}/api/show`, { model }) : undefined));
+    const [models, props, lmStudio, ollama, shown] = await Promise.all([probe(`${url.url}/models`), probe(`${root}/props`), probe(modelPath && `${root}/api/v0/models/${modelPath}`), ps, show]);
     const listed: unknown[] | undefined = Array.isArray(models?.data) ? models.data : undefined;
     const entry = listed?.find((m): m is Record<string, any> => !!m && typeof m === 'object' && (m as { id?: unknown }).id === model);
     // `/props` describes the one model a llama-server runs, so it counts only when that model is the one chosen.
     const sole = listed?.length === 1 && !!entry;
     const isOllama = Array.isArray(ollama?.models);
-    // Ollama names what a model takes only in its details, which are asked for by name.
-    const shown = isOllama ? await probe(`${root}/api/show`, { model }) : undefined;
+    const names = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
     // The first report that says whether the model takes pictures, each a server's own word on the model it loaded.
     const vision = [
       sole && typeof props?.modalities?.vision === 'boolean' ? props.modalities.vision : undefined,
-      Array.isArray(entry?.architecture?.input_modalities) ? entry!.architecture.input_modalities.includes('image') : undefined,
+      names(entry?.architecture?.input_modalities) ? entry!.architecture.input_modalities.includes('image') : undefined,
       lmStudio?.id === model && (lmStudio.type === 'vlm' || lmStudio.type === 'llm') ? lmStudio.type === 'vlm' : undefined,
-      Array.isArray(shown?.capabilities) ? shown!.capabilities.includes('vision') : undefined
+      names(shown?.capabilities) ? shown!.capabilities.includes('vision') : undefined
     ].find((r) => r !== undefined);
     const found = (windowTokens: number | undefined, server: LocalServerKind | undefined): LocalContext => ({ ...(windowTokens ? { windowTokens } : {}), ...(server ? { server } : {}), ...(vision === undefined ? {} : { vision }) });
     const llama = sole ? count(props?.default_generation_settings?.n_ctx) : undefined;
