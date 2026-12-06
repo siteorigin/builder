@@ -374,7 +374,7 @@ export class ProjectSession extends EventEmitter {
    */
   settleMs = 3000;
   /** Checks worked out from a state, kept for as long as it is the session's: the state is replaced, never changed. */
-  private derived = new WeakMap<ProjectState, { core?: CoreValidation; diagnostics?: Diagnostic[]; saving?: Diagnostic[]; usages?: Record<string, number>; updates?: ThemeUpdates }>();
+  private derived = new WeakMap<ProjectState, { packs: number; core?: CoreValidation; diagnostics?: Diagnostic[]; saving?: Diagnostic[]; usages?: Record<string, number>; updates?: ThemeUpdates }>();
   /** The parts of validation one state can share with the next: each document checked again only when it changes. */
   private validation = new ValidationCache();
   conflicts: Conflict[] = [];
@@ -1117,6 +1117,32 @@ export class ProjectSession extends EventEmitter {
       return true;
     });
   }
+
+  /**
+   * The themes were loaded again with a development release rebuilt (#3781): the website's files are made again from the
+   * theme as it is now (its CSS and fonts among them) and the editor is sent the project, with its theme updates worked
+   * out afresh. Nothing of the project's own changes. False when nothing can be written now (open read-only, another
+   * app holds it, a conflict or an unfinished save): the files follow at the next change that can be saved.
+   */
+  themesReloaded(): Promise<boolean> {
+    return this.serialize(async () => {
+      if (await this.writeBlocked()) return false;
+      const changedFiles = await this.publishGenerated(false);
+      this.emit('changed', { revision: this.revision, changedDocs: [], changedFiles, label: 'Reload themes', source: 'system' } satisfies SessionEvent);
+      return true;
+    });
+  }
+
+  /**
+   * The themes the project needs while it is open: its own, and the one an AI run's checkpoint has, which stopping the run
+   * puts back (#3781: a reload of development themes keeps both).
+   */
+  themeIdsInUse(): string[] {
+    const ids = new Set([this.state.site.themeId]);
+    if (this.activeRun) ids.add(this.activeRun.beforeState.site.themeId);
+    return [...ids];
+  }
+
   recordPublished(live: ProjectState): Promise<string | null> {
     return sessionCommands.recordPublished(this.host, live);
   }
@@ -1462,7 +1488,9 @@ export class ProjectSession extends EventEmitter {
         // with the settings it takes (a form's destinations are emptied as it lands). Under a mapping of its axes other
         // than the one it ships with, those are checked.
         const shipped = (c: ComponentDefinition) => c.kind === 'code' && c.source === def.source && (def.owner === 'theme' || (importing && JSON.stringify(c.properties) === JSON.stringify(def.properties)));
-        const shippedAs = (def.owner === 'theme' || importing) && listThemes().flatMap((t) => (t.source !== 'user' ? t.components.filter(shipped) : []));
+        // A development release's code (#3781) is the theme author's, trusted for this launch as the app's own when a
+        // theme places it, never as what a package brings.
+        const shippedAs = (def.owner === 'theme' || importing) && listThemes().flatMap((t) => (t.source !== 'user' && (t.source !== 'dev' || def.owner === 'theme') ? t.components.filter(shipped) : []));
         if (shippedAs && shippedAs.length) {
           if (shippedAs.some((c) => manifestKey(c) === manifestKey(def))) continue;
           const refused = await axesOnly();

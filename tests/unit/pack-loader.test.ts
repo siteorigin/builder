@@ -17,7 +17,8 @@ import { PACK_SIGNATURE, newPackKeyPair, signPackManifest, trustPackKeyForTests 
 import { installPackFile, removeInstalledPack } from '../../src/main/packs/install-file';
 import { zipEntries } from '../../src/main/zip';
 import { readPackFile, registerPackFiles } from '../../src/main/packs/files';
-import { loadInstalledPacks, packPreview } from '../../src/main/packs/installed';
+import { loadInstalledPacks, packPreview, packRoots } from '../../src/main/packs/installed';
+import { devPackDirs, withoutInstalled } from '../../src/main/packs/dev-packs';
 import { defaultTheme, findTheme, registerPacks } from '@catalogue/index';
 import { defFile } from '@generator/index';
 import { sha } from '../../src/main/project/fsutil';
@@ -716,6 +717,263 @@ describe('loading every installed pack', () => {
     // Only listed preview images are served, never fonts or paths outside the pack.
     expect(await packPreview('studio', firstFont(join(mine, 'studio')))).toBeNull();
     expect(await packPreview('studio', 'previews/../pack.json')).toBeNull();
+  });
+});
+
+describe('development theme folders (#3781)', () => {
+  const dev = (dir: string): PackRoot => ({ dir, source: 'dev' });
+  const bundledRoot = (dir: string): PackRoot => ({ dir, source: 'bundled' });
+  /** A release of `id` whose first component has Svelte code of its own, optionally under another licence. */
+  async function ownCode(root: string, id = 'studio', license?: string): Promise<string> {
+    const dir = await release(root, studio(id));
+    edit(dir, (m) => {
+      const props = Object.keys(m.components[0].properties);
+      asCode(m, 0, `<script>\n  let { ${props.join(', ')} } = $props();\n</script>\n<p data-own="${id}">{${props[0] ?? "'Hello'"}}</p>\n`);
+      if (license) {
+        m.license = license;
+        for (const c of m.components) c.license = license;
+      }
+    });
+    return dir;
+  }
+  /** Foundation as it is committed, rebuilt in a development folder under a name of its own. */
+  function rebuiltFoundation(root: string): string {
+    shipped(root, 'foundation');
+    const dir = join(root, 'foundation');
+    edit(dir, (m) => {
+      m.name = 'Foundation (rebuilt)';
+    });
+    return dir;
+  }
+
+  it('reads the folders a launch names, and none for a test launch that does not pass them on purpose', () => {
+    const cwd = tmp();
+    const installed = join(cwd, 'userData', 'packs');
+    mkdirSync(installed, { recursive: true });
+    symlinkSync(installed, join(cwd, 'installed-link'));
+    const env = { SITEORIGIN_DEV_PACKS: ` dist/packs :${join(cwd, 'dist', 'packs-dev')}::dist/packs:${installed}:installed-link` };
+    const opts = { automated: false, installedDir: installed, cwd, delimiter: ':' };
+    // In the order named, relative ones read from where the app started, each once; never the installed themes folder.
+    expect(devPackDirs(env, opts)).toEqual([join(cwd, 'dist', 'packs'), join(cwd, 'dist', 'packs-dev')]);
+    expect(devPackDirs({}, opts)).toEqual([]);
+    expect(devPackDirs({ SITEORIGIN_DEV_PACKS: ' ' }, opts)).toEqual([]);
+    // A test launch inherits the developer's shell, so it reads them only when its launcher also says to.
+    expect(devPackDirs(env, { ...opts, automated: true })).toEqual([]);
+    expect(devPackDirs({ ...env, SITEORIGIN_ALLOW_DEV_PACKS: 'yes' }, { ...opts, automated: true })).toEqual([]);
+    expect(devPackDirs({ ...env, SITEORIGIN_ALLOW_DEV_PACKS: '1' }, { ...opts, automated: true })).toEqual([join(cwd, 'dist', 'packs'), join(cwd, 'dist', 'packs-dev')]);
+    // Without any, the app reads themes from where it always has.
+    expect(packRoots('/app', '/data')).toEqual([bundledRoot(join('/app', 'resources', 'packs')), bundledRoot(join('/app', 'resources', 'packs-dev')), user(join('/data', 'packs'))]);
+    expect(packRoots('/app', '/data', ['/dev/a'])).toEqual([bundledRoot(join('/app', 'resources', 'packs')), bundledRoot(join('/app', 'resources', 'packs-dev')), dev('/dev/a'), user(join('/data', 'packs'))]);
+  });
+
+  it('loads code of its own and the commercial licence from a development folder only, and keeps the code an installed pack may reuse to what ships', async () => {
+    const folder = tmp();
+    const dir = await ownCode(folder, 'aurora', COMMERCIAL_THEME_LICENSE);
+    const loaded = await loadPacks([dev(folder)]);
+    expect(loaded.refused).toEqual([]);
+    expect(loaded.packs.map((p) => [p.pack.id, p.pack.source, p.pack.signed])).toEqual([['aurora', 'dev', undefined]]);
+    expect(loaded.packs[0].pack.components[0].kind).toBe('code');
+    expect(loaded.shipped.size).toBe(0);
+    // The same release installed, unsigned: neither its licence nor its code is allowed.
+    const mine = tmp();
+    cpSync(dir, join(mine, 'aurora'), { recursive: true });
+    expect((await loadPacks([user(mine)])).refused).toEqual([{ dir: join(mine, 'aurora'), reason: expect.stringMatching(/license "LicenseRef-SiteOrigin-Commercial-1\.0" does not allow/) }]);
+    edit(join(mine, 'aurora'), (m) => {
+      m.license = 'MIT';
+      for (const c of m.components) c.license = 'MIT';
+    });
+    expect((await loadPacks([user(mine)])).refused).toEqual([{ dir: join(mine, 'aurora'), reason: expect.stringMatching(/has code of its own, which an installed pack may not bring/) }]);
+    // Development code that does not take what its manifest declares is refused, as an installed pack's is.
+    edit(dir, (m) => {
+      m.components[0].properties = { ...m.components[0].properties, extra: { type: 'string', label: 'Extra', default: '' } };
+    });
+    expect((await loadPacks([dev(folder)])).refused).toEqual([{ dir, dev: true, reason: expect.stringMatching(/The “Extra” property arrives in extra, which the code never takes from \$props\(\)/) }]);
+  });
+
+  it('puts a development release of a bundled theme in its place, so it is the default, while installed packs may still reuse the shipped code', async () => {
+    const bundled = tmp();
+    shipped(bundled, 'foundation');
+    const fixtures = tmp();
+    shipped(fixtures, 'foundation-alt');
+    const folder = tmp();
+    rebuiltFoundation(folder);
+    await ownCode(folder, 'aurora');
+    const mine = tmp();
+    await release(mine, studio('atelier', true));
+    const { packs, refused, shipped: code, shadowed } = await loadPacks([bundledRoot(bundled), bundledRoot(fixtures), dev(folder), user(mine)]);
+    expect(refused).toEqual([]);
+    // The shipped release it stands in for, which a theme installed from a file is still checked against.
+    expect(shadowed.map((p) => [p.id, p.source, p.name])).toEqual([['foundation', 'bundled', 'Foundation']]);
+    expect(packs.map((p) => [p.pack.id, p.pack.source])).toEqual([
+      ['foundation', 'dev'],
+      ['foundation-alt', 'bundled'],
+      ['aurora', 'dev'],
+      ['atelier', 'user']
+    ]);
+    expect(packs[0].pack.name).toBe('Foundation (rebuilt)');
+    // The code an installed pack may reuse is still the shipped release's, and never a development release's own.
+    const foundationCode = manifestOf(join(bundled, 'foundation')).components.flatMap((c) => (c.kind === 'code' && c.source ? [c.source] : []));
+    expect(foundationCode.length).toBeGreaterThan(0);
+    for (const c of foundationCode) expect(code.has(c)).toBe(true);
+    expect([...code].some((c) => c.includes('data-own="aurora"'))).toBe(false);
+    registerPacks(packs.map((p) => p.pack));
+    expect(defaultTheme()).toBe(packs[0].pack);
+  });
+
+  it('keeps the shipped release when its development release is refused, and says why with the folder', async () => {
+    const bundled = tmp();
+    shipped(bundled, 'foundation');
+    const folder = tmp();
+    const broken = rebuiltFoundation(folder);
+    writeFileSync(join(broken, 'pack.json'), '{');
+    const { packs, refused } = await loadPacks([bundledRoot(bundled), dev(folder)]);
+    expect(packs.map((p) => [p.pack.id, p.pack.source])).toEqual([['foundation', 'bundled']]);
+    expect(refused).toEqual([{ dir: broken, dev: true, reason: expect.stringMatching(/^pack\.json is not valid JSON/) }]);
+  });
+
+  it('leaves an installed theme its ID, and loads no release two development folders both have', async () => {
+    const mine = tmp();
+    await release(mine, studio('studio'));
+    const a = tmp();
+    const b = tmp();
+    const ours = await ownCode(a, 'studio');
+    const twinA = await ownCode(a, 'aurora');
+    const twinB = await ownCode(b, 'aurora');
+    const { packs, refused } = await loadPacks([dev(a), dev(b), user(mine)]);
+    expect(packs.map((p) => [p.pack.id, p.pack.source])).toEqual([['studio', 'user']]);
+    expect(refused).toEqual([
+      { dir: twinA, packId: 'aurora', dev: true, reason: expect.stringMatching(/More than one development folder has a release with the ID "aurora"/) },
+      { dir: ours, packId: 'studio', dev: true, reason: expect.stringMatching(/An installed theme has the ID "studio".*Remove the installed theme/) },
+      { dir: twinB, packId: 'aurora', dev: true, reason: expect.stringMatching(/More than one development folder/) }
+    ]);
+  });
+
+  it('counts a development release of the built-in theme as the built-in theme, and gives the catalogue its folders', async () => {
+    const folder = tmp();
+    rebuiltFoundation(folder);
+    const missing = tmp();
+    await release(missing, studio('broken'));
+    writeFileSync(join(missing, 'broken', 'pack.json'), 'not json');
+    const catalogue = await loadInstalledPacks([bundledRoot(tmp()), dev(folder), dev(missing), user(tmp())]);
+    expect(catalogue.packs.map((p) => [p.id, p.source])).toEqual([['foundation', 'dev']]);
+    expect(catalogue.devDirs).toEqual([folder, missing]);
+    expect(catalogue.refused).toEqual([{ dir: join(missing, 'broken'), dev: true, reason: expect.stringMatching(/not valid JSON/) }]);
+    expect(findTheme('foundation')?.source).toBe('dev');
+  });
+
+  it('reads a folder named twice through a link once, and leaves out one linked to the installed themes folder since launch', () => {
+    const cwd = tmp();
+    const real = join(cwd, 'dist', 'packs');
+    mkdirSync(real, { recursive: true });
+    symlinkSync(real, join(cwd, 'alias'));
+    const installed = join(cwd, 'userData', 'packs');
+    mkdirSync(installed, { recursive: true });
+    expect(devPackDirs({ SITEORIGIN_DEV_PACKS: 'dist/packs:alias' }, { automated: false, installedDir: installed, cwd, delimiter: ':' })).toEqual([real]);
+    const link = join(cwd, 'moving');
+    symlinkSync(real, link);
+    expect(withoutInstalled([link], installed)).toEqual([link]);
+    rmSync(link);
+    symlinkSync(installed, link);
+    expect(withoutInstalled([link], installed)).toEqual([]);
+  });
+
+  it('refuses a development release, or one of its components, under a licence the app does not know', async () => {
+    const folder = tmp();
+    const dir = await ownCode(folder, 'aurora', 'LicenseRef-Unknown-1.0');
+    expect((await loadPacks([dev(folder)])).refused).toEqual([{ dir, dev: true, reason: expect.stringMatching(/LicenseRef-Unknown-1\.0/) }]);
+    edit(dir, (m) => void (m.license = 'MIT'));
+    expect((await loadPacks([dev(folder)])).refused).toEqual([{ dir, dev: true, reason: expect.stringMatching(/LicenseRef-Unknown-1\.0/) }]);
+  });
+
+  it('reads the app’s own releases first, whatever order the folders come in, so an installed pack may still reuse their code', async () => {
+    const bundled = tmp();
+    shipped(bundled, 'foundation');
+    const folder = tmp();
+    rebuiltFoundation(folder);
+    const mine = tmp();
+    await release(mine, studio('atelier', true));
+    const { packs, refused } = await loadPacks([user(mine), dev(folder), bundledRoot(bundled)]);
+    expect(refused).toEqual([]);
+    expect(packs.map((p) => [p.pack.id, p.pack.source])).toEqual([
+      ['foundation', 'dev'],
+      ['atelier', 'user']
+    ]);
+  });
+
+  it('loads neither twin when one of them fails its checks part way through a rebuild', async () => {
+    const a = tmp();
+    const b = tmp();
+    const whole = await ownCode(a, 'aurora');
+    const half = await ownCode(b, 'aurora');
+    edit(half, (m) => void (m.files[Object.keys(m.files)[0]].size += 1));
+    const { packs, refused } = await loadPacks([dev(a), dev(b)]);
+    expect(packs).toEqual([]);
+    expect(refused).toEqual([
+      { dir: whole, packId: 'aurora', dev: true, reason: expect.stringMatching(/More than one development folder has a release with the ID "aurora"/) },
+      { dir: half, dev: true, reason: expect.any(String) }
+    ]);
+  });
+
+  it('keeps the themes the app ships in their order ahead of development themes of their own, also when the shipped one is missing', async () => {
+    const bundled = tmp();
+    shipped(bundled, 'foundation');
+    const folder = tmp();
+    await ownCode(folder, 'a-studio');
+    shipped(folder, 'foundation-alt');
+    expect((await loadPacks([bundledRoot(bundled), dev(folder)])).packs.map((p) => [p.pack.id, p.pack.source])).toEqual([
+      ['foundation', 'bundled'],
+      ['foundation-alt', 'dev'],
+      ['a-studio', 'dev']
+    ]);
+    const solo = tmp();
+    await ownCode(solo, 'a-studio');
+    rebuiltFoundation(solo);
+    const { packs } = await loadPacks([bundledRoot(tmp()), dev(solo)]);
+    expect(packs.map((p) => p.pack.id)).toEqual(['foundation', 'a-studio']);
+    registerPacks(packs.map((p) => p.pack));
+    expect(defaultTheme().id).toBe('foundation');
+  });
+
+  it('keeps the development releases last read when a theme is installed or removed, and reads them again on their own reload', async () => {
+    const bundled = tmp();
+    shipped(bundled, 'foundation');
+    const folder = tmp();
+    const dir = rebuiltFoundation(folder);
+    const mine = tmp();
+    const roots = [bundledRoot(bundled), dev(folder), user(mine)];
+    await loadInstalledPacks(roots);
+    expect(findTheme('foundation')?.name).toBe('Foundation (rebuilt)');
+    // Part way through a rebuild, a theme is installed: the open project keeps the development release it uses.
+    writeFileSync(join(dir, 'pack.json'), '{');
+    await release(mine, studio('atelier'));
+    const installed = await loadInstalledPacks(roots, { rescanDev: false });
+    expect(installed.packs.map((p) => [p.id, p.source])).toEqual([
+      ['foundation', 'dev'],
+      ['atelier', 'user']
+    ]);
+    expect(installed.refused).toEqual([]);
+    // A folder not read before is read, while the ones read before stay as they were; one left out since is dropped.
+    const more = tmp();
+    await ownCode(more, 'aurora');
+    const widened = await loadInstalledPacks([bundledRoot(bundled), dev(folder), dev(more), user(mine)], { rescanDev: false });
+    expect(widened.packs.map((p) => [p.id, p.source])).toEqual([
+      ['foundation', 'dev'],
+      ['aurora', 'dev'],
+      ['atelier', 'user']
+    ]);
+    const narrowed = await loadInstalledPacks([bundledRoot(bundled), dev(more), user(mine)], { rescanDev: false });
+    expect(narrowed.packs.map((p) => [p.id, p.source])).toEqual([
+      ['foundation', 'bundled'],
+      ['aurora', 'dev'],
+      ['atelier', 'user']
+    ]);
+    // Their own reload reads the folders again.
+    const reloaded = await loadInstalledPacks(roots);
+    expect(reloaded.packs.map((p) => [p.id, p.source])).toEqual([
+      ['foundation', 'bundled'],
+      ['atelier', 'user']
+    ]);
+    expect(reloaded.refused).toEqual([{ dir, dev: true, reason: expect.stringMatching(/not valid JSON/) }]);
   });
 });
 

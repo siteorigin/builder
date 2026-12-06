@@ -46,7 +46,7 @@ const ENTRY = [
   '}',
   "createRoot(document.getElementById('status-root')).render(h(Status));",
   'window.so = {',
-  "  packsReady: () => setState({ packs: { ready: true, refused: [], userDir: '' } }),",
+  "  packsReady: () => setState({ packs: { ready: true, refused: [], userDir: '', devDirs: [] } }),",
   '  opening: () => getState().openingProject,',
   '  set: (p) => setState(p),',
   '  layout: () => { const s = getState(); return { leftTab: s.leftTab, leftWidth: s.leftWidth, rightWidth: s.rightWidth, viewport: s.viewport, zoom: s.zoom }; },',

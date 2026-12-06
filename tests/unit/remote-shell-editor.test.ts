@@ -426,17 +426,17 @@ describe('the host’s project as the editor shows it', () => {
     // The host's project arriving before this app's catalogue shows again once the catalogue has arrived.
     try {
       registerPacks([]);
-      store.setState({ packs: { ready: false, refused: [], userDir: '' } });
+      store.setState({ packs: { ready: false, refused: [], userDir: '', devDirs: [] } });
       const events = await shown({ role: 'copy-editor' }, sent);
       offs.push(...session.followRemote());
       await flush();
       expect(events.changed.at(-1)!.state.components[id]).not.toHaveProperty('source');
       await restorePacks();
-      store.setState({ packs: { ready: true, refused: [], userDir: '' } });
+      store.setState({ packs: { ready: true, refused: [], userDir: '', devDirs: [] } });
       expect(events.changed.at(-1)!.state.components[id]).toEqual(bundled);
     } finally {
       await restorePacks();
-      store.setState({ packs: { ready: false, refused: [], userDir: '' } });
+      store.setState({ packs: { ready: false, refused: [], userDir: '', devDirs: [] } });
     }
   });
 

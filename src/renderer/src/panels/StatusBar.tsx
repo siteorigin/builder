@@ -138,6 +138,8 @@ export function StatusBar() {
   const layerSet = useStore((s) => s.layerSet);
   const pageId = useStore((s) => s.pageId);
   const dev = useStore((s) => !!s.settings?.developerMode);
+  // Development theme folders named at launch (#3781): said in the bar for as long as they are loaded.
+  const devThemeDirs = useStore((s) => s.packs.devDirs);
   const pageIssue = useStore((s) => s.previewIssue);
   const stylesOpen = useStore((s) => s.rightTab === 'styles' && s.dockOpen);
   const definitionMode = useStore((s) => s.definitionMode);
@@ -257,6 +259,18 @@ export function StatusBar() {
               </button>
             </Tooltip>
           )}
+        </>
+      )}
+      {devThemeDirs.length > 0 && (
+        <>
+          <span className="status-sep" aria-hidden="true" />
+          <Tooltip side="top" state={`Development themes are read from ${devThemeDirs.join(', ')}. A release there takes the place of the theme that comes with SiteOrigin Builder under its ID. Open App settings › Themes to reload them.`}>
+            <button className="dev-themes" onClick={() => setState({ modal: { kind: 'settings', tab: 'themes' } })}>
+              <Wrench aria-hidden="true" />
+              Development themes
+              <ChevronRight className="go" aria-hidden="true" />
+            </button>
+          </Tooltip>
         </>
       )}
       {crumbs.length > 0 && <span className="status-sep" aria-hidden="true" />}
