@@ -97,7 +97,8 @@ cookies are not sent on its subresources, and storage and `history.pushState` th
   whose own access ends, gives up the places of guests that did not come back, and closes the room when the host has
   been away for longer than its reconnect grace.
 - **Limits.** At most 8 guests, waiting or admitted; frames up to the protocol's size limit; at most 16 preview requests
-  in flight per guest; a bounded amount of unread preview body per response and per room; room creation limited per IP.
+  in flight per guest; preview bodies paced by the guest's reading, the host sending only as far as the credit the relay
+  gives it, so unread body stays within a window per response and a budget per room; room creation limited per IP.
 
 ## Running it locally
 
