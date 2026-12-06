@@ -78,9 +78,9 @@
   .starter-card[aria-checked='true']::after { content: ''; position: absolute; inset: 0; border-radius: calc(var(--r-md) - 1px); box-shadow: inset 0 0 0 1px var(--accent); pointer-events: none; }
   .starter-card:focus-visible { outline-offset: 2px; }
   .starter-card .copy { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px 12px; border-top: 1px solid var(--border); }
-  .starter-card .title-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .starter-card .title-row { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
   /* A radio's own mark: an empty ring, filled with a check when chosen, so the choice never rests on colour alone. */
-  .starter-card .mark { width: 16px; height: 16px; flex: none; display: grid; place-items: center; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--border-control); }
+  .starter-card .mark { width: 16px; height: 16px; flex: none; margin-top: calc((1lh - 16px) / 2); display: grid; place-items: center; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--border-control); }
   .starter-card[aria-checked='true'] .mark { background: var(--accent-fill); box-shadow: none; color: var(--on-accent); }
   .starter-card .mark svg { width: 11px; height: 11px; stroke-width: 3; }
   /* Forced colours drop the ring drawn as a shadow: the empty mark takes a real edge, the chosen one the system's
@@ -165,7 +165,7 @@
   .np-variation { display: flex; align-items: center; gap: 8px; }
   .np-variation .select { min-width: 160px; }
   @media (max-height: 740px) { .np-option { min-height: 36px; } }
-  .np-option > .switch-row { flex: 0 1 calc((100% - 12px) / 2); min-width: 0; }
+  .np-option > .switch-row { flex: 0 1 auto; min-width: 0; justify-content: flex-start; gap: 12px; }
   .np-option-note { margin: 0; font-size: 12px; color: var(--text-3); }
   /* What Create does about the website tools, then, when it downloads them, what happens offline. The footer keeps two
      lines' room whichever it says, so it never grows as the check settles. */
