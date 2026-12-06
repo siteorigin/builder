@@ -14,7 +14,7 @@ import { DOCUMENT_EXTENSIONS, DOCUMENT_FORMATS, documentFormat } from '@shared/d
 import { VIDEO_EXTENSIONS, VIDEO_FORMATS, videoFormat } from '@shared/video-files';
 import { AUDIO_EXTENSIONS, AUDIO_FORMATS, audioFormat } from '@shared/audio-files';
 import { audioInfo } from './audio';
-import { COPY_EXTENSIONS, copyMime, isCopyMime, overPixelLimit, type CopyMime } from '@shared/picture-formats';
+import { CONVERT_MAX_BYTES, COPY_EXTENSIONS, copyMime, isCopyMime, overPixelLimit, type CopyMime } from '@shared/picture-formats';
 import { atomicWrite, safeJoin, sha } from './fsutil';
 import { damagedCopy, IMPORTED_MEDIA_FILE } from './asset-files';
 import { countMediaRead, perf } from '../perf';
@@ -65,8 +65,6 @@ const PHOTO_EXTENSIONS = ['heic', 'heif'];
 export const IMPORT_IMAGE_EXTENSIONS = [...IMAGE_EXTENSIONS, ...PHOTO_EXTENSIONS];
 /** Above this a JPEG or PNG is offered a web-sized copy at import: the size Assets flags as a large file. */
 export const LARGE_PHOTO_BYTES = 1_500_000;
-/** The largest photo the importer reads to make a web-sized copy of; what it stores is still held to MAX_BYTES. */
-const CONVERT_MAX_BYTES = 64 * 1024 * 1024;
 
 /** Why a picture over the decode cap (MAX_VARIANT_PIXELS) is not added, as the end of "{file} was not imported because …". */
 const TOO_MANY_PIXELS = 'it is over 100 megapixels, too large to make web-sized copies of. Save a smaller copy of it in an image editor, then add that.';
