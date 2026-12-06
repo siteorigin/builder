@@ -124,7 +124,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     await browser?.close();
   }, 60_000);
 
-  const mount = async (providers: ProviderStatus[], provider: 'openai' | 'anthropic' | 'local' | null, viewed?: 'openai' | 'anthropic' | 'local') => {
+  const mount = async (providers: ProviderStatus[], provider: 'openai' | 'anthropic' | 'local' | null, viewed?: 'openai' | 'anthropic' | 'local', before?: string) => {
     context = await browser.newContext({ viewport: { width: 1000, height: 900 } });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
@@ -135,6 +135,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
         : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
     );
     await page.goto(`${SITE}/`);
+    if (before) await page.evaluate(before);
     await page.evaluate(([list, p, v]) => (globalThis as unknown as { mount(...a: unknown[]): void }).mount(list, p, v), [providers, provider, viewed ?? null] as unknown[]);
   };
   const providerWrites = () =>
@@ -244,6 +245,29 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     await toggle('openai').filter({ hasText: 'Checking…' }).waitFor();
     expect(await expanded()).toEqual([]);
     await page.evaluate((list) => (globalThis as unknown as { so: { setProviders(p: unknown): void } }).so.setProviders(list), [hosted('openai', false), hosted('anthropic', false), unset(local())]);
+    await page.locator('#settings-api-key').waitFor();
+    expect(await expanded()).toEqual(['openai']);
+  });
+
+  // A local server set up at its stock address may be all there is to choose: its models are waited for (#3772).
+  const HELD_LISTING = "window.bridge.answers['ai.localModels'] = () => new Promise((r) => (window.bridge.list = r))";
+  const answerListing = (models: string[]) => page.evaluate((m) => (globalThis as unknown as { bridge: { list(a: unknown): void } }).bridge.list({ ok: true, models: m, server: 'http://127.0.0.1:9/v1' }), models);
+
+  it('opens nothing while a set-up local server is still listing, and nothing once it lists models (#3772)', async () => {
+    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', undefined, HELD_LISTING);
+    await page.waitForFunction(() => typeof (globalThis as unknown as { bridge: { list?: unknown } }).bridge.list === 'function');
+    expect(await expanded()).toEqual([]);
+    await answerListing(['first-model']);
+    await defaultOption('first-model').waitFor({ state: 'attached' });
+    expect(await expanded()).toEqual([]);
+    expect(await providersFirst()).toBe(false);
+  });
+
+  it('opens the default provider’s setup once a set-up local server lists no models (#3772)', async () => {
+    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', undefined, HELD_LISTING);
+    await page.waitForFunction(() => typeof (globalThis as unknown as { bridge: { list?: unknown } }).bridge.list === 'function');
+    expect(await expanded()).toEqual([]);
+    await answerListing([]);
     await page.locator('#settings-api-key').waitFor();
     expect(await expanded()).toEqual(['openai']);
   });
