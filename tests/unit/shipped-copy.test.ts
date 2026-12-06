@@ -1,18 +1,27 @@
 /**
- * The copy a live session's Copy Editor may change on Foundation's sections (#1344) is copy in the committed
- * releases' own markup: each listed property, or field of a list's items (#2191), is shown only as words, rich text
- * or a picture, and otherwise only tested for being set (fixtures/svelte-copy-uses.ts), but for the few uses REVIEWED
- * names, each read by someone and found to be copy all the same. A release that starts using one some other way fails
- * here, and so does one that shows copy the list leaves out, so a refreshed release's copy is a decision someone makes.
+ * The copy a live session's Copy Editor may change on a bundled theme's sections (#1344, #3805) is the copy each
+ * section's manifest declares (`copyFields`), and it must be copy in the committed release's own markup: each
+ * declared property, or field of a list's items (#2191), is shown only as words, rich text or a picture, and otherwise
+ * only tested for being set (fixtures/svelte-copy-uses.ts), but for the few uses REVIEWED names in Foundation's
+ * releases, each read by someone and found to be copy all the same. A release that starts using one some other way
+ * fails here, and so does one that shows copy its declarations leave out, so a refreshed release's copy is a decision
+ * someone makes. Foundation's releases declare exactly what the Builder listed by hand before (fixtures/foundation-copy.ts).
  */
 import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, PropSchema } from '@shared/types';
-import { findTheme } from '@catalogue/index';
+import { findTheme, listThemes } from '@catalogue/index';
 import { compile, parse } from 'svelte/compiler';
-import { unmarkedSource, SHIPPED_COPY, SHIPPED_ONCE_SLOTS, rendersAsShipped, shippedOnceSlots } from '@engine/shipped-copy';
+import { unmarkedSource, SHIPPED_ONCE_SLOTS, rendersAsShipped, shippedOnceSlots } from '@engine/shipped-copy';
+import { FOUNDATION_COPY } from './fixtures/foundation-copy';
+import { copyFieldProblem } from '@shared/copy-fields';
 import { copyUses, keepsEveryCharacter, type CopyUse } from './fixtures/svelte-copy-uses';
 
+/** Foundation's releases, whose reviewed uses (REVIEWED) were read in their own markup. */
 const PACKS = ['foundation', 'foundation-alt'];
+/** Every theme the app bundles, whose sections' declared copy a Copy Editor may change. */
+const BUNDLED = listThemes()
+  .filter((t) => t.source === 'bundled')
+  .map((t) => t.id);
 /** The use that shows a property of each type. */
 const SHOWN: Partial<Record<PropSchema['type'], CopyUse>> = { string: 'text', richtext: 'rich', image: 'image' };
 
@@ -23,26 +32,26 @@ const pack = (id: string) => {
 };
 
 /**
- * Uses of copy the check refuses that someone has read in both releases and found to be copy all the same, by
- * section and property: every one, exactly as the check words it, line and all. A release that uses one differently,
+ * Uses of copy the check refuses that someone has read in both of Foundation's releases and found to be copy all the
+ * same, by section and property, for those releases only: every one, exactly as the check words it, line and all. A release that uses one differently,
  * or anywhere else, no longer matches, and fails until someone reads it again.
  */
 const REVIEWED: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
   'tabs.showcase': {
     // The tab list's accessible name is the heading's words, or "Tabs" without one, which a copy editor never makes.
-    heading: ['“heading” at line 55 is used in a ConditionalExpression inside a ExpressionTag.'],
+    heading: ['“heading” at line 56 is used in a ConditionalExpression inside a ExpressionTag.'],
     // `label()` gives the label, or "Tab n" without one: the words of the tab, and its panel's name for reviews.
     'tabs.label': [
-      ...Array<string>(4).fill('“tabs.label” at line 39 is read by label().'),
-      '“tabs.label” at line 69 is inside <SoLink>, which has role.',
-      '“tabs.label” at line 82 is the data-tab-label attribute of <div>.'
+      ...Array<string>(4).fill('“tabs.label” at line 40 is read by label().'),
+      '“tabs.label” at line 70 is inside <SoLink>, which has role.',
+      '“tabs.label” at line 83 is the data-tab-label attribute of <div>.'
     ],
     // A tab's panel has an ID its tab names it by (`aria-controls`), and its content does not name anything.
-    'tabs.heading': ['“tabs.heading” at line 85 is inside <div>, which has an ID.'],
-    'tabs.copy': ['“tabs.copy” at line 86 is inside <div>, which has an ID.'],
-    'tabs.actionLabel': ['“tabs.actionLabel” at line 88 is inside <div>, which has an ID.'],
+    'tabs.heading': ['“tabs.heading” at line 86 is inside <div>, which has an ID.'],
+    'tabs.copy': ['“tabs.copy” at line 87 is inside <div>, which has an ID.'],
+    'tabs.actionLabel': ['“tabs.actionLabel” at line 89 is inside <div>, which has an ID.'],
     // Whether the panel has a picture also chooses its class, which rewording never changes.
-    'tabs.image': ['“tabs.image” at line 77 is tested for being set where more than the test may run again.', '“tabs.image” at line 93 is inside <div>, which has an ID.']
+    'tabs.image': ['“tabs.image” at line 78 is tested for being set where more than the test may run again.', '“tabs.image” at line 94 is inside <div>, which has an ID.']
   },
   'contact.form': {
     // The form is named by the heading's ID (`aria-labelledby`): rewording the heading renames the form, nothing more.
@@ -102,7 +111,8 @@ const REVIEWED_HELPERS: Readonly<Record<string, readonly string[]>> = {
     '{#snippet value(copy)}{@const parts = emailParts(copy)}{#if parts}{#each parts as part, i (i)}{#if i}<wbr />{/if}{part}{/each}{:else}{copy}{/if}{/snippet}'
   ]
 };
-const reviewed = (componentId: string, prop: string): readonly string[] => (Object.hasOwn(REVIEWED, componentId) && Object.hasOwn(REVIEWED[componentId], prop) ? REVIEWED[componentId][prop] : []);
+const reviewed = (def: ComponentDefinition, prop: string): readonly string[] =>
+  PACKS.includes(def.provenance?.pack ?? '') && Object.hasOwn(REVIEWED, def.componentId) && Object.hasOwn(REVIEWED[def.componentId], prop) ? REVIEWED[def.componentId][prop] : [];
 
 /** The schema of a property, or of `list.field`, a field of a list property's items, and the property and field. */
 function copySchema(def: ComponentDefinition, prop: string): { schema?: PropSchema; list: string; field?: string } {
@@ -122,12 +132,15 @@ const read = (def: ComponentDefinition, prop: string) => {
 /** Why a property of a definition, or `list.field`, is not copy a Copy Editor may change, or an empty list when it is. */
 function notCopy(def: ComponentDefinition, prop: string): string[] {
   if (def.kind !== 'code') return [`${def.componentId} is not code.`];
+  // What no copy editor could hold, whatever the code shows, the loader refuses to see declared.
+  const unheld = copyFieldProblem(def.properties, prop);
+  if (unheld) return [unheld];
   const { schema } = copySchema(def, prop);
   const shown = schema && SHOWN[schema.type];
   if (!shown) return [`${def.componentId}.${prop} is ${schema?.type ?? 'missing'}.`];
   if (schema.type === 'richtext' && schema.codeForm !== 'blocks') return [`${def.componentId}.${prop} is rich text given as paragraphs.`];
   const { uses, problems } = read(def, prop);
-  const accepted = reviewed(def.componentId, prop);
+  const accepted = reviewed(def, prop);
   const left = problems.filter((p) => !accepted.includes(p));
   if (left.length) return left;
   // A use someone read is how it shows.
@@ -140,8 +153,15 @@ function notCopy(def: ComponentDefinition, prop: string): string[] {
 const copyCandidates = (def: ComponentDefinition): string[] =>
   Object.entries(def.properties).flatMap(([prop, schema]) => (schema.type === 'list' && !schema.feed ? Object.keys(schema.fields).map((field) => `${prop}.${field}`) : [prop]));
 
-describe('the copy Builder lets a copy editor change on Foundation’s sections', () => {
-  const cases = PACKS.flatMap((id) => Object.entries(SHIPPED_COPY).flatMap(([componentId, props]) => props.map((prop) => ({ id, componentId, prop }))));
+describe('the copy a bundled theme’s sections declare for a copy editor', () => {
+  const declared = (id: string) => Object.fromEntries(pack(id).components.flatMap((def) => (def.copyFields?.length ? [[def.componentId, def.copyFields]] : [])));
+  const sorted = (r: Readonly<Record<string, readonly string[]>>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, [...v].sort()]));
+  const cases = BUNDLED.flatMap((id) => pack(id).components.flatMap((def) => (def.copyFields ?? []).map((prop) => ({ id, componentId: def.componentId, prop }))));
+
+  it('reads every theme the app bundles, Foundation’s two among them', () => {
+    expect(BUNDLED).toEqual(expect.arrayContaining(PACKS));
+    expect(cases.length).toBeGreaterThan(0);
+  });
 
   it.each(cases)('$id’s $componentId shows $prop only as copy', ({ id, componentId, prop }) => {
     const def = pack(id).components.find((c) => c.componentId === componentId);
@@ -149,13 +169,16 @@ describe('the copy Builder lets a copy editor change on Foundation’s sections'
     expect(notCopy(def!, prop)).toEqual([]);
   });
 
-  it.each(PACKS)('lists all of %s’s copy, so none of it is left to the host by omission', (id) => {
+  it.each(BUNDLED)('declares all of %s’s copy, so none of it is left to the host by omission', (id) => {
     const found: Record<string, string[]> = {};
     for (const def of pack(id).components) {
       for (const prop of copyCandidates(def)) if (!notCopy(def, prop).length) (found[def.componentId] ??= []).push(prop);
     }
-    const sorted = (r: Readonly<Record<string, readonly string[]>>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, [...v].sort()]));
-    expect(sorted(found)).toEqual(sorted(SHIPPED_COPY));
+    expect(sorted(declared(id))).toEqual(sorted(found));
+  });
+
+  it.each(PACKS)('grants on %s exactly the copy the Builder listed by hand before the release declared it', (id) => {
+    expect(sorted(declared(id))).toEqual(sorted(FOUNDATION_COPY));
   });
 
   it.each(PACKS)('reads every use %s’s release makes that someone reviewed, exactly as it was reviewed', (id) => {

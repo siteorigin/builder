@@ -1,108 +1,59 @@
 /**
- * The copy and pictures of the sections Foundation ships (#1344), which a live session's Copy Editor may change. The
- * sections are code, so nothing in a design shows what their properties do; the release marks none `copyEditable`
- * either. Builder vouches for its own release instead: these are the top-level properties each section's markup shows
- * only as the words of a text element or of a link (whose destination is another property), or as an `SoImage` picture
- * or `SoRichText` text, and otherwise only tests whether they are set; and, as `list.field`, the fields of a list's
- * items it shows that way inside the list (#2191). Never a heading level, an accessible name of its own, a list's rows,
- * or a setting. tests/unit/shipped-copy.test.ts reads each committed release's Svelte source to hold the list to that,
- * with the few uses someone has read and found to be copy all the same named there.
+ * Which theme definitions are exactly what the app bundles, and the copy each bundled section declares for a live
+ * session's Copy Editor (#1344, #3805). A code section is code, so nothing in a design shows what its properties do:
+ * the theme says instead, in its manifest's `copyFields` (docs/themes.md), which top-level properties, and as
+ * `list.field` which fields of a list's items (#2191), its markup shows only as words, an `SoImage` picture or
+ * `SoRichText` text, and otherwise only tests for being set. Never a heading level, an accessible name of its own, a
+ * list's rows, or a setting. tests/unit/shipped-copy.test.ts reads every bundled release's Svelte source to hold each
+ * declaration to that, with the few uses someone has read and found to be copy all the same named there, so a release
+ * the app bundles never grants what its code does not show as copy.
  *
- * It grants nothing to a definition that is not exactly the bundled one (shippedAsIs): a copy made unique, one from an
- * installed pack, or one changed from what the app ships, decides in its own code what it does with its properties.
+ * It grants nothing to a definition that is not exactly a bundled one (bundledAsIs): a copy made unique, one from an
+ * installed pack, or one changed from what the app ships, decides in its own code what it does with its properties,
+ * whatever it declares.
  */
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { definitionHash } from '@shared/definition-hash';
 import { findTheme } from '@catalogue/index';
 
-/** The packs these grants are for: Foundation, and its development fixture, which ships the same sections. */
+/**
+ * The packs whose sections the rest of the app reads by Foundation's own component IDs (their markup, slots and
+ * outlines): Foundation, and its development fixture, which ships the same sections.
+ */
 const PACKS = ['foundation', 'foundation-alt'];
 
-const INTRO = ['eyebrow', 'heading', 'lead'] as const;
-const BUTTONS = ['primaryLabel', 'secondaryLabel'] as const;
-
-/** By component ID, the properties, and `list.field` fields of list items, each section shows as copy. The footer is the shared one's. */
-export const SHIPPED_COPY: Readonly<Record<string, readonly string[]>> = {
-  'hero.centered': [...INTRO, ...BUTTONS, 'note'],
-  'hero.split': [...INTRO, ...BUTTONS, 'image'],
-  'hero.screenshot': [...INTRO, ...BUTTONS, 'frameTitle', 'caption', 'image'],
-  'intro.page': INTRO,
-  'logos.strip': ['heading', 'logos.logo'],
-  'features.grid': [...INTRO, 'items.image', 'items.title', 'items.description', 'items.linkLabel'],
-  'features.bento': [...INTRO, 'items.title', 'items.description', 'items.image', 'items.linkLabel'],
-  'features.alternating': [...INTRO, 'items.eyebrow', 'items.title', 'items.text', 'items.image', 'items.linkLabel'],
-  'content.media': ['eyebrow', 'heading', 'body', 'image', 'points.text', 'actionLabel', 'linkLabel'],
-  'content.text': ['eyebrow', 'heading', 'body'],
-  // Its heading also names the tabs for screen readers, as each tab's label names its panel.
-  'tabs.showcase': [...INTRO, 'tabs.label', 'tabs.heading', 'tabs.copy', 'tabs.actionLabel', 'tabs.image'],
-  // Its heading also names the slides for screen readers.
-  'media.carousel': ['eyebrow', 'lead'],
-  'content.steps-media': [...INTRO, 'steps.title', 'steps.description', 'steps.image'],
-  'content.steps': [...INTRO, 'steps.title', 'steps.description', 'actionLabel'],
-  'stats.row': [...INTRO, 'note', 'items.value', 'items.unit', 'items.label', 'items.context'],
-  'testimonials.grid': [...INTRO, 'items.quote', 'items.name', 'items.role', 'items.source', 'items.portrait'],
-  'team.grid': [...INTRO, 'people.name', 'people.role', 'people.bio', 'people.portrait'],
-  'pricing.plans': [...INTRO, 'plans.name', 'plans.pricePrefix', 'plans.price', 'plans.period', 'plans.priceNote', 'plans.description', 'plans.features', 'plans.actionLabel'],
-  'pricing.toggle': [...INTRO, 'plans.name', 'plans.description', 'plans.features', 'plans.actionLabel'],
-  'pricing.compare': [...INTRO, 'note'],
-  // An item's category and badges are read by its code, which groups the items by one and cuts the other at its commas.
-  'pricing.menu': [...INTRO, 'note', 'items.name', 'items.price', 'items.description'],
-  'faq.list': [...INTRO, 'items.question', 'items.answer'],
-  'content.pages': INTRO,
-  'blog.featured': INTRO,
-  // Its Read more cue is a word for every card, hidden from screen readers (the title is the card's link).
-  'blog.posts': [...INTRO, 'readMoreLabel'],
-  'media.gallery': INTRO,
-  'media.video': INTRO,
-  // A recording's title also names its player, so only who made it is plain copy (#1945).
-  'media.audio': [...INTRO, 'artist', 'transcript'],
-  'media.map': INTRO,
-  'media.embed': INTRO,
-  'cta.banner': [...INTRO, ...BUTTONS],
-  'contact.details': [...INTRO, 'actionLabel', 'items.label', 'items.value'],
-  // Its heading names the form for screen readers (`aria-labelledby`), which rewording it renames and nothing more.
-  // The search's heading names the search the same way, but nothing asks for it yet.
-  'contact.form': INTRO,
-  'site.search': ['eyebrow', 'lead'],
-  'shop.product-grid': ['heading', 'lead'],
-  'shop.collection-grid': ['heading', 'lead'],
-  'shop.search': ['heading', 'lead'],
-  'block.feature': ['title', 'badge', 'description', 'image', 'linkLabel'],
-  'block.stat': ['value', 'unit', 'label', 'footnote'],
-  'block.testimonial': ['quote', 'name', 'role', 'initials', 'sourceLabel', 'disclosure', 'portrait'],
-  'block.callout': ['eyebrow', 'heading', 'text', 'actionLabel'],
-  'block.video': ['caption'],
-  'block.audio': ['artist', 'transcript'],
-  'block.map': ['caption'],
-  'block.embed': ['caption'],
-  'block.download': ['heading', 'files.title', 'files.format', 'files.size', 'files.description'],
-  'block.facts': ['heading', 'items.label', 'items.value'],
-  // The shared footer's own words (#2340), and its links' labels; the header shows none as plain copy.
-  'shell.footer': ['siteName', 'tagline', 'copyright', 'contactHeading', 'links.label', 'contact.label', 'legal.label']
-};
-
-/** The bundled definition `def` claims to be, when it is one of these packs' code. */
-function bundled(def: ComponentDefinition): ComponentDefinition | undefined {
+/** The bundled definition `def` claims to be, when it is a bundled theme's code. Its provenance alone is only what the project says of it. */
+function bundledCode(def: ComponentDefinition): ComponentDefinition | undefined {
   const pack = def.provenance?.pack;
-  if (def.kind !== 'code' || def.owner !== 'theme' || !pack || !PACKS.includes(pack)) return undefined;
+  if (def.kind !== 'code' || def.owner !== 'theme' || !pack) return undefined;
   const theme = findTheme(pack);
   if (theme?.source !== 'bundled') return undefined;
   return theme.components.find((c) => c.id === def.id && c.componentId === def.componentId);
 }
 
+/** The bundled definition `def` claims to be, when it is Foundation's code (PACKS). */
+const bundled = (def: ComponentDefinition): ComponentDefinition | undefined => (def.provenance?.pack && PACKS.includes(def.provenance.pack) ? bundledCode(def) : undefined);
+
 const shippedJson = new WeakMap<ComponentDefinition, string>();
 
-/**
- * Whether `def` is exactly a definition the app bundles in one of these packs, as installing it copies it into a
- * project: its code, properties and everything else. Its provenance alone is only what the project says of it.
- */
-export function shippedAsIs(def: ComponentDefinition): boolean {
-  const shipped = bundled(def);
-  if (!shipped) return false;
+/** Whether `def` is exactly `shipped`, as installing it copies it into a project: its code, properties and everything else. */
+function sameAs(def: ComponentDefinition, shipped: ComponentDefinition): boolean {
   if (shipped === def) return true;
   let json = shippedJson.get(shipped);
   if (json === undefined) shippedJson.set(shipped, (json = JSON.stringify(shipped)));
   return JSON.stringify(def) === json;
+}
+
+/** The bundled theme definition `def` is exactly, when it is one: any bundled theme's code, not only Foundation's. */
+function bundledAsIs(def: ComponentDefinition): ComponentDefinition | undefined {
+  const shipped = bundledCode(def);
+  return shipped && sameAs(def, shipped) ? shipped : undefined;
+}
+
+/** Whether `def` is exactly a definition the app bundles in Foundation's packs (PACKS), as installing it copies it into a project. */
+export function shippedAsIs(def: ComponentDefinition): boolean {
+  const shipped = bundled(def);
+  return !!shipped && sameAs(def, shipped);
 }
 
 const bundledHash = new WeakMap<ComponentDefinition, string>();
@@ -188,11 +139,14 @@ export function shippedOnceSlots(def: ComponentDefinition): readonly string[] {
   return listed && shippedAsIs(def) ? listed : NONE;
 }
 
+const NO_COPY: readonly string[] = [];
+
 /**
- * Whether Builder vouches for `prop` of `def` as copy, or with `field`, that field of the items of `prop`, a list; the
- * definition must still be checked to be as shipped.
+ * The copy a Copy Editor may change on `def`, as its theme declares it (`copyFields`): top-level properties, and
+ * `list.field` fields of a list's items. Only for a definition that is exactly one a bundled theme ships (bundledAsIs),
+ * read from the app's own copy; none otherwise, whatever the project's copy declares. The copy editor still checks each
+ * one's type and placement.
  */
-export function shippedCopyListed(def: ComponentDefinition, prop: string, field?: string): boolean {
-  const props = Object.hasOwn(SHIPPED_COPY, def.componentId) ? SHIPPED_COPY[def.componentId] : undefined;
-  return !!props?.includes(field === undefined ? prop : `${prop}.${field}`);
+export function bundledCopyFields(def: ComponentDefinition): readonly string[] {
+  return bundledAsIs(def)?.copyFields ?? NO_COPY;
 }
