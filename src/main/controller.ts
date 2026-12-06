@@ -182,18 +182,19 @@ import type { KeptShot } from './kept-page-shot';
 import { takeInputs } from './kept-page-inputs';
 import { readKeptFrame, readKeptPlace, type KeptFrame, type KeptPageInfo } from '@shared/kept-page';
 import type { ControllerContext, Coordinators } from './controller/context';
-import { READ_ONLY, resourcesDir, starterNotice, CONFIG_FILES, readConfig, hashConfig, configHash, isInside, TOOLS_SETTING_UP, TOOLS_MISSING, type ConfigFiles } from './controller/shared';
+import { READ_ONLY, TRUST_CHANGED, resourcesDir, starterNotice, CONFIG_FILES, readConfig, hashConfig, configHash, isInside, TOOLS_SETTING_UP, TOOLS_MISSING, type ConfigFiles } from './controller/shared';
 import { ExportCoordinator, type SourceExportOptions, type ReviewDraftRoutes } from './controller/export';
 import { GitPublishing } from './controller/git-publishing';
 import { HostingPublishing } from './controller/hosting';
 import { DomainSetup } from './controller/domains';
+import { ShopifyCoordinator } from './controller/shopify';
+import { EndpointCoordinator } from './controller/endpoints';
+import { CodeWorkspace } from './controller/code-workspace';
 export { resourcesDir, isInside } from './controller/shared';
 export { BAD_SOURCE_EXPORT_OPTIONS, sourceExportOptions, publicEnvMissingNote, unredirectedAddress } from './controller/export';
 export type { SourceExportOptions } from './controller/export';
 export { HOSTING_UPLOAD_WINDOW_MS } from './controller/hosting';
 
-/** A refusal from the project's code files (code-files.ts), as the code workspace is told it. */
-type CodeFileRefused = { ok: false; reason: CodeFileRefusal; message: string; target?: true };
 
 
 
@@ -262,11 +263,8 @@ async function writeChangedDocs(dir: string, prev: ProjectState, next: ProjectSt
 
 const STALE_INSERT = 'The page changed while the component was being inserted. Insert it again.';
 const STALE_PASTE = 'The page changed while the component was being pasted. Paste it again.';
-/** How long a close waits for the code workspace's stopped checks to end before it goes on without them. */
-const CHECKS_END_MS = 10_000;
 
 
-const TRUST_CHANGED = "This project's build settings changed outside SiteOrigin Builder. Close and reopen the project to review and trust them.";
 /** A change to the project's packages asked for in an opening that has since closed (#1480). */
 const PACKAGES_CLOSED = 'The project was closed before its packages could be changed.';
 
@@ -1016,15 +1014,6 @@ export class Controller {
   compileSvelte: ((files: Array<[string, string]>) => Promise<CompiledBatch>) | null = null;
   /** Runs a project's own tests (runtime/project-tests.ts; a stand-in in tests). */
   projectTestRunner: typeof runProjectTests = runProjectTests;
-  /** The code workspace's checks (#1483), each with its opening, as they last stood, and how to stop one still running. */
-  private codeChecks = new Map<string, { run: ProjectCheckRun; abort: AbortController; done: Promise<void> }>();
-  /** Checks stopped and still ending: a close waits for each, so no test of the project outlives its lock. */
-  private checksEnding = new Set<Promise<void>>();
-  /**
-   * Moves on whenever what the workspace may do changes under a call already under way (Developer mode turned off, the
-   * project taken over, the editor gone): a save or a hand-off begun before then does nothing.
-   */
-  private codeEpoch = 0;
   /** No editor window is open: macOS keeps the app, and the project with it, running without one (#1036). */
   private windowless = false;
   /**
@@ -1062,6 +1051,12 @@ export class Controller {
   private readonly hosting: HostingPublishing;
   /** The author's own domains at their host (controller/domains.ts). */
   private readonly domains: DomainSetup;
+  /** The site's Shopify connection and storefront endpoints (controller/shopify.ts). */
+  private readonly shopify: ShopifyCoordinator;
+  /** The project's API endpoints and the secrets its sources sign in with (controller/endpoints.ts). */
+  private readonly endpoints: EndpointCoordinator;
+  /** The code workspace: code files, editor hand-off and checks (controller/code-workspace.ts). */
+  private readonly code: CodeWorkspace;
 
   constructor(private getWindow: () => BrowserWindow | null) {
     const context = this.coordinatorContext();
@@ -1070,9 +1065,12 @@ export class Controller {
     this.git = peers.git = new GitPublishing(context, peers);
     this.hosting = peers.hosting = new HostingPublishing(context, peers);
     this.domains = peers.domains = new DomainSetup(context, peers);
+    this.shopify = peers.shopify = new ShopifyCoordinator(context, peers);
+    this.endpoints = peers.endpoints = new EndpointCoordinator(context, peers);
+    this.code = peers.code = new CodeWorkspace(context, peers);
   }
 
-  /** What the export and publishing coordinators see of this controller (controller/context.ts), read live. */
+  /** What the coordinators see of this controller (controller/context.ts), read live. */
   private coordinatorContext(): ControllerContext {
     // eslint-disable-next-line @typescript-eslint/no-this-alias -- the view's getters read this controller's state live
     const controller = this;
@@ -1095,14 +1093,36 @@ export class Controller {
       get changeEpochs() {
         return controller.changeEpochs;
       },
+      get dev() {
+        return controller.dev;
+      },
+      get stage() {
+        return controller.stage;
+      },
+      get stageSync() {
+        return controller.stageSync;
+      },
+      get runtimeQueue() {
+        return controller.runtimeQueue;
+      },
+      get compileSvelte() {
+        return controller.compileSvelte;
+      },
+      get projectTestRunner() {
+        return controller.projectTestRunner;
+      },
+      syncStage: (s) => this.syncStage(s),
+      notifyPreview: (revision) => this.notifyPreview(revision),
+      previewPublished: (revision, capMs) => this.previewPublished(revision, capMs),
+      startRuntime: () => this.startRuntime(),
       getWindow: () => this.getWindow(),
       send: (channel, payload) => this.send(channel, payload),
       broadcast: () => this.broadcast(),
       writeFence: (s, check) => this.writeFence(s, check),
       allowReveal: (path) => this.allowReveal(path),
       copiesMade: () => this.copiesMade(),
-      shopifyStop: (s) => this.shopifyStop(s),
-      shopifyDemoAllowed: () => this.shopifyDemoAllowed(),
+      shopifyStop: (s) => this.shopify.shopifyStop(s),
+      shopifyDemoAllowed: () => this.shopify.shopifyDemoAllowed(),
       toolsUnready: (s) => this.toolsUnready(s),
       checkAssetFiles: (s) => this.checkAssetFiles(s),
       sourcesCopyProblem: (s) => this.sourcesCopyProblem(s),
@@ -2475,7 +2495,7 @@ export class Controller {
     // An AI request's endpoint files taken back or put back with its step (#1974): the preview's server reads changed
     // variable declarations only as it starts. The endpoints themselves reach it as any edit does.
     session.on('run-files', (paths: string[]) => {
-      if (this.session === session && paths.some((p) => p === ENV_NAMES_FILE || p === ENV_DECLARATIONS_FILE)) this.restartForEnvironment(session);
+      if (this.session === session && paths.some((p) => p === ENV_NAMES_FILE || p === ENV_DECLARATIONS_FILE)) this.endpoints.restartForEnvironment(session);
     });
     await this.onSessionOpened?.(session);
     // Watching starts before the first look, so a file removed while it runs is seen too.
@@ -4148,9 +4168,7 @@ export class Controller {
     for (const sync of this.sourceSyncs) sync.abort();
     this.sourceSyncs.clear();
     // And a Shopify store being tested or read (#3218); a demo website allowed was for this opening alone.
-    for (const run of this.shopifyRuns) run.abort();
-    this.shopifyRuns.clear();
-    this.shopifyDemoFor = null;
+    this.shopify.endProject();
     stopSourceSyncs();
     // Workspace state belongs to the project it was saved in: accept no more of it, and write it before the lock goes.
     this.workspaceKey = null;
@@ -6535,430 +6553,59 @@ export class Controller {
   }
 
   // ---------------------------------------------------------------------------
-  // The site's Shopify connection (#3218)
+  // The site's Shopify connection (controller/shopify.ts)
   // ---------------------------------------------------------------------------
 
-  /** The store tests and catalogue reads under way: each is ended when its project closes. */
-  private shopifyRuns = new Set<AbortController>();
-  /** The test Site settings > Shopify asked for last: a newer one ends it, as does Cancel. */
-  private shopifyTestRun: AbortController | null = null;
-  /** The demo website the author allowed: for one opening of the project and one connection, never kept. */
-  private shopifyDemoFor: { opening: string; connectionId: string } | null = null;
-  /** The Shopify changes asked for, one at a time: a Disconnect's cleanup and its edit are never split by another. */
-  private shopifyQueue: Promise<unknown> = Promise.resolve();
-
-  /** Run `task` once every Shopify change asked for before it has ended. */
-  private shopifySerial<T>(task: () => Promise<T>): Promise<T> {
-    const run = this.shopifyQueue.then(task, task);
-    this.shopifyQueue = run.catch(() => undefined);
-    return run;
+  shopifyStatus(opening: unknown): Promise<{ ok: true; status: ShopifyStatus } | { ok: false; message: string }> {
+    return this.shopify.shopifyStatus(opening);
   }
 
-  /** The connection a demo website may be delivered for now, or null. */
-  private shopifyDemoAllowed(): string | null {
-    const d = this.shopifyDemoFor;
-    return d && d.opening === this.workspaceKey ? d.connectionId : null;
+  shopifyTest(request: unknown, opening: unknown): Promise<ShopifyTestOutcome> {
+    return this.shopify.shopifyTest(request, opening);
   }
 
-  /** Why the open project's website is not delivered now (a demo store's, not allowed), or null: see shopifyDeliveryStop. */
-  private shopifyStop(s: ProjectSession): string | null {
-    return shopifyDeliveryStop(s.state.site.shopify, this.shopifyDemoAllowed());
-  }
-
-  /** The open project, while it is still the opening asked about; for a change, one this app may write now. */
-  private shopifySession(opening: unknown, opts: { write?: boolean } = {}): { s: ProjectSession } | { message: string } {
-    const s = this.session;
-    if (!s || this.closing || typeof opening !== 'string' || opening !== this.workspaceKey) return { message: 'No project is open.' };
-    if (opts.write && s.readOnly) return { message: s.readOnly.reason };
-    if (opts.write && this.aiBusy()) return { message: 'The AI is making changes. Stop it before changing the Shopify connection.' };
-    return { s };
-  }
-
-  /** Whether `s` is still the open project, at the same opening. */
-  private stillOpen(s: ProjectSession, opening: unknown): boolean {
-    return this.session === s && !this.closing && opening === this.workspaceKey;
-  }
-
-  /** The connection a draft from the editor makes beside the site's own, or why it cannot make one: draftShopifyConnection. */
-  private draftConnection(s: ProjectSession, draft: unknown): { connection: ShopifyConnection } | { message: string } {
-    return draftShopifyConnection(s.state.site.shopify, draft);
-  }
-
-  /** Test `connection` (with `privateToken` too, when given), ended with the project, or by `signal`. */
-  private async testShopify(s: ProjectSession, connection: ShopifyConnection, opts: { privateToken?: string; signal?: AbortSignal } = {}): Promise<ShopifyTestOutcome> {
-    const abort = new AbortController();
-    const off = () => abort.abort();
-    opts.signal?.addEventListener('abort', off, { once: true });
-    this.shopifyRuns.add(abort);
-    try {
-      const r = await testShopifyConnection(connection, { signal: abort.signal, ...(opts.privateToken !== undefined ? { privateToken: opts.privateToken } : {}) });
-      return this.session === s ? r : { ok: false, message: 'The project was closed before the store was tested.' };
-    } finally {
-      this.shopifyRuns.delete(abort);
-      opts.signal?.removeEventListener('abort', off);
-    }
-  }
-
-  /**
-   * The private token the site's endpoints sign in with on this computer, when .env gives one for `connection`'s store:
-   * one kept beside another store's address (a switch undone, say) is never sent to this one. Never sent to the editor.
-   */
-  private async localShopifyToken(s: ProjectSession, connection: ShopifyConnection): Promise<string | undefined> {
-    try {
-      // Both from one reading of .env, so a write between two readings can't pair one store's address with another's token.
-      const env = await readLocalEnvValues(s.dir, [SHOPIFY_DOMAIN_ENV, SHOPIFY_PRIVATE_TOKEN_ENV]);
-      return env[SHOPIFY_DOMAIN_ENV] === connection.shopDomain ? env[SHOPIFY_PRIVATE_TOKEN_ENV] || undefined : undefined;
-    } catch {
-      return undefined;
-    }
-  }
-
-  /**
-   * A write fence for `s` that writes only while the site is still connected to `connection` as it was (the same ID
-   * and store), no AI run is making changes, and, for the endpoints (`server`), the site still runs on a server.
-   */
-  private shopifyFence(s: ProjectSession, connection: ShopifyConnection, opts: { server?: boolean } = {}) {
-    return this.writeFence(s, () => {
-      const now = s.state.site.shopify;
-      if (!now || now.connectionId !== connection.connectionId || now.shopDomain !== connection.shopDomain) throw new Error('The site’s Shopify store changed meanwhile, so nothing was written. Try again.');
-      if (this.aiBusy()) throw new Error('The AI is making changes. Stop it, then try again.');
-      if (opts.server && !runsOnNode(s.state.site)) throw new Error('The site is no longer a site with a server, so nothing was written.');
-    });
-  }
-
-  /** The site's connection, while it is still the one with ID `expected` the editor showed. */
-  private shownConnection(s: ProjectSession, expected: unknown): { connection: ShopifyConnection } | { message: string } {
-    const c = s.state.site.shopify;
-    if (!isShopifyConnection(c)) return { message: 'The site is not connected to a Shopify store.' };
-    if (typeof expected !== 'string' || expected !== c.connectionId) return { message: 'The site’s Shopify store changed since this was shown. Look again, then try again.' };
-    return { connection: c };
-  }
-
-  /** What Site settings > Shopify shows beside the connection: the endpoints on disk, and whether a demo is allowed. */
-  async shopifyStatus(opening: unknown): Promise<{ ok: true; status: ShopifyStatus } | { ok: false; message: string }> {
-    const at = this.shopifySession(opening);
-    if ('message' in at) return { ok: false, message: at.message };
-    // Looked at in any mode, so Disconnect says what goes with the store; only Developer mode installs them.
-    const onDisk = await shopifyEndpointsState(at.s.dir).catch(() => null);
-    // A site with a server shows them; any other still says what is on disk, which Disconnect takes away with the store.
-    const endpoints = onDisk && (runsOnNode(at.s.state.site) || onDisk.installed.length || onDisk.changed.length) ? onDisk : null;
-    if (!this.stillOpen(at.s, opening)) return { ok: false, message: 'No project is open.' };
-    const id = at.s.state.site.shopify?.connectionId;
-    return { ok: true, status: { endpoints, demoAllowed: !!id && this.shopifyDemoAllowed() === id } };
-  }
-
-  /**
-   * Test a store: a draft the author is setting up, or (`draft` absent) the connection the site has, with the private
-   * token its endpoints have in .env for that store. A newer test, or Cancel, ends this one, from the moment it is asked.
-   */
-  async shopifyTest(request: unknown, opening: unknown): Promise<ShopifyTestOutcome> {
-    const at = this.shopifySession(opening);
-    if ('message' in at) return { ok: false, message: at.message };
-    this.shopifyTestRun?.abort();
-    const run = new AbortController();
-    this.shopifyTestRun = run;
-    try {
-      const r = (request && typeof request === 'object' ? request : {}) as { draft?: unknown };
-      let connection: ShopifyConnection;
-      let privateToken: string | undefined;
-      if (r.draft !== undefined) {
-        const made = this.draftConnection(at.s, r.draft);
-        if ('message' in made) return { ok: false, message: made.message };
-        connection = made.connection;
-      } else {
-        const saved = at.s.state.site.shopify;
-        if (!isShopifyConnection(saved)) return { ok: false, message: 'The site is not connected to a Shopify store.' };
-        connection = saved;
-        if (saved.mode === 'live') privateToken = await this.localShopifyToken(at.s, saved);
-      }
-      if (run.signal.aborted) return { ok: false, message: 'Stopped.', canceled: true };
-      const tested = await this.testShopify(at.s, connection, { signal: run.signal, ...(privateToken ? { privateToken } : {}) });
-      return this.stillOpen(at.s, opening) ? tested : { ok: false, message: 'The project was closed before the store was tested.' };
-    } finally {
-      if (this.shopifyTestRun === run) this.shopifyTestRun = null;
-    }
-  }
-
-  /** End the test Site settings > Shopify asked for last. */
   shopifyCancel() {
-    this.shopifyTestRun?.abort();
+    return this.shopify.shopifyCancel();
   }
 
-  /**
-   * Connect the site to the store `draft` names, once a test of it passes now: a store that answered with its catalogue,
-   * or with an empty one (its credentials work). Saved against the project as it was when the test began; a store with
-   * another address or mode takes a new connection ID, so every product a component chose before waits to be chosen
-   * again, and its endpoints' address follows it in .env (a private token for the other store is removed first).
-   */
   shopifySave(request: unknown, opening: unknown): Promise<ShopifySaved> {
-    return this.shopifySerial(() => this.shopifySaveNow(request, opening));
+    return this.shopify.shopifySave(request, opening);
   }
 
-  private async shopifySaveNow(request: unknown, opening: unknown): Promise<ShopifySaved> {
-    const at = this.shopifySession(opening, { write: true });
-    if ('message' in at) return { ok: false, message: at.message };
-    const s = at.s;
-    const made = this.draftConnection(s, (request as { draft?: unknown } | null)?.draft);
-    if ('message' in made) return { ok: false, message: made.message };
-    const { connection } = made;
-    const before = s.state.site.shopify;
-    const revision = s.revision;
-    const tested = await this.testShopify(s, connection);
-    if (!this.stillOpen(s, opening)) return { ok: false, message: 'The project was closed before the store was saved.' };
-    if (!tested.ok) return tested;
-    if (tested.check.state !== 'connected-demo' && tested.check.state !== 'connected-live' && tested.check.state !== 'empty-catalog') return { ok: false, message: tested.check.message, check: tested.check };
-    if (this.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before changing the Shopify connection.', check: tested.check };
-    const switching = !!before && before.connectionId !== connection.connectionId;
-    const label = !before ? 'Connect a Shopify store' : switching ? (before.mode === 'mock' && connection.mode === 'live' ? 'Switch the demo store to a live store' : 'Connect another Shopify store') : 'Update the Shopify connection';
-    const r = await s.apply({ operations: [{ type: 'shopify.connect', connection } as unknown as EditOperation], expectedRevision: revision }, { label, source: 'user' });
-    if (!r.ok) return { ok: false, message: r.error?.code === 'STALE_REVISION' ? 'The project changed while the store was being tested, so it was not saved. Save it again.' : (r.error?.message ?? 'The connection could not be saved.'), check: tested.check };
-    // A demo allowed for the store before is not allowed for another.
-    if (switching) this.shopifyDemoFor = null;
-    let message: string | undefined;
-    if (before && before.shopDomain !== connection.shopDomain) {
-      const env = await setShopifyEndpointsStore(s.dir, { domain: connection.shopDomain }, this.shopifyFence(s, connection));
-      if (!env.ok) message = `The site’s endpoints still name the other store: ${env.message} Install them again in Shopify to point them at this one.`;
-      else if (env.tokenRemoved) message = 'The private token for the other store was removed from .env: give the endpoints this store’s in Server endpoints.';
-      if (env.ok && this.session === s) this.restartForEnvironment(s);
-    }
-    return { ok: true, revision: r.revision, check: tested.check, connection, ...(message ? { message } : {}) };
-  }
-
-  /**
-   * Disconnect the site from the store the editor showed (`connectionId`). The endpoints installed for it, unchanged, go
-   * first, with the variables they read and their values in .env, while the site is still connected to it; only then
-   * does the site stop selling from it, so no endpoint is ever left importing what the site no longer makes. One the
-   * developer changed stops the disconnection until it is removed or put back.
-   */
   shopifyDisconnect(request: unknown, opening: unknown): Promise<ShopifyChange> {
-    return this.shopifySerial(() => this.shopifyDisconnectNow(request, opening));
+    return this.shopify.shopifyDisconnect(request, opening);
   }
 
-  private async shopifyDisconnectNow(request: unknown, opening: unknown): Promise<ShopifyChange> {
-    const at = this.shopifySession(opening, { write: true });
-    if ('message' in at) return { ok: false, message: at.message };
-    const s = at.s;
-    const c = s.state.site.shopify;
-    if (!c) return { ok: true, revision: s.revision };
-    const req = (request && typeof request === 'object' ? request : {}) as { connectionId?: unknown; endpoints?: unknown };
-    if (req.connectionId !== c.connectionId) return { ok: false, message: 'The site’s Shopify store changed since this was shown. Look again, then try again.' };
-    // Confirmed without endpoints to remove: none installed since may go unasked.
-    if (req.endpoints !== true && (await shopifyEndpointsState(s.dir).catch(() => null))?.installed.length) return { ok: false, message: 'The store’s endpoints were installed since this was shown. Look again, then disconnect.' };
-    const removed = await removeShopifyEndpoints(
-      s.dir,
-      this.writeFence(s, () => {
-        if (s.state.site.shopify?.connectionId !== c.connectionId) throw new Error('The site’s Shopify store changed meanwhile, so nothing was removed. Look again, then try again.');
-        if (this.aiBusy()) throw new Error('The AI is making changes. Stop it before changing the Shopify connection.');
-        // Nothing goes while the disconnection itself would be refused.
-        const blocked = s.documentsBlocked;
-        if (blocked) throw new Error(blocked);
-      })
-    );
-    if (!removed.ok) return { ok: false, message: removed.message };
-    if (removed.files.length && this.session === s) {
-      await this.exports.readEndpoints(s);
-      this.restartForEnvironment(s);
-    }
-    if (!this.stillOpen(s, opening)) return { ok: false, message: 'No project is open.' };
-    if (s.state.site.shopify?.connectionId !== c.connectionId) return { ok: false, message: 'The site’s Shopify store changed meanwhile. Look again, then try again.' };
-    const r = await s.apply({ operations: [{ type: 'shopify.disconnect' } as EditOperation], expectedRevision: s.revision }, { label: 'Disconnect the Shopify store', source: 'user' });
-    if (!r.ok) return { ok: false, message: `${removed.files.length ? 'The store’s endpoints were removed, but the' : 'The'} store could not be disconnected: ${r.error?.message ?? 'try again.'}` };
-    this.shopifyDemoFor = null;
-    return { ok: true, revision: r.revision };
-  }
-
-  /**
-   * Install the site's Shopify endpoints (a site with a server, in Developer mode), with the store's address and, when
-   * given, its private token in .env, once a test of the store with that token passes. Installing again finishes an
-   * install that stopped partway, and points endpoints that name another store at this one.
-   */
   shopifyInstallEndpoints(request: unknown, opening: unknown): Promise<ShopifyEndpointsChange> {
-    return this.shopifySerial(() => this.shopifyInstallEndpointsNow(request, opening));
+    return this.shopify.shopifyInstallEndpoints(request, opening);
   }
 
-  private async shopifyInstallEndpointsNow(request: unknown, opening: unknown): Promise<ShopifyEndpointsChange> {
-    const at = await this.endpointsSession(opening, { write: true });
-    if ('message' in at) return { ok: false, message: at.message };
-    const s = at.s;
-    if (this.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before installing endpoints.' };
-    const req = (request && typeof request === 'object' ? request : {}) as { connectionId?: unknown; privateToken?: unknown };
-    const shown = this.shownConnection(s, req.connectionId);
-    if ('message' in shown) return { ok: false, message: shown.message };
-    const { connection } = shown;
-    if (!runsOnNode(s.state.site)) return { ok: false, message: 'The endpoints run on a server: set Site type to Site with server in Site settings > Deployment first.' };
-    const privateToken = typeof req.privateToken === 'string' && req.privateToken.trim() ? req.privateToken.trim() : undefined;
-    if (privateToken && connection.mode !== 'live') return { ok: false, message: 'A demo store takes no private token.' };
-    let check: ShopifyCheck | undefined;
-    if (privateToken) {
-      const tested = await this.testShopify(s, connection, { privateToken });
-      if (!this.stillOpen(s, opening)) return { ok: false, message: 'The project was closed before the endpoints were installed.' };
-      if (!tested.ok) return tested;
-      check = tested.check;
-      if (check.state !== 'connected-live' && check.state !== 'empty-catalog') return { ok: false, message: check.message, check };
-    }
-    const r = await installShopifyEndpoints(s.dir, { domain: connection.shopDomain, ...(privateToken ? { privateToken } : {}) }, this.shopifyFence(s, connection, { server: true }));
-    if (!r.ok) return { ...r, ...(check ? { check } : {}) };
-    if (this.session === s) {
-      await this.exports.readEndpoints(s);
-      this.restartForEnvironment(s);
-    }
-    return { ok: true, files: r.files, ...(check ? { check } : {}) };
-  }
-
-  /** Replace the private token the endpoints sign in with, once a test with it passes; null removes it. */
   shopifySetPrivateToken(request: unknown, opening: unknown): Promise<ShopifyEndpointsChange> {
-    return this.shopifySerial(() => this.shopifySetPrivateTokenNow(request, opening));
+    return this.shopify.shopifySetPrivateToken(request, opening);
   }
 
-  private async shopifySetPrivateTokenNow(request: unknown, opening: unknown): Promise<ShopifyEndpointsChange> {
-    const at = await this.endpointsSession(opening, { write: true });
-    if ('message' in at) return { ok: false, message: at.message };
-    const s = at.s;
-    if (this.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before changing the token.' };
-    const req = (request && typeof request === 'object' ? request : {}) as { connectionId?: unknown; privateToken?: unknown };
-    const shown = this.shownConnection(s, req.connectionId);
-    if ('message' in shown) return { ok: false, message: shown.message };
-    const { connection } = shown;
-    if (connection.mode !== 'live') return { ok: false, message: 'Only a live store takes a private token.' };
-    const privateToken = typeof req.privateToken === 'string' ? req.privateToken.trim() : null;
-    if (req.privateToken !== null && !privateToken) return { ok: false, message: 'Paste the private token.' };
-    let check: ShopifyCheck | undefined;
-    if (privateToken) {
-      const tested = await this.testShopify(s, connection, { privateToken });
-      if (!this.stillOpen(s, opening)) return { ok: false, message: 'The project was closed before the token was saved.' };
-      if (!tested.ok) return tested;
-      check = tested.check;
-      if (check.state !== 'connected-live' && check.state !== 'empty-catalog') return { ok: false, message: check.message, check };
-    }
-    const r = await setShopifyPrivateToken(s.dir, { domain: connection.shopDomain, token: privateToken }, this.shopifyFence(s, connection, { server: true }));
-    if (!r.ok) return { ...r, ...(check ? { check } : {}) };
-    if (r.changed && this.session === s) this.restartForEnvironment(s);
-    return { ok: true, ...(check ? { check } : {}) };
-  }
-
-  /**
-   * Allow, or stop allowing, a demo website of the site's demo store to be delivered (exported, published, pushed) in this
-   * opening of the project. Every page of it says it is a demo. Never kept: the project opened again asks again.
-   */
   shopifyAllowDemo(allow: unknown, opening: unknown): { ok: true; demoAllowed: boolean } | { ok: false; message: string } {
-    const at = this.shopifySession(opening);
-    if ('message' in at) return { ok: false, message: at.message };
-    const c = at.s.state.site.shopify;
-    if (allow === true) {
-      if (!isShopifyConnection(c) || c.mode !== 'mock') return { ok: false, message: 'Only a site connected to a demo store has a demo website.' };
-      this.shopifyDemoFor = { opening: opening as string, connectionId: c.connectionId };
-      return { ok: true, demoAllowed: true };
-    }
-    this.shopifyDemoFor = null;
-    return { ok: true, demoAllowed: false };
+    return this.shopify.shopifyAllowDemo(allow, opening);
   }
 
-  /** The store listings under way, by the ID each was asked for with: each is in shopifyRuns too, so it ends with its project. */
-  private shopifyListings = new Map<string, AbortController>();
-
-  /**
-   * A page of the open project's own Shopify store's products or collections, to choose one from by name (the
-   * Inspector's picker, #3220, and Site settings > Shopify's, #3218), read with the connection the project holds. Its
-   * answer is given only while the project, and its connection, are still the ones it was asked of. `id` names it to stop.
-   */
-  async shopifyCatalogue(request: unknown, opening: unknown, id?: unknown): Promise<ShopifyCatalogueResult> {
-    const at = this.shopifySession(opening);
-    if ('message' in at) return { ok: false, message: at.message };
-    const s = at.s;
-    const connection = s.state.site.shopify;
-    if (!isShopifyConnection(connection)) return { ok: false, message: 'The site is not connected to a Shopify store. Connect one first.' };
-    const job = new AbortController();
-    const named = typeof id === 'string' && id ? id : newId('shopify');
-    this.shopifyListings.get(named)?.abort();
-    this.shopifyListings.set(named, job);
-    this.shopifyRuns.add(job);
-    try {
-      const answer = await listShopifyCatalogue(connection, request, { signal: job.signal });
-      if (!this.stillOpen(s, opening)) return { ok: false, message: 'The project was closed before the store answered.', stopped: true };
-      if (!sameValue(s.state.site.shopify, connection)) return { ok: false, message: 'The site’s store connection changed before the store answered. Try again.' };
-      return answer;
-    } finally {
-      this.shopifyRuns.delete(job);
-      if (this.shopifyListings.get(named) === job) this.shopifyListings.delete(named);
-    }
+  shopifyCatalogue(request: unknown, opening: unknown, id?: unknown): Promise<ShopifyCatalogueResult> {
+    return this.shopify.shopifyCatalogue(request, opening, id);
   }
 
-  /**
-   * How many of the open project's store's products and collections a static website's build would make pages of, for
-   * the Export dialog's summary (#3605), counted with the connection the project holds. Its answer is given only while
-   * the project, and its connection, are still the ones it was asked of; a store that takes longer than
-   * CATALOGUE_COUNT_MS leaves the summary uncounted. `id` names it to stop with stopShopifyCatalogue.
-   */
-  async shopifyCatalogueCount(opening: unknown, id?: unknown): Promise<ShopifyCatalogueCount> {
-    const at = this.shopifySession(opening);
-    if ('message' in at) return { ok: false, message: at.message };
-    const s = at.s;
-    const connection = s.state.site.shopify;
-    if (!isShopifyConnection(connection)) return { ok: false, message: 'The site is not connected to a Shopify store.' };
-    const job = new AbortController();
-    const named = typeof id === 'string' && id ? id : newId('shopify');
-    this.shopifyListings.get(named)?.abort();
-    this.shopifyListings.set(named, job);
-    this.shopifyRuns.add(job);
-    const timer = setTimeout(() => job.abort(), CATALOGUE_COUNT_MS);
-    try {
-      const answer = await countShopifyCatalogue(connection, { signal: job.signal });
-      if (!this.stillOpen(s, opening)) return { ok: false, message: 'The project was closed before the store answered.', stopped: true };
-      if (!sameValue(s.state.site.shopify, connection)) return { ok: false, message: 'The site’s store connection changed before the store answered.' };
-      return answer;
-    } finally {
-      clearTimeout(timer);
-      this.shopifyRuns.delete(job);
-      if (this.shopifyListings.get(named) === job) this.shopifyListings.delete(named);
-    }
+  shopifyCatalogueCount(opening: unknown, id?: unknown): Promise<ShopifyCatalogueCount> {
+    return this.shopify.shopifyCatalogueCount(opening, id);
   }
 
-  /** Call off the store's listing asked for with `id`. */
   stopShopifyCatalogue(id: unknown) {
-    if (typeof id === 'string') this.shopifyListings.get(id)?.abort();
+    return this.shopify.stopShopifyCatalogue(id);
   }
 
-  /**
-   * Choose again the product or collection a component names from another store (engine/shopify-bindings.ts): the one
-   * with ID `id` in the connected store the choice was read from (`connectionId`), looked up exactly (never by its
-   * handle or title), put in place of `from` at `place` while that is still there.
-   */
   shopifyRemap(request: unknown, opening: unknown): Promise<ShopifyChange> {
-    return this.shopifySerial(() => this.shopifyRemapNow(request, opening));
+    return this.shopify.shopifyRemap(request, opening);
   }
 
-  private async shopifyRemapNow(request: unknown, opening: unknown): Promise<ShopifyChange> {
-    const at = this.shopifySession(opening, { write: true });
-    if ('message' in at) return { ok: false, message: at.message };
-    const s = at.s;
-    const r = (request && typeof request === 'object' ? request : {}) as { connectionId?: unknown; place?: unknown; from?: unknown; id?: unknown };
-    const shown = this.shownConnection(s, r.connectionId);
-    if ('message' in shown) return { ok: false, message: shown.message };
-    const { connection } = shown;
-    if (!isShopifyBinding(r.from)) return { ok: false, message: 'That is not a product or collection a component shows.' };
-    const from = r.from;
-    const type = from.kind === 'product' ? 'Product' : 'Collection';
-    if (!isShopifyGid(r.id, type)) return { ok: false, message: `Choose a ${from.kind} of the store.` };
-    const revision = s.revision;
-    const abort = new AbortController();
-    this.shopifyRuns.add(abort);
-    let found: { id: string; handle: string } | null;
-    try {
-      const client = createStorefrontClient(connection);
-      found = from.kind === 'product' ? await client.getProduct({ id: r.id, signal: abort.signal }) : await client.getCollection({ id: r.id, first: 1, signal: abort.signal });
-    } catch (e) {
-      const kind = e instanceof StorefrontError ? e.kind : 'unknown';
-      return { ok: false, message: failureCheck(kind, connection.mode)?.message ?? 'The store could not be read.' };
-    } finally {
-      this.shopifyRuns.delete(abort);
-    }
-    if (!this.stillOpen(s, opening)) return { ok: false, message: 'The project was closed before the choice was saved.' };
-    if (!found) return { ok: false, message: `The store has no such ${from.kind} on its storefront now.` };
-    if (this.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before changing what a component shows.' };
-    const to = { kind: from.kind, connectionId: connection.connectionId, id: found.id, handle: found.handle };
-    const applied = await s.apply({ operations: [{ type: 'shopify.remapBinding', place: r.place, from, to } as unknown as EditOperation], expectedRevision: revision }, { label: `Choose the ${from.kind} “${found.handle}”`, source: 'user' });
-    if (!applied.ok) return { ok: false, message: applied.error?.code === 'STALE_REVISION' ? 'The project changed while the store was being read. Choose it again.' : (applied.error?.message ?? 'The choice could not be saved.') };
-    return { ok: true, revision: applied.revision };
+  agentShopify(session: unknown, runId: string, signal: AbortSignal): ShopifyToolHost | null {
+    return this.shopify.agentShopify(session, runId, signal);
   }
 
   /** The assistant's side of the open project's external sources (#680), each run's ended with its signal and the project. */
@@ -6988,480 +6635,79 @@ export class Controller {
     return this.agentSourceHost(signal, runId);
   }
 
-  /**
-   * The assistant's endpoint tools (#1974) for run `runId` in `session`, the project it started in, ended with `signal`:
-   * null when that is no longer the open project. Each call asks again that it still is, in the same opening, and that
-   * Developer mode is still on (turning it off ends the code checks' epoch too).
-   */
+
+
+
+  // -------------------------------------------------------------------------
+  // API endpoints (controller/endpoints.ts) and the secrets the project's sources sign in with
+  // -------------------------------------------------------------------------
+
   agentEndpoints(session: unknown, runId: string, signal: AbortSignal): EndpointToolHost | null {
-    const s = this.session;
-    if (!s || s !== session || this.closing) return null;
-    const opening = this.workspaceKey;
-    const epoch = this.codeEpoch;
-    const current = () => this.session === s && !this.closing && this.workspaceKey === opening && this.codeEpoch === epoch;
-    return createAgentEndpoints({
-      session: s,
-      runId,
-      signal,
-      blocked: async (write) => {
-        if (signal.aborted) return 'Canceled';
-        if (!current()) return 'The project was closed.';
-        if (!(await loadSettings()).settings.developerMode) return 'API endpoints are custom code, which needs Developer mode, and it was turned off. Tell the author.';
-        if (!current()) return 'The project was closed.';
-        if (write && s.readOnly) return s.readOnly.reason;
-        return null;
-      },
-      preview: () => {
-        const p = current() ? loopbackPreview(this.dev?.url) : null;
-        return p ? `http://127.0.0.1:${p.port}` : null;
-      },
-      stillAllowed: () => current() && !signal.aborted,
-      restartPreview: () => this.restartForEnvironment(s)
-    });
+    return this.endpoints.agentEndpoints(session, runId, signal);
   }
 
-  /**
-   * The assistant's Shopify tools (#3222) for run `runId` in `session`, the project it started in, ended with `signal`:
-   * null when that is no longer the open project. Each call asks again that it still is, in the same opening; the
-   * endpoints' install also that Developer mode is still on, as it was when the run started. A store test or catalogue
-   * read under way is ended with the project, as Site settings' own are.
-   */
-  agentShopify(session: unknown, runId: string, signal: AbortSignal): ShopifyToolHost | null {
-    const s = this.session;
-    if (!s || s !== session || this.closing) return null;
-    const opening = this.workspaceKey;
-    const epoch = this.codeEpoch;
-    const current = () => this.session === s && !this.closing && this.workspaceKey === opening;
-    return createAgentShopify({
-      session: s,
-      runId,
-      signal,
-      blocked: async (opts = {}) => {
-        if (signal.aborted) return 'Canceled';
-        if (!current()) return 'The project was closed.';
-        if (opts.code) {
-          if (this.codeEpoch !== epoch || !(await loadSettings()).settings.developerMode) return 'The Shopify endpoints are server code, which needs Developer mode, and it was turned off. Tell the author.';
-          if (!current() || this.codeEpoch !== epoch) return 'The project was closed.';
-        }
-        if (opts.write && s.readOnly) return s.readOnly.reason;
-        return null;
-      },
-      stillAllowed: () => current() && this.codeEpoch === epoch && !signal.aborted,
-      track: (abort) => {
-        this.shopifyRuns.add(abort);
-        return () => this.shopifyRuns.delete(abort);
-      },
-      restartPreview: () => this.restartForEnvironment(s)
-    });
+  sourceSecretNames(opening: string): Promise<string[]> {
+    return this.endpoints.sourceSecretNames(opening);
   }
 
-  /** The names of the secrets the open project's sources can sign in with, never their values. */
-  async sourceSecretNames(opening: string): Promise<string[]> {
-    const s = this.session;
-    return s && opening === this.workspaceKey ? sourceStores(s).secrets.names(s.state.manifest.projectId) : [];
+  setSourceSecret(name: string, value: string | null, opening: string): Promise<{ ok: boolean; message?: string }> {
+    return this.endpoints.setSourceSecret(name, value, opening);
   }
 
-  /**
-   * Keep `value` as the open project's source secret `name`, in the user's own source-secrets.json, or forget it (null):
-   * for the project in its own folder only, so a copy of it elsewhere keeps the secrets it has (#1543).
-   */
-  async setSourceSecret(name: string, value: string | null, opening: string): Promise<{ ok: boolean; message?: string }> {
-    const s = this.session;
-    if (!s || opening !== this.workspaceKey || this.closing) return { ok: false, message: 'No project is open.' };
-    // A project open only to look at changes nothing it signs in with, as it saves and syncs no source.
-    if (s.readOnly) return { ok: false, message: s.readOnly.reason };
-    try {
-      const secrets = sourceStores(s).secrets;
-      // A secret linked to an endpoint variable has its value there (#3045): a new one changes the variable, so the
-      // source and the endpoints keep signing in with the same credential.
-      const env = typeof value === 'string' ? (await secrets.entries(s.state.manifest.projectId)).find((e) => e.name === name)?.env : undefined;
-      if (env !== undefined && typeof value === 'string') {
-        const v = value.trim();
-        if (v.length < MIN_SECRET_LENGTH) return { ok: false, message: `A secret is at least ${MIN_SECRET_LENGTH} characters.` };
-        const over = await this.envOverrideProblem(s, env, name, false);
-        if (over) return { ok: false, message: over };
-        const r = await this.changeEndpointVariable({ name: env, value: v }, opening);
-        return r.ok ? { ok: true } : { ok: false, message: r.message };
-      }
-      await secrets.set(s.state.manifest.projectId, name, value);
-      return { ok: true };
-    } catch (e) {
-      return { ok: false, message: (e as Error).message };
-    }
+  sourceSecretLinks(opening: string): Promise<{ links: Array<{ name: string; env: string; problem: string | null }>; variables: string[] | null }> {
+    return this.endpoints.sourceSecretLinks(opening);
   }
 
-  /**
-   * The open project's source secrets linked to an endpoint variable (#3045), each with why it cannot sign in now, if
-   * it cannot; and the variables a secret can be linked to: those .env gives a value, while Developer mode is on and the
-   * project can be changed (null otherwise). Never a value.
-   */
-  async sourceSecretLinks(opening: string): Promise<{ links: Array<{ name: string; env: string; problem: string | null }>; variables: string[] | null }> {
-    const s = this.session;
-    if (!s || opening !== this.workspaceKey || this.closing) return { links: [], variables: null };
-    const entries = await sourceStores(s)
-      .secrets.entries(s.state.manifest.projectId)
-      .catch(() => []);
-    const links = entries.flatMap((e) => (e.env === undefined ? [] : [{ name: e.name, env: e.env, problem: e.problem }]));
-    const at = await this.endpointsSession(opening, { write: true });
-    if ('message' in at) return { links, variables: null };
-    const environment = await readEndpointEnvironment(at.s.dir).catch(() => null);
-    return { links, variables: environment ? environment.variables.filter((v) => v.local).map((v) => v.name) : [] };
+  linkSourceSecret(name: string, env: string | null, opening: string): Promise<{ ok: boolean; message?: string }> {
+    return this.endpoints.linkSourceSecret(name, env, opening);
   }
 
-  /**
-   * Link the open project's source secret `name` to endpoint variable `env` (#3045): it then signs in with the value
-   * the project's .env gives the variable, kept once, there, so changing it for the endpoints changes it for the source
-   * too. Any value of its own is forgotten. With `env` null, the secret keeps a copy of the variable's value as its own
-   * instead, from then on apart from the variable; or none, when the variable has no value it can sign in with. Linking
-   * needs Developer mode, as the variable's value is changed in the Endpoints panel; keeping a copy does not.
-   */
-  async linkSourceSecret(name: string, env: string | null, opening: string): Promise<{ ok: boolean; message?: string }> {
-    const s = this.session;
-    if (!s || opening !== this.workspaceKey || this.closing) return { ok: false, message: 'No project is open.' };
-    if (s.readOnly) return { ok: false, message: s.readOnly.reason };
-    if (!isSecretName(name)) return { ok: false, message: 'That secret cannot be linked.' };
-    const projectId = s.state.manifest.projectId;
-    const secrets = sourceStores(s).secrets;
-    try {
-      if (env === null) {
-        const kept = (await secrets.entries(projectId)).find((e) => e.name === name);
-        if (kept?.env === undefined) return { ok: true };
-        // A .env that cannot be read now leaves the link as it is: once it can be, the secret signs in with it again.
-        const linked = await linkedValue(s.dir, name, kept.env);
-        if (linked.value === null && 'unreadable' in linked) return { ok: false, message: linked.problem };
-        if (this.session !== s || this.closing) return { ok: false, message: 'No project is open.' };
-        // With no value to copy, the link goes and the secret is not saved: a value of its own can then be given.
-        await secrets.set(projectId, name, linked.value);
-        return { ok: true };
-      }
-      const problem = typeof env === 'string' ? envLinkProblem(env) : 'Name the endpoint variable.';
-      if (problem) return { ok: false, message: problem };
-      const at = await this.endpointsSession(opening, { write: true });
-      if ('message' in at) return { ok: false, message: at.message };
-      // Only to a variable whose value it can sign in with now: one it could not would leave the source unable to sync.
-      const linked = await linkedValue(s.dir, name, env);
-      if (linked.problem !== null) return { ok: false, message: linked.problem };
-      if (this.session !== s || this.closing) return { ok: false, message: 'No project is open.' };
-      await secrets.set(projectId, name, { env });
-      return { ok: true };
-    } catch (e) {
-      return { ok: false, message: (e as Error).message };
-    }
+  staticExportEndpoints(opening: unknown): Promise<{ ok: true; routes: string[]; complete: boolean; hook?: string } | { ok: false; message: string }> {
+    return this.endpoints.staticExportEndpoints(opening);
   }
 
-  // -------------------------------------------------------------------------
-  // API endpoints (#1481): the project's own +server.js and +server.ts files, tested against its preview, and the
-  // environment variables they read. The developer's code, so only with Developer mode, and only in the opening the
-  // editor asked in.
-  // -------------------------------------------------------------------------
-
-  /**
-   * The test request under way, called off by the next, by stopEndpointRequest, and when the project closes; and each
-   * request sent with an id, by that id, from the moment it is sent (its project still being checked) until it is
-   * answered, so stopping it by its id stops it before it starts as well as under way (#3056).
-   */
-  private endpointRequest: AbortController | null = null;
-  private endpointRequestsNamed = new Map<string, AbortController>();
-
-  /** The open project, when the Endpoints panel may use it in the opening `opening`; else why not. */
-  private async endpointsSession(opening: unknown, opts: { write?: boolean } = {}): Promise<{ s: ProjectSession } | { message: string }> {
-    const s = this.session;
-    const current = () => this.session === s && !this.closing && typeof opening === 'string' && opening === this.workspaceKey;
-    if (!s || !current()) return { message: 'No project is open.' };
-    if (!(await loadSettings()).settings.developerMode) return { message: 'API endpoints are custom code, which needs Developer mode. Turn it on in Settings.' };
-    if (!current()) return { message: 'No project is open.' };
-    if (opts.write && s.readOnly) return { message: s.readOnly.reason };
-    return { s };
+  publicEnv(opening: unknown): Promise<PublicEnvResult> {
+    return this.endpoints.publicEnv(opening);
   }
 
-  /**
-   * The routes of the project's own endpoints a static website's build would stop at (#2141), for the Export dialog to
-   * warn of before it builds: asked with Developer mode off too, as it says no endpoint's code, and only in the opening
-   * the dialog was shown in. Named whichever way the site is set to build, since the Publish dialog says why Static site
-   * is unavailable for a site set to run as a server too (#2525). With them, `hook`: the project's own server hook, when
-   * it has one (#2798), the other server code the Publish dialog picks a site with a server for. The generated hook every
-   * site has is not one.
-   */
-  async staticExportEndpoints(opening: unknown): Promise<{ ok: true; routes: string[]; complete: boolean; hook?: string } | { ok: false; message: string }> {
-    const s = this.session;
-    if (!s || this.closing || typeof opening !== 'string' || opening !== this.workspaceKey) return { ok: false, message: 'No project is open.' };
-    try {
-      const found = await staticExportEndpoints(s.dir);
-      if (this.session !== s || this.closing || opening !== this.workspaceKey) return { ok: false, message: 'No project is open.' };
-      const hook = s.ownServerHook();
-      return { ok: true, ...found, ...(hook ? { hook } : {}) };
-    } catch (e) {
-      return { ok: false, message: (e as Error).message };
-    }
+  listEndpoints(opening: unknown): Promise<{ ok: true; endpoints: EndpointFile[] } | { ok: false; message: string }> {
+    return this.endpoints.listEndpoints(opening);
   }
 
-  /**
-   * The public variables the open project declares (#3041), and whether .env on this computer gives each a value, for
-   * the Publish dialog's review of a static website, which has them built in from there: asked with Developer mode off
-   * too, and only in the opening the dialog was shown in. Never a value, and never a private variable's name.
-   */
-  async publicEnv(opening: unknown): Promise<PublicEnvResult> {
-    const s = this.session;
-    if (!s || this.closing || typeof opening !== 'string' || opening !== this.workspaceKey) return { ok: false, message: 'No project is open.' };
-    // Held (Coming soon or Maintenance, #2616), the website is its holding page alone, built with none of them.
-    if (holdingMode(s.state.site) !== null) return { ok: true, variables: [] };
-    try {
-      const names = (await readDeclaredEnvNames(s.dir)).filter(isPublicEnvName);
-      const { missing } = await readPublicEnvValues(s.dir, names);
-      if (this.session !== s || this.closing || opening !== this.workspaceKey) return { ok: false, message: 'No project is open.' };
-      return { ok: true, variables: names.map((name) => ({ name, local: !missing.includes(name) })) };
-    } catch (e) {
-      return { ok: false, message: `The site’s public variables could not be read. ${e instanceof Error ? e.message : ''}`.trim() };
-    }
+  readEndpoint(file: unknown, opening: unknown): Promise<{ ok: true; text: string; hash: string } | { ok: false; message: string }> {
+    return this.endpoints.readEndpoint(file, opening);
   }
 
-  /** The project's own API endpoints, by route. */
-  async listEndpoints(opening: unknown): Promise<{ ok: true; endpoints: EndpointFile[] } | { ok: false; message: string }> {
-    const at = await this.endpointsSession(opening);
-    if ('message' in at) return { ok: false, message: at.message };
-    try {
-      return { ok: true, endpoints: await listEndpoints(at.s.dir) };
-    } catch (e) {
-      return { ok: false, message: (e as Error).message };
-    }
+  saveEndpoint(file: unknown, text: unknown, hash: unknown, opening: unknown): Promise<EndpointWrite> {
+    return this.endpoints.saveEndpoint(file, text, hash, opening);
   }
 
-  /** One endpoint's text, with the hash its save names. */
-  async readEndpoint(file: unknown, opening: unknown): Promise<{ ok: true; text: string; hash: string } | { ok: false; message: string }> {
-    const at = await this.endpointsSession(opening);
-    if ('message' in at) return { ok: false, message: at.message };
-    if (typeof file !== 'string') return { ok: false, message: 'Choose an endpoint.' };
-    return readEndpoint(at.s.dir, file);
+  createEndpoint(route: unknown, language: unknown, opening: unknown): Promise<EndpointWrite> {
+    return this.endpoints.createEndpoint(route, language, opening);
   }
 
-  /** Save an endpoint's text, while it still holds what was read (`hash`). The preview picks it up as any edit. */
-  async saveEndpoint(file: unknown, text: unknown, hash: unknown, opening: unknown): Promise<EndpointWrite> {
-    const at = await this.endpointsSession(opening, { write: true });
-    if ('message' in at) return { ok: false, message: at.message };
-    if (typeof file !== 'string' || typeof text !== 'string' || typeof hash !== 'string') return { ok: false, message: 'Nothing to save.' };
-    return this.landEndpoint(at.s, [file], (fence) => saveEndpoint(at.s.dir, file, text, hash, fence));
+  deleteEndpoint(file: unknown, hash: unknown, opening: unknown): Promise<EndpointDelete> {
+    return this.endpoints.deleteEndpoint(file, hash, opening);
   }
 
-  /** Make a new endpoint under /api/, with a starter handler. */
-  async createEndpoint(route: unknown, language: unknown, opening: unknown): Promise<EndpointWrite> {
-    const at = await this.endpointsSession(opening, { write: true });
-    if ('message' in at) return { ok: false, message: at.message };
-    if (typeof route !== 'string' || (language !== 'ts' && language !== 'js')) return { ok: false, message: 'Give the endpoint an address and a language.' };
-    const probe = newEndpointParams(route).length ? endpointProbe(route, await listEndpoints(at.s.dir).catch(() => null)) : route;
-    return this.landEndpoint(at.s, [endpointFileFor(route, language)], (fence) => createEndpoint(at.s.dir, route, language, fence), probe);
+  sendEndpointRequest(req: unknown, opening: unknown, id?: unknown): Promise<EndpointResponse> {
+    return this.endpoints.sendEndpointRequest(req, opening, id);
   }
 
-  /**
-   * Delete an endpoint the author has open, while it still holds what was read (`hash`), and the folders it leaves
-   * empty. The preview stops answering it as it would after any deletion.
-   */
-  async deleteEndpoint(file: unknown, hash: unknown, opening: unknown): Promise<EndpointDelete> {
-    const at = await this.endpointsSession(opening, { write: true });
-    if ('message' in at) return { ok: false, message: at.message };
-    if (typeof file !== 'string' || typeof hash !== 'string') return { ok: false, message: 'Choose an endpoint.' };
-    return this.landEndpoint(at.s, [file], (fence) => deleteEndpoint(at.s.dir, file, hash, fence));
-  }
-
-  /**
-   * Run an endpoint write (`write`, given the fence to write through) so the preview runs what it wrote before this
-   * resolves (#2234): its files land with the preview's hot updates held and are then handed to it, as a save's are,
-   * so Vite takes them at once (a file made in a folder made just now is otherwise missed by the watcher, and a test
-   * request answers 404). A preview of a private copy brings the copy up to date instead. A new endpoint's `route` is
-   * waited for too, as SvelteKit adds a route to its list a moment after Vite has the file.
-   */
-  private async landEndpoint<T extends EndpointWrite | EndpointDelete>(s: ProjectSession, files: string[], write: (fence: (write: () => Promise<void>) => Promise<boolean>) => Promise<T>, route?: string): Promise<T> {
-    const fence = this.writeFence(s);
-    let release: ((files: string[]) => void) | null = null;
-    let r: T | null = null;
-    let broke = false;
-    try {
-      r = await write((change) =>
-        fence(async () => {
-          release = this.stage ? null : ((await s.previewHold?.().catch(() => null)) ?? null);
-          try {
-            await change();
-          } catch (e) {
-            // Stopped part way: what it left on disk is handed over too (a file that was there already is not its).
-            broke = (e as NodeJS.ErrnoException).code !== 'EEXIST';
-            throw e;
-          }
-        })
-      );
-    } finally {
-      // Only what was written is handed over: a refused save or a route already taken changed nothing.
-      (release as ((files: string[]) => void) | null)?.(r?.ok || broke ? files : []);
-    }
-    if (!r.ok || this.session !== s) return r;
-    await this.exports.readEndpoints(s);
-    if (this.session !== s || this.closing) return r;
-    if (this.stage) {
-      this.syncStage(s);
-      await this.stageSync.catch(() => undefined);
-    } else this.notifyPreview(s.revision);
-    const dev = this.dev;
-    if (!(await this.previewPublished(s.revision, 10_000)) || !route || !('endpoint' in r) || this.session !== s || this.dev !== dev || dev?.status.state !== 'ready') return r;
-    const at = dev.url;
-    const preview = loopbackPreview(at);
-    if (preview) await waitForEndpointRoute(`http://127.0.0.1:${preview.port}`, route, r.endpoint.methods, { live: () => this.session === s && this.dev === dev && dev.url === at && !this.closing });
-    return r;
-  }
-
-  /**
-   * Send one test request to the project's preview server, calling off any still under way. Its answer is given only
-   * while the project is still the one it was sent in.
-   */
-  async sendEndpointRequest(req: unknown, opening: unknown, id?: unknown): Promise<EndpointResponse> {
-    const named = typeof id === 'string' && id ? id : null;
-    const job = new AbortController();
-    if (named) this.endpointRequestsNamed.set(named, job);
-    try {
-      const at = await this.endpointsSession(opening);
-      if ('message' in at) return { ok: false, message: at.message };
-      if (job.signal.aborted) return { ok: false, message: 'The request was stopped.' };
-      const preview = loopbackPreview(this.dev?.url);
-      if (!preview) return { ok: false, message: 'The preview is not running yet. Wait for it to start, then send the request again.' };
-      this.endpointRequest?.abort();
-      this.endpointRequest = job;
-      try {
-        const answer = await sendEndpointRequest(`http://127.0.0.1:${preview.port}`, req as EndpointRequest, { signal: job.signal });
-        return this.session === at.s && opening === this.workspaceKey ? answer : { ok: false, message: 'The project was closed before the answer came.' };
-      } finally {
-        if (this.endpointRequest === job) this.endpointRequest = null;
-      }
-    } finally {
-      if (named && this.endpointRequestsNamed.get(named) === job) this.endpointRequestsNamed.delete(named);
-    }
-  }
-
-  /**
-   * Call off the test request under way: the one sent with `id` only, when given, so a tester never stops another's
-   * request; one not under way yet is stopped before it starts.
-   */
   stopEndpointRequest(id?: unknown) {
-    const named = typeof id === 'string' && id ? id : null;
-    if (named) this.endpointRequestsNamed.get(named)?.abort();
-    else this.endpointRequest?.abort();
+    return this.endpoints.stopEndpointRequest(id);
   }
 
-  /** The endpoints' environment variables: names, and whether each has a local value. Never a value. */
-  async endpointEnvironment(opening: unknown): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }> {
-    const at = await this.endpointsSession(opening);
-    if ('message' in at) return { ok: false, message: at.message };
-    try {
-      return { ok: true, environment: await this.withSourceSecrets(at.s, await readEndpointEnvironment(at.s.dir)) };
-    } catch (e) {
-      return { ok: false, message: (e as Error).message };
-    }
+  endpointEnvironment(opening: unknown): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }> {
+    return this.endpoints.endpointEnvironment(opening);
   }
 
-  /**
-   * Why source secret `secret`'s value cannot go into endpoint variable `env` in `s`'s folder, or null: a local
-   * environment file the preview reads in place of .env sets it too, so the source and the endpoints would sign in with
-   * two different values; or a public variable is made from it, which would send the source's credential to browsers.
-   */
-  private async envOverrideProblem(s: ProjectSession, env: string, secret: string, copied: boolean): Promise<string | null> {
-    try {
-      // The project's own declarations decide which variables are public, which nothing here can tell: a saved value is
-      // not copied there. A new one typed for a shared secret goes there as one typed in the Endpoints panel would.
-      if (copied && (await readEndpointEnvironment(s.dir)).declarations === 'own')
-        return `This project declares its variables itself (in its own src/env.js or src/env.ts), which decides whether ${env}’s value is sent to browsers, so "${secret}" is not given to ${env} from here. Give ${env} its value in the Endpoints panel.`;
-      const over = await localEnvOverride(s.dir, env);
-      if (over) return `${over} sets ${env} too, and the preview reads that value in place of the one in .env, so "${secret}" cannot share it. Remove ${env} from ${over} first.`;
-      const alias = await publicEnvAlias(s.dir, env);
-      return alias ? `${alias} is made from ${env}, and a public variable’s value is sent to browsers, so "${secret}" is not given to ${env}.` : null;
-    } catch (e) {
-      return `The files that could set ${env} could not be read, so "${secret}" cannot share it: ${(e as Error).message}`;
-    }
+  changeEndpointVariable(change: unknown, opening: unknown): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }> {
+    return this.endpoints.changeEndpointVariable(change, opening);
   }
 
-  /**
-   * `environment` with the project's source secrets beside it (#3045): those with values of their own, which a variable
-   * can be given, and those linked to a variable. Without them when they cannot be read: the variables are still shown.
-   */
-  private async withSourceSecrets(s: ProjectSession, environment: EndpointEnvironment): Promise<EndpointEnvironment> {
-    const entries = await sourceStores(s)
-      .secrets.entries(s.state.manifest.projectId)
-      .catch(() => null);
-    if (!entries) return environment;
-    return { ...environment, sourceSecrets: { own: entries.filter((e) => e.env === undefined).map((e) => e.name), linked: entries.flatMap((e) => (e.env === undefined ? [] : [{ name: e.name, env: e.env }])) } };
-  }
-
-  /**
-   * Declare a variable, or take its declaration away, and set or remove its local value in .env. The preview starts
-   * again after a change, since the server reads its environment only as it starts. With `fromSourceSecret`, the value
-   * is that source secret's own (#3045), never sent through the editor, and the secret is then linked to the variable,
-   * so the credential is kept once, in .env, and changing it here changes what the source signs in with too.
-   */
-  async changeEndpointVariable(change: unknown, opening: unknown): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }> {
-    const at = await this.endpointsSession(opening, { write: true });
-    if ('message' in at) return { ok: false, message: at.message };
-    const { fromSourceSecret: from, ...rest } = (change && typeof change === 'object' ? change : {}) as EndpointVariableChange;
-    if (from === undefined) {
-      const r = await changeEndpointVariable(at.s.dir, change as EnvChange, this.writeFence(at.s));
-      if (!r.ok) return r;
-      if (r.changed) this.restartForEnvironment(at.s);
-      return { ok: true, environment: await this.withSourceSecrets(at.s, r.environment) };
-    }
-    if (!isSecretName(from) || rest.value !== undefined) return { ok: false, message: 'That source secret cannot be used here.' };
-    // Never into a public variable, whose value goes to every visitor (#3041): refused before the value is copied.
-    const linkProblem = typeof rest.name === 'string' ? envLinkProblem(rest.name) : null;
-    if (linkProblem) return { ok: false, message: linkProblem };
-    const projectId = at.s.state.manifest.projectId;
-    const secrets = sourceStores(at.s).secrets;
-    let value: string;
-    try {
-      const kept = (await secrets.entries(projectId)).find((e) => e.name === from);
-      if (!kept) return { ok: false, message: `The source secret "${from}" is not saved for this project’s folder.` };
-      if (kept.env !== undefined) return { ok: false, message: `The source secret "${from}" already takes its value from ${kept.env}.` };
-      value = (await secrets.resolve(projectId, [from]))[from];
-    } catch (e) {
-      return { ok: false, message: (e as Error).message };
-    }
-    // Refused before anything is written: shared with a variable the preview reads from elsewhere, the secret could
-    // not sign in with it, and its own value would be gone.
-    const over = typeof rest.name === 'string' && !envNameProblem(rest.name) ? await this.envOverrideProblem(at.s, rest.name, from, true) : null;
-    if (over) return { ok: false, message: over };
-    // Added as a new variable, it never replaces the value of one already there, which the panel may not have shown yet:
-    // checked as .env is written, so two added at once cannot both.
-    const r = await changeEndpointVariable(at.s.dir, { ...rest, value }, this.writeFence(at.s), rest.declare === true ? { ifUnset: `${rest.name} already has a value here: give it ${from}’s value with its Change value instead.` } : {});
-    if (!r.ok) return r;
-    if (r.changed) this.restartForEnvironment(at.s);
-    const partly = (why: string) => ({ ok: false as const, message: `${rest.name} has the value of "${from}" now, but "${from}" was not linked to it, so it keeps its own copy: ${why}` });
-    try {
-      // Linked only while it still holds the value copied and the project is still open, both checked as the link is
-      // written: a value saved meanwhile is kept, and a project closed meanwhile is left as it was.
-      await secrets.set(projectId, from, { env: rest.name }, { expected: value, still: () => this.session === at.s && !this.closing });
-    } catch (e) {
-      return partly((e as Error).message);
-    }
-    return { ok: true, environment: await this.withSourceSecrets(at.s, r.environment) };
-  }
-
-  /**
-   * Start the preview again so its server reads the environment as it is now: after .env was changed outside the app,
-   * which the dev server does not watch. Says what the panel shows of it.
-   */
-  async reloadEndpointEnvironment(opening: unknown): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }> {
-    const at = await this.endpointsSession(opening);
-    if ('message' in at) return { ok: false, message: at.message };
-    this.restartForEnvironment(at.s);
-    return this.endpointEnvironment(opening);
-  }
-
-  /** A preview restart asked for by an environment change, and not yet begun: later changes share it. */
-  private environmentRestart: ProjectSession | null = null;
-
-  /**
-   * Start `s`'s preview again once the preview work under way is done, for the environment its server reads as it
-   * starts. Changes made before that restart begins are read by it, so they ask for no other; one made after asks again.
-   */
-  private restartForEnvironment(s: ProjectSession) {
-    if (this.session !== s || this.environmentRestart === s) return;
-    this.environmentRestart = s;
-    void this.runtimeQueue.then(() => {
-      if (this.environmentRestart === s) this.environmentRestart = null;
-      if (this.session === s && !this.closing) return this.startRuntime();
-    });
+  reloadEndpointEnvironment(opening: unknown): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }> {
+    return this.endpoints.reloadEndpointEnvironment(opening);
   }
 
   /**
@@ -7849,291 +7095,59 @@ export class Controller {
   }
 
   // -------------------------------------------------------------------------
-  // Code workspace (#1483)
+  // Code workspace (controller/code-workspace.ts)
   // -------------------------------------------------------------------------
 
-  /**
-   * The open project, for a code workspace call made in `opening`: only in Developer mode, and only while that opening
-   * is the open project's and it is not closing. Otherwise why not.
-   */
-  private async codeSession(opening: unknown): Promise<{ ok: true; session: ProjectSession } | { ok: false; reason: 'closed' | 'read-only'; message: string }> {
-    const s = this.session;
-    if (!s || typeof opening !== 'string' || opening !== this.workspaceKey || this.closing) return { ok: false, reason: 'closed', message: 'The project was closed, so its code can’t be reached from here.' };
-    if (!(await loadSettings()).settings.developerMode) return { ok: false, reason: 'read-only', message: 'The code workspace needs Developer mode. Turn it on in Settings.' };
-    if (this.session !== s || opening !== this.workspaceKey || this.closing) return { ok: false, reason: 'closed', message: 'The project was closed, so its code can’t be reached from here.' };
-    return { ok: true, session: s };
+  codeFiles(opening: unknown): Promise<CodeFileList> {
+    return this.code.codeFiles(opening);
   }
 
-  /** Why nothing of `s` can be saved, started or opened from the workspace, or null when it can. */
-  private codeReadOnly(s: ProjectSession): string | null {
-    return s.readOnly ? s.readOnly.reason : null;
+  readCodeFile(opening: unknown, path: unknown): Promise<CodeFileRead> {
+    return this.code.readCodeFile(opening, path);
   }
 
-  async codeFiles(opening: unknown): Promise<CodeFileList> {
-    const at = await this.codeSession(opening);
-    if (!at.ok) return { ok: false, message: at.message };
-    const { files, truncated } = await listCodeFiles(at.session.dir, at.session.appWrites());
-    return { ok: true, files, truncated, readOnly: this.codeReadOnly(at.session) };
+  saveCodeFile(opening: unknown, path: unknown, text: unknown, expectedHash: unknown): Promise<CodeFileSave> {
+    return this.code.saveCodeFile(opening, path, text, expectedHash);
   }
 
-  async readCodeFile(opening: unknown, path: unknown): Promise<CodeFileRead> {
-    const at = await this.codeSession(opening);
-    if (!at.ok) return { ok: false, reason: at.reason, message: at.message };
-    const read = await readCodeFile(at.session.dir, path, at.session.appWrites());
-    return read.ok ? { ...read, readOnly: this.codeReadOnly(at.session) } : read;
+  createCodeFile(opening: unknown, path: unknown): Promise<CodeFileChange> {
+    return this.code.createCodeFile(opening, path);
   }
 
-  async saveCodeFile(opening: unknown, path: unknown, text: unknown, expectedHash: unknown): Promise<CodeFileSave> {
-    const at = await this.codeSession(opening);
-    if (!at.ok) return { ok: false, reason: at.reason, message: at.message };
-    const s = at.session;
-    const readOnly = this.codeReadOnly(s);
-    if (readOnly) return { ok: false, reason: 'read-only', message: readOnly };
-    const epoch = this.codeEpoch;
-    // What the app writes is asked again at each check, as of the project then: a page added meanwhile takes its route.
-    return saveCodeFile(s.dir, path, text, expectedHash, {
-      appWrites: (p) => s.appWrites()(p),
-      fence: this.writeFence(s),
-      open: () => this.session === s && this.workspaceKey === opening && !this.closing && !s.readOnly && this.codeEpoch === epoch
-    }).finally(() => this.exports.publishingSoon());
+  renameCodeFile(opening: unknown, from: unknown, to: unknown, expectedHash: unknown): Promise<CodeFileChange> {
+    return this.code.renameCodeFile(opening, from, to, expectedHash);
   }
 
-  /**
-   * The checks a creation, rename or delete of the project's own code files at `paths` makes, as a save's (above), in
-   * the opening `opening` of `s`. One that changes which files the app generates (a server hook, a route file) brings
-   * them up to date in the same turn of the project; `warning` then says when that could not be done.
-   */
-  private codeChange(s: ProjectSession, opening: unknown, paths: unknown[]): { opts: CodeChangeOptions; finish: (r: { ok: true; path?: string } | CodeFileRefused) => CodeFileChange } {
-    const epoch = this.codeEpoch;
-    const fence = this.writeFence(s);
-    const shaping = paths.some((p) => typeof p === 'string' && shapesGeneration(p));
-    let warning: string | null = null;
-    let landed = false;
-    return {
-      opts: {
-        appWrites: (p) => s.appWrites()(p),
-        fence: (write) => fence(shaping ? async () => void (warning = await s.codeFilesChangedLocked(paths as string[], write, () => landed)) : write),
-        open: () => this.session === s && this.workspaceKey === opening && !this.closing && !s.readOnly && this.codeEpoch === epoch,
-        trash: (abs) => shell.trashItem(abs),
-        landed: () => void (landed = true)
-      },
-      // The change landed, perhaps with the generated files left behind; or it was refused, perhaps by the session.
-      finish: (r) => {
-        this.exports.publishingSoon();
-        return r.ok ? { ok: true, ...(r.path ? { path: r.path } : {}), ...(warning ? { warning } : {}) } : !landed && warning ? { ok: false, reason: 'read-only', message: warning } : r;
-      }
-    };
+  deleteCodeFile(opening: unknown, path: unknown, expectedHash: unknown): Promise<CodeFileChange> {
+    return this.code.deleteCodeFile(opening, path, expectedHash);
   }
 
-  /** Make a new code file of the project's own (see code-files' createCodeFile). */
-  async createCodeFile(opening: unknown, path: unknown): Promise<CodeFileChange> {
-    const at = await this.codeSession(opening);
-    if (!at.ok) return { ok: false, reason: at.reason, message: at.message };
-    const readOnly = this.codeReadOnly(at.session);
-    if (readOnly) return { ok: false, reason: 'read-only', message: readOnly };
-    const change = this.codeChange(at.session, opening, [path]);
-    return change.finish(await createCodeFile(at.session.dir, path, change.opts));
+  openInEditor(opening: unknown, target: unknown): Promise<EditorOpenResult> {
+    return this.code.openInEditor(opening, target);
   }
 
-  /** Rename one of the project's own code files, only while it holds what was read (see code-files' renameCodeFile). */
-  async renameCodeFile(opening: unknown, from: unknown, to: unknown, expectedHash: unknown): Promise<CodeFileChange> {
-    const at = await this.codeSession(opening);
-    if (!at.ok) return { ok: false, reason: at.reason, message: at.message };
-    const readOnly = this.codeReadOnly(at.session);
-    if (readOnly) return { ok: false, reason: 'read-only', message: readOnly };
-    const change = this.codeChange(at.session, opening, [from, to]);
-    return change.finish(await renameCodeFile(at.session.dir, from, to, expectedHash, change.opts));
+  chooseExternalEditor(): Promise<{ ok: true; settings: AppSettings } | { ok: false; message: string } | null> {
+    return this.code.chooseExternalEditor();
   }
 
-  /** Move one of the project's own code files to the Trash, only while it holds what was read (see code-files' deleteCodeFile). */
-  async deleteCodeFile(opening: unknown, path: unknown, expectedHash: unknown): Promise<CodeFileChange> {
-    const at = await this.codeSession(opening);
-    if (!at.ok) return { ok: false, reason: at.reason, message: at.message };
-    const readOnly = this.codeReadOnly(at.session);
-    if (readOnly) return { ok: false, reason: 'read-only', message: readOnly };
-    const change = this.codeChange(at.session, opening, [path]);
-    return change.finish(await deleteCodeFile(at.session.dir, path, expectedHash, change.opts));
+  projectChecks(opening: unknown): Promise<ProjectCheckRun[]> {
+    return this.code.projectChecks(opening);
   }
 
-  /** Hand a file, a code component's file or the project's folder to the code editor chosen in Settings. */
-  async openInEditor(opening: unknown, target: unknown): Promise<EditorOpenResult> {
-    const at = await this.codeSession(opening);
-    if (!at.ok) return { ok: false, message: at.message };
-    const s = at.session;
-    const readOnly = this.codeReadOnly(s);
-    if (readOnly) return { ok: false, message: readOnly };
-    const t = target as Partial<EditorTarget> | null;
-    // Taken before anything is awaited: a change while the target is looked for (Developer mode off, a crash) counts.
-    const epoch = this.codeEpoch;
-    let abs: string;
-    if (t?.kind === 'project') abs = s.dir;
-    else if (t?.kind === 'file') {
-      const found = await codeFilePath(s.dir, t.path, s.appWrites());
-      if (!found.ok) return { ok: false, message: found.message };
-      abs = found.abs;
-    } else if (t?.kind === 'component' && typeof t.definitionId === 'string' && Object.hasOwn(s.state.components, t.definitionId)) {
-      const def = s.state.components[t.definitionId];
-      if (def.kind !== 'code' || def.owner !== 'project') return { ok: false, message: `${def.name} is made from its settings, so it has no file of its own to edit.` };
-      const found = await projectFile(s.dir, defFile(def));
-      if (!found.ok) return { ok: false, message: found.message };
-      abs = found.abs;
-    } else return { ok: false, message: 'There is nothing to open.' };
-    const { externalEditor: editor, developerMode } = (await loadSettings()).settings;
-    // Read again last: the project still this opening's and this app's, Developer mode still on.
-    if (!developerMode || !(await s.stillOwner()) || this.session !== s || opening !== this.workspaceKey || this.closing || this.codeEpoch !== epoch) return { ok: false, message: 'The project was closed, so nothing was opened.' };
-    return openInEditor(editor, abs, desktopHandOff((p) => shell.openPath(p), (p) => shell.showItemInFolder(p)));
+  runProjectCheck(opening: unknown, task: unknown): Promise<{ ok: true; run: ProjectCheckRun } | { ok: false; message: string }> {
+    return this.code.runProjectCheck(opening, task);
   }
 
-  /** Choose the code editor from the system's chooser (Settings), checked to be an application that can be started. */
-  async chooseExternalEditor(): Promise<{ ok: true; settings: AppSettings } | { ok: false; message: string } | null> {
-    const win = this.getWindow();
-    const platform = process.platform;
-    const options: OpenDialogOptions = {
-      title: 'Choose your code editor',
-      ...(platform === 'darwin' ? { defaultPath: '/Applications', filters: [{ name: 'Applications', extensions: ['app'] }] } : platform === 'win32' ? { filters: [{ name: 'Programs', extensions: ['exe'] }] } : {}),
-      properties: ['openFile']
-    };
-    const r = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
-    if (r.canceled || !r.filePaths[0]) return null;
-    const checked = checkEditorApp(r.filePaths[0]);
-    if (!checked.ok) return checked;
-    return { ok: true, settings: await setExternalEditor(checked.editor) };
+  stopProjectCheck(opening: unknown, runId: unknown): Promise<void> {
+    return this.code.stopProjectCheck(opening, runId);
   }
 
-  /** The workspace's checks of this opening, newest first. */
-  async projectChecks(opening: unknown): Promise<ProjectCheckRun[]> {
-    if (typeof opening !== 'string' || opening !== this.workspaceKey) return [];
-    return [...this.codeChecks.values()].map((c) => c.run).filter((r) => r.opening === opening).sort((a, b) => b.startedAt - a.startedAt);
+  stopProjectChecks(): Promise<void> {
+    return this.code.stopProjectChecks();
   }
 
-  /** Start a check of the project, or give back the one of the same kind still running. */
-  async runProjectCheck(opening: unknown, task: unknown): Promise<{ ok: true; run: ProjectCheckRun } | { ok: false; message: string }> {
-    if (task !== 'svelte' && task !== 'test') return { ok: false, message: 'That is not a check the workspace runs.' };
-    const at = await this.codeSession(opening);
-    if (!at.ok) return { ok: false, message: at.message };
-    const s = at.session;
-    const key = opening as string;
-    for (const c of this.codeChecks.values()) if (c.run.opening === key && c.run.task === task && c.run.status === 'running') return { ok: true, run: c.run };
-    if (task === 'test' && this.codeReadOnly(s)) return { ok: false, message: `${this.codeReadOnly(s)} Its tests can’t be run while it is.` };
-    // One run of each kind is kept: a new one replaces the last.
-    for (const [id, c] of this.codeChecks) if (c.run.task === task) this.codeChecks.delete(id);
-    const run: ProjectCheckRun = { runId: randomUUID(), task, opening: key, status: 'running', lines: [], problems: [], startedAt: Date.now() };
-    const abort = new AbortController();
-    const update = (patch: Partial<ProjectCheckRun>) => {
-      Object.assign(run, patch);
-      // A run stopped (and forgotten), or of an opening since closed, tells nobody.
-      if (this.workspaceKey === key && this.codeChecks.get(run.runId)?.run === run) this.send('project-check:update', { ...run });
-    };
-    const done = (task === 'svelte' ? this.checkSvelte(s, abort.signal, update) : this.runTests(s, abort.signal, update)).catch((e: unknown) =>
-      update({ status: 'failed', summary: `The check could not finish: ${e instanceof Error ? e.message : String(e)}`, endedAt: Date.now() })
-    );
-    this.codeChecks.set(run.runId, { run, abort, done });
-    return { ok: true, run: { ...run } };
-  }
-
-  /** Stop a check still running. */
-  async stopProjectCheck(opening: unknown, runId: unknown): Promise<void> {
-    const c = typeof runId === 'string' ? this.codeChecks.get(runId) : undefined;
-    if (c && c.run.opening === opening) c.abort.abort();
-  }
-
-  /**
-   * Stop every check still running and wait (a few seconds at most) for its processes to end: the project closing,
-   * Developer mode turned off, or the editor that asked for them gone. What they found is forgotten.
-   */
-  async stopProjectChecks(): Promise<void> {
-    this.codeEpoch++;
-    const running = [...this.codeChecks.values()];
-    this.codeChecks.clear();
-    for (const c of running) {
-      // Said stopped now, while the opening is still shown (a takeover leaves it open): the run itself tells nobody more.
-      if (c.run.status === 'running') {
-        Object.assign(c.run, { status: 'cancelled', summary: 'Stopped.', endedAt: Date.now() });
-        if (this.workspaceKey === c.run.opening) this.send('project-check:update', { ...c.run });
-      }
-      c.abort.abort();
-      this.checksEnding.add(c.done);
-      void c.done.finally(() => this.checksEnding.delete(c.done));
-    }
-    // Each run ends within moments of being stopped (runProjectTests kills what is left); one stuck past that (a read
-    // the system never answers) is not let hold a close for ever.
-    let cap: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([Promise.all([...this.checksEnding]), new Promise<void>((r) => (cap = setTimeout(r, CHECKS_END_MS)))]);
-    clearTimeout(cap);
-  }
-
-  /** Compile every Svelte file of the website and of the project's own code, as its build would, and list what fails. */
-  private async checkSvelte(s: ProjectSession, signal: AbortSignal, update: (patch: Partial<ProjectCheckRun>) => void): Promise<void> {
-    const stopped = () => update({ status: 'cancelled', summary: 'Stopped.', endedAt: Date.now() });
-    const files = new Map<string, string>();
-    for (const [path, source] of s.websiteFiles()) if (path.endsWith('.svelte')) files.set(path, source);
-    const own = await listCodeFiles(s.dir, s.appWrites());
-    const unread: string[] = [];
-    for (const f of own.files) {
-      if (signal.aborted) return stopped();
-      if (!f.path.endsWith('.svelte')) continue;
-      const read = await readCodeFile(s.dir, f.path, s.appWrites());
-      if (read.ok) files.set(f.path, read.text);
-      else unread.push(f.path);
-    }
-    if (signal.aborted) return stopped();
-    const list = [...files];
-    const aborted = new Promise<null>((r) => signal.addEventListener('abort', () => r(null), { once: true }));
-    const batch = this.compileSvelte ? await Promise.race([this.compileSvelte(list), aborted]) : { outcomes: list.map(() => undefined), runs: 0 };
-    if (!batch || signal.aborted) return stopped();
-    let compile: Compile | null = null;
-    const problems: ProjectCheckProblem[] = [];
-    for (let i = 0; i < list.length; i++) {
-      if (signal.aborted) return stopped();
-      let outcome = batch.outcomes[i];
-      // What no worker answered for is compiled here.
-      if (outcome === undefined) {
-        compile ??= svelteCompiler().compile;
-        outcome = compileFile(compile, list[i][0], list[i][1]);
-      }
-      if (outcome) problems.push({ file: list[i][0], ...(outcome.start ? { line: outcome.start.line } : {}), message: outcome.message.split('\n')[0] });
-    }
-    // A file that could not be read, or one past what a listing holds, was not checked: the check says so, and does not pass.
-    for (const path of unread) problems.push({ file: path, message: 'Could not be read, so it was not checked.' });
-    if (own.truncated) problems.push({ message: `The project has more files than one check reads (${MAX_CODE_FILES}): those past it were not checked.` });
-    const counted = `${list.length} Svelte file${list.length === 1 ? '' : 's'}`;
-    const failed = problems.length - unread.length - (own.truncated ? 1 : 0);
-    const incomplete = unread.length || own.truncated ? ' Some files were not checked.' : '';
-    update({
-      status: problems.length ? 'failed' : 'passed',
-      problems,
-      files: list.length,
-      lines: problems.map((p) => `${p.file ?? ''}${p.line ? `:${p.line}` : ''}${p.file ? ': ' : ''}${p.message}`),
-      summary: failed ? `${failed} of ${counted} did not compile.${incomplete}` : `All ${counted} compiled.${incomplete}`,
-      endedAt: Date.now()
-    });
-  }
-
-  /** Run the project's own `npm test`, once its setup is still what its author trusted and its tools are set up. */
-  private async runTests(s: ProjectSession, signal: AbortSignal, update: (patch: Partial<ProjectCheckRun>) => void): Promise<void> {
-    const notStarted = (summary: string) => update({ status: 'not-started', summary, endedAt: Date.now() });
-    const stopped = () => update({ status: 'cancelled', summary: 'Stopped before the tests started.', endedAt: Date.now() });
-    // Only a plain file is read: anything else (a pipe) could hold the check, and the close waiting on it, for ever.
-    const manifest = await projectFile(s.dir, 'package.json');
-    if (!manifest.ok) return notStarted('This project has no package.json, so it has no tests to run.');
-    if (!declaredTestScript(await readIfExists(manifest.abs))) return notStarted('This project’s package.json has no test script. Add one, such as "test": "vitest run", to run its tests here.');
-    if (signal.aborted) return stopped();
-    if (!(await isTrusted(s.dir, await configHash(s.dir)))) return notStarted(TRUST_CHANGED);
-    if (!(await dependenciesReady(s.dir))) return notStarted('The website tools are not set up yet. Wait for the preview to start, then run the tests again.');
-    // Read last, just before anything runs: still this app's project, still open, still asked for.
-    if (signal.aborted || this.session !== s || s.readOnly || !(await s.stillOwner()) || signal.aborted) return stopped();
-    const outcome = await this.projectTestRunner({ dir: s.dir, npmCli: npmCliPath(), execPath: process.execPath, env: projectEnv(), signal, timeoutMs: PROJECT_TEST_TIMEOUT_MS, onOutput: (lines) => update({ lines }) });
-    update({ status: outcome.status, exitCode: outcome.exitCode, summary: outcome.summary, endedAt: Date.now() });
-  }
-
-  /** What the preview's server logged after line `since`, secrets masked, for the workspace's Preview log. */
-  async previewLog(opening: unknown, since: unknown): Promise<PreviewLogLine[]> {
-    const at = await this.codeSession(opening);
-    if (!at.ok || !this.dev) return [];
-    const after = typeof since === 'number' && Number.isFinite(since) ? since : 0;
-    return this.dev.logs
-      .filter((l) => l.seq > after && l.message.trim())
-      .map((l) => ({ seq: l.seq, level: l.level === 'error' ? 'error' : l.level === 'warn' || l.level === 'warning' ? 'warn' : 'info', message: maskSecrets(l.message).trimEnd().slice(0, 4000), time: l.time }));
+  previewLog(opening: unknown, since: unknown): Promise<PreviewLogLine[]> {
+    return this.code.previewLog(opening, since);
   }
 
   // -------------------------------------------------------------------------
@@ -8243,8 +7257,7 @@ export class Controller {
   private endExports() {
     this.exports.endExports();
     // A test request to the project's endpoints is the project's too.
-    this.endpointRequest?.abort();
-    for (const job of this.endpointRequestsNamed.values()) job.abort();
+    this.endpoints.abortRequests();
   }
 
   // -------------------------------------------------------------------------
