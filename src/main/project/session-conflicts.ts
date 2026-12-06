@@ -9,7 +9,7 @@ import { existsSync, promises as fs } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type ProjectState, SCHEMA_VERSION } from '@shared/types';
 import type { ApplyResult } from '@shared/ops';
-import type { ConflictChoice, FileText, SavedCopy } from '@shared/api';
+import type { CloudCopy, ConflictChoice, FileText, SavedCopy } from '@shared/api';
 import { formatRefusal, isOtherFormat } from '@shared/format';
 import { applyOperations, convertEditedDesign } from '@engine/apply';
 import { frozen } from '@engine/draft';
@@ -32,7 +32,7 @@ import { isApiEndpointFile } from '@shared/endpoints';
 import { collectionPathOf, CUSTOM_SOURCE_RE, DOC_DIR, foreignFormat, isCanonicalPath, ProjectFormatError, readProject, shareUnchanged, stateToDocs } from './documents';
 import { absent, handleStamp, isMissing, readFileAt } from './stable-read';
 import type { ActiveRunInfo, Attempt, CommitOptions, Conflict, GeneratedManifest, HistoryEntry, HistoryFile, Journal, PersistOptions, ReadOnlyInfo, RunMarker, SessionEvent } from './session-types';
-import { assertKnownRollback, DiskConflictError, foreignJournal, historyRevision, historyText, LOCAL_DIR, LOCK_UNCHECKED, notesOf, readPresent, sameContent, SAVED_COPIES, settledOnDisk, UNSETTLED } from './session-shared';
+import { assertKnownRollback, DiskConflictError, foreignJournal, historyRevision, historyText, LOCAL_DIR, LOCK_UNCHECKED, notesOf, readPresent, sameContent, SAVED_COPIES, settledOnDisk, TEXT_LIMIT, textOf, UNSETTLED } from './session-shared';
 import type { RefusedSource } from './session-external-changes';
 
 /** A change stopped part way by a file saved outside the app: this change, not an earlier one, waits on Retry or reopening. */
@@ -65,8 +65,6 @@ function usableJournalHistory(h: unknown): h is HistoryFile {
   return schemaVersion === SCHEMA_VERSION && Array.isArray(entries) && Number.isInteger(cursor) && cursor! >= 0 && cursor! <= entries.length;
 }
 
-/** The largest version shown as text when comparing or reading a saved copy. */
-const TEXT_LIMIT = 512 * 1024;
 
 function isSavedCopy(c: unknown): c is SavedCopy {
   const o = c as Record<string, unknown> | null;
@@ -85,15 +83,6 @@ function isSavedCopy(c: unknown): c is SavedCopy {
     /^\.siteorigin\/recovery\/[A-Za-z0-9._-]+$/.test(o.file) &&
     !o.file.endsWith(`/${SAVED_COPIES}`)
   );
-}
-
-/** A version of a file as text to show, or why it is not shown: too large, or not text (a font, an image). */
-function textOf(content: string | Buffer): FileText {
-  if (typeof content === 'string') return Buffer.byteLength(content) > TEXT_LIMIT ? { state: 'too-large' } : { state: 'text', text: content };
-  if (content.length > TEXT_LIMIT) return { state: 'too-large' };
-  const text = content.toString('utf8');
-  if (content.includes(0) || !Buffer.from(text, 'utf8').equals(content)) return { state: 'binary' };
-  return { state: 'text', text };
 }
 
 /** A file as text to show; one too large to show is never read whole. */
@@ -122,6 +111,7 @@ export interface ConflictsHost {
   codeOwnerOf: (path: string) => string | undefined;
   conflicts: Conflict[];
   readonly contentHashes: Map<string, { content: string | Buffer; hash: string }>;
+  noteCloudCopies: (copies: CloudCopy[]) => boolean;
   convertEditedLocked: (conflict: Conflict, opts: ConvertOptions) => Promise<{ ok: boolean; message?: string; definitionId?: string }>;
   declaredPackages: () => Promise<Set<string>>;
   diffDocs: (prev: Map<string, string>, next: Map<string, string>) => Promise<HistoryEntry['docs']>;
@@ -383,6 +373,7 @@ export function resolveConflict(session: ConflictsHost, path: string, choice: Co
         const read = await readProject(session.dir, { overlay });
         next = read.state;
         raw = read.raw;
+        session.noteCloudCopies(read.cloudCopies);
       } catch (e) {
         return { ok: false, message: `The external version of ${path} could not be read, so it was not kept: ${(e as Error).message}` };
       }

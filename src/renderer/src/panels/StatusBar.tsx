@@ -1,7 +1,7 @@
 import './StatusBar.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type ReactNode } from 'react';
 import { Archive, ArrowDown, Bot, Check, ChevronRight, CircleAlert, CircleCheck, Component, Copy, Ellipsis, FileDiff, FileText, FolderOpen, Image as ImageIcon, Info, Link2, Lock, Network, Newspaper, Package, PanelBottom, PanelTop, Pencil, RefreshCw, Settings, Share2, SquarePen, Stethoscope, TriangleAlert, Type, Wrench, X } from 'lucide-react';
-import type { ConflictChoice, Diagnostic, EditorDestination, FileText as FileContent, PackageChange, ProjectPackages, ProjectSnapshot, RuntimeState, SavedCopy } from '@shared/api';
+import type { CloudCopy, ConflictChoice, Diagnostic, EditorDestination, FileText as FileContent, PackageChange, ProjectPackages, ProjectSnapshot, RuntimeState, SavedCopy } from '@shared/api';
 import type { SeoFinding, SeoPillar } from '@shared/seo';
 import { SEO_PILLARS } from '@shared/seo';
 import { BUDGETED_KINDS, KIND_NAMES, bytesText, type PagePerformance, type PerformanceFinding, type PerformanceStatus } from '@shared/performance';
@@ -28,6 +28,7 @@ import { PostReadStatus } from './PostReadStatus';
 import { healthDiagnostics, sampleGroups, statusTallies, sampleInventory, sampleKindOf, type SampleArea, type SampleItem } from '../lib/sample-review';
 import type { SampleContactKind } from '@shared/sample-contact';
 import { diagnosticHandoff, findingHandoff, guestCanSend, type SeoHandoff } from '@shared/seoHandoff';
+import { cloudCopiesHeading, cloudCopySubject } from '../lib/cloud-copies';
 import { conflictPanes, diffCaption, lineDiff, sameVersions, savedCopyDay, savedCopyLabel, shownVersions, type ConflictVersions } from '../lib/conflict-versions';
 import { AiHandoffButton } from '../components/AiHandoff';
 import { HeldStyle } from './StylePaste';
@@ -80,7 +81,7 @@ function useHealthAnnouncement(quietConflicts: () => boolean, quietSamples?: (co
     // quiet until the page is ready, never "paused" for the moment before the preview begins.
     const phase = s.openingPage ? 'starting' : info.phase;
     // Sample content is counted apart from the warnings.
-    return [d.filter((x) => x.severity === 'error' && x.code !== 'CONFLICT').length + conflicts + (broken ? 1 : 0) + (s.snapshot?.saveFailure ? 1 : 0), tallies ? tallies.warnings : d.filter((x) => x.severity === 'warning' && !isSampleFinding(x)).length, conflicts, phase, d.filter(isSampleFinding).length, tallies?.review ? 1 : 0].join(',');
+    return [d.filter((x) => x.severity === 'error' && x.code !== 'CONFLICT').length + conflicts + (broken ? 1 : 0) + (s.snapshot?.saveFailure ? 1 : 0), (tallies ? tallies.warnings : d.filter((x) => x.severity === 'warning' && !isSampleFinding(x)).length) + (s.snapshot?.cloudCopies?.length ?? 0), conflicts, phase, d.filter(isSampleFinding).length, tallies?.review ? 1 : 0].join(',');
   });
   const opened = health.split(',')[3];
   const recovering = useRef(opened === 'broken');
@@ -180,7 +181,10 @@ export function StatusBar() {
   // The placeholders a starter came with are the author's to replace before the site goes out, not a fault (#3763):
   // one calm "Review before publishing" after the warnings, in neutral ink and with no count, so a brand-new site never
   // opens under warning triangles and a real warning keeps the colour to itself. Project health has the counts.
-  const { warnings, review } = statusTallies(diagnostics, snap);
+  const tallies = statusTallies(diagnostics, snap);
+  const review = tallies.review;
+  // A cloud drive's conflict copy (#3836) is the author's to settle, so it counts with the warnings Project health lists it under.
+  const warnings = tallies.warnings + (snap.cloudCopies?.length ?? 0);
   // While editing a component everywhere, the path starts at the component (plum), never at a page: its
   // overview, then the design's own layers down to the selection.
   const def = definitionMode && !covered ? snap.state.components[definitionMode.definitionId] : undefined;
@@ -1291,6 +1295,7 @@ export function HealthModal() {
   const [busy, setBusy] = useState<string | null>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
   const recoveryNote = useId();
+  const cloudCopiesNote = useId();
   // The conflict being settled here: its own removal is said by this dialog, not again as a count. Any other conflict
   // appearing or clearing meanwhile is still said.
   const settling = useRef<{ path: string; before: string[] } | null>(null);
@@ -1341,7 +1346,7 @@ export function HealthModal() {
   // Settling a problem (or removing a saved copy) removes the row holding the focused button, and one that failed may
   // have left focus nowhere: carry on from the summary, which says what is left.
   // The Search & AI readiness count too: the summary's jump to it goes once its last finding is fixed.
-  const listed = [diagnostics.length, snap?.conflicts.length ?? 0, snap?.themeUpdates?.available.length ?? 0, snap?.savedCopies?.length ?? 0, !!snap?.saveFailure, runtime.state, !!pageIssue, seoAudit?.ok ? seoAudit.findings.length : -1].join();
+  const listed = [diagnostics.length, snap?.conflicts.length ?? 0, snap?.cloudCopies?.length ?? 0, snap?.themeUpdates?.available.length ?? 0, snap?.savedCopies?.length ?? 0, !!snap?.saveFailure, runtime.state, !!pageIssue, seoAudit?.ok ? seoAudit.findings.length : -1].join();
   useEffect(() => {
     const active = document.activeElement;
     if (!active || active === document.body) summaryRef.current?.focus();
@@ -1473,6 +1478,9 @@ export function HealthModal() {
   const listedDiagnostics = diagnostics.filter((d) => d.code !== 'CONFLICT' && !isSampleFinding(d));
   const errors = listedDiagnostics.filter((d) => d.severity === 'error');
   const warnings = listedDiagnostics.filter((d) => d.severity === 'warning');
+  // Cloud drives' conflict copies (#3836), each a choice, listed with the warnings and counted with them.
+  const copies = snap.cloudCopies ?? [];
+  const warned = warnings.length + copies.length;
   const notes = listedDiagnostics.filter((d) => d.severity === 'info');
   const toolsFailed = runtime.state === 'error';
   const pageFailed = !!pageIssue && runtime.state === 'ready';
@@ -1490,7 +1498,7 @@ export function HealthModal() {
     return src ? `${c.name} (${src.removed ? `${src.name}, theme not installed` : src.name})` : c.name;
   };
   const saved = snap.savedCopies ?? [];
-  const tone = problems ? 'danger' : warnings.length ? 'warn' : starting ? 'busy' : 'ok';
+  const tone = problems ? 'danger' : warned ? 'warn' : starting ? 'busy' : 'ok';
   const seoFindings = seoAudit?.ok ? seoAudit.findings : [];
   const seoDue = seoFindings.filter(needsFixing);
   // With nothing else to fix, what the SEO audit asks for is said too: the project checking out is not the website being ready.
@@ -1498,21 +1506,21 @@ export function HealthModal() {
   // So is the sample content the website still shows, which is the author's to replace or keep rather than a fault.
   const sampleLine = samples.length ? ` The website still shows ${plural(samples.length, 'sample item')} to replace or keep.` : '';
   const headline = problems
-    ? `${plural(problems, 'problem')}${warnings.length ? ` and ${plural(warnings.length, 'warning')}` : ''}`
-    : warnings.length
-      ? plural(warnings.length, 'warning')
+    ? `${plural(problems, 'problem')}${warned ? ` and ${plural(warned, 'warning')}` : ''}`
+    : warned
+      ? plural(warned, 'warning')
       : starting
         ? 'No problems so far'
         : seoDue.length || samples.length
           ? 'No problems in the project'
           : 'No problems found';
   const guidance = problems
-    ? warnings.length
+    ? warned
       ? `Fix the ${problems === 1 ? 'problem' : 'problems'} first, then check the warnings.`
       : problems === 1
         ? 'Below is what happened and how to fix it.'
         : 'Each one says what happened and how to fix it.'
-    : warnings.length
+    : warned
       ? seoDue.length
         ? seoCheckBeforePublishText(seoDue)
         : 'Worth checking before you publish.'
@@ -1532,7 +1540,7 @@ export function HealthModal() {
   // With several kinds of item listed, the summary also leads to each list.
   const jumps = [
     { key: 'problems', label: 'Problems', count: problems, tone: 'danger' },
-    { key: 'warnings', label: 'Warnings', count: warnings.length, tone: 'warn' },
+    { key: 'warnings', label: 'Warnings', count: warned, tone: 'warn' },
     { key: 'notes', label: 'Notes', count: notes.length, tone: 'quiet' },
     // What needs fixing is counted while there is any; the notes are counted only when they are all there is.
     { key: 'seo', label: 'Search & AI', count: seoDue.length || seoFindings.length, tone: seoDue.length ? 'warn' : 'quiet' },
@@ -1741,7 +1749,7 @@ export function HealthModal() {
       title="Project health"
       icon={<Stethoscope />}
       onClose={() => close()}
-      wide={problems + warnings.length + notes.length + samples.length + updates.length + saved.length + seoFindings.length > 0}
+      wide={problems + warned + notes.length + samples.length + updates.length + saved.length + seoFindings.length > 0}
       footer={
         <>
           {/* Untimed: the last keep of sample content can be taken back until the next one, here or after reopening. */}
@@ -1898,9 +1906,26 @@ export function HealthModal() {
             )}
           </HealthGroup>
         )}
-        {warnings.length > 0 && (
-          <HealthGroup title="Warnings" count={warnings.length} tone="warn" anchor="warnings">
+        {warned > 0 && (
+          <HealthGroup title="Warnings" count={warned} tone="warn" anchor="warnings">
             {diagnosticRows(warnings, 'w')}
+            {copies.length > 0 && (
+              <li className="health-place">
+                <h4>
+                  <Copy aria-hidden="true" />
+                  {cloudCopiesHeading(copies.length)}
+                </h4>
+                <p className="health-place-note" id={cloudCopiesNote}>
+                  <Archive aria-hidden="true" />
+                  The file changed on two computers before it synced, so the drive kept both. The project opened with the originals. {readOnly ? 'Compare each copy now, and keep one once the project is editable.' : 'Compare each copy and keep one: the other version is kept, not deleted.'}
+                </p>
+                <ul>
+                  {copies.map((c) => (
+                    <CloudCopyRow key={c.path} copy={c} state={st} dir={snap.dir} readOnly={readOnly} canUnlock={!!snap.readOnly?.canUnlock} note={cloudCopiesNote} />
+                  ))}
+                </ul>
+              </li>
+            )}
           </HealthGroup>
         )}
         {notes.length > 0 && (
@@ -2455,6 +2480,121 @@ function ConflictRow({
       }
     >
       <strong>{subject}.</strong> {conflictReason(c.reason)}
+    </HealthRow>
+  );
+}
+
+/**
+ * A cloud drive's conflict copy of a project document (#3836): what it is a copy of, then a choice of the original or
+ * the copy, each beside what it does. Compared, each version sits in the card of the choice that keeps it, with the
+ * lines that differ marked; a choice made then is checked against the copy compared, and one that changed since is
+ * refused. Whichever version is not kept stays in the project: the original under Saved copies, the copy in the
+ * recovery folder.
+ */
+function CloudCopyRow({ copy: c, state, dir, readOnly, canUnlock, note }: { copy: CloudCopy; state: ProjectState; dir: string; readOnly: boolean; canUnlock: boolean; note: string }) {
+  const [versions, setVersions] = useState<{ original: FileContent; copy: FileContent; token?: string } | 'loading' | null>(null);
+  const [pending, setPending] = useState<'original' | 'copy' | null>(null);
+  // Only the latest request's reply is shown; hiding the versions drops one still on its way.
+  const asked = useRef(0);
+  const ids = useId();
+  const subject = cloudCopySubject(state, c);
+  const load = async () => {
+    const ask = ++asked.current;
+    setVersions('loading');
+    const r = await api.project.compareCloudCopy(c.path).catch((e: Error) => ({ ok: false as const, message: e.message, original: undefined, copy: undefined, token: undefined }));
+    if (ask !== asked.current) return;
+    if (!r.ok || !r.original || !r.copy) {
+      setVersions(null);
+      return toast(r.message ?? 'The versions could not be read.', 'error');
+    }
+    setVersions({ original: r.original, copy: r.copy, token: r.token });
+  };
+  const compare = () => {
+    if (pending || versions === 'loading') return;
+    if (!versions) return void load();
+    ++asked.current;
+    setVersions(null);
+  };
+  const shown = versions && versions !== 'loading' ? versions : null;
+  const held = !!pending || versions === 'loading';
+  const choose = async (choice: 'original' | 'copy') => {
+    if (held) return;
+    setPending(choice);
+    const opening = getState().snapshot?.workspaceKey ?? '';
+    // The versions compared are the ones chosen between: either changed since is refused, and compared again.
+    const expect = shown?.token;
+    const r = await api.project.resolveCloudCopy(c.path, choice, { expect, opening }).catch((e: Error) => ({ ok: false as const, message: e.message, movedTo: undefined, saved: undefined }));
+    setPending(null);
+    if (!r.ok) {
+      if (shown) void load();
+      return toast(r.message ?? 'The copy could not be settled.', 'error');
+    }
+    const where = r.movedTo ? ` The copy was moved to ${r.movedTo}.` : '';
+    const kept = r.saved ? ' The version it replaced is under Saved copies.' : '';
+    toast(r.message ?? (choice === 'copy' ? `Kept the copy of the ${subject}.${where}${kept}` : `Kept the ${subject} as it was.${where}`), r.message ? 'info' : 'success');
+  };
+  const button = (choice: 'original' | 'copy', label: string) => (
+    // Held, not disabled, while a choice is being made: focus stays where it was.
+    <button className="btn btn-sm" aria-disabled={held || undefined} aria-describedby={`${ids}-${choice}`} onClick={() => void choose(choice)}>
+      {pending === choice ? (
+        <>
+          <Spinner decorative />
+          {choice === 'copy' ? 'Keeping the copy…' : 'Keeping the original…'}
+        </>
+      ) : (
+        label
+      )}
+    </button>
+  );
+  const originalPane = shown && <VersionText label="Original, in the project" version={shown.original} against={shown.copy} />;
+  const copyPane = shown && <VersionText label="Cloud copy" version={shown.copy} against={shown.original} />;
+  return (
+    <HealthRow
+      tone="warn"
+      icon={<Copy />}
+      actions={
+        <>
+          <button className="btn btn-sm btn-ghost" aria-expanded={!!shown} aria-disabled={!!pending || versions === 'loading' || undefined} onClick={compare}>
+            {versions === 'loading' ? <Spinner decorative /> : <DisclosureMark />}
+            {versions === 'loading' ? 'Reading versions…' : shown ? 'Hide versions' : 'Compare versions'}
+          </button>
+          <button className="btn btn-sm btn-ghost" onClick={() => void api.projects.reveal(`${dir}/${c.path}`)}>
+            <FolderOpen aria-hidden="true" />
+            Show in folder
+          </button>
+        </>
+      }
+      details={
+        <>
+          <span className="health-path">{c.path}</span>
+          {readOnly ? (
+            <>
+              {shown && (
+                <div className="versions">
+                  {originalPane}
+                  {copyPane}
+                </div>
+              )}
+              <p className="health-hint">{canUnlock ? 'Unlock the project to choose a version.' : 'A version can be chosen once the project is editable.'}</p>
+            </>
+          ) : (
+            <div className={`health-choices${shown ? ' compared' : ''}`} role="group" aria-label={`Keep the original or the copy of the ${subject}`} aria-describedby={note}>
+              <div className="health-choice">
+                {originalPane}
+                {button('original', c.originalMissing ? 'Leave it out' : 'Keep the original')}
+                <span id={`${ids}-original`}>{c.originalMissing ? 'Keeps the project without it, as it is now.' : 'Keeps the project as it is.'} The copy goes to the project’s recovery folder.</span>
+              </div>
+              <div className="health-choice">
+                {copyPane}
+                {button('copy', c.originalMissing ? 'Put the copy back' : 'Keep the copy')}
+                <span id={`${ids}-copy`}>{c.originalMissing ? 'Adds the copy to the project, as a step Undo takes back. The copy file goes to the recovery folder.' : 'Uses the copy in place of the original, as a step Undo takes back. The original goes to Saved copies, and the copy file to the recovery folder.'}</span>
+              </div>
+            </div>
+          )}
+        </>
+      }
+    >
+      <strong>{subject}.</strong> {c.originalMissing ? 'A cloud drive kept this copy, and the original has been removed since.' : 'A cloud drive kept this copy beside it.'}
     </HealthRow>
   );
 }

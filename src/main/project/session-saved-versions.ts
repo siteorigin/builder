@@ -11,7 +11,7 @@ import { HANDOVER_FILE } from '@shared/handover-note';
 import { TASKS_FILE } from '@shared/tasks';
 import { PUBLISHED_FILE } from '@shared/published';
 import type { ApplyResult, ToolErrorCode } from '@shared/ops';
-import type { AiTurnReview, RestoreVersionResult, TurnLaterChange, VersionReview, VersionsInfo } from '@shared/api';
+import type { AiTurnReview, CloudCopy, RestoreVersionResult, TurnLaterChange, VersionReview, VersionsInfo } from '@shared/api';
 import { formatRefusal, isOtherFormat } from '@shared/format';
 import { listThemes, themePinProblem } from '@catalogue/index';
 import { anchorsInUse, displayName } from '@engine/tree';
@@ -215,6 +215,7 @@ function docsToState(docs: Map<string, string>, current: ProjectState): ProjectS
  */
 export interface SavedVersionsHost {
   activeRun: ActiveRunInfo | null;
+  readonly cloudCopies: CloudCopy[];
   aiTurnReview: (entryId: string) => Promise<{ error: string } | { review: AiTurnReview; next?: ProjectState; entry: HistoryEntry & { runId: string } }>;
   captureAuto: (name: string, opts?: Omit<CaptureOptions, 'auto' | 'plain'>) => Promise<SavedVersion>;
   captureGitVersion: (git: VersionsGit, name: string, opts: CaptureOptions) => Promise<SavedVersion>;
@@ -1323,7 +1324,10 @@ export async function unloadedNotes(session: SavedVersionsHost, paths: readonly 
 }
 
 /** A canonical document, other than `skip`, that differs on disk from the loaded project, or a page file it lacks. */
-export async function unloadedEdit(session: SavedVersionsHost, skip: Set<string>): Promise<string | null> {
+export async function unloadedEdit(session: SavedVersionsHost, given: Set<string>): Promise<string | null> {
+  // A cloud drive's conflict copy listed in Project health (#3836) is no document of the project, whatever it is named.
+  const copied = (path: string) => session.cloudCopies.some((c) => path === c.path || path.startsWith(`${c.path}/`));
+  const skip = { has: (path: string) => given.has(path) || copied(path) };
   for (const [path, cur] of session.docs) if (!skip.has(path) && !sameContent(path, await session.diskContent(path), cur)) return path;
   // A brief written outside the app while the project had none.
   if (!session.docs.has(BRIEF_FILE) && !skip.has(BRIEF_FILE) && existsSync(join(session.dir, BRIEF_FILE))) return BRIEF_FILE;

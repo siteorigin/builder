@@ -34,7 +34,7 @@ import { holdsSecret } from './sources/sync';
 import { withoutCodeMarkers } from './codecheck';
 import { BUILDS_ON, GIT_LIMITS, GitError, PUBLISH_BRANCH, PUBLISH_EMAIL, type GitRepository, type Identity, type Oid } from './git/protocol';
 import { developerOnly, snapshotPlace } from './project/snapshot-inventory';
-import { CUSTOM_SOURCE_RE, isCanonicalPath, MANIFEST_FILE, stateToDocs } from './project/documents';
+import { CUSTOM_SOURCE_RE, isCanonicalPath, isCloudCopyDocument, MANIFEST_FILE, stateToDocs } from './project/documents';
 import { readIfExists, sha } from './project/fsutil';
 import { sameContent } from './project/session';
 import {
@@ -488,6 +488,8 @@ async function documentsUnread(dir: string, state: ProjectState): Promise<boolea
   const paths = new Set([...(await stagedFiles(dir)).filter(isCanonicalPath), ...[...docs.keys()].filter((p) => snapshotPlace(p).kind === 'tree')]);
   for (const p of paths) {
     let mine = docs.get(p) ?? null;
+    // A cloud drive's conflict copy (#3836) is no document the project reads either.
+    if (mine === null && (await isCloudCopyDocument(p, (at) => readIfExists(join(dir, at))))) continue;
     // A source there that no component names (a helper beside the components) is no document the project reads.
     if (mine === null && CUSTOM_SOURCE_RE.test(p)) continue;
     if (mine !== null && CUSTOM_SOURCE_RE.test(p)) mine = await withoutCodeMarkers(mine);

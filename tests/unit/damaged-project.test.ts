@@ -87,6 +87,35 @@ describe('a damaged project document', () => {
     expect(r.damaged?.reveal).toBe(join(dir, rel));
   });
 
+  it('opens a project with a cloud drive’s copy of a page beside it, listing the copy and saying so (#3836)', async () => {
+    const { dir, state } = await project();
+    const original = `siteorigin/pages/${state.site.homePageId}.json`;
+    const copy = `siteorigin/pages/${state.site.homePageId} (conflicted copy).json`;
+    const page = state.pages[state.site.homePageId];
+    const copied = JSON.stringify({ ...JSON.parse(readFileSync(join(dir, original), 'utf8')), title: 'Edited on the laptop' });
+    writeFileSync(join(dir, copy), copied);
+    const was = readFileSync(join(dir, original), 'utf8');
+    const controller = new Controller(() => null);
+    const r = await controller.trustAndOpen(dir);
+    try {
+      expect(r).toMatchObject({ ok: true });
+      const snap = controller.snapshot()!;
+      expect(snap.state.pages[page.id].title).toBe(page.title);
+      expect(snap.cloudCopies).toEqual([{ path: copy, original, kind: 'page' }]);
+      expect(snap.recoveryNotes).toEqual([expect.stringContaining('compare and choose in Project health')]);
+      expect(readFileSync(join(dir, copy), 'utf8')).toBe(copied);
+      expect(readFileSync(join(dir, original), 'utf8')).toBe(was);
+      // A choice made without the opening it was asked in changes nothing.
+      expect(await controller.resolveCloudCopy(copy, 'copy', {})).toMatchObject({ ok: false });
+      expect(await controller.resolveCloudCopy(copy, 'copy', { opening: `${snap.workspaceKey}-another` })).toMatchObject({ ok: false });
+      expect(readFileSync(join(dir, copy), 'utf8')).toBe(copied);
+    } finally {
+      await controller.close();
+      // Opened, the project went on Recent projects, which outlives this test.
+      await removeRecent(dir);
+    }
+  });
+
   it('shows the manifest for a file that is not there', async () => {
     const { dir } = await project();
     rmSync(join(dir, 'siteorigin', 'tokens.json'));
