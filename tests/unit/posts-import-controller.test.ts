@@ -33,13 +33,25 @@ vi.mock('electron', () => ({
 // The import reader, read here rather than in its own process, with what the controller hands it.
 vi.mock('../../src/main/posts-import/process', async () => {
   const { readWordPress } = await import('../../src/main/posts-import/wxr');
-  const read = async (_kind: string, file: string, pages: never, known: never, withPages?: boolean, postTypes?: string[]) => {
+  const { readMarkdownFolder } = await import('../../src/main/posts-import/folder');
+  const { ReadStopped } = await import('../../src/main/posts-import/client');
+  type Options = import('../../src/main/posts-import/client').ReadOptions;
+  const read = async (kind: string, file: string, pages: never, known: never, withPages?: boolean, postTypes?: string[], opts: Options = {}) => {
     env.withPages.push(!!withPages);
     env.postTypes.push(postTypes);
-    // A test holds a read open to change the project meanwhile.
-    await env.hold?.();
+    opts.onProgress?.({ phase: 'parse', done: 1, total: 2 });
+    // A test holds a read open to change the project meanwhile; a cancel ends it, as it ends the reader (#3691).
+    if (env.hold) {
+      const held = env.hold();
+      await new Promise<void>((resolve, reject) => {
+        void held.then(resolve);
+        opts.signal?.addEventListener('abort', () => reject(new ReadStopped('The import was stopped.')));
+      });
+    }
     // Sent from the reader's process, as plain data.
     if (env.source) return structuredClone(await env.source());
+    // As the reader's process reads a folder (worker.ts).
+    if (kind === 'markdown') return readMarkdownFolder(file, pages, undefined, undefined, known);
     return readWordPress(file, pages, undefined, known, withPages, postTypes);
   };
   return { postReader: { read, stop: () => undefined }, stopPostReads: () => undefined };
@@ -259,7 +271,7 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     // The same export again: every post is known, and skipping them is no change at all.
     const again = await review(c, file);
     expect(again).toMatchObject({ existing: 3, pictures: 0, problems: [], update: { posts: 3, problems: [] } });
-    expect(await c.commitPostImport(again.id, key(), false, 'skip')).toEqual({ ok: true, imported: 0, updated: 0, importedPages: 0, updatedPages: 0 });
+    expect(await c.commitPostImport(again.id, key(), false, 'skip')).toEqual({ ok: true, imported: 0, updated: 0, importedPages: 0, updatedPages: 0, pages: [], pictureIssues: [], redirects: 0 });
     expect(c.snapshot()!.revision).toBe(revision);
     expect(posts(c)).toEqual(before);
 
@@ -317,6 +329,7 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     const file = join(await exportFolder(), 'export.xml');
     const key = () => c.snapshot()!.workspaceKey;
     const pagesBefore = Object.keys(c.snapshot()!.state.pages);
+    const redirectsBefore = c.snapshot()!.state.site.redirects?.length ?? 0;
     const p = await review(c, file);
     expect(env.withPages).toEqual([true]);
     expect(p.pages.map((x) => [x.title, x.route, x.oldPath, !!x.existing])).toEqual([['About us', '/about/', '/about/', false]]);
@@ -326,6 +339,13 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     expect(r).toMatchObject({ ok: true, imported: 3, updated: 0, importedPages: 1 });
     const about = Object.values(c.snapshot()!.state.pages).find((x) => x.route === '/about/')!;
     expect(about.title).toBe('About us');
+    // The result names the page to open, and counts the redirects it kept, as Site settings lists them (#3779).
+    expect(r.pages).toEqual([{ kind: 'page', id: about.id, title: 'About us' }]);
+    const summer = Object.values(c.snapshot()!.state.collections.posts.entries).find((e) => e.title === 'Summer plans')!;
+    expect(p.missing.map((m) => m.post)).toEqual(['Summer plans']);
+    expect(r.pictureIssues).toEqual([{ kind: 'post', id: summer.id, title: 'Summer plans' }]);
+    expect(r.redirects).toBe((c.snapshot()!.state.site.redirects?.length ?? 0) - redirectsBefore);
+    expect(r.redirects).toBe(5);
     expect(c.snapshot()!.history.undoLabel).toBe('Import 3 posts and a page');
     // Named, Posts brings them too: this one is already here.
     const named = await c.reviewPostImport('wordpress', key(), 'posts', file);
@@ -385,12 +405,69 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     expect(r).toMatchObject({ ok: true, importedPages: 2 });
     expect(r.notes).toMatchObject([{ file: 'broken.jpg', posts: ['Visit', 'Visit'] }]);
     const state = c.snapshot()!.state;
+    // Both pages of that name show without it, each its own place to open (#3779).
+    const named = (route: string) => Object.values(state.pages).find((x) => x.route === route)!.id;
+    expect(r.pictureIssues).toEqual([
+      { kind: 'page', id: named('/visit/'), title: 'Visit' },
+      { kind: 'page', id: named('/about-shop/'), title: 'Visit' }
+    ]);
+    expect(r.pages?.map((x) => x.id)).toEqual([named('/visit/'), named('/about-shop/')]);
     const visit = Object.values(state.pages).find((x) => x.route === '/visit/')!;
     const shop = Object.values(state.assets.assets).find((a) => a.originalName === 'shop.jpg')!;
     expect(visit.seo.socialImage).toBe(shop.id);
     const gallery = visit.rootIds.map((id) => visit.nodes[id]).find((n) => n.kind === 'instance' && state.components[n.definitionId].componentId === 'media.gallery');
     // Only the picture the library took.
     expect((gallery as unknown as { props: { images: unknown[] } }).props.images).toMatchObject([{ image: { assetId: shop.id, alt: 'Shop' }, caption: 'Our shop' }]);
+  });
+});
+
+describe('an export past an import’s limits (#3652)', { timeout: 180_000 }, () => {
+  it('brings the posts and pages the first import left out when the same export is imported again', async () => {
+    const c = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    const dir = temp('big');
+    const item = (id: number, type: 'post' | 'page') =>
+      `<item><title>${type} ${id}</title><link>https://big.example/${type}-${id}/</link><content:encoded><![CDATA[<p>Text ${id}.</p>]]></content:encoded><wp:post_id>${id}</wp:post_id><wp:post_date>2020-01-01 09:00:00</wp:post_date><wp:post_name>${type}-${id}</wp:post_name><wp:status>publish</wp:status><wp:post_type>${type}</wp:post_type></item>`;
+    const items = [...Array.from({ length: 1101 }, (_, i) => item(i + 1, 'post')), ...Array.from({ length: 212 }, (_, i) => item(5001 + i, 'page'))];
+    const file = join(dir, 'export.xml');
+    writeFileSync(file, `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><link>https://big.example</link><wp:wxr_version>1.2</wp:wxr_version>${items.join('')}</channel></rss>`);
+
+    const first = await review(c, file);
+    expect([first.posts.length, first.pages.length, first.existing]).toEqual([1000, 200, 0]);
+    expect(first.skipped).toEqual([
+      '101 more posts: an import brings at most 1,000 new ones. Import the same export again afterwards to bring the rest.',
+      '12 more pages: an import brings at most 200 new ones. Import the same export again afterwards to bring the rest.'
+    ]);
+    expect(await c.commitPostImport(first.id, key(), false)).toMatchObject({ ok: true, imported: 1000, importedPages: 200 });
+
+    // Again: what is here no longer takes the room of what is not.
+    const again = await review(c, file);
+    expect(again.existing).toBe(1000);
+    expect(again.posts.filter((p) => !p.existing).map((p) => p.title)).toEqual(Array.from({ length: 101 }, (_, i) => `post ${1001 + i}`));
+    expect(again.pages.filter((p) => !p.existing).map((p) => p.title)).toEqual(Array.from({ length: 12 }, (_, i) => `page ${5201 + i}`));
+    expect(again.skipped).toEqual([]);
+    expect(await c.commitPostImport(again.id, key(), false, 'skip')).toMatchObject({ ok: true, imported: 101, updated: 0, importedPages: 12, updatedPages: 0 });
+    expect(posts(c)).toHaveLength(1101);
+    expect(Object.values(c.snapshot()!.state.pages).filter((p) => p.title.startsWith('page '))).toHaveLength(212);
+  });
+
+  it('brings the posts of a Markdown folder the first import left out when it is imported again', async () => {
+    const c = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    const dir = temp('md');
+    for (let n = 1; n <= 1001; n++) writeFileSync(join(dir, `p${String(n).padStart(4, '0')}.md`), `# Post ${n}\n\nText.`);
+    const read = async () => {
+      const r = await c.reviewPostImport('markdown', key(), null, dir);
+      if (!r.ok) throw new Error(r.message ?? 'no review');
+      return r.preview;
+    };
+    const first = await read();
+    expect(first.skipped).toEqual(['1 more post: an import brings at most 1,000 new ones. Import the same folder again afterwards to bring the rest.']);
+    expect(await c.commitPostImport(first.id, key(), false)).toMatchObject({ ok: true, imported: 1000 });
+    const again = await read();
+    expect([again.existing, again.skipped, again.posts.filter((p) => !p.existing).map((p) => p.title)]).toEqual([1000, [], ['Post 1001']]);
+    expect(await c.commitPostImport(again.id, key(), false, 'skip')).toMatchObject({ ok: true, imported: 1 });
+    expect(posts(c)).toHaveLength(1001);
   });
 });
 
@@ -501,6 +578,77 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     go();
     expect(await stale).toEqual({ ok: false });
     expect(await c.commitPostImport(next.preview.id, key(), false)).toMatchObject({ ok: true, imported: 3 });
+  });
+});
+
+describe('a long read (#3691)', { timeout: 60_000 }, () => {
+  it('reports how far a read has got by its request, and a cancel ends it at once, leaving the next import to start cleanly', async () => {
+    const c = await open();
+    const sent: Array<{ requestId: string; name: string; progress: unknown }> = [];
+    c.send = (channel: string, payload?: unknown) => void (channel === 'posts:readProgress' && sent.push(payload as (typeof sent)[number]));
+    const key = c.snapshot()!.workspaceKey;
+    const file = join(await exportFolder(), 'export.xml');
+    let release: (() => void) | undefined;
+    env.hold = () => new Promise<void>((res) => (release = res));
+    const reading = c.reviewPostImport('wordpress', key, null, file, 'read-1');
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    // Said before the reader starts, then as the reader reports.
+    expect(sent).toEqual([
+      { requestId: 'read-1', name: 'export.xml', progress: { phase: 'file', done: 0 } },
+      { requestId: 'read-1', name: 'export.xml', progress: { phase: 'parse', done: 1, total: 2 } }
+    ]);
+    let settled = false;
+    void reading.then(() => (settled = true));
+    // Another read's cancel leaves this one reading.
+    c.stopPostRead('read-0');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(settled).toBe(false);
+    // Cancelled: it ends without the reader ever finishing, with nothing to say, and leaves no review behind.
+    c.stopPostRead('read-1');
+    expect(await reading).toEqual({ ok: false });
+    env.hold = undefined;
+    const next = await c.reviewPostImport('wordpress', key, null, file, 'read-2');
+    if (!next.ok) throw new Error(next.message);
+    // Once read, it says its review is being prepared; nothing more of the cancelled read is said.
+    expect(sent.filter((e) => e.requestId === 'read-2').map((e) => e.progress)).toEqual([{ phase: 'file', done: 0 }, { phase: 'parse', done: 1, total: 2 }, null]);
+    expect(sent.filter((e) => e.requestId === 'read-1')).toHaveLength(2);
+    expect(await c.commitPostImport(next.preview.id, key, false)).toMatchObject({ ok: true, imported: 3 });
+  });
+
+  it('ends a read again as soon as its review is cancelled, saying its progress by the review', async () => {
+    const c = await open();
+    const sent: Array<{ requestId: string; progress: unknown }> = [];
+    c.send = (channel: string, payload?: unknown) => void (channel === 'posts:readProgress' && sent.push(payload as (typeof sent)[number]));
+    const key = c.snapshot()!.workspaceKey;
+    const file = join(await exportFolder(), 'export.xml');
+    const r = await c.reviewPostImport('wordpress', key, null, file);
+    if (!r.ok) throw new Error(r.message);
+    // Without a request of its own, the first read said nothing.
+    expect(sent).toEqual([]);
+    let release: (() => void) | undefined;
+    env.hold = () => new Promise<void>((res) => (release = res));
+    const again = c.refreshPostImport(r.preview.id, key, ['post']);
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    expect(sent.map((e) => e.requestId)).toEqual([r.preview.id, r.preview.id]);
+    c.cancelPostImport(r.preview.id);
+    // Ended without the reader ever finishing.
+    expect(await again).toEqual({ ok: false });
+    env.hold = undefined;
+    expect(await c.commitPostImport(r.preview.id, key, false)).toMatchObject({ ok: false });
+  });
+
+  it('ends an earlier review’s read as soon as another review begins', async () => {
+    const c = await open();
+    const key = c.snapshot()!.workspaceKey;
+    const file = join(await exportFolder(), 'export.xml');
+    let release: (() => void) | undefined;
+    env.hold = () => new Promise<void>((res) => (release = res));
+    const first = c.reviewPostImport('wordpress', key, null, file, 'read-1');
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    env.hold = undefined;
+    // The chooser is answered with nothing: the earlier read is ended all the same, never left to run on.
+    expect(await c.reviewPostImport('wordpress', key, null)).toEqual({ ok: false });
+    expect(await first).toEqual({ ok: false });
   });
 });
 

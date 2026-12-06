@@ -2,17 +2,21 @@
  * The export's rich-text runtime, which the theme's forms import for their privacy notice, for the tests that build a
  * form by hand: RichText.svelte and the Link and Image components it draws with, compiled as the form is, and the
  * Turnstile check (generator/turnstile.ts) with its loader. An export without a form has no check: the form gets one all
- * the same, as the site would once it is installed.
+ * the same, as the site would once it is installed. With them goes the site's address (generator/site-address.ts).
  */
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { compile } from 'svelte/compiler';
 import { RUNTIME_DIR } from '@generator/index';
 import { turnstileSvelte } from '@generator/turnstile';
+import { SITE_ADDRESS_FILE, siteAddressJs } from '@generator/site-address';
 
 const RICH_RUNTIME = ['RichText.svelte', 'Link.svelte', 'Image.svelte', 'Turnstile.svelte'];
 
 const source = (files: Map<string, string>, name: string) => files.get(`${RUNTIME_DIR}/${name}`) ?? (name === 'Turnstile.svelte' ? turnstileSvelte() : '');
+
+/** The site's address (#3684), as the export writes it: a site without a Public URL has "". */
+const siteAddress = (files: Map<string, string>) => files.get(`${RUNTIME_DIR}/${SITE_ADDRESS_FILE}`) ?? siteAddressJs({});
 
 /** The `$app/paths` the rich-text runtime reads besides `resolve`: a file's address. */
 export const ASSET_STUB = 'export const asset = (path) => path;';
@@ -27,7 +31,8 @@ export function clientRichRuntime(files: Map<string, string>): Record<string, st
     '../runtime/Turnstile.svelte': compiled('Turnstile.svelte'),
     // The editor's check has no loader.
     './turnstile.js': files.get(`${RUNTIME_DIR}/turnstile.js`) ?? '',
-    './visitor-text.js': "export * from '../runtime/visitor-text.js';"
+    './visitor-text.js': "export * from '../runtime/visitor-text.js';",
+    [`../runtime/${SITE_ADDRESS_FILE}`]: siteAddress(files)
   };
 }
 
@@ -42,6 +47,7 @@ export function writeServerRichRuntime(dir: string, files: Map<string, string>, 
     writeFileSync(join(dir, 'runtime', `${name}.js`), code.replace(/(["'])\$app\/paths\1/g, JSON.stringify(pathsFile)).replace(/(["'])\.\/(Link|Image)\.svelte\1/g, "'./$2.svelte.js'"));
   }
   writeFileSync(join(dir, 'runtime', 'turnstile.js'), files.get(`${RUNTIME_DIR}/turnstile.js`) ?? '');
+  writeFileSync(join(dir, 'runtime', SITE_ADDRESS_FILE), siteAddress(files));
   const navigation = join(dir, 'app-navigation.js');
   writeFileSync(navigation, 'export const afterNavigate = () => {};\n');
   return (formCode) => formCode.replace(/(["'])\.\.\/runtime\/(RichText|Turnstile)\.svelte\1/g, "'../runtime/$2.svelte.js'").replace(/(["'])\$app\/navigation\1/g, JSON.stringify(navigation));

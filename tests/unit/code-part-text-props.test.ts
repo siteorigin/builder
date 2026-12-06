@@ -14,6 +14,13 @@ describe("codePartTextProps", () => {
     expect(codePartTextProps(src, "eyebrow")).toEqual(["eyebrow"]);
     expect(codePartTextProps(src, "plain")).toEqual(["title"]);
   });
+  it("reads past a `>` inside an expression, and takes only a written data-so-part as a marker", () => {
+    const more = `<h4 onclick={() => a > b} data-so-text={so_text?.('late')} class={so_o?.late}>z</h4>
+<p data-copy-data-so-part="other" class={so_o?.kept} data-so-text={so_text?.('kept')}>k</p>`;
+    expect(codePartTextProps(more, "late")).toEqual(["late"]);
+    expect(codePartTextProps(more, "kept")).toEqual(["kept"]);
+    expect(codePartTextProps(more, "other")).toEqual([]);
+  });
   it("ignores list fields and unmarked parts", () => {
     expect(codePartTextProps(src, "card")).toEqual([]);
     expect(codePartTextProps(src, "nothing")).toEqual([]);

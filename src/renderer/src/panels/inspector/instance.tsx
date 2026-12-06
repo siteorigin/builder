@@ -18,6 +18,7 @@ import { takesChoiceSources, CHOICE_SOURCE_TYPES } from '@shared/form-choice-sou
 import { FormChoiceSource } from '../FormChoiceSource';
 import { instancesOf, codeTakesOverrides, codeImportantProps, entranceCapable, shellMenus, itemLinkPairs, anchorCapable } from '@engine/tree';
 import { importedNote } from '../../lib/component-overview';
+import { themeOriginLabel } from '../../lib/theme-source';
 import { refTo, fieldLabel, styleLabel, subjectWords, forLabel, editLabel } from '../../lib/edit-label';
 import { getState, commitOps, toast, undoAction, useStore, setState, type PendingEdit, applyWith, applyOps } from '../../store';
 import { Tooltip } from '../../components/Tooltip';
@@ -61,7 +62,7 @@ import { ListSourceSwitch } from '../CollectionListControls';
 import { loopMembers } from '@engine/collection-sources';
 import { formServiceHostWarning } from '@engine/website-forms';
 import { placementOrder, isHeadingLevel } from '../../lib/component-contract';
-import { CodeImportantNote, contentEntries, Header, LEVEL, Problem, Problems, PropDefaultState, Section, siteNameHint, type Tokens } from './chrome';
+import { CodeImportantNote, contentEntries, Header, LEVEL, Problem, Problems, PropDefaultState, redirectHint, Section, siteNameHint, type Tokens } from './chrome';
 import { changes, countStyles, focusImage, inGroupAt, placementNoun, presetsAt, renderedCode, resetWords, shownDesign, shownImage, shownLayers, styleAt, styleKey, styleResets, useDevUrl } from './styling';
 import { itemTitle, revealContentField, revealListField, selectAndFocus, useFieldRefusals, useFieldReveal } from './reveal';
 import { clipboardActions, groupedItems, lockMenu, SelectionActions, wrapMenu } from './selection-actions';
@@ -92,7 +93,6 @@ function formServiceHint(service: FormServiceSetup, value: unknown, pick?: (rout
   );
 }
 
-/** Under a form's Turnstile site key: where its secret key goes, and what is wrong with the one entered. */
 function turnstileHint({ setup, problem }: NonNullable<FormServiceSetup['turnstile']>): ReactNode {
   return (
     <>
@@ -253,7 +253,7 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
   const componentActions = copyable || def.kind === 'managed' || canMakeUnique || canDuplicate(def, dev) || dev;
   // An entrance lands on the design's root element, or where code places data-appear={so_appear}.
   const entrance = entranceCapable(state, def);
-  const origin = def.owner === 'project' ? (def.kind === 'code' ? 'Code component' : 'Your component') : 'From the theme';
+  const origin = def.owner === 'project' ? (def.kind === 'code' ? 'Code component' : 'Your component') : themeOriginLabel(state, def);
   // Inside a column, container or slot, or made to go inside layouts, a placement is a component, not a section (#661).
   const noun = placementNoun(state, selection);
   const here = refTo(owner, node.id);
@@ -452,7 +452,7 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
     <>
       <Header
         title={title}
-        kind={`${what} · ${origin.toLowerCase()}`}
+        kind={`${what} · ${origin.charAt(0).toLowerCase()}${origin.slice(1)}`}
         tone={shell || owner.kind === 'template' ? 'shared' : 'local'}
         icon={shell ? owner.id === 'footer' ? <PanelBottom /> : <PanelTop /> : <Component />}
         actions={<SelectionActions title={title} selection={selection} items={items} group={plan?.several ? groupCount(plan.group) : undefined} />}
@@ -568,7 +568,7 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
                   schema={asCodeTakes(state, def, key, isHeadingLevel(schema) ? { ...schema, description: HEADING_LEVEL_HINT } : schema)}
                   label={label}
                   tooLong={key === TURNSTILE_PROP ? (text) => siteKeyTooLong(def, key, text) : undefined}
-                  hint={hostWarning && key === 'provider' ? <span className="field-warning">{hostWarning}</span> : service && key === service.prop ? formServiceHint(service, node.props[key] ?? schema.default, readOnly ? undefined : (route) => void claim(key, {}, () => set(key, route))) : service?.turnstile && key === TURNSTILE_PROP ? turnstileHint(service.turnstile) : (fieldHint(fieldNote(key)) ?? siteNameHint(state, node, key, () => void applyOps([{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: state.site.name }], `Use the site name in ${subjectWords(state, here)}`)) ?? detailHint(key))}
+                  hint={hostWarning && key === 'provider' ? <span className="field-warning">{hostWarning}</span> : service && key === service.prop ? formServiceHint(service, node.props[key] ?? schema.default, readOnly ? undefined : (route) => void claim(key, {}, () => set(key, route))) : service?.turnstile && key === TURNSTILE_PROP ? turnstileHint(service.turnstile) : service?.redirect && key === 'redirect' ? redirectHint(schema.description, service.redirect) : (fieldHint(fieldNote(key)) ?? siteNameHint(state, node, key, () => void applyOps([{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: state.site.name }], `Use the site name in ${subjectWords(state, here)}`)) ?? detailHint(key))}
                   value={node.props[key] ?? schema.default}
                   onChange={(v, edit) => claim(key, {}, () => mapPlace(key, v, edit, false) ?? set(key, v, edit))}
                   onField={(field, v, edit) => claim(key, { field }, () => applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, field, value: v }], fieldLabel(state, schema.label, here), `${node.id}:${key}:${field}`))}

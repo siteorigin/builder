@@ -4,7 +4,7 @@ import type { ProjectState, ComponentDefinition, InstanceNode, OwnerRef } from '
 import { isStateRef, isBinding } from '@shared/types';
 import { contentHiddenProps } from '@shared/hidden-fields';
 import { listsEntries, entryQuery } from '@shared/entry-feed';
-import { TURNSTILE_PROP, siteKeyTooLong } from '@shared/form-contract';
+import { formServiceSetup, TURNSTILE_PROP, siteKeyTooLong } from '@shared/form-contract';
 import { itemLinkPairs } from '@engine/tree';
 import { templateKindOf } from '@engine/storefront-templates';
 import { subjectWords, refTo, fieldLabel } from '../../lib/edit-label';
@@ -17,7 +17,7 @@ import { forwardedBinding } from '../../lib/design-content';
 import { pickImagesField } from '../../lib/gallery-picks';
 import { TableExposeControl } from '../ContractControls';
 import { formServiceHostWarning } from '@engine/website-forms';
-import { contentEntries, LEVEL, Section } from './chrome';
+import { contentEntries, LEVEL, redirectHint, Section } from './chrome';
 import { useFieldRefusals, useFieldReveal } from './reveal';
 import { applyListOp, applyTableEdit, nodeAlive, propAlive, readProp, rowAlive } from './edits';
 import { ForwardedDefault } from './definition-parts';
@@ -71,6 +71,8 @@ export function NestedInputs({ state, def, node, placedDef }: { state: ProjectSt
   // A form in the design set to Netlify Forms, on a site published elsewhere: said under its menu, as on a page (#2989).
   const host = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.provider);
   const hostWarning = formServiceHostWarning({ def: placedDef, props: node.props }, host);
+  // Why a visitor without JavaScript stays on Web3Forms' page after sending, as on a page (#3684).
+  const redirectNote = formServiceSetup(placedDef, node.props, state.site)?.redirect;
   // The settings that change nothing as the others stand are left out here too, as on a page (#2176).
   const hidden = contentHiddenProps(state, placedDef, node.props, node.variants);
   const fields = groupFields(contentEntries(placedDef.properties, Object.keys(placedDef.properties).filter((key) => !hidden.includes(key))));
@@ -109,7 +111,7 @@ export function NestedInputs({ state, def, node, placedDef }: { state: ProjectSt
                 schema={asCodeTakes(state, placedDef, key, schema)}
                 label={label}
                 tooLong={key === TURNSTILE_PROP ? (text) => siteKeyTooLong(placedDef, key, text) : undefined}
-                hint={hostWarning && key === 'provider' ? <span className="field-warning">{hostWarning}</span> : undefined}
+                hint={hostWarning && key === 'provider' ? <span className="field-warning">{hostWarning}</span> : redirectNote && key === 'redirect' ? redirectHint(schema.description, redirectNote) : undefined}
                 value={raw ?? schema.default}
                 onChange={(v, edit) => void claim(key, {}, () => applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: v }], fieldLabel(state, schema.label, refTo(owner, node.id)), `${def.id}:${node.id}:${key}`))}
                 onField={(field, v, edit) => void claim(key, { field }, () => applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, field, value: v }], fieldLabel(state, schema.label, refTo(owner, node.id)), `${def.id}:${node.id}:${key}:${field}`))}

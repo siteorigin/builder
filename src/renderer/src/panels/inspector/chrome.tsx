@@ -30,6 +30,17 @@ type Tone = 'local' | 'shared' | 'definition';
 /** Inspector sections are headings one level below the selection's name. */
 export const LEVEL = 4;
 
+/** Under a form's Turnstile site key: where its secret key goes, and what is wrong with the one entered. */
+/** A form's page after sending, with why a visitor without JavaScript never reaches it (#3684), under what it is for. */
+export function redirectHint(description: string | undefined, note: string): ReactNode {
+  return (
+    <>
+      {description}
+      <span className="field-hint-note">{note}</span>
+    </>
+  );
+}
+
 /**
  * Under the shared header's or footer's name and copyright line: whether it follows the site's name, which Site
  * details sets, and for a name of its own a way back to following it (#31).

@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import { create, useStore as useStoreOf, type StoreApi } from 'zustand';
 import type { RecordTable } from '@shared/record-table';
-import type { AiEvent, AppSettings, SiteSettingsGroup, EditorOpening, BuilderApi, DamagedProject, ChatContext, ChatCopiedComponent, ChatEditScope, ChatMessage, ChatMode, Conversation, FormRoutingPrompt, ImportReviewRow, LiveHostState, LivePresence, LocalWorkspaceState, PostImportPreview, PackRefusal, ProjectSnapshot, ProviderId, ProviderStatus, SavedLayout, SettingsPatch, RemoteAi, RemotePresence, RemoteState, RunStatus, RuntimeState, SavedAltReview, SourceSettingsDraft } from '@shared/api';
+import type { AiEvent, AppSettings, SiteSettingsGroup, EditorOpening, BuilderApi, DamagedProject, ChatContext, ChatCopiedComponent, ChatEditScope, ChatMessage, ChatMode, Conversation, FormRoutingPrompt, ImportReviewRow, LiveHostState, LivePresence, LocalWorkspaceState, PostImportKind, PostImportPreview, PostReadProgress, PackRefusal, ProjectSnapshot, ProviderId, ProviderStatus, SavedLayout, SettingsPatch, RemoteAi, RemotePresence, RemoteState, RunStatus, RuntimeState, SavedAltReview, SourceSettingsDraft } from '@shared/api';
 import type { LiveNotes } from '@shared/live/notes';
 import type { LiveAiContext } from '@shared/live/ai';
 import type { ApplyResult, EditOperation } from '@shared/ops';
@@ -518,6 +518,11 @@ export interface State {
   /** The external source syncing now, in the project opening it was asked in (lib/source-sync.ts, #3064). */
   sourceSyncing: { opening: string; collectionId: string; sourceId: string } | null;
   /**
+   * The posts import being read for a review, in the project opening it was asked in (lib/post-read.ts, #3691): what it
+   * reads, and how far it has got (null: read, and its review being prepared). Set once the reader first reports.
+   */
+  postRead: { opening: string; requestId: string; kind: PostImportKind; name: string; progress: PostReadProgress | null } | null;
+  /**
    * The toolbar's Publish changes popover (#2650): open and taking focus, open without taking it (a result that came
    * after it was put away), open on the site as it stands without publishing (`inspect`, from the state beside the
    * button or Published, #2898), or closed.
@@ -821,6 +826,7 @@ const live = create<State>((set) => ({
   shareOpen: false,
   hostingRun: null,
   sourceSyncing: null,
+  postRead: null,
   publishOpen: false,
   writerPrimary: false,
   notes: null,
@@ -1434,6 +1440,10 @@ export function trackHistory<T extends ApplyResult | null | undefined>(start: ()
 let pageOpener: ((pageId: string) => void) | null = null;
 export function setPageOpener(open: (pageId: string) => void) {
   pageOpener = open;
+}
+/** Open page `pageId` in the editor as choosing it in Pages does, from a module the editor's actions don't load with them. */
+export function openPage(pageId: string) {
+  pageOpener?.(pageId);
 }
 
 /**

@@ -99,6 +99,18 @@ describe.skipIf(!browserInstalled)('the web server form’s Port follows the pro
   };
   const shown = async (port: ReturnType<Page['getByLabel']>) => ({ value: await port.inputValue(), placeholder: await port.getAttribute('placeholder') });
 
+  it('pairs User name and Password for a password sign-in, and not for a key (#3778)', async () => {
+    await change({ protocol: 'ftps', port: 21 });
+    const group = page.locator('.web-server-group.is-paired');
+    expect(await group.locator('.web-server-half').count()).toBe(2);
+    expect(await group.getByLabel('User name', { exact: true }).count()).toBe(1);
+    expect(await group.getByLabel('Password', { exact: true }).count()).toBe(1);
+    await page.getByRole('radio', { name: 'SFTP', exact: true }).click();
+    await page.getByRole('radio', { name: 'Private key', exact: true }).click();
+    expect(await page.locator('.web-server-group.is-paired').count()).toBe(0);
+    expect(await page.getByLabel('Private key', { exact: true }).count()).toBe(1);
+  });
+
   it('moves a saved SFTP server on 22 to 21 when FTPS is chosen, and back', async () => {
     const port = await change({ protocol: 'sftp', port: 22 });
     expect(await shown(port)).toEqual({ value: '', placeholder: '22' });

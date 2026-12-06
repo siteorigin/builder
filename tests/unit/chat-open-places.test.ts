@@ -9,7 +9,7 @@ import type { EditorOpening, ProjectSnapshot } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 
-vi.stubGlobal('window', { builder: { project: { saveLocalState: async () => undefined, apply: () => new Promise(() => undefined) } }, platform: 'darwin', addEventListener: () => undefined, removeEventListener: () => undefined, dispatchEvent: () => true });
+vi.stubGlobal('window', { builder: { project: { saveLocalState: async () => undefined, apply: () => new Promise(() => undefined) }, on: () => () => undefined }, platform: 'darwin', addEventListener: () => undefined, removeEventListener: () => undefined, dispatchEvent: () => true });
 /** A dialog still in the page (one on its way out after the store let it go), as the DOM would show it. */
 let mountedDialog: object | null = null;
 vi.stubGlobal('document', { querySelector: (q: string) => (q.includes('role="dialog"') ? mountedDialog : null), getElementById: () => null, activeElement: null });

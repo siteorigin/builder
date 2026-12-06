@@ -161,7 +161,8 @@ export async function openPublishDestinations(dialog) {
 export async function choosePublishDestination(dialog, name) {
   const select = await openPublishDestinations(dialog);
   if ((await select.getAttribute('aria-expanded')) !== 'true') await select.click();
-  await dialog.getByTestId('publish-destination').getByRole('option', { name: new RegExp(`^${RegExp.escape(name)}(?: |$)`) }).click();
+  // The list is in the body, over the dialog (#3774).
+  await dialog.page().getByTestId('publish-destination-list').getByRole('option', { name: new RegExp(`^${RegExp.escape(name)}(?: |$)`) }).click();
 }
 
 /** Reveal the host's existing sites. */

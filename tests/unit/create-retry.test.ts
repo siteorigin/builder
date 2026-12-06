@@ -398,6 +398,20 @@ describe('New project when the website tools cannot be downloaded', () => {
     expect(deps.starts).toBe(1);
   });
 
+  it('opens the new project with Try again when setting the tools up stopped making progress, wherever it stalled (#3835)', async () => {
+    const { c, parent } = setup();
+    deps.ready = false;
+    // A stall in an install from this computer's copies (a file held open, say): not a download, still recoverable.
+    deps.run = async () => {
+      throw Object.assign(new Error('npm made no progress for 6 minutes, so it was stopped.'), { code: 'ESTALLED' });
+    };
+    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    expect(c.snapshot()!.runtime).toMatchObject({ state: 'error', message: expect.stringMatching(/^Setting up the website tools stopped making progress/) });
+    await c.startRuntime();
+    expect(deps.installs).toBe(2);
+    expect(deps.starts).toBe(1);
+  });
+
   it('removes the project as before when Cancel lands as the download fails', async () => {
     const { c, parent } = setup();
     const dir = join(parent, 'meadow-studio');

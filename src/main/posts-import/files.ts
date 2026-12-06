@@ -75,7 +75,7 @@ export async function oversizeFile(realRoot: string, base: string, segments: str
  * very file the folder holds at that path (so one swapped for a link meanwhile is refused). With `stamp`, only the
  * file it was stamped as (containedFile), before and after it is read: one replaced or written to since is refused.
  */
-export async function readContained(realRoot: string, path: string, maxBytes: number, stamp?: string): Promise<Buffer> {
+export async function readContained(realRoot: string, path: string, maxBytes: number, stamp?: string, onBytes?: (read: number, size: number) => void): Promise<Buffer> {
   const { handle, stat: st } = await openRegularFile(path);
   const changed = async () => stamp !== undefined && fileStamp(await handle.stat({ bigint: true })) !== stamp;
   try {
@@ -85,7 +85,7 @@ export async function readContained(realRoot: string, path: string, maxBytes: nu
     if (!isInsideRoot(realRoot, real)) throw new Error('it is outside the chosen folder.');
     const there = await fs.stat(real);
     if (there.ino !== st.ino || there.dev !== st.dev) throw new Error('it changed while it was being read.');
-    const bytes = await readAtMost(handle, st.size, maxBytes);
+    const bytes = await readAtMost(handle, st.size, maxBytes, onBytes && ((read) => onBytes(read, st.size)));
     if (!bytes) throw new Error(`it is larger than ${Math.round(maxBytes / (1024 * 1024))} MB.`);
     // Written to while it was read: the bytes are not all the file the review found.
     if (stamp !== undefined && (bytes.length !== st.size || (await changed()))) throw new Error('it changed after the review.');

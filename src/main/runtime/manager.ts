@@ -17,7 +17,8 @@ import { maskSecrets, statesFailure, type BuildErrorInfo } from '../../runtime/b
 import { CREATE_PARTS, formatMs, formatParts, type CreatePartTime } from '../../runtime/create-timing';
 import { canonicalDir } from '../../runtime/policy';
 import { LineTail } from './line-tail';
-import { NETWORK_CODES, ToolsDownloadError, cacheCoverage, installedForLock, lockedPackages, nativeNotInstalled, npmErrorCode, npmLibc, samePackage, type LockEntry, type LockedPackage, type ToolsAvailability } from './availability';
+import { NPM_STALLED, runNpmProcess, type NpmError } from './npm-run';
+import { NETWORK_CODES, ToolsDownloadError, cacheCoverage, installedForLock, lockedPackages, nativeNotInstalled, npmLibc, samePackage, type LockEntry, type LockedPackage, type ToolsAvailability } from './availability';
 import { perf } from '../perf';
 import { cloudFiles, makeLocalFolder, markMadeFolder } from './cloud-files';
 import { nativeStore, shareNatives } from './native-store';
@@ -418,7 +419,8 @@ function npmArgs(command: 'ci' | 'install' | 'uninstall', cache: string, dryRun 
     '--ignore-scripts',
     '--no-audit',
     '--no-fund',
-    '--loglevel=error',
+    // Each request answered is a line (runNpmProcess's progress, never shown); otherwise only errors.
+    '--loglevel=http',
     // Plain error lines, so the code npm reports can be read whatever the author's own npm settings say.
     '--color=false',
     '--heading=npm',
@@ -473,7 +475,8 @@ async function installTools(dir: string, onLine: (line: string) => void, signal:
       await runNpm([...base, '--prefer-offline'], dir, onLine, signal);
     } catch (e) {
       const code = (e as NpmError).code;
-      if (!signal?.aborted && code && NETWORK_CODES.includes(code)) throw new ToolsDownloadError(`Downloading the website tools failed (${code}). ${(e as Error).message}`, code);
+      // A download that stalled (behind a proxy or a network's sign-in page, say) is one that could not be made.
+      if (!signal?.aborted && code && (NETWORK_CODES.includes(code) || code === NPM_STALLED)) throw new ToolsDownloadError(`Downloading the website tools failed (${code}). ${(e as Error).message}`, code);
       throw e;
     }
     const missing = left();
@@ -534,7 +537,8 @@ async function installsLock(dir: string, cache: string, signal: AbortSignal | un
     await runNpm([...npmArgs('ci', cache, true), '--offline'], dir, () => undefined, signal);
     return true;
   } catch (e) {
-    if (signal?.aborted || (e as Error).message === 'Canceled') throw e;
+    // A check that stalled says the install would too (a file held open), so it is not run for as long again.
+    if (signal?.aborted || (e as Error).message === 'Canceled' || (e as NpmError).code === NPM_STALLED) throw e;
     return false;
   }
 }
@@ -629,6 +633,8 @@ export async function resolvePackageFiles(files: ProjectPackageFiles, command: '
   }
 }
 
+/** How many of npm's lines a new project's install keeps before the creation adopts it (stageDependencies). */
+const HELD_LINES = 20;
 /** Where a new project's website tools are installed before they are moved into it (stageDependencies). */
 const stagingRoot = () => join(app.getPath('userData'), 'tools-staging');
 /** Stages are named after the app process that made them, so one a crash left behind can be told apart. */
@@ -690,7 +696,8 @@ export function stageDependencies(dir: string, files: PackageFiles, signal?: Abo
   activeStages.add(stage);
   let sink: ((line: string) => void) | null = null;
   const held: string[] = [];
-  const onLine = (line: string) => (sink ? sink(line) : held.push(line));
+  // Until the creation adopts it, only the latest lines are kept: they are what its progress shows.
+  const onLine = (line: string) => (sink ? sink(line) : held.push(line) > HELD_LINES && held.shift());
   let warmer: Warmer | null = null;
   // Set once this made the stage: only then is it this one's to remove.
   let made = false;
@@ -1041,41 +1048,10 @@ async function seedCache(refill = false): Promise<string> {
   return cache;
 }
 
-/** A failed npm run, with the code npm printed for it (`ENOTCACHED`, `ENOTFOUND`, …). */
-type NpmError = Error & { code?: string };
-
 function runNpm(args: string[], dir: string, onLine: (line: string) => void, signal?: AbortSignal): Promise<void> {
   const running = perf.span('tools.npm', { command: args[1] ?? null, offline: args.includes('--offline') });
-  return runNpmNow(args, dir, onLine, signal).finally(() => running());
-}
-
-function runNpmNow(args: string[], dir: string, onLine: (line: string) => void, signal?: AbortSignal): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    // Cancelled before it started (while the cache was being prepared): an abort event will not come again.
-    if (signal?.aborted) return reject(new Error('Canceled'));
-    perf.count('tools.npmRuns');
-    const child = spawn(process.execPath, args, {
-      cwd: dir,
-      env: projectEnv({ ELECTRON_RUN_AS_NODE: '1', npm_config_update_notifier: 'false' }),
-      stdio: ['ignore', 'pipe', 'pipe']
-    });
-    const onAbort = () => child.kill();
-    signal?.addEventListener('abort', onAbort);
-    let err = '';
-    child.stdout.on('data', (d) => String(d).split('\n').filter(Boolean).forEach(onLine));
-    child.stderr.on('data', (d) => {
-      err += String(d);
-      String(d).split('\n').filter(Boolean).forEach(onLine);
-    });
-    child.on('error', reject);
-    // Once its output has all arrived, so the code npm reported is read in full.
-    child.on('close', (code) => {
-      signal?.removeEventListener('abort', onAbort);
-      if (signal?.aborted) reject(new Error('Canceled'));
-      else if (code === 0) resolve();
-      else reject(Object.assign(new Error(`Installing dependencies failed (exit ${code}). ${err.trim().split('\n').slice(-6).join(' ')}`), { code: npmErrorCode(err) }));
-    });
-  });
+  perf.count('tools.npmRuns');
+  return runNpmProcess({ execPath: process.execPath, args, cwd: dir, env: projectEnv({ ELECTRON_RUN_AS_NODE: '1', npm_config_update_notifier: 'false' }), onLine, signal }).finally(() => running());
 }
 
 /** Numbers each preview process forked, so the benchmark's marks can tell one from the next. */
@@ -1363,6 +1339,12 @@ function pipesEnded(proc: UtilityProcess, limitMs: number): Promise<void> {
   });
 }
 
+/**
+ * How long a preview must have run since it was ready for a crash to be met with a restart again (#3834): a process that
+ * dies sooner than this after its last restart is left stopped, with its error, rather than started over and over.
+ */
+export const PREVIEW_HEALTHY_MS = 60_000;
+
 /** Dev server for one project, in its own utility process. */
 export class DevServer {
   private proc: UtilityProcess | null = null;
@@ -1507,6 +1489,11 @@ export class DevServer {
     proc.stderr?.on('data', (d) => this.log('error', String(d)));
     /** Reached ready: what it does from here is the running server's, not the start's. */
     let ready = false;
+    /**
+     * When it first said it was ready (monotonic, so a clock change neither refills nor holds back the restart budget):
+     * how long it has run since decides whether that budget has recovered.
+     */
+    let readyAt = 0;
     /** The first error it reported while starting without the start failing (a plugin's stray rejection), and its line. */
     let reported: { stack: string; seq: number } | null = null;
     /** How long each part of creating the server took, as the worker timed them. */
@@ -1637,8 +1624,8 @@ export class DevServer {
           const first = !ready;
           ready = true;
           settle();
-          this.restarts = 0;
           const at = Date.now();
+          if (first) readyAt = performance.now();
           // A slow start that worked leaves its timings where a person reporting it later will find them (#3416).
           if (first && at - steps[0].at >= SLOW_START_MS) {
             const line = slowStartLine(steps, at, parts);
@@ -1683,7 +1670,9 @@ export class DevServer {
           const at = Date.now();
           return this.reportExit(proc, head, () => details(head, at));
         }
-        // Once running, it stopped: started again once.
+        // Once running, it stopped: started again once. Only a run that stayed up a while earns the budget back
+        // (#3834): one that serves its first page and then dies would otherwise be started again without end.
+        if (performance.now() - readyAt >= PREVIEW_HEALTHY_MS) this.restarts = 0;
         const head = `The preview process ${exited}.`;
         const failed = () => this.reportExit(proc, 'The preview process stopped unexpectedly.', () => [head, ...this.tail(since)].join('\n'));
         if (this.restarts < 1) {
@@ -1767,6 +1756,9 @@ export class DevServer {
    */
   stop(): Promise<void> {
     this.stopped = true;
+    // A server stopped and started again is a start of its own, with its restart back (#3834): the automatic restart
+    // never goes through here.
+    this.restarts = 0;
     const p = this.proc;
     this.proc = null;
     if (p) this.gone();

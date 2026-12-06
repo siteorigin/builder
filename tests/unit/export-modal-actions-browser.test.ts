@@ -671,8 +671,8 @@ async function bundle(quiet = false): Promise<{ script: string; styles: string }
 
 /** Where to publish (#2866): a select-only combobox, its options the destinations. */
 const destinationSelect = (page: Page) => page.getByTestId('publish-destination').getByRole('combobox');
-/** A destination's option named so (a badge such as Recommended may follow the name), read whether or not the list is open. */
-const destinationOption = (page: Page, name: string, includeHidden = true) => page.getByTestId('publish-destination').getByRole('option', { name: new RegExp(`^${name}( |$)`), includeHidden });
+/** A destination's option named so (a badge such as Recommended may follow the name), read whether or not the list is open: its list is in the body (#3774). */
+const destinationOption = (page: Page, name: string, includeHidden = true) => page.getByTestId('publish-destination-list').getByRole('option', { name: new RegExp(`^${name}( |$)`), includeHidden });
 /** Chooses a destination as an author does: the select opened, the option pressed. */
 const chooseDestination = async (page: Page, name: string) => {
   if ((await destinationSelect(page).getAttribute('aria-expanded')) !== 'true') await destinationSelect(page).click();
@@ -2210,7 +2210,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
   };
   const showAnotherDestination = async () => {
     await destinationSelect(page).click();
-    const other = page.getByTestId('publish-destination').getByRole('option').first();
+    const other = page.getByTestId('publish-destination-list').getByRole('option').first();
     const name = (await other.getAttribute('aria-labelledby'))!;
     await other.click();
     await expect.poll(() => page.locator(`[aria-labelledby="${name}"]`).getAttribute('aria-selected')).toBe('true');
@@ -5030,6 +5030,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await page.evaluate('window.__publishes.length')).toBe(0);
   });
 
+  it('shows Before you publish on Publish to web with no host connected, as Export files does (#3778)', async () => {
+    await open({ state: createStarterState('business', 'Test Studio', false), setup: 'window.__binding = null;' });
+    await page.getByTestId('publish-hosts').waitFor();
+    await expect.poll(() => page.getByTestId('publish-checks').count()).toBe(1);
+    expect(await page.locator('#publish-checks-title').innerText()).toBe('Before you publish');
+  });
+
   it('lists every host with its connection, and a host not set up yet says so', async () => {
     await open({ setup: 'window.__binding = null;' });
     const hosts = page.getByTestId('publish-hosts');
@@ -5037,7 +5044,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => hosts.getByRole('combobox', { name: /^Where to publish / }).count()).toBe(1);
     // Each destination is an option named by the host (Cloudflare with its Recommended badge), its connection said at its
     // end once there is one: Not connected, which every destination is at first, is no longer said on each.
-    const listed = () => page.evaluate(`[...document.querySelectorAll('[data-testid="publish-hosts"] [role="option"]')].map((el) => [document.getElementById(el.getAttribute('aria-labelledby')).textContent, el.querySelector('.option-select-status')?.textContent.trim() ?? ''])`);
+    const listed = () => page.evaluate(`[...document.querySelectorAll('[data-testid="publish-destination-list"] [role="option"]')].map((el) => [document.getElementById(el.getAttribute('aria-labelledby')).textContent, el.querySelector('.option-select-status')?.textContent.trim() ?? ''])`);
     await expect.poll(listed).toEqual([
       ['Cloudflare Recommended', ''],
       ['Netlify', 'Connected'],
@@ -5052,7 +5059,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     // The chosen host's check sits in line with its state (#3275): the same line and the same right edge as every
     // other row's state, with no column of its own held open on the rows that are not chosen.
     await destinationSelect(page).click();
-    const edges = await page.evaluate<number[][]>(`[...document.querySelectorAll('[data-testid="publish-hosts"] [role="option"]')].map((el) => { const r = (n) => n && n.getBoundingClientRect(); const s = r(el.querySelector('.option-select-status')); const c = r(el.querySelector('.option-select-check')); return [s ? Math.round(s.right) : -1, s ? Math.round(s.top + s.height / 2) : -1, c ? Math.round(c.right) : -1, c ? Math.round(c.top + c.height / 2) : -1, Math.round(el.getBoundingClientRect().right)]; })`);
+    const edges = await page.evaluate<number[][]>(`[...document.querySelectorAll('[data-testid="publish-destination-list"] [role="option"]')].map((el) => { const r = (n) => n && n.getBoundingClientRect(); const s = r(el.querySelector('.option-select-status')); const c = r(el.querySelector('.option-select-check')); return [s ? Math.round(s.right) : -1, s ? Math.round(s.top + s.height / 2) : -1, c ? Math.round(c.right) : -1, c ? Math.round(c.top + c.height / 2) : -1, Math.round(el.getBoundingClientRect().right)]; })`);
     const netlify = edges[1];
     expect(netlify[2]).toBeGreaterThan(0);
     expect(Math.abs(netlify[1] - netlify[3])).toBeLessThanOrEqual(2);
@@ -5066,6 +5073,71 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await destinationSelect(page).locator('.option-select-status').count()).toBe(0);
     expect(await page.getByTestId('vercel-account').textContent()).toBe('Not connected');
     expect(await page.getByTestId('publish-target').count()).toBe(0);
+  });
+
+  it('opens the destinations over the dialog, every one in full, without scrolling the dialog away from its select (#3774)', async () => {
+    await open({ setup: 'window.__binding = null; window.__connected = [];' });
+    // A short window, where the list hangs below the dialog's fold.
+    await page.setViewportSize({ width: 1100, height: 640 });
+    await destinationSelect(page).scrollIntoViewIfNeeded();
+    const scrolled = () => page.evaluate<number>(`document.querySelector('[role="dialog"] .modal-body').scrollTop`);
+    const before = await scrolled();
+    await destinationSelect(page).click();
+    await expect.poll(() => destinationSelect(page).getAttribute('aria-expanded')).toBe('true');
+    // Each option is drawn in full inside the window and inside the list, and nothing the dialog holds covers it.
+    const seen = () =>
+      page.evaluate<{ name: string; inside: boolean; top: boolean }[]>(`[...document.querySelectorAll('[data-testid="publish-destination-list"] [role="option"]')].filter((el) => el.getClientRects().length).map((el) => {
+        const r = el.getBoundingClientRect();
+        const list = el.closest('[role="listbox"]').getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.bottom - 3);
+        return { name: document.getElementById(el.getAttribute('aria-labelledby')).textContent, inside: r.top >= 0 && r.bottom <= innerHeight && r.top >= list.top && r.bottom <= list.bottom, top: el.contains(hit) };
+      })`);
+    await expect.poll(seen).toEqual(['Cloudflare Recommended', 'Netlify', 'Vercel', 'Web server', 'Git repository'].map((name) => ({ name, inside: true, top: true })));
+    // In the body, out of the dialog's scrolling, and still the list its select controls.
+    expect(await page.evaluate(`(() => { const list = document.querySelector('[data-testid="publish-destination-list"]'); return [list.parentElement === document.body, document.querySelector('[data-testid="publish-destination"] [role="combobox"]').getAttribute('aria-controls') === list.id]; })()`)).toEqual([true, true]);
+    // The dialog stayed where it was: its select is still in view, under the list's edge or over it.
+    expect(await scrolled()).toBe(before);
+    const button = (await destinationSelect(page).boundingBox())!;
+    const body = (await page.locator('[role="dialog"] .modal-body').boundingBox())!;
+    expect(button.y).toBeGreaterThanOrEqual(body.y);
+    expect(button.y + button.height).toBeLessThanOrEqual(body.y + body.height);
+    // Still the select's list: a press on an option chooses it and closes the list.
+    await destinationOption(page, 'Git repository', false).click();
+    await expect.poll(() => destinationSelect(page).getAttribute('aria-expanded')).toBe('false');
+    expect(await destinationOption(page, 'Git repository').getAttribute('aria-selected')).toBe('true');
+
+    // A window too short for the list on either side: it takes the roomier one, inside the window, and scrolls within
+    // itself, so End still shows the last destination in full (and the dialog still doesn't move).
+    await page.setViewportSize({ width: 1100, height: 300 });
+    await destinationSelect(page).scrollIntoViewIfNeeded();
+    const held = await scrolled();
+    await destinationSelect(page).focus();
+    await page.keyboard.press('Home');
+    await expect.poll(() => destinationSelect(page).getAttribute('aria-expanded')).toBe('true');
+    // The active option's name, whether it is in full view inside the list, whether the list scrolls within itself and
+    // sits inside the window, and whether Git is in full view.
+    const fit = () =>
+      page.evaluate<[string, boolean, boolean, boolean, boolean]>(`(() => {
+        const list = document.querySelector('[data-testid="publish-destination-list"]');
+        const l = list.getBoundingClientRect();
+        const shows = (el) => { const r = el.getBoundingClientRect(); return r.top >= l.top && r.bottom <= l.bottom; };
+        const active = document.getElementById(document.querySelector('[data-testid="publish-destination"] [role="combobox"]').getAttribute('aria-activedescendant'));
+        const git = [...list.querySelectorAll('[role="option"]')].at(-1);
+        return [document.getElementById(active.getAttribute('aria-labelledby')).textContent, shows(active), list.scrollHeight > list.clientHeight, l.top >= 8 && l.bottom <= innerHeight - 8 && l.left >= 8 && l.right <= innerWidth - 8, shows(git)];
+      })()`);
+    await expect.poll(fit).toEqual(['Cloudflare Recommended', true, true, true, false]);
+    await page.keyboard.press('End');
+    await expect.poll(fit).toEqual(['Git repository', true, true, true, true]);
+    await page.keyboard.press('Home');
+    await expect.poll(fit).toEqual(['Cloudflare Recommended', true, true, true, false]);
+    expect(await scrolled()).toBe(held);
+    // Open as the window changes, it stays inside it.
+    await page.setViewportSize({ width: 1100, height: 260 });
+    await expect.poll(async () => (await fit()).slice(2, 4)).toEqual([true, true]);
+    // The dialog scrolled until the select is out of sight closes it.
+    await page.evaluate(`(() => { const body = document.querySelector('[role="dialog"] .modal-body'); body.scrollTop = body.scrollHeight; })()`);
+    await expect.poll(() => destinationSelect(page).getAttribute('aria-expanded')).toBe('false');
+    expect(await page.getByTestId('publish-destination-list').isHidden()).toBe(true);
   });
 
   it('recommends Cloudflare to someone with no host yet, and says each free plan with links to it and to a free account (#2663)', async () => {

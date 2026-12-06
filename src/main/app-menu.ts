@@ -167,6 +167,8 @@ export function appMenuTemplate(platform: NodeJS.Platform, { projectOpen, remote
         // Publish Changes publishes to the project's host in one click, as the toolbar's Publish changes does (#2650).
         { id: 'publish-changes', label: 'Publish Changes', accelerator: 'CmdOrCtrl+Shift+E', enabled: projectOpen, click: send('publish-changes') },
         { id: 'export', label: 'Export…', enabled: projectOpen, click: send('export') },
+        // Reads a WordPress export into this project: its pages as pages, its posts into Posts (#3776).
+        { id: 'import-wordpress', label: 'Import from WordPress…', enabled: projectOpen && !remoteActive, click: send('import-wordpress') },
         // A copy is of this computer's own project, never of the host's in another's live session.
         { id: 'duplicate-project', label: 'Duplicate Project…', enabled: projectOpen && !remoteActive, click: send('duplicate-project') },
         { type: 'separator' },

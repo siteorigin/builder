@@ -16,7 +16,7 @@
 /** `open-project-folder` is Windows and Linux only, whose pickers take files or folders but not both. `join-live` asks
  *  for an invite link to join another computer's live session as a remote shell (#766). `settings` opens the Settings
  *  dialog over Welcome or the editor. */
-export type MenuCommand = 'new-project' | 'open-project' | 'open-project-folder' | 'join-live' | 'publish' | 'publish-changes' | 'export' | 'duplicate-project' | 'close-project' | 'settings';
+export type MenuCommand = 'new-project' | 'open-project' | 'open-project-folder' | 'join-live' | 'publish' | 'publish-changes' | 'export' | 'import-wordpress' | 'duplicate-project' | 'close-project' | 'settings';
 
 export interface MenuCommandOptions<W> {
   /** The editor window, or null when there is none. */
@@ -30,7 +30,7 @@ export interface MenuCommandOptions<W> {
 }
 
 /** The commands that act on the open project rather than start or choose one. */
-const PROJECT_COMMANDS: ReadonlySet<MenuCommand> = new Set(['publish', 'publish-changes', 'export', 'duplicate-project', 'close-project']);
+const PROJECT_COMMANDS: ReadonlySet<MenuCommand> = new Set(['publish', 'publish-changes', 'export', 'import-wordpress', 'duplicate-project', 'close-project']);
 
 export function createMenuCommands<W>(opts: MenuCommandOptions<W>) {
   let pending: { cmd: MenuCommand; opening: string | null; id: number } | null = null;

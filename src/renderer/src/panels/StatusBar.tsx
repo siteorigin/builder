@@ -13,6 +13,7 @@ import { refKey, type ElementRef, type ProjectState } from '@shared/types';
 import { findEntry } from '@shared/collections';
 import type { GuestRole } from '@shared/live/limits';
 import { breadcrumb, inDefinition, type Crumb } from '../lib/model';
+import { themeToName } from '../lib/theme-source';
 import { focusInspector } from '../lib/inspector-focus';
 import { saveFailureNotice } from '../lib/savestate';
 import { damagedReply } from '../lib/damaged-project';
@@ -23,6 +24,7 @@ import { goToShellPart, groupCount, liveGroup, openAsset, openOutline, pageOutOf
 import { destinationForDiagnostic, destinationLabel, diagnosticTarget } from '../lib/destinations';
 import { openEditorDestination } from '../lib/open-destination';
 import { NotesControl } from './NotesPopover';
+import { PostReadStatus } from './PostReadStatus';
 import { healthDiagnostics, sampleGroups, sampleInventory, sampleKindOf, type SampleArea, type SampleItem } from '../lib/sample-review';
 import type { SampleContactKind } from '@shared/sample-contact';
 import { diagnosticHandoff, findingHandoff, guestCanSend, type SeoHandoff } from '../lib/seoHandoff';
@@ -215,6 +217,7 @@ export function StatusBar() {
           {label}
         </span>
       )}
+      <PostReadStatus />
       {snap.readOnly && (
         <>
           <span className="status-sep" aria-hidden="true" />
@@ -1436,6 +1439,12 @@ export function HealthModal() {
   const problems = errors.length + snap.conflicts.length + (toolsFailed || pageFailed ? 1 : 0) + (failure ? 1 : 0);
   const updates = snap.themeUpdates?.available ?? [];
   const kept = snap.themeUpdates?.kept ?? [];
+  // Two themes' "Hero split" read the same, so a component says its theme once the site mixes themes (#3802).
+  const withTheme = (c: { id: string; name: string }) => {
+    const def = projectState?.components[c.id];
+    const src = projectState && def ? themeToName(projectState, def) : undefined;
+    return src ? `${c.name} (${src.removed ? `${src.name}, theme not installed` : src.name})` : c.name;
+  };
   const saved = snap.savedCopies ?? [];
   const tone = problems ? 'danger' : warnings.length ? 'warn' : starting ? 'busy' : 'ok';
   const seoFindings = seoAudit?.ok ? seoAudit.findings : [];
@@ -1855,13 +1864,13 @@ export function HealthModal() {
                 <Disclosure label={kept.length ? `See which components (${kept.length} more can’t be updated)` : 'See which components'}>
                   <dl className="health-terms">
                     <dt>Will update</dt>
-                    <dd>{updates.map((u) => u.name).join(', ')}</dd>
+                    <dd>{updates.map((u) => withTheme(u)).join(', ')}</dd>
                     {kept.length > 0 && (
                       <>
                         <dt>{kept.length === 1 ? 'Stays as it is' : 'Stay as they are'}</dt>
                         {kept.map((k) => (
                           <dd key={k.id}>
-                            <strong>{k.name}.</strong> {keptReason(k.reason)}
+                            <strong>{withTheme(k)}.</strong> {keptReason(k.reason)}
                           </dd>
                         ))}
                       </>

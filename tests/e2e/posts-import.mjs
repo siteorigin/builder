@@ -91,7 +91,15 @@ assert.equal((await snapshot()).state.collections.posts, undefined, 'no blog was
 step('importing makes one change: the posts, their pictures with responsive copies, terms and old addresses');
 await chooseImport(/WordPress export/, { dialog: 'open', paths: [join(wp, 'export.xml')] });
 await modal.getByTestId('post-import-confirm').click();
-await modal.waitFor({ state: 'detached', timeout: 60000 });
+// The result stays, with where to go next (#3779): the page, the draft that lost its picture, and the redirects.
+await modal.getByTestId('post-import-result-lead').waitFor({ timeout: 60000 });
+assert.match(await modal.getByTestId('post-import-result-lead').innerText(), /^The import is done, but 1 missing picture was left out, so its post or page shows without it\. Undo import takes the whole import back\.$/);
+assert.equal(await modal.getByRole('button', { name: 'Open About us' }).count(), 1, 'the imported page is offered');
+assert.equal(await modal.getByRole('button', { name: 'Open Summer plans' }).count(), 1, 'the draft that lost its picture is offered');
+assert.match(await modal.innerText(), /(^|\n)Added 5 redirects from the old site’s addresses\./);
+assert.equal(await modal.getByRole('button', { name: 'Review redirects' }).count(), 1);
+await modal.getByRole('button', { name: 'Close' }).last().click();
+await modal.waitFor({ state: 'detached' });
 await eventually(async () => assert.equal((await posts()).length, 3, 'three posts are in the project'));
 const s1 = await snapshot();
 const entries = Object.values(s1.state.collections.posts.entries);
@@ -127,7 +135,6 @@ assert.equal(aboutPage?.title, 'About us', 'the export’s page is a page of the
 assert.match(JSON.stringify(aboutPage.nodes), /We bake\./, 'the page keeps its text');
 await win.locator('.post-body').waitFor();
 assert.match(await win.locator('.post-body').innerText(), /Join us for a bread-making workshop/, 'the first post opens in the writer');
-assert.match(await win.locator('.toast').filter({ hasText: 'Imported 3 posts' }).innerText(), /Imported 3 posts and 1 page/);
 
 step('Undo takes the whole import back, and Redo brings it again');
 const undo = await win.evaluate(() => window.builder.project.undo());

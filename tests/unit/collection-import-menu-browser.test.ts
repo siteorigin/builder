@@ -180,9 +180,11 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     await mount(site(), 'notices');
     const menu = await options('notices');
     await menu.getByRole('menuitem', { name: /Import a WordPress export/ }).click();
-    await expect.poll(() => so('asked')).toEqual([['reviewPostImport', 'wordpress', 'w', 'notices']]);
+    // Each read with an ID of its own, which names its progress and its Cancel (#3691).
+    const read = expect.stringMatching(/^post-read-/);
+    await expect.poll(() => so('asked')).toEqual([['reviewPostImport', 'wordpress', 'w', 'notices', read]]);
     await (await options('notices')).getByRole('menuitem', { name: /Import a folder of Markdown posts/ }).click();
-    await expect.poll(() => so<unknown[][]>('asked').then((a) => a[1])).toEqual(['reviewPostImport', 'markdown', 'w', 'notices']);
+    await expect.poll(() => so<unknown[][]>('asked').then((a) => a[1])).toEqual(['reviewPostImport', 'markdown', 'w', 'notices', read]);
     // Articles are not records: no spreadsheet import or export.
     expect((await items('notices')).some((t) => /spreadsheet/i.test(t))).toBe(false);
   });

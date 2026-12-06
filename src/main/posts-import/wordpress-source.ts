@@ -13,7 +13,7 @@ import { MAX_LAYOUT_WIDGETS, pageBuilderParts, unsupportedWidgets, widgetHtml, w
 import { ELEMENTOR, elementorParts, elementorWidgetName } from './elementor';
 import { MediaTable } from './media';
 import type { PictureLookup } from './pictures';
-import { MAX_IMPORT_PAGES, MAX_IMPORT_POSTS, PICTURE_EXTENSIONS, POSTS_PER_BATCH, importedPageId, type KnownPosts, type ParsedSource, type SourcePage, type SourcePost, type SourceTerm, type SourceWidget } from './source';
+import { MAX_IMPORT_PAGES, MAX_IMPORT_POSTS, PICTURE_EXTENSIONS, POSTS_PER_BATCH, importedPageId, overLimit, type KnownPosts, type ParsedSource, type ReportProgress, type SourcePage, type SourcePost, type SourceTerm, type SourceWidget } from './source';
 import { entryLink, importedPageLink, linkNotes, pageLink, postLink, reportNotes } from './notes';
 import { wordpressSeo, wordpressSocialImages, type SeoItem } from './wordpress-seo';
 import { footnotesOf, type PostMeta } from './wordpress-meta';
@@ -126,6 +126,8 @@ export interface WordPressSourceOptions {
    * is left empty. Without it the site is left as it was, to be converted again.
    */
   consume?: boolean;
+  /** Told how far the conversion has got (#3691). */
+  progress?: ReportProgress;
 }
 
 /**
@@ -133,9 +135,9 @@ export interface WordPressSourceOptions {
  * types read as posts (#2132): `post` and any of the site's custom types. Without it, `post` is read when the site has
  * posts, or else its one custom type when it has just one and no pages are asked for. With `emit`, posts are handed
  * to it in batches as they are read (POSTS_PER_BATCH at a time, in order), and the source returned holds only those
- * read after the last batch; pages are few, and come in the source returned.
+ * read after the last batch; pages are few, and come in the source returned. `progress` is told how far the read has got.
  */
-export async function wordpressSource(site: WordPressSite, { label, pictures: lookup, pages, emit, known, withPages = false, postTypes, consume = false }: WordPressSourceOptions): Promise<ParsedSource> {
+export async function wordpressSource(site: WordPressSite, { label, pictures: lookup, pages, emit, known, withPages = false, postTypes, consume = false, progress }: WordPressSourceOptions): Promise<ParsedSource> {
   let siteOrigin: string | undefined;
   try {
     siteOrigin = site.home ? new URL(site.home).origin : undefined;
@@ -188,7 +190,9 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
   const customs = [...available.keys()].filter((t) => t !== 'post');
   const chosen = new Set(postTypes ? postTypes.filter((t) => available.has(t)) : available.has('post') ? ['post'] : customs.length === 1 && !withPages ? customs : []);
   const typeList = [...available].sort(([a], [b]) => Number(b === 'post') - Number(a === 'post')).map(([type, count]) => ({ type, count, chosen: chosen.has(type) }));
-  for (const item of site.items) {
+  // Sorting out every item (an attachment's caption is read here) is a step of its own before the posts are (#3691).
+  for (const [n, item] of site.items.entries()) {
+    progress?.({ phase: 'index', done: n, total: site.items.length });
     const { type } = item;
     if (type === 'attachment') {
       const { id } = item;
@@ -259,20 +263,51 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
   type Accepted = { item: WordPressItem; key: string; status: { draft: boolean; reason?: string; live?: true } };
   const accepted: Accepted[] = [];
   const unpublished: string[] = [];
-  let over = 0;
+  // The limits count what is new to the project, and those already here apart, so importing the same export again
+  // brings what the first import left out (#3652). A post is known again by its ID, as the plan knows it (an ID-less
+  // one the plan finds by its address takes a new one's room), and a page by the ID its import gives it.
+  const herePosts = new Set(siteKey && known && Object.hasOwn(known.here.posts, siteKey) ? known.here.posts[siteKey] : []);
+  const isHere = (item: WordPressItem, asPage: boolean) => {
+    const { postId } = postIdOf(item);
+    return !!siteKey && !!postId && (asPage ? Object.hasOwn(pages, importedPageId(siteKey, postId)) : herePosts.has(postId));
+  };
+  /** The old addresses of the posts left out past the limit that the project already has, with their entries. */
+  const leftHere = new Map<string, string>();
+  /** The IDs left out, so a copy of one, or a page given it, is never counted or read in its place. */
+  const leftIds = new Set<string>();
+  const limit = { posts: { fresh: 0, here: 0, over: 0, overHere: 0 }, pages: { fresh: 0, here: 0, over: 0, overHere: 0 } };
+  /** Whether the item has room under its limit, counting it if so. */
+  const room = (item: WordPressItem, asPage: boolean): boolean => {
+    const l = asPage ? limit.pages : limit.posts;
+    const max = asPage ? MAX_IMPORT_PAGES : MAX_IMPORT_POSTS;
+    const here = isHere(item, asPage);
+    if ((here ? l.here : l.fresh) >= max) {
+      if (here) l.overHere++;
+      else l.over++;
+      // A post left out that the project has keeps its links: to its entry, as one the export leaves out does.
+      const id = postIdOf(item).postId!;
+      const entry = here && !asPage && earlierIds && Object.hasOwn(earlierIds, id) ? earlierIds[id] : undefined;
+      const { url } = entry ? ownUrl(item) : {};
+      if (entry && url && !url.search && (!siteOrigin || url.origin === siteOrigin)) leftHere.set(sitePath(url.pathname).toLowerCase(), entry);
+      return false;
+    }
+    if (here) l.here++;
+    else l.fresh++;
+    return true;
+  };
   for (const item of items) {
     const status = statusDraft(item.status, item.password);
     if (!status) {
       unpublished.push(item.title.trim());
       continue;
     }
-    if (accepted.length >= MAX_IMPORT_POSTS) {
-      over++;
-      continue;
-    }
     const { id } = item;
     const key = `wp:${id || accepted.length + 1}`;
-    if (keys.has(key)) continue;
+    if (keys.has(key) || (id && leftIds.has(id))) continue;
+    if (!room(item, false)) {
+      if (id) leftIds.add(id);
+      continue;
+    }
     keys.add(key);
     accepted.push({ item, key, status });
     const { url } = ownUrl(item);
@@ -283,20 +318,19 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
   // Then the pages, which never take a post's ID or address: one the export gives a post and a page alike is the post's.
   const acceptedPages: Accepted[] = [];
   const unpublishedPages: string[] = [];
-  let overPages = 0;
   for (const item of pageItems) {
     const status = statusDraft(item.status, item.password);
     if (!status) {
       unpublishedPages.push(item.title.trim());
       continue;
     }
-    if (acceptedPages.length >= MAX_IMPORT_PAGES) {
-      overPages++;
-      continue;
-    }
     const { id } = item;
     const key = `wp:${id || `page-${acceptedPages.length + 1}`}`;
-    if (keys.has(key)) continue;
+    if (keys.has(key) || (id && leftIds.has(id))) continue;
+    if (!room(item, true)) {
+      if (id) leftIds.add(id);
+      continue;
+    }
     keys.add(key);
     acceptedPages.push({ item, key, status });
     const { url } = ownUrl(item);
@@ -367,6 +401,9 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
       const rest = query.length > 1 ? query : '';
       if (found?.kind === 'page') return importedPageLink(found.key, t, rest, section, newTab, links);
       if (found) return postLink(found.key, t, query, section, newTab, links);
+      // A post the project has that the import's limits leave out (#3652), at its address as the export gives it.
+      const left = p === null && !selected ? leftHere.get(sitePath(url.pathname).toLowerCase()) : undefined;
+      if (left) return entryLink(left, t, query, section, newTab, links);
       // A post this export leaves out that the project already has: its entry, its query going with it as a post's does.
       const route = websitePath(url.pathname);
       const earlier = !inSite(url) ? undefined : p !== null ? (atHome(url) && earlierIds && Object.hasOwn(earlierIds, p) ? earlierIds[p] : undefined) : selected || route === null ? undefined : earlierPath(route.toLowerCase());
@@ -524,7 +561,12 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
     return { keys: socialImages.length ? { socialImages } : {}, notes };
   };
 
+  // Each post and page read is a step on: they are what takes the time once the export is read.
+  const toRead = accepted.length + acceptedPages.length;
+  let itemsRead = 0;
+  const step = () => progress?.({ phase: 'items', done: itemsRead++, total: toRead });
   while (accepted.length) {
+    step();
     const { item, key, status } = accepted.shift()!;
     const ownLink = item.link;
     const oldPath = oldPathOf(ownLink, siteOrigin);
@@ -576,6 +618,7 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
   // The pages, after every post has gone: a page needs no date, and is never batched.
   const sourcePages: SourcePage[] = [];
   while (acceptedPages.length) {
+    step();
     const { item, key, status } = acceptedPages.shift()!;
     const ownLink = item.link;
     const oldPath = oldPathOf(ownLink, siteOrigin);
@@ -613,7 +656,7 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
       notes: [...(failed ? [`Its text could not be read: ${read.failed}`] : read.notes), ...search.notes, ...shared.notes]
     });
   }
-  await media.resolve();
+  await media.resolve(progress);
 
   const out: string[] = [];
   for (const [type, titles] of skipped) {
@@ -630,8 +673,12 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
   }
   if (unpublished.length) out.push(`${unpublished.length} ${unpublished.length === 1 ? 'post' : 'posts'}${namesOf(unpublished)} in the trash or never started.`);
   if (unpublishedPages.length) out.push(`${unpublishedPages.length} ${unpublishedPages.length === 1 ? 'page' : 'pages'}${namesOf(unpublishedPages)} in the trash or never started.`);
-  if (over) out.push(`${over} more ${over === 1 ? 'post' : 'posts'}: an import brings at most ${MAX_IMPORT_POSTS}.`);
-  if (overPages) out.push(`${overPages} more ${overPages === 1 ? 'page' : 'pages'}: an import brings at most ${MAX_IMPORT_PAGES}.`);
+  // Only an export of a site its posts are known by again brings the rest when imported again.
+  const again = siteKey ? 'export' : null;
+  if (limit.posts.over) out.push(overLimit(limit.posts.over, ['post', 'posts'], MAX_IMPORT_POSTS, again));
+  if (limit.posts.overHere) out.push(overLimit(limit.posts.overHere, ['post', 'posts'], MAX_IMPORT_POSTS, again, true));
+  if (limit.pages.over) out.push(overLimit(limit.pages.over, ['page', 'pages'], MAX_IMPORT_PAGES, again));
+  if (limit.pages.overHere) out.push(overLimit(limit.pages.overHere, ['page', 'pages'], MAX_IMPORT_PAGES, again, true));
   return { kind: 'wordpress', label, pictures: lookup.origin, ...(siteOrigin ? { site: siteOrigin } : {}), ...(siteKey ? { siteKey } : {}), ...(categorySlugs.size ? { categorySlugs: Object.fromEntries(categorySlugs) } : {}), posts, ...(withPages ? { pages: sourcePages } : {}), ...(typeList.length ? { postTypes: typeList } : {}), media: media.items, skipped: out };
 }
 
