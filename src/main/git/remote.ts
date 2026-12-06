@@ -519,7 +519,8 @@ export async function compareRemote(repo: Pick<Repo, 'source' | 'exists'>, targe
   const view = readOnly(gitdir, files, t.ref);
   const cache = {};
   // A commit of a history the author chose to publish over is another's, wherever it is (#3896): theirs to choose again.
-  if ((await foreignHistory(view, gitdir)).has(tip)) return { relation: 'diverged', tip, local };
+  const foreign = await foreignHistory(view, gitdir);
+  if (foreign.has(tip)) return { relation: 'diverged', tip, local };
   // The history a publication made over the host's own builds on stops at the host's commit (#3896): that commit is
   // never an earlier publication of this project's, so the host still at it needs the author's word again.
   const history = local ? await checkLineage(view, gitdir, local, null, cache, new Set()) : [];
@@ -532,7 +533,7 @@ export async function compareRemote(repo: Pick<Repo, 'source' | 'exists'>, targe
   // here, a publication's all the way back, is this project's.
   if (await hasCommit(view, gitdir, tip, cache)) {
     // Publications that follow the last one here, brought in by a pull that was stopped before the branch moved.
-    if (local && (await publicationsAfter({ fs: view, gitdir, cache }, tip, local))) return { relation: 'ahead', tip, local };
+    if (local && (await publicationsAfter({ fs: view, gitdir, cache }, tip, local, foreign))) return { relation: 'ahead', tip, local };
     const ours = await checkLineage(view, gitdir, tip, null, cache, new Set()).then(
       () => true,
       () => false
@@ -542,7 +543,7 @@ export async function compareRemote(repo: Pick<Repo, 'source' | 'exists'>, targe
   // The host's own commits, none of them here: read where they touch nothing of the project's, to see whether they are
   // publications that follow the last one here (made on another computer), then let go.
   if (!local) return { relation: 'diverged', tip, local };
-  const ahead = await fetchHost(t, tip, signal, opts, (q) => publicationsAfter(q, tip, local));
+  const ahead = await fetchHost(t, tip, signal, opts, (q) => publicationsAfter(q, tip, local, foreign));
   return { relation: ahead ? 'ahead' : 'diverged', tip, local };
 }
 
@@ -817,11 +818,13 @@ function alive(pid: number): boolean {
 /**
  * Whether the host's history from `tip` is publications, one after another, each with one parent, back to `local`,
  * the last publication here: made on another computer after this one, so the publication branch here can move to it.
+ * None of them may be of a history published over (`foreign`), which is another's however it reads.
  */
-async function publicationsAfter(q: Quarantine, tip: Oid, local: Oid): Promise<boolean> {
+async function publicationsAfter(q: Quarantine, tip: Oid, local: Oid, foreign: ReadonlySet<Oid>): Promise<boolean> {
   let oid = tip;
   for (let n = 0; n <= MAX_LINEAGE; n++) {
     if (oid === local) return n > 0;
+    if (foreign.has(oid)) return false;
     const c = await git.readCommit({ fs: q.fs, gitdir: q.gitdir, oid, cache: q.cache }).catch(() => null);
     if (!c || c.commit.committer.email !== PUBLISH_EMAIL || c.commit.parent.length !== 1) return false;
     oid = c.commit.parent[0];
@@ -953,14 +956,15 @@ export async function pullRemote(repo: Pick<Repo, 'source' | 'exists' | 'importO
   const view = readOnly(gitdir, files, t.ref);
   const cache = {};
   await checkLineage(view, gitdir, from, null, cache, new Set());
-  if ((await foreignHistory(view, gitdir)).has(to)) throw new GitError('diverged', 'The branch at the host is at history that was published over, which is another’s, so nothing was brought in.', to);
+  const foreign = await foreignHistory(view, gitdir);
+  if (foreign.has(to)) throw new GitError('diverged', 'The branch at the host is at history that was published over, which is another’s, so nothing was brought in.', to);
   const notAfter = () => new GitError('diverged', 'The branch at the host holds history of its own, not only publications that follow this project’s, so nothing was brought in.', to);
   // Brought in already by a pull stopped before the branch here moved: all it names is here too.
   if (await hasCommit(view, gitdir, to, cache)) {
-    if (!(await publicationsAfter({ fs: view, gitdir, cache }, to, from))) throw notAfter();
+    if (!(await publicationsAfter({ fs: view, gitdir, cache }, to, from, foreign))) throw notAfter();
   } else
     await fetchHost(t, to, signal, opts, async (q) => {
-      if (!(await publicationsAfter(q, to, from))) throw notAfter();
+      if (!(await publicationsAfter(q, to, from, foreign))) throw notAfter();
       await repo.importObjects(missingObjects(q, view, gitdir, to, cache), tokenOf(signal));
     });
   return { commit: to, tree: (await repo.readCommit(to)).tree };

@@ -2356,6 +2356,13 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await hosts.getByRole('button', { name: 'Push and import to Netlify' }).click();
     await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('couldn’t be downloaded (ENOTFOUND)');
     expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'open')).toEqual([['open', 'https://vercel.com/new']]);
+    // A branch with history of its own, published over for the host it was pushed for (#3896): still for that host.
+    await page.evaluate(`window.__publish = { ok: false, code: 'diverged', message: 'Refused.', actual: 'abcdef0123456789abcdef0123456789abcdef01' }`);
+    await hosts.getByRole('button', { name: 'Push and import to Netlify' }).click();
+    await page.evaluate(`window.__publish = { ok: true, commit: 'c0ffee1234567890c0ffee1234567890c0ffee12', uploaded: true, reconciled: false }`);
+    await section.getByRole('button', { name: 'Publish over “main”' }).click();
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Netlify is open in your browser');
+    expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish').at(-1)).toEqual(['publish', { bindingId: 'rb_0123456789abcdef01234567', opening: 'w1', host: 'netlify', over: 'abcdef0123456789abcdef0123456789abcdef01' }]);
   });
 
   it('asks who publishes, leaves the branch to be chosen on connecting, and links the hosts that build from the repository (#2662)', async () => {

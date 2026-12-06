@@ -29,7 +29,7 @@ export const GIT_HOSTS: ReadonlyArray<{ name: string; url: string; provider: Clo
  * for the connection it was found through: bring in the pushes made elsewhere (`pull`, from the publication `local`
  * here to the host's `tip`), or publish over the host's own history (`over`, at its `tip`).
  */
-export type BranchAction = { kind: 'pull'; bindingId: string; local: string; tip: string } | { kind: 'over'; bindingId: string; tip: string };
+export type BranchAction = { kind: 'pull'; bindingId: string; local: string; tip: string } | { kind: 'over'; bindingId: string; tip: string; host?: (typeof GIT_HOSTS)[number]['provider'] };
 
 /** What the last action came to: news (`info`), a success, or a failure, said in the section, with what can be done next. */
 type Outcome = { tone: 'ok' | 'info' | 'danger'; message: string; detail?: string; action?: BranchAction };
@@ -328,8 +328,9 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
       } else if (r.code === 'cancelled') say({ tone: 'info', message: r.message });
       else if (r.code === 'diverged') {
         // The branch went its own way: said as a check says it, with publishing over it on offer (#3896).
+        // Asked to push for a host to import (#3820): publishing over it is for that host too.
         const action = branchAction(shown.bindingId, 'diverged', r.actual ?? null, null);
-        say({ ...relationText('diverged', shown.branch, r.actual ?? null), ...(action ? { action } : {}) });
+        say({ ...relationText('diverged', shown.branch, r.actual ?? null), ...(action ? { action: action.kind === 'over' && host ? { ...action, host: host.provider } : action } : {}) });
       } else say({ tone: 'danger', message: r.message, ...(r.code === 'outcome-unknown' ? { detail: 'Check the repository to see whether it arrived.' } : r.code === 'conflict' && over ? { detail: 'Check the branch again to see what it holds now.' } : {}) });
       // What the host took, kept with the connection: read again.
       void load(opening);
@@ -604,7 +605,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
                       Pull from branch
                     </button>
                   ) : (
-                    <button type="button" className="btn" aria-describedby={outcome.detail ? `${bodyId}-detail` : undefined} aria-disabled={anyBusy || blocked || !author || editingAuthor || undefined} onClick={() => outcome.action?.kind === 'over' && void publish({ over: outcome.action })}>
+                    <button type="button" className="btn" aria-describedby={outcome.detail ? `${bodyId}-detail` : undefined} aria-disabled={anyBusy || blocked || !author || editingAuthor || undefined} onClick={() => outcome.action?.kind === 'over' && void publish({ over: outcome.action, host: GIT_HOSTS.find((h) => h.provider === (outcome.action?.kind === 'over' ? outcome.action.host : undefined)) })}>
                       Publish over “{remote.branch}”
                     </button>
                   )}

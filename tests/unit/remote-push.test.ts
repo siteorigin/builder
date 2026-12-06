@@ -760,6 +760,11 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('a host’s branch that went
     await git.adoptRemote(root, target(h), edit);
     expect(await git.compareRemote(root, pages)).toMatchObject({ relation: 'diverged', tip: elsewhere });
     await expect(git.pullRemote(root, pages, first, elsewhere)).rejects.toMatchObject({ code: 'diverged', actual: elsewhere });
+    // Nor any publication made on it since: what follows another's history is not this project's either.
+    const later = hostCommit(h, [elsewhere], { 'index.html': 'later' }, PUBLISH_EMAIL, 'refs/heads/later');
+    const onward = target(h, undefined, 'refs/heads/later');
+    expect(await git.compareRemote(root, onward)).toMatchObject({ relation: 'diverged', tip: later });
+    await expect(git.pullRemote(root, onward, first, later)).rejects.toMatchObject({ code: 'diverged', actual: later });
     const repo = openRepo(root);
     const tree = (await repo.readCommit(first)).tree;
     const following = await repo.writeCommit({ tree, parents: [elsewhere], author: APP, committer: APP, message: 'Publish the website\n' });

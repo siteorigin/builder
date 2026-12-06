@@ -920,7 +920,9 @@ describe('pushing for a host to import (#3820)', { timeout: 60_000 }, () => {
       },
       tip: async () => null,
       head: async () => Promise.reject(new Error('not asked')),
-      compare: async () => ({ relation: 'absent', tip: null, local: null })
+      compare: async () => ({ relation: 'absent', tip: null, local: null }),
+      pull: async () => Promise.reject(new Error('not asked')),
+      adopt: async () => Promise.reject(new Error('not asked'))
     };
     const asked: Array<{ provider: string; signal: boolean; declareOnly?: boolean }> = [];
     const answer: { now: string | null } = { now: null };
