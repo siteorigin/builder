@@ -273,10 +273,10 @@ export class DumpReader {
   /** A read failed: what it handed to onRow is not all there is, so the reader reads no more. */
   private broken = false;
   /**
-   * Tables whose kept columns an ALTER, DROP or RENAME made stale, or that a RENAME made of a table never kept, by
-   * identity, with whether the table is still there.
+   * Tables whose columns are not known though the dump made or changed them, by identity: dropped or renamed away
+   * (`gone`), changed by an ALTER or made by a RENAME (`changed`), or made in a way the reader cannot read (`unread`).
    */
-  private readonly changed = new Map<string, boolean>();
+  private readonly changed = new Map<string, Change>();
   /** How the dump spells each table in `columnsOf` or `changed`, by identity: another spelling is refused (`idOf`). */
   private readonly spellings = new Map<string, string>();
   /** Tables already looked at for the prefix, with their columns known, by identity. */
@@ -292,11 +292,18 @@ export class DumpReader {
   private delimiter: Uint8Array = Uint8Array.of(0x3b);
   /** False under the NO_BACKSLASH_ESCAPES SQL mode, where a backslash in a string is itself. */
   private backslash = true;
+  /** Under the ANSI_QUOTES SQL mode (and ANSI, and the modes that include it) a double-quoted word is a name. */
+  private ansi = false;
   /** The decoder for the one-byte character set the dump says (SET NAMES) its text is in, or null for UTF-8. */
   private charset: InstanceType<typeof TextDecoder> | null = null;
   private schema: string | null = null;
-  /** User variables that saved the SQL mode (`@OLD_SQL_MODE`), with whether backslashes escaped under it. */
-  private readonly savedModes = new Map<string, boolean>();
+  /**
+   * User variables' values as text, as far as they can be told (null: they cannot), for a SET of the SQL mode that names
+   * one: `@OLD_SQL_MODE=@@SQL_MODE` saves the mode, and setting it back restores it.
+   */
+  private readonly savedModes = new Map<string, string | null>();
+  /** More user variables were set than `savedModes` keeps. */
+  private varsLost = false;
 
   // The stream being read.
   private mode = Mode.Top;
@@ -307,10 +314,12 @@ export class DumpReader {
   private commentLen = 0;
   /** The comment went on past what is kept of it. */
   private commentCut = false;
-  /** A comment in a statement's opening: 0 not yet told, 1 a version comment (its text is the statement's), 2 another. */
-  private headComment = 0;
+  /** A block comment, from its first bytes: 0 not yet told, 1 a version comment (`/*!…`, `/*M!…`), 2 another. */
+  private commentKind = 0;
   /** Where in the opening a version comment's text starts. */
   private headCommentAt = 0;
+  /** The statement's opening holds a version comment's text, which only some servers run. */
+  private headGated = false;
   private commentLine = 1;
   private completed = false;
   private atStart = true;
@@ -413,7 +422,7 @@ export class DumpReader {
     this.comment = 0;
     this.commentLen = 0;
     this.commentCut = false;
-    this.headComment = 0;
+    this.commentKind = 0;
     this.completed = false;
     this.atStart = true;
     this.carry = new Uint8Array(0);
@@ -495,6 +504,10 @@ export class DumpReader {
       }
     }
     this.passed.clear();
+    // What was kept of tables that turn out not to be the site's matters no more.
+    for (const map of [this.columnsOf, this.changed, this.spellings]) {
+      for (const id of map.keys()) if (!wanted.has(id.slice(id.indexOf('\u0000') + 1))) map.delete(id);
+    }
   }
 
   private noteTable(name: string) {
@@ -554,8 +567,17 @@ export class DumpReader {
   private idOf(ref: TableRef): string {
     const id = identity(this.schemaOf(ref), ref.name);
     const first = this.spellings.get(id);
-    if (first !== undefined && first !== this.spellingOf(ref)) this.twoSpellings(first, this.spellingOf(ref));
+    if (first !== undefined && first !== this.spellingOf(ref) && this.inScope(ref)) this.twoSpellings(first, this.spellingOf(ref));
     return id;
+  }
+
+  /** Rows that might be wanted once the prefix is found, but went past before it was. */
+  private passOver(ref: TableRef) {
+    if (this.site || !this.inScope(ref) || !this.maySiteTable(ref.name, false)) return;
+    const id = identity(this.schemaOf(ref), ref.name);
+    if (this.passed.has(id)) return;
+    if (this.passed.size < MAX_TRACKED) this.passed.add(id);
+    else this.passedLost = true;
   }
 
   /** Whether a table may be one asked for: once the prefix is known, one of them; before, one named like one. */
@@ -613,7 +635,7 @@ export class DumpReader {
     if (this.givenPrefix || !this.inScope(ref)) return;
     // All-in-One WP Migration writes one INSERT per row: each table's own columns are looked at once. An INSERT's column
     // list is looked at each time, since a later one may name more.
-    const id = identity(this.schemaOf(ref), ref.name);
+    const id = exactKey(this.schemaOf(ref), ref.name);
     if (this.noticed.has(id)) return;
     if (((columns && layout) || ref.name.startsWith(SERVMASK_PREFIX)) && this.noticed.size < MAX_TRACKED) this.noticed.add(id);
     const prefix = this.wordpressPrefix(ref.name, columns);
@@ -635,8 +657,8 @@ export class DumpReader {
 
   /**
    * A SET statement, or one in a version comment, as MySQL runs it for the session: the character set (NAMES) and the
-   * SQL mode's NO_BACKSLASH_ESCAPES. A user variable that saves the SQL mode (`@OLD_SQL_MODE=@@SQL_MODE`) keeps it, so
-   * setting it back restores it; a GLOBAL or PERSIST setting leaves the session as it is.
+   * SQL mode's NO_BACKSLASH_ESCAPES and ANSI_QUOTES. A user variable that saves the SQL mode (`@OLD_SQL_MODE=@@SQL_MODE`)
+   * keeps it, so setting it back restores it; a GLOBAL or PERSIST setting leaves the session as it is.
    */
   private applySet(toks: Token[]) {
     for (let k = 1; k < toks.length; ) {
@@ -648,13 +670,12 @@ export class DumpReader {
 
   private assign(a: Token[]) {
     if (isPunct(a[0], '@') && !isPunct(a[1], '@')) {
-      // A user variable: remembered when it saves the session's SQL mode.
+      // A user variable: its value is kept, as far as it can be told, for a SET of the SQL mode that names it.
       const name = a[1] && a[1].t !== 'punct' ? a[1].v.toLowerCase() : null;
       const at = valueAt(a, 2);
       if (name === null || at < 0) return;
-      if (modeVariable(unwrap(a.slice(at))) === 'session') {
-        if (this.savedModes.size < 64 || this.savedModes.has(name)) this.savedModes.set(name, this.backslash);
-      } else this.savedModes.delete(name);
+      if (!this.savedModes.has(name) && this.savedModes.size >= 256) this.varsLost = true;
+      else this.savedModes.set(name, this.modeText(a.slice(at)));
       return;
     }
     let k = 0;
@@ -669,7 +690,12 @@ export class DumpReader {
     if (isWordToken(a[k], 'NAMES')) return this.setCharset(a[k + 1]);
     if (!isWordToken(a[k], 'SQL_MODE')) return;
     const at = valueAt(a, k + 1);
-    if (at >= 0) this.backslash = this.modeBackslash(unwrap(a.slice(at)));
+    if (at < 0) return;
+    const mode = this.modeText(a.slice(at));
+    if (mode === null) this.fail('it changes the SQL mode in a way the reader cannot follow', this.stmtLine);
+    const flags = modeFlags(mode);
+    this.backslash = !(flags & MODE_NO_ESCAPES);
+    this.ansi = (flags & MODE_ANSI_QUOTES) !== 0;
   }
 
   private setCharset(t: Token | undefined) {
@@ -680,18 +706,46 @@ export class DumpReader {
     else this.fail(`it is written in the ${quoteName(charset.slice(0, 32))} character set, which the reader does not read`, this.stmtLine);
   }
 
-  /** Whether backslashes escape under the SQL mode `v` sets: a string, DEFAULT, a variable that saved a mode, or the mode itself. */
-  private modeBackslash(v: Token[]): boolean {
-    if (v.length === 1 && v[0].t === 'text') return !/\bNO_BACKSLASH_ESCAPES\b/i.test(v[0].v);
-    if (v.length === 1 && isWordToken(v[0], 'DEFAULT')) return true;
+  /**
+   * An SQL mode value as the text MySQL works it out to: a string, DEFAULT, the session's or the server's mode, a user
+   * variable, or CONCAT, CONCAT_WS or REPLACE of those. Null when it cannot be told.
+   */
+  private modeText(value: Token[], depth = 0): string | null {
+    const v = unwrap(value);
+    if (v.length === 1 && v[0].t === 'text') return v[0].v;
+    if (v.length === 1 && isWordToken(v[0], 'DEFAULT')) return '';
     const scope = modeVariable(v);
-    if (scope === 'session') return this.backslash;
-    // The server's own mode, or a variable that never saved one: MySQL's default, as a dump's own SET leaves it.
-    if (scope === 'global') return true;
-    if (v.length === 2 && isPunct(v[0], '@') && v[1].t !== 'punct') return this.savedModes.get(v[1].v.toLowerCase()) ?? true;
-    // Anything else (`CONCAT(@@sql_mode, …)`) keeps escapes as they were, unless it names the mode that changes them.
-    if (v.some((t) => t.t === 'text' && /NO_BACKSLASH_ESCAPES/i.test(t.v))) this.fail('it changes the SQL mode in a way the reader cannot follow', this.stmtLine);
-    return this.backslash;
+    // The server's own mode: MySQL's default, as far as escapes and quotes go.
+    if (scope) return scope === 'global' ? '' : [this.backslash ? '' : 'NO_BACKSLASH_ESCAPES', this.ansi ? 'ANSI_QUOTES' : ''].filter(Boolean).join(',');
+    if (v.length === 2 && isPunct(v[0], '@') && v[1].t !== 'punct') {
+      const name = v[1].v.toLowerCase();
+      // A variable never set leaves the mode at MySQL's default, as a dump's own SET leaves it.
+      if (this.savedModes.has(name)) return this.savedModes.get(name)!;
+      return this.varsLost ? null : '';
+    }
+    if (depth >= 16 || v.length < 3 || v[0].t !== 'word' || !isPunct(v[1], '(') || closing(v, 1) !== v.length - 1) return null;
+    const fn = v[0].v.toUpperCase();
+    const inner = v.slice(2, -1);
+    const args: string[] = [];
+    for (let k = 0; k <= inner.length; ) {
+      const end = commaAt(inner, k);
+      const arg = this.modeText(inner.slice(k, end), depth + 1);
+      if (arg === null) return null;
+      args.push(arg);
+      k = end + 1;
+    }
+    let size = 0;
+    let out: string | null = null;
+    if (fn === 'CONCAT' || (fn === 'CONCAT_WS' && args.length >= 2)) {
+      const sep = fn === 'CONCAT' ? '' : args.shift()!;
+      for (const a of args) size += a.length + sep.length;
+      if (size <= MODE_TEXT_MAX) out = args.join(sep);
+    } else if (fn === 'REPLACE' && args.length === 3) {
+      const [text, from, to] = args;
+      const parts = from ? text.split(from) : [text];
+      if (text.length + (parts.length - 1) * (to.length - from.length) <= MODE_TEXT_MAX) out = parts.join(to);
+    }
+    return out !== null && out.length <= MODE_TEXT_MAX ? out : null;
   }
 
   private applyUse(toks: Token[]) {
@@ -767,8 +821,6 @@ export class DumpReader {
     const c = this.commentAt(buf, i, len, final);
     if (c < 0) return -1;
     if (c > 0) {
-      this.commentLen = 0;
-      this.commentCut = false;
       // A version comment's statement fails saying its own line.
       this.stmtLine = this.lineOf(buf, i);
       return this.openComment(buf, i, c);
@@ -831,6 +883,10 @@ export class DumpReader {
   /** Enter the comment `commentAt` found; returns the index after its opening. */
   private openComment(buf: Uint8Array, i: number, c: number): number {
     this.commentLine = this.lineOf(buf, i);
+    this.commentLen = 0;
+    this.commentCut = false;
+    this.commentKind = 0;
+    this.headCommentAt = this.headLen;
     if (c === 3) {
       this.comment = 2;
       return i + 2;
@@ -842,6 +898,7 @@ export class DumpReader {
   private noteComment(buf: Uint8Array, from: number, to: number) {
     if (from >= to) return;
     if (this.mode === Mode.Head) return this.noteHeadComment(buf, from, to);
+    if (this.mode === Mode.Rows) return this.noteRowsComment(buf, from, to);
     if (this.mode !== Mode.Top) return;
     const n = Math.min(to - from, COMMENT_KEPT - this.commentLen);
     if (n < to - from) this.commentCut = true;
@@ -854,31 +911,54 @@ export class DumpReader {
    * `/*M!100100 … *\/`): MySQL runs that as part of the statement, so its text is kept in the opening.
    */
   private noteHeadComment(buf: Uint8Array, from: number, to: number) {
-    if (this.comment !== 2 || this.headComment === 2) return;
-    if (this.headComment === 0) {
-      // Its first two bytes tell which it is.
-      while (from < to && this.commentLen < 2) this.commentBuf[this.commentLen++] = buf[from++];
-      const b = this.commentBuf;
-      if (b[0] === BANG || (this.commentLen === 2 && b[0] === 0x4d && b[1] === BANG)) this.headComment = 1;
-      else if (b[0] !== 0x4d || this.commentLen === 2) this.headComment = 2;
-      if (this.headComment !== 1) return;
-      this.append(b, 0, this.commentLen);
+    if (this.comment !== 2 || this.commentKind === 2) return;
+    if (this.commentKind === 0) {
+      const had = this.commentLen;
+      if (this.tellComment(buf, from, to) !== 1) return;
+      from += this.commentLen - had;
+      this.headGated = true;
+      this.append(this.commentBuf, 0, this.commentLen);
     }
-    this.append(buf, from, to);
-    if (this.headLen > this.limits.maxHeadBytes) this.headTooLong();
+    // Kept no further than the opening's limit: past it, the opening is cut there.
+    this.append(buf, from, Math.min(to, from + Math.max(0, this.limits.maxHeadBytes + 1 - this.headLen)));
+    if (this.headLen > this.limits.maxHeadBytes) {
+      this.stripVersion();
+      this.headTooLong();
+    }
+  }
+
+  /** A version comment among an INSERT's rows may hold rows or not, by the server's version: which cannot be told. */
+  private noteRowsComment(buf: Uint8Array, from: number, to: number) {
+    if (this.comment !== 2 || this.commentKind !== 0) return;
+    if (this.tellComment(buf, from, to) === 1) this.fail(`the rows of the INSERT into ${quoteName(this.stmtTable)} on line ${this.stmtLine} hold a version comment, which only some servers read`, this.commentLine);
+  }
+
+  /** Read a block comment's first bytes into `commentBuf`, to tell a version comment from another; returns `commentKind`. */
+  private tellComment(buf: Uint8Array, from: number, to: number): number {
+    while (from < to && this.commentLen < 2) this.commentBuf[this.commentLen++] = buf[from++];
+    const b = this.commentBuf;
+    if (b[0] === BANG || (this.commentLen === 2 && b[0] === 0x4d && b[1] === BANG)) this.commentKind = 1;
+    else if (b[0] !== 0x4d || this.commentLen === 2) this.commentKind = 2;
+    return this.commentKind;
+  }
+
+  /** Take a version comment's `!80000` (or `M!100100`) out of the opening, leaving its text. */
+  private stripVersion() {
+    const at = this.headCommentAt;
+    if (at >= this.headLen) return;
+    let end = Math.min(this.headLen, at + (this.head[at] === 0x4d ? 2 : 1));
+    while (end < this.headLen && this.head[end] >= 0x30 && this.head[end] <= 0x39) end++;
+    this.head.copy(this.head, at, end, this.headLen);
+    this.headLen -= end - at;
   }
 
   /** A comment in a statement's opening has ended: a version comment's text stays, without its `!80000`. */
   private endHeadComment(block: boolean) {
-    const version = block && this.headComment === 1;
-    this.headComment = 0;
+    const version = block && this.commentKind === 1;
+    this.commentKind = 0;
     this.commentLen = 0;
     if (!version) return;
-    const at = this.headCommentAt;
-    let end = at + (this.head[at] === 0x4d ? 2 : 1);
-    while (end < this.headLen && this.head[end] >= 0x30 && this.head[end] <= 0x39) end++;
-    this.head.copy(this.head, at, end, this.headLen);
-    this.headLen -= end - at;
+    this.stripVersion();
     this.space();
   }
 
@@ -929,13 +1009,13 @@ export class DumpReader {
     const cut = this.commentCut;
     this.commentLen = 0;
     this.commentCut = false;
-    if (block && text.charCodeAt(0) === BANG) {
-      const toks = tokenize(text.replace(/^!\d*/, ''), this.backslash);
+    if (block && (text.charCodeAt(0) === BANG || text.startsWith('M!'))) {
+      const toks = tokenize(text.replace(/^M?!\d*/, ''), this.backslash, this.ansi);
       if (isWordToken(toks[0], 'SET')) {
         if (cut) this.fail('a setting in a version comment is longer than a setting can be', this.stmtLine);
         this.applySet(toks);
       } else if (isWordToken(toks[0], 'USE')) this.applyUse(toks);
-      else if (isWordToken(toks[0], 'ALTER', 'DROP', 'RENAME')) this.applySchema(toks, cut);
+      else if (isWordToken(toks[0], 'ALTER', 'DROP', 'RENAME')) this.applySchema(toks, cut, true);
       return;
     }
     if (/^\s*Dump completed\b/.test(text) || /^\s*DUPLICATOR_MYSQLDUMP_EOF\s*$/.test(text)) this.completed = true;
@@ -962,6 +1042,7 @@ export class DumpReader {
     this.depth = 0;
     this.stmtTable = '';
     this.rowNo = 0;
+    this.headGated = false;
   }
 
   private endStatement() {
@@ -1005,7 +1086,7 @@ export class DumpReader {
     let qa = -2;
     for (;;) {
       if (qa !== -1 && qa < j) qa = buf.indexOf(q, j);
-      const bs = q === BQ || !this.backslash ? -1 : this.nextBackslash(buf, j);
+      const bs = q === BQ || (q === DQ && this.ansi) || !this.backslash ? -1 : this.nextBackslash(buf, j);
       if (bs >= 0 && (qa < 0 || bs < qa)) {
         if (bs + 1 >= len) return final ? len : bs;
         j = bs + 2;
@@ -1031,7 +1112,8 @@ export class DumpReader {
     while (i < len) {
       if (this.quote) {
         const end = this.scanQuote(buf, i, len, final);
-        this.append(buf, i, end);
+        // Kept no further than the opening's limit: past it, the opening is cut there.
+        this.append(buf, i, Math.min(end, i + Math.max(0, this.limits.maxHeadBytes + 1 - this.headLen)));
         i = end;
         if (this.headLen > this.limits.maxHeadBytes) {
           // Skipping keeps the open quote, and scans on from where the opening was cut.
@@ -1051,9 +1133,6 @@ export class DumpReader {
         if (c < 0) return i === start ? -1 : i;
         if (c > 0) {
           this.space();
-          this.commentLen = 0;
-          this.headComment = 0;
-          this.headCommentAt = this.headLen;
           return this.openComment(buf, i, c);
         }
       }
@@ -1119,17 +1198,20 @@ export class DumpReader {
 
   /** An opening past the limit: an INSERT of a table asked for that the reader cannot read fails; anything else is skipped. */
   private headTooLong() {
+    // The opening held as far as the limit counts toward the peak, though it is let go here.
+    this.held();
     if (this.kind === Kind.Insert) {
       const ref = this.insertHead()?.table;
       if (ref) {
         this.stmtTable = ref.name;
         if (this.wantedFor(ref)) this.fail(`${this.statementName()} is not written in a way the reader can read`, this.stmtLine);
+        this.passOver(ref);
       }
     } else if (this.kind === Kind.Create && /^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMPORARY\s+)?TABLE\b/i.test(latin(this.head, 0, Math.min(this.headLen, 64)))) {
       this.fail(`${this.statementName()} is longer than a table's definition can be`, this.stmtLine);
     } else if (this.kind === Kind.Setting) {
       this.fail(`${this.statementName()} is longer than a setting can be`, this.stmtLine);
-    } else if (this.kind === Kind.Schema) this.applySchema(this.headTokens(), true);
+    } else if (this.kind === Kind.Schema) this.applySchema(this.headTokens(), true, this.headGated);
     this.skipRest(this.kind);
   }
 
@@ -1140,13 +1222,15 @@ export class DumpReader {
       const toks = this.headTokens();
       if (isWordToken(toks[0], 'USE')) this.applyUse(toks);
       else this.applySet(toks);
-    } else if (this.kind === Kind.Schema) this.applySchema(this.headTokens());
+    } else if (this.kind === Kind.Schema) this.applySchema(this.headTokens(), false, this.headGated);
     else if (this.kind === Kind.Create) {
       const created = parseCreateTable(this.headTokens());
       if (!created) return;
       const ref = created.table;
       this.stmtTable = ref.name;
       this.noteTable(ref.name);
+      // A table in a database not asked for is not the site's.
+      if (!this.inScope(ref)) return;
       // A TEMPORARY table hides the table of its name until it is dropped: no dump makes one, and the reader follows none.
       if (created.temporary) {
         if (this.relevant(ref)) this.fail(`${this.statementName()} makes a temporary table named like one of the site's`, this.stmtLine);
@@ -1154,13 +1238,18 @@ export class DumpReader {
       }
       const id = this.idOf(ref);
       // CREATE TABLE IF NOT EXISTS leaves a table that is already there as it was.
-      if (created.ifNotExists && (this.columnsOf.has(id) || this.changed.get(id) === true)) return;
+      const change = this.changed.get(id);
+      if (created.ifNotExists && (this.columnsOf.has(id) || (change !== undefined && change !== 'gone'))) return;
       const columns = created.columns;
       this.columnsOf.delete(id);
       this.changed.delete(id);
       this.spellings.delete(id);
-      this.noticed.delete(id);
-      if (!columns || !this.inScope(ref)) return;
+      this.noticed.delete(exactKey(this.schemaOf(ref), ref.name));
+      if (!columns) {
+        // Made with LIKE, from a SELECT, or not closed: the table is there, but its columns are not known.
+        if (this.relevant(ref)) this.mark(ref, id, 'unread');
+        return;
+      }
       this.notice(ref, columns, true);
       if (!this.mayMatter(ref.name)) return;
       if (this.columnsOf.size >= MAX_TRACKED) this.fail("it creates more tables that may be the site's than the reader keeps track of", this.stmtLine);
@@ -1173,11 +1262,12 @@ export class DumpReader {
       this.stmtTable = ref.name;
       this.noteTable(ref.name);
       if (this.wantedFor(ref)) this.fail(`${this.statementName()} is not written in a way the reader can read`, this.stmtLine);
+      this.passOver(ref);
     }
   }
 
   private headTokens(): Token[] {
-    return tokenize(this.head.toString('utf8', 0, this.headLen), this.backslash);
+    return tokenize(this.head.toString('utf8', 0, this.headLen), this.backslash, this.ansi);
   }
 
   private insertHead() {
@@ -1189,18 +1279,20 @@ export class DumpReader {
    * columns kept for each table they name are forgotten: rows after them need a CREATE TABLE or a column list again.
    * An ALTER that only adds or drops keys and indexes, or sets the table's options (phpMyAdmin's after the rows,
    * mysqldump's `DISABLE KEYS`), leaves them. `uncertain`: only the statement's opening was read, which fails, since
-   * what it renamed or dropped past that cannot be told.
+   * what it renamed or dropped past that cannot be told. `maybe`: it is in a version comment, which only some servers
+   * run, so a table it drops or renames away may still be there.
    */
-  private applySchema(toks: Token[], uncertain = false) {
+  private applySchema(toks: Token[], uncertain = false, maybe = false) {
     const verb = toks[0]?.t === 'word' ? toks[0].v.toUpperCase() : '';
     let k = 1;
     if (verb !== 'ALTER' && verb !== 'DROP' && verb !== 'RENAME') return;
     while (verb === 'ALTER' && isWordToken(toks[k], 'ONLINE', 'IGNORE')) k++;
     // DROP TEMPORARY TABLE drops only temporary tables, and the reader follows none (endHead).
     if (verb === 'DROP' && isWordToken(toks[k], 'TEMPORARY')) return;
-    if (!isWordToken(toks[k], 'TABLE') && !(verb !== 'ALTER' && isWordToken(toks[k], 'TABLES'))) return;
-    // Which tables a statement cut off changes, and how, cannot be told.
-    if (uncertain) this.fail(`${this.statementName()} is too long to tell which tables it changes`, this.stmtLine);
+    const table = isWordToken(toks[k], 'TABLE') || (verb !== 'ALTER' && isWordToken(toks[k], 'TABLES'));
+    // What a statement cut off changes cannot be told, unless it plainly changes something other than a table.
+    if (uncertain && (table || !isWordToken(toks[k], ...OTHER_OBJECTS))) this.fail(`${this.statementName()} is too long to tell which tables it changes`, this.stmtLine);
+    if (!table) return;
     k++;
     // DROP TABLE IF EXISTS, and MariaDB's ALTER TABLE IF EXISTS and RENAME TABLE IF EXISTS.
     if (isWordToken(toks[k], 'IF') && isWordToken(toks[k + 1], 'EXISTS')) k += 2;
@@ -1209,7 +1301,7 @@ export class DumpReader {
       if (!t) return;
       const renamed = renameTarget(toks, t.next);
       if (renamed) {
-        this.forget(t.ref, false);
+        this.forget(t.ref, maybe);
         this.forget(renamed, true);
       } else if (!keepsColumns(toks, t.next)) this.forget(t.ref, true);
       return;
@@ -1219,7 +1311,7 @@ export class DumpReader {
     while (k < toks.length) {
       const t = tableName(toks, k);
       if (!t) return;
-      this.forget(t.ref, to);
+      this.forget(t.ref, to || maybe);
       k = t.next;
       if (verb === 'RENAME' && isWordToken(toks[k], 'TO')) {
         to = true;
@@ -1236,12 +1328,19 @@ export class DumpReader {
    * name), noted for any table that may be the site's, so a CREATE TABLE IF NOT EXISTS never gives it columns it lacks.
    */
   private forget(ref: TableRef, exists: boolean) {
+    if (!this.inScope(ref)) return;
     const id = this.idOf(ref);
     const known = this.columnsOf.delete(id) || this.changed.has(id);
     if (!known && !(exists && this.relevant(ref))) return;
+    this.mark(ref, id, exists ? 'changed' : 'gone');
+  }
+
+  /** Note a table whose columns are not known. One that is gone is gone in every spelling: made again, it may be spelled anew. */
+  private mark(ref: TableRef, id: string, change: Change) {
     if (!this.changed.has(id) && this.changed.size >= MAX_TRACKED) this.fail("it changes more tables that may be the site's than the reader keeps track of", this.stmtLine);
-    this.changed.set(id, exists);
-    this.spellings.set(id, this.spellingOf(ref));
+    this.changed.set(id, change);
+    if (change === 'gone') this.spellings.delete(id);
+    else this.spellings.set(id, this.spellingOf(ref));
   }
 
   // -------------------------------------------------------------------------
@@ -1296,20 +1395,24 @@ export class DumpReader {
     const known = listed ?? this.columnsOf.get(id);
     this.notice(ref, known, !listed);
     const target = this.wantedFor(ref);
+    // A version comment in the opening may name the columns or not, by the server's version: which cannot be told.
+    if (target && this.headGated) this.fail(`${this.statementName()} has a version comment in its opening, which only some servers read`, this.lineOf(buf, i));
     this.held();
     this.headLen = 0;
     if (!target) {
-      // Rows that might be wanted once the prefix is found, but went past before it was.
-      if (!this.site && this.inScope(ref) && this.maySiteTable(ref.name, false) && !this.passed.has(id)) {
-        if (this.passed.size < MAX_TRACKED) this.passed.add(id);
-        else this.passedLost = true;
-      }
+      this.passOver(ref);
       // Not asked for: skip its rows from the `(`, keeping nothing.
       this.mode = Mode.Skip;
       return;
     }
     if (!known) {
-      const why = this.changed.has(id) ? 'an ALTER, DROP or RENAME before them changed the table' : 'no CREATE TABLE for it came before them';
+      const change = this.changed.get(id);
+      const why =
+        change === 'unread'
+          ? 'its CREATE TABLE gives no columns the reader can read'
+          : change
+            ? 'an ALTER, DROP or RENAME before them changed the table'
+            : 'no CREATE TABLE for it came before them';
       this.fail(`the rows of ${quoteName(ref.name)} come without their columns: ${why}`, this.lineOf(buf, i));
     }
     this.target = target;
@@ -1637,6 +1740,8 @@ const COMMENT_KEPT = 2048;
 
 const siteName = (site: DumpSite) => (site.schema === null ? site.prefix : `${site.schema}.${site.prefix}`);
 
+/** A table's name exactly as the dump spells it, with its database: what was looked at for the prefix is kept by this. */
+const exactKey = (schema: string | null, name: string) => `${schema ?? ''}\u0000${name}`;
 /** A table's identity: its database and name, without regard to case (a second spelling is refused: `idOf`). */
 const identity = (schema: string | null, name: string) => `${schema ?? ''}\u0000${name}`.toLowerCase();
 
@@ -1680,7 +1785,7 @@ function bitsText(bits: string): string {
 // ---------------------------------------------------------------------------
 
 /** The words, names, strings and punctuation of a statement's opening (its comments already left out). */
-function tokenize(s: string, backslash: boolean): Token[] {
+function tokenize(s: string, backslash: boolean, ansi = false): Token[] {
   const out: Token[] = [];
   let i = 0;
   while (i < s.length) {
@@ -1689,19 +1794,20 @@ function tokenize(s: string, backslash: boolean): Token[] {
       i++;
       continue;
     }
-    if (ch === '`') {
+    // A quoted name: in backticks, or under ANSI_QUOTES in double quotes.
+    if (ch === '`' || (ch === '"' && ansi)) {
       let v = '';
       let j = i + 1;
       for (;;) {
-        const end = s.indexOf('`', j);
+        const end = s.indexOf(ch, j);
         if (end < 0) {
           v += s.slice(j);
           j = s.length;
           break;
         }
         v += s.slice(j, end);
-        if (s[end + 1] === '`') {
-          v += '`';
+        if (s[end + 1] === ch) {
+          v += ch;
           j = end + 2;
           continue;
         }
@@ -1791,6 +1897,8 @@ function parseInsertHead(toks: Token[]): { table: TableRef; columns: string[] | 
 }
 
 const NOT_COLUMNS = new Set(['PRIMARY', 'KEY', 'INDEX', 'UNIQUE', 'FULLTEXT', 'SPATIAL', 'CONSTRAINT', 'FOREIGN', 'CHECK', 'PERIOD']);
+
+type Change = 'gone' | 'changed' | 'unread';
 
 interface CreatedTable {
   table: TableRef;
@@ -1891,16 +1999,57 @@ function valueAt(toks: Token[], k: number): number {
 
 /** A value without the parentheses around it: `('NO_BACKSLASH_ESCAPES')` is the string. */
 function unwrap(v: Token[]): Token[] {
-  for (;;) {
-    if (v.length < 2 || !isPunct(v[0], '(') || !isPunct(v[v.length - 1], ')')) return v;
-    let depth = 0;
-    for (let k = 0; k < v.length - 1; k++) {
-      if (isPunct(v[k], '(')) depth++;
-      else if (isPunct(v[k], ')') && --depth === 0) return v;
-    }
-    v = v.slice(1, -1);
+  if (!isPunct(v[0], '(')) return v;
+  // Where each `(` closes, found in one pass.
+  const closes = new Int32Array(v.length).fill(-1);
+  const open: number[] = [];
+  for (let k = 0; k < v.length; k++) {
+    if (isPunct(v[k], '(')) open.push(k);
+    else if (isPunct(v[k], ')') && open.length) closes[open.pop()!] = k;
   }
+  let lo = 0;
+  let hi = v.length - 1;
+  while (lo < hi && closes[lo] === hi) {
+    lo++;
+    hi--;
+  }
+  return lo ? v.slice(lo, hi + 1) : v;
 }
+
+/** The index of the `)` that closes the `(` at `open`, or -1. */
+function closing(toks: Token[], open: number): number {
+  let depth = 0;
+  for (let k = open; k < toks.length; k++) {
+    if (isPunct(toks[k], '(')) depth++;
+    else if (isPunct(toks[k], ')') && --depth === 0) return k;
+  }
+  return -1;
+}
+
+const MODE_NO_ESCAPES = 1;
+const MODE_ANSI_QUOTES = 2;
+/** The SQL modes that include ANSI_QUOTES. */
+const ANSI_MODES = new Set(['ANSI_QUOTES', 'ANSI', 'DB2', 'MAXDB', 'MSSQL', 'ORACLE', 'POSTGRESQL']);
+/** The most of an SQL mode value worked out as text: far more than every mode named together. */
+const MODE_TEXT_MAX = 4096;
+
+/** The modes the reader follows in an SQL mode's text, a list of names. */
+function modeFlags(mode: string): number {
+  let flags = 0;
+  for (const part of mode.split(',')) {
+    const name = part.trim().toUpperCase();
+    if (name === 'NO_BACKSLASH_ESCAPES') flags |= MODE_NO_ESCAPES;
+    else if (ANSI_MODES.has(name)) flags |= MODE_ANSI_QUOTES;
+  }
+  return flags;
+}
+
+/** What else ALTER, DROP and RENAME change: none of it a table's columns. */
+const OTHER_OBJECTS = [
+  'ALGORITHM', 'DATABASE', 'DEFINER', 'EVENT', 'FUNCTION', 'INDEX', 'INSTANCE', 'LOGFILE', 'PACKAGE', 'PREPARE',
+  'PROCEDURE', 'RESOURCE', 'ROLE', 'SCHEMA', 'SEQUENCE', 'SERVER', 'SPATIAL', 'SQL', 'TABLESPACE', 'TRIGGER', 'UNDO',
+  'USER', 'VIEW'
+];
 
 /** `@@sql_mode`, `@@SESSION.sql_mode` or `@@GLOBAL.sql_mode` alone: its scope, or null for anything else. */
 function modeVariable(toks: Token[]): 'session' | 'global' | null {
@@ -2007,7 +2156,7 @@ async function* decompressed(source: AsyncIterable<Uint8Array>, signal?: AbortSi
       }
     } catch (e) {
       const code = (e as { code?: unknown }).code;
-      if (e !== sourceError && typeof code === 'string' && code.startsWith('Z_')) throw new DumpError(`its compressed data is cut off or damaged, after ${out.toLocaleString('en-US')} bytes of the dump.`);
+      if (e !== sourceError && e !== signal?.reason && typeof code === 'string' && code.startsWith('Z_')) throw new DumpError(`its compressed data is cut off or damaged, after ${out.toLocaleString('en-US')} bytes of the dump.`);
       throw e;
     } finally {
       gunzip.destroy();
