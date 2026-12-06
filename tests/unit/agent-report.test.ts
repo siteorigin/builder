@@ -913,4 +913,32 @@ describe('changes to a collection, its layouts and its entries (#1963)', () => {
     expect(after.components[promo.definitionId!]).toMatchObject({ name: 'Promo', owner: 'project' });
     expect(promo.owner).toEqual({ kind: 'component', id: promo.definitionId });
   });
+
+  it('reports a library font as one line naming the scripts its files cover (#3975)', () => {
+    const { state } = project();
+    const file = (id: string, script: string, name: string, style: 'normal' | 'italic') => ({
+      type: 'asset.add' as const,
+      asset: {
+        id,
+        name,
+        file: `static/assets/outfit-${script}-${id}.woff2`,
+        originalName: `outfit-${script}-wght-${style}-1a2b3c.woff2`,
+        mime: 'font/woff2',
+        bytes: 1000,
+        hash: id,
+        kind: 'font' as const,
+        font: { family: 'Outfit Variable', weight: '100 900', style },
+        createdAt: '2026-01-01T00:00:00Z'
+      }
+    });
+    const { changes } = run(state, [
+      () => [file('as_b', 'latin-ext', 'Outfit Variable', 'normal'), file('as_a', 'latin', 'Outfit Variable', 'normal'), file('as_c', 'latin', 'Outfit Variable Italic', 'italic'), file('as_d', 'latin-ext', 'Outfit Variable Italic', 'italic')]
+    ]);
+    expect(changes.map((c) => c.label)).toEqual([
+      'Added the font “Outfit Variable” to the library (Latin and Latin Extended)',
+      'Added the font “Outfit Variable Italic” to the library (Latin and Latin Extended)'
+    ]);
+    const single = run(state, [() => [file('as_e', 'latin', 'Inter', 'normal')]]).changes;
+    expect(single.map((c) => c.label)).toEqual(['Added the font “Inter” to the library']);
+  });
 });
