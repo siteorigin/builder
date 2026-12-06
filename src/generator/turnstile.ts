@@ -18,7 +18,7 @@ export const TURNSTILE_WIDGET_FILE = 'Turnstile.svelte';
 
 /** The event that says the visitor's choice changed, as the attribute on <html> holds it (CONSENT_CHOICE_ATTR, shared/integrations.ts). */
 export const CONSENT_CHOICE_EVENT = 'so-consent-choice';
-/** The attribute on the helper's box: a form that holds one needs the check, which the editor never loads (bridge.client.js). */
+/** The attribute on the helper's box: a form that holds one needs the check, which the editor never loads (runtime/bridge/forms.js). */
 export const TURNSTILE_BOX_ATTR = 'data-so-check';
 
 /** The visitor text only a form with the check says. */

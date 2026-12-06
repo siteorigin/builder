@@ -2,7 +2,7 @@
  * An entry's links to the entries beside it, at phone width in Chromium (#2914). Foundation's entry layout ends with
  * "Previous: …" and "Next: …"; a new blog or collection copies that layout, so each link must be a comfortable tap
  * target out of the box: at least 44×44px on its own box below 768px, as the preview's tap-target check
- * (bridge.client.js `readability`, TAP_TARGET_PX) measures it. The exported entry page is rendered on the server as the
+ * (src/runtime/bridge/readability.js, TAP_TARGET_PX) measures it. The exported entry page is rendered on the server as the
  * static site ships it, with the theme's stylesheets and the page's scoped styles.
  */
 import { existsSync } from "node:fs";
@@ -17,7 +17,7 @@ import { scopedStyles } from "./fixtures/split-layout-styles";
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = "https://entry-taps.test";
-/** The preview's minimum, and the half pixel it forgives (bridge.client.js TAP_TARGET_PX). */
+/** The preview's minimum, and the half pixel it forgives (TAP_TARGET_PX in src/runtime/bridge/readability.js). */
 const TAP = 44 - 0.5;
 
 /** Three published posts in `theme`, the newest and oldest with one-letter titles, so their links are as short as they come. */

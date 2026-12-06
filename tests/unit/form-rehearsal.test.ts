@@ -664,7 +664,7 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
     });
   }, 30_000);
 
-  // Release gap: the release's form sets novalidate and checks its answers in its own submit handler, so the browser submits a live test with bad answers and liveTestForm (src/runtime/bridge.client.js) reports it as a send that did not happen ('not-sent') rather than one the form cannot pass ('invalid'). Nothing is sent.
+  // Release gap: the release's form sets novalidate and checks its answers in its own submit handler, so the browser submits a live test with bad answers and liveTestForm (src/runtime/bridge/forms.js) reports it as a send that did not happen ('not-sent') rather than one the form cannot pass ('invalid'). Nothing is sent.
   it.fails('tells the editor a live test the form cannot pass is invalid', async () => {
     await withPreview(async ({ fill, service, results, toFrame, formId, preview }) => {
       await preview();

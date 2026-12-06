@@ -1,0 +1,449 @@
+// ---------------------------------------------------------------------------
+// Commands from the editor
+// ---------------------------------------------------------------------------
+
+import { bridge, parentWin, PROTOCOL, sessionId } from './state.js';
+import { ASKED_KEY, askedFor, leftBehind, shownPath } from './navigation.js';
+import { chainFrom, findAll, innermost, keepTyped, layoutItem, ownOrder, rectOf, sameDesc, send, setEmptySpace, TEXT_ATTR } from './dom.js';
+import { dropGhost, ghostSpecOf, ghostWanted } from './ghost.js';
+import { marksOf, sameMarks, scheduleRects, sendRects } from './rects.js';
+import { clearSpacing, measureSpace, settleSpacing, showSpacing, spacingShown } from './spacing.js';
+import { clearStyle, stylePreviewMessage } from './style-preview.js';
+import { stopKeeping } from './keep-in-view.js';
+import { comfortable, REVISION_WAIT_MS, SCROLL_WAIT_MS, scrollToDesc, shownTarget, stopShowing } from './scroll-to.js';
+import { applyOverlaysShown } from './overlays.js';
+import { reconcileReveal, setReveal, setTyped } from './reveal.js';
+import { liveTestForm } from './forms.js';
+import { beginTextEdit, commitEdit, committed, editedForm, noteChanged } from './inline-text.js';
+import { setChrome } from './chrome.js';
+import { closeLinkEditor, linkChecked } from './link-editor.js';
+import { atWidth, firstScreenShown, picturesHeld, settled } from './layout.js';
+import { inspect } from './inspect.js';
+import { FORCE_STATES, setForced } from './forced-states.js';
+import { startReplay, stopReplay } from './replay.js';
+import { reportHistory } from './reporting.js';
+
+/** The id of the editor's page request on its way, if any (see the navigate message). */
+let navRequest = null;
+/** The editor's port for style previews (see 'stylePort'). */
+let stylePort = null;
+
+/** Adds this module's listeners, observers and patches. Run once, at startup (bridge.client.js). */
+export function installCommands() {
+  window.addEventListener('message', async (e) => {
+    if (e.source !== parentWin) return;
+    const m = e.data;
+    if (!m || m.sessionId !== sessionId || m.protocolVersion !== PROTOCOL) return;
+    switch (m.type) {
+      case 'firstScreen': {
+        // Answered once, for the document asked about: one the frame has since left answers nothing.
+        if (leftBehind(m)) break;
+        await firstScreenShown(Date.now() + 1500);
+        send('firstScreen', {});
+        break;
+      }
+      case 'placeAtTop': {
+        // Whether the element the editor names shows on the first screen with the page at its top, as bringing it into
+        // view finds it there and moves nothing (scrollToDesc), whatever the page is scrolled to now (#1766).
+        if (leftBehind(m)) break;
+        const target = m.payload.desc ? shownTarget(m.payload.desc) : null;
+        const r = target ? target.getBoundingClientRect() : null;
+        // Where it is with the page at its top. One not comfortably in view there is centred (scrollToDesc), which moves
+        // a page at its top only when its middle is below the screen's.
+        const at = r && { top: r.top + scrollY, bottom: r.bottom + scrollY };
+        const fits = !!at && (comfortable(at) || (at.top + at.bottom) / 2 - innerHeight / 2 <= 0.5);
+        send('placeAtTop', { key: String(m.payload.key ?? ''), fits });
+        break;
+      }
+      case 'mode': {
+        const next = m.payload.mode === 'preview' ? 'preview' : 'edit';
+        // Another mode shows the element as that mode does: a replay stops. The same mode said again lets it finish.
+        if (next !== bridge.mode) stopReplay();
+        bridge.mode = next;
+        bridge.canvasFrame = m.payload.canvas === true;
+        bridge.formEpoch++;
+        // Preview shows the page as it is saved, where the visitor scrolls it.
+        if (bridge.mode === 'preview') {
+          clearSpacing();
+          clearStyle();
+          stopShowing();
+        }
+        // A double-click from before the change starts nothing after it.
+        bridge.pendingHit = null;
+        if (bridge.editing) commitEdit();
+        if (bridge.mode !== 'edit') dropGhost();
+        document.documentElement.toggleAttribute('data-so-editing', bridge.mode === 'edit');
+        // The mode this document took from the editor: its page is hydrated, the bridge is listening and it shows what
+        // the editor asked for, in Edit and Preview alike (data-so-editing alone cannot tell a page previewed as visitors
+        // see it from one still loading). The editor sends it to every page that reports ready. The test driver reads it.
+        document.documentElement.setAttribute('data-so-bridge', bridge.mode);
+        // A full-size image a visitor opened in Preview is a modal: it would cover the page being edited.
+        if (bridge.mode === 'edit') for (const viewer of document.querySelectorAll('dialog.so-viewer[open]')) viewer.close();
+        // Preview shows the page as visitors find it: nothing held in a state.
+        if (bridge.mode === 'preview' && bridge.forced) setForced(null);
+        bridge.hovered = null;
+        bridge.pointerAt = null;
+        bridge.pointerEl = null;
+        // Preview shows the disclosures as visitors find them; editing reveals the item again.
+        reconcileReveal();
+        applyOverlaysShown();
+        scheduleRects();
+        break;
+      }
+      case 'track': {
+        const was = { selected: bridge.selected, hovered: bridge.hovered, slots: bridge.trackedSlots };
+        bridge.selected = m.payload.selected || null;
+        // Another selection: the replay of the last one stops. A change of hover alone lets it finish.
+        if (!sameDesc(was.selected, bridge.selected)) stopReplay();
+        // The page's outline is of what was selected: the editor draws the new selection's own.
+        if (!sameDesc(was.selected, bridge.selected)) dropGhost();
+        // The author selected something else meanwhile: the element asked for is no longer the one to show.
+        if (bridge.pendingScroll && !sameDesc(bridge.pendingScroll.desc, bridge.selected)) bridge.pendingScroll = null;
+        if (bridge.shownHold && !sameDesc(bridge.shownHold.desc, bridge.selected)) bridge.shownHold = null;
+        if (m.payload.hovered !== undefined) bridge.hovered = m.payload.hovered;
+        bridge.trackedSlots = Array.isArray(m.payload.slots) ? m.payload.slots.filter((d) => d && typeof d.slot === 'string').slice(0, 50) : [];
+        const marksWere = bridge.trackedMarks;
+        bridge.trackedMarks = marksOf(m.payload.marks);
+        bridge.timeRects = m.payload.timed === true;
+        bridge.rectsPosted = '';
+        // Only what is hovered changed, and the next frame has nothing to do before it measures (a reveal to put in place, a
+        // scroll the editor asked for, the selection held in view): measured at once too, so the editor draws the hover's
+        // outline in its next frame, not the one after, and it keeps up with the pointer. The next frame measures again
+        // either way, after what the page itself does in it (a component moving what the pointer reached), and reports
+        // only what that changed.
+        const hoverOnly = !sameDesc(was.hovered, bridge.hovered) && sameDesc(was.selected, bridge.selected) && was.slots.length === bridge.trackedSlots.length && was.slots.every((d, i) => sameDesc(d, bridge.trackedSlots[i])) && sameMarks(marksWere, bridge.trackedMarks);
+        if (hoverOnly && !bridge.revealDirty && !bridge.revealPlace && !bridge.pendingScroll && !bridge.shownHold && !bridge.keepHold) sendRects();
+        scheduleRects();
+        break;
+      }
+      // What the page draws of the selection's outline while it scrolls, or nothing (see placeGhost).
+      case 'outlineGhost':
+        bridge.ghostSpec = ghostSpecOf(m.payload.spec);
+        if (!ghostWanted()) dropGhost();
+        else if (bridge.ghost) {
+          bridge.ghost.drawn = '';
+          scheduleRects();
+        }
+        break;
+      // The editor draws its own outline again, where the page's is: the page's goes.
+      case 'outlineGhostDone':
+        if (bridge.ghost && !bridge.ghost.scrolling && !bridge.ghost.shown) dropGhost();
+        break;
+      case 'emptySpace':
+        // Said of a page this frame has since left: the editor says it again for the page shown.
+        if (leftBehind(m)) break;
+        setEmptySpace(m.payload.space);
+        scheduleRects();
+        break;
+      case 'scrollTo': {
+        // Asked about a page this frame has since left: the editor asks again once it knows the page that is here.
+        if (leftBehind(m)) break;
+        // A newer request replaces one still waiting. One for an element the page does not show yet (just inserted, its
+        // hot update still on the way) waits for it while editing, and one about a change the page does not have yet (a
+        // section moved, still in its old place here) waits for that change's revision.
+        const desc = m.payload.desc;
+        const show = !!m.payload.show;
+        const after = Number.isSafeInteger(m.payload.revision) ? m.payload.revision : 0;
+        stopShowing();
+        const wanted = bridge.mode === 'edit' && desc && typeof desc.ctx === 'string' && typeof desc.node === 'string';
+        if (wanted && after > bridge.revision) bridge.pendingScroll = { desc, show, until: performance.now() + REVISION_WAIT_MS, after };
+        else if (!scrollToDesc(desc, show) && wanted) bridge.pendingScroll = { desc, show, until: performance.now() + SCROLL_WAIT_MS, after: 0 };
+        break;
+      }
+      case 'navigate': {
+        const path = String(m.payload.path || '/');
+        if (!path.startsWith('/') || path.startsWith('//')) return;
+        // The editor's request, answered once the page is there: only its latest request's answer counts there, so
+        // a page reported on the way (or a visitor's link the request overtook) never switches it back.
+        const id = Number.isSafeInteger(m.payload.navId) ? m.payload.navId : null;
+        navRequest = id;
+        stopShowing();
+        stopReplay();
+        askedFor(path);
+        if (m.payload.fullReload === true) {
+          location.assign(path);
+          break;
+        }
+        try {
+          const nav = await import('$app/navigation');
+          await nav.goto(path);
+        } catch {
+          // A request the editor has since replaced loads no page of its own.
+          if (navRequest === id) location.assign(path);
+          break;
+        }
+        // Shown in place: no load of it is on its way.
+        try {
+          sessionStorage.removeItem(ASKED_KEY);
+        } catch {
+          // Nothing was kept.
+        }
+        if (navRequest !== id) break;
+        navRequest = null;
+        if (id !== null) send('navigated', { path: shownPath(), navId: id });
+        break;
+      }
+      // Back or Forward in a visitor's journey: a step to a neighbouring entry of this frame's own history, which
+      // the site restores (its page and scroll position) as the browser's Back does. Only while previewing, and only
+      // to an entry that is still there; a step that does not happen reports where the page still is.
+      case 'traverse': {
+        const nav = window.navigation;
+        const key = String(m.payload.key || '');
+        const current = nav && nav.currentEntry;
+        const list = current ? nav.entries() : [];
+        const i = current ? current.index : -1;
+        const near = i >= 0 && ((list[i - 1] && list[i - 1].key === key) || (list[i + 1] && list[i + 1].key === key));
+        if (bridge.mode !== 'preview' || !near) {
+          reportHistory();
+          break;
+        }
+        const step = nav.traverseTo(key);
+        // Both promises reject when the step is cancelled or superseded: never an error of the page's.
+        step.committed.catch(() => undefined);
+        step.finished.catch(() => reportHistory());
+        break;
+      }
+      case 'reveal':
+        setReveal(m.payload.target);
+        break;
+      case 'typedText':
+        setTyped(m.payload.target);
+        break;
+      case 'beginTextEdit':
+        setChrome(m.payload);
+        beginTextEdit(m.payload.desc, m.payload.editId, m.payload.hit, m.payload.rich, m.payload.copyOnly, m.payload.within, m.payload.keep, m.payload.seed);
+        break;
+      case 'chromeScale':
+        setChrome(m.payload);
+        break;
+      case 'linkChecked':
+        linkChecked(m.payload);
+        break;
+      // The editor is saving, or leaving the project: hand back the text being edited, as leaving it would. A
+      // link still being typed is left out, as moving focus away does (a link already there keeps its address),
+      // and the editor is told so it can say.
+      // The editor kept nothing from that edit and nothing will rebuild: show the element as it was.
+      case 'restoreText':
+        // Only over the text the author left: anything newer (a rebuild, another edit) stays.
+        {
+          // Each edit's own record, so a reply for one never answers (or forgets) another.
+          const c = committed.get(m.payload.editId);
+          // Marked text whose row the page has given another item since is that item's now.
+          if (c && c.bind && c.el.getAttribute(TEXT_ATTR) !== c.bind) committed.delete(m.payload.editId);
+          else if (c && c.el.isConnected && bridge.editing?.el !== c.el && c.el.innerHTML === c.left) c.el.innerHTML = c.original;
+          else if (c && bridge.editing?.el === c.el && bridge.editing.original === c.left) {
+            // Edited again before the answer came, from the text that was not kept: with nothing typed yet the saved
+            // text comes back, to edit from; anything typed since is the new edit's, and Escape goes back to the saved text.
+            bridge.editing.original = c.original;
+            // Typed over since: there is no copy of the saved text as it shows to compare, so its markup is compared.
+            bridge.editing.base = null;
+            if (c.el.innerHTML === c.left) {
+              c.el.innerHTML = c.original;
+              if (!bridge.editing.rich) bridge.editing.before = c.el.innerText.replace(/\s+/g, ' ').trim();
+              bridge.editing.base = editedForm(c.el, bridge.editing.rich);
+              // What is kept of the typing for a reused row is the saved text again, as the page shows.
+              keepTyped();
+              const range = document.createRange();
+              range.selectNodeContents(c.el);
+              getSelection().removeAllRanges();
+              getSelection().addRange(range);
+            }
+            // Measured against the saved text now: anything typed since reads as a change.
+            noteChanged();
+          } else if (c) {
+            // A later edit of the element began from this text: what that one puts back is what was saved before.
+            for (const later of committed.values()) if (later !== c && later.el === c.el && later.original === c.left) later.original = c.original;
+          }
+          committed.delete(m.payload.editId);
+        }
+        break;
+      case 'commitTextEdit':
+        if (!bridge.editing) break;
+        if (bridge.linkEditor) {
+          closeLinkEditor(false);
+          send('linkDropped', { desc: bridge.editing.desc, editId: bridge.editing.editId });
+        }
+        commitEdit();
+        break;
+      case 'scrollBy': {
+        // A drag from the editor's Insert panel turns the wheel over the page into a scroll of the page, which counts as
+        // the author's own scrolling (see the wheel listener): nothing waiting scrolls the page back afterwards.
+        const y = Number(m.payload.y);
+        // A wheel turned over a page this frame has since left scrolls nothing here.
+        if (!Number.isFinite(y) || !y || leftBehind(m)) break;
+        stopKeeping();
+        stopShowing();
+        if (bridge.revealScroll) bridge.revealScroll = false;
+        window.scrollBy({ top: Math.max(-4000, Math.min(4000, y)), behavior: 'instant' });
+        if (bridge.selected) scheduleRects();
+        break;
+      }
+      case 'measure': {
+        // Asked of a page this frame has since left: answered as unmeasured, so the editor never takes this page's
+        // boxes for that one's, and nothing waits on an answer.
+        if (leftBehind(m)) {
+          send('measured', { requestId: m.payload.requestId, unmeasured: true });
+          break;
+        }
+        const descs = Array.isArray(m.payload.descs) ? m.payload.descs.slice(0, 200) : [];
+        // Each box with its CSS order, which can lay siblings out in another order than the document's (and whether its
+        // container orders its items at all), and whether more than one copy of it shows (content a component repeats):
+        // the box is only the first copy's.
+        send('measured', { requestId: m.payload.requestId, rects: descs.map((d) => {
+          const all = findAll(d);
+          // Measured where it first shows: a copy hidden at this width (one a component shows only on phones) is
+          // skipped, so content a component shows in one place at a time is found where it is.
+          const boxes = all.map(rectOf);
+          const first = boxes.findIndex(Boolean);
+          if (first < 0) return null;
+          const el = all[first];
+          const r = boxes[first];
+          const shown = boxes.filter(Boolean).length;
+          const laid = layoutItem(el);
+          const own = ownOrder(laid.item);
+          const out = { ...r, order: laid.ordered ? own : 0 };
+          if (laid.ordered) out.ordered = true;
+          if (own !== out.order) out.cssOrder = own;
+          if (shown > 1) out.many = true;
+          return out;
+        }) });
+        break;
+      }
+      // What is at a point of the page while the editor drags something over it (the frame takes no pointer then): the
+      // editor's elements there, innermost first, and the innermost one's box; and when the point is on a picture, its
+      // box, the file it shows, and whether it is a picture (SoImage's) the code component around it draws itself, and
+      // the only one. The page's scroll says whether boxes measured earlier still hold.
+      case 'pointAt': {
+        if (leftBehind(m)) {
+          send('pointed', { requestId: m.payload.requestId, unmeasured: true });
+          break;
+        }
+        const x = Number(m.payload.x);
+        const y = Number(m.payload.y);
+        const hit = Number.isFinite(x) && Number.isFinite(y) ? document.elementFromPoint(x, y) : null;
+        const el = hit ? innermost(hit) : null;
+        // A picture settling in is its frame (SoImage's), which holds still while the image inside it scales.
+        const pic = hit && (hit.closest('.so-img-frame') || hit.closest('.so-img, img, picture'));
+        let picture = null;
+        if (pic) {
+          const img = pic.tagName === 'IMG' ? pic : pic.querySelector('img');
+          const own = el && el.hasAttribute('data-so-code') ? [...el.querySelectorAll('.so-img')].filter((p) => innermost(p) === el) : [];
+          // SoImage's picture is its <img> (or placeholder), also when a <picture> around it with other formats is hit.
+          const so = pic.tagName === 'PICTURE' ? pic.querySelector('img.so-img') || pic : pic;
+          // An address longer than any library file's (an inline picture) is cut short: it names no file either way.
+          picture = { rect: rectOf(pic), src: ((img && img.getAttribute('src')) || '').slice(0, 1000), own: own.length === 1 && own[0] === so, inside: own.includes(so) };
+        }
+        send('pointed', { requestId: m.payload.requestId, chain: hit ? chainFrom(hit) : [], rect: el ? rectOf(el) : null, picture, scroll: [window.scrollX, window.scrollY] });
+        break;
+      }
+      case 'measureSpace': {
+        if (leftBehind(m)) {
+          send('spaceMeasured', { requestId: m.payload.requestId, unmeasured: true });
+          break;
+        }
+        const vars = Array.isArray(m.payload.vars) ? m.payload.vars.slice(0, 500) : [];
+        send('spaceMeasured', { requestId: m.payload.requestId, px: measureSpace(vars, m.payload.desc, m.payload.basis) });
+        break;
+      }
+      // A spacing drag: shown while it moves, handed to the saved change after it, or put back.
+      case 'spacingPreview': {
+        const drag = String(m.payload.drag || '');
+        const p = spacingShown.get(drag);
+        if (m.payload.clear) clearSpacing(drag);
+        else if (Number.isSafeInteger(m.payload.handoff)) {
+          if (p) {
+            p.until = m.payload.handoff;
+            p.deadline = Date.now() + 8000;
+            settleSpacing(drag);
+          }
+        } else showSpacing(drag, m.payload.desc, m.payload.decls, m.payload.media);
+        break;
+      }
+      // A style chosen in the Inspector: shown before its save, handed to the save, or put back.
+      case 'stylePreview':
+        stylePreviewMessage(m.payload);
+        break;
+      // The editor's own port for those, which reaches this page without waiting on the main process (a save keeps it
+      // busy). The last one given replaces any before it.
+      case 'stylePort': {
+        const port = e.ports && e.ports[0];
+        if (!port) break;
+        if (stylePort) stylePort.close();
+        stylePort = port;
+        port.onmessage = (ev) => stylePreviewMessage(ev.data);
+        break;
+      }
+      case 'inspect': {
+        // This frame is measured and never scrolled: a classic scrollbar would take its width from the viewport.
+        document.documentElement.style.scrollbarWidth = 'none';
+        // Measure only once web fonts and images have settled: both change line wrapping and widths. Images that
+        // still show nothing then get their own, shorter, deadline to be requested again. The editor waits 8s for
+        // the answer from its first message: what settling and images leave of 7s goes to the readability checks.
+        const started = Date.now();
+        let report;
+        try {
+          // A frame the editor sized for this measurement (a component shown on its own) is measured at that width.
+          await atWidth(m.payload.width, started + 2500);
+          const waited = await settled(started + 4000, m.payload.animations === true);
+          // The page's sections, as the editor lists them, when it asks for the notes on their rhythm.
+          const ids = Array.isArray(m.payload.rootIds) ? m.payload.rootIds.filter((id) => typeof id === 'string') : null;
+          const page = typeof m.payload.ctx === 'string' && /^(page|template|archive):/.test(m.payload.ctx) && ids ? { ctx: m.payload.ctx, rootIds: ids } : null;
+          // Elements asked for by the editor (inspect_layout with refs), as descriptors in the order asked.
+          const targets = Array.isArray(m.payload.targets) ? m.payload.targets.slice(0, 20) : undefined;
+          // Element IDs whose findings alone are listed (validate_project narrowed to them).
+          const focus = Array.isArray(m.payload.focus) ? m.payload.focus.filter((id) => typeof id === 'string') : undefined;
+          report = await inspect(Math.min(Date.now() + 2500, started + 6000), started + 7000, { readability: m.payload.readability === true, gaps: m.payload.gaps === true, page, ...(targets ? { targets } : {}), ...(focus ? { focus } : {}) });
+          // The device setting the page read while it was measured: on a site with a dark palette, the palette it showed
+          // (the editor sets it on the frame), so a check never reports colours it did not measure.
+          if (report && typeof report === 'object' && !report.error) report.colorScheme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          // Measured as for a visitor who asks for reduced motion (the author's Reduced motion, or this computer's), said.
+          if (report && typeof report === 'object' && !report.error && matchMedia('(prefers-reduced-motion: reduce)').matches) report.reducedMotion = true;
+          // How long the page took to settle, and the pictures it then held, when the editor asks (its timing marks).
+          if (m.payload.timing === true && report && typeof report === 'object') {
+            report.settled = waited;
+            // Only ever for the marks: a page whose pictures cannot be read is measured all the same.
+            try {
+              report.pictures = picturesHeld();
+            } catch {
+              report.pictures = null;
+            }
+          }
+        } catch (err) {
+          // A failed measurement is answered as one, never left for the editor to time out on.
+          report = { error: `The page could not be measured: ${String((err && err.message) || err).slice(0, 200)}` };
+        }
+        send('inspectResult', { requestId: m.payload.requestId, report });
+        break;
+      }
+      case 'revision':
+        bridge.revision = m.payload.revision;
+        stopReplay();
+        break;
+      // Replay the selected element's entrance once (see startReplay). Asked of a page this frame has since left, or of
+      // an element that is no longer the selection, it plays nothing.
+      case 'replayEntrance': {
+        if (leftBehind(m)) break;
+        const desc = m.payload.desc;
+        // Nor does one sent before a change this page has since taken: the element is no longer the one it was about.
+        if (Number.isSafeInteger(m.revision) && m.revision < bridge.revision) break;
+        if (!desc || typeof desc.ctx !== 'string' || typeof desc.node !== 'string' || !sameDesc(desc, bridge.selected)) break;
+        startReplay(desc, typeof m.payload.preset === 'string' ? m.payload.preset : null);
+        break;
+      }
+      // The state the Inspector edits, shown on the selected element; a state of null clears it.
+      case 'forceState': {
+        const p = m.payload || {};
+        const next = bridge.mode === 'edit' && FORCE_STATES.includes(p.state) && p.desc ? { state: p.state, desc: p.desc, part: typeof p.part === 'string' && p.part ? p.part : null } : null;
+        setForced(next);
+        break;
+      }
+      // The reply practice sends get from now on.
+      case 'formPractice':
+        bridge.practiceResult = m.payload.result === 'error' ? 'error' : 'success';
+        break;
+      case 'formLiveTest':
+        liveTestForm(String(m.payload.id || ''), String(m.payload.target || ''), String(m.payload.requestId || ''));
+        break;
+    }
+  });
+}

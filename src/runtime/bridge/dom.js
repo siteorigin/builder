@@ -1,0 +1,337 @@
+// ---------------------------------------------------------------------------
+// The page's elements as the editor names them (descriptors, parts, list items and text bindings), messages to the
+// editor, and the room an empty page keeps for its first section
+// ---------------------------------------------------------------------------
+
+import { bridge, parentWin, PROTOCOL, sessionId } from './state.js';
+import { shownPath } from './navigation.js';
+
+export function send(type, payload = {}) {
+  if (!sessionId || parentWin === window) return;
+  parentWin.postMessage({ protocolVersion: PROTOCOL, sessionId, navigationId: bridge.navigationId, revision: bridge.revision, type, payload }, '*');
+}
+
+export function descOf(el) {
+  return { ctx: el.getAttribute('data-so-ctx') || '', node: el.getAttribute('data-so-node') || '', items: el.getAttribute('data-so-items') || '' };
+}
+export function sameDesc(a, b) {
+  return a === b || (!!a && !!b && a.ctx === b.ctx && a.node === b.node && a.items === b.items && (a.part || '') === (b.part || '') && (a.partItem || '') === (b.partItem || '') && a.slot === b.slot && (a.bind || '') === (b.bind || ''));
+}
+/**
+ * The slot an empty slot's placeholder stands for, as the editor names it: its placement's descriptor and the slot's
+ * name. Null for anything else, and for a placeholder that names no placement (one in a component's design).
+ */
+function slotDescOf(el) {
+  if (!el.hasAttribute('data-so-slot-empty') || !el.hasAttribute('data-so-slot-node')) return null;
+  return { ctx: el.getAttribute('data-so-slot-ctx') || '', node: el.getAttribute('data-so-slot-node') || '', items: el.getAttribute('data-so-slot-items') || '', slot: el.getAttribute('data-so-slot-empty') || '' };
+}
+/** The innermost of the editor's elements at `target` (itself or the nearest one around it), or null. */
+export function innermost(target) {
+  let el = target instanceof Element ? target : target?.parentElement;
+  while (el && el !== document.documentElement) {
+    if (el.hasAttribute('data-so-node')) return el;
+    el = el.parentElement;
+  }
+  return null;
+}
+/**
+ * The code placement a marked part belongs to: the nearest of the editor's elements around it, when that is a code
+ * component's. A mark inside content placed in a slot (an element of the page's own), or in no placement at all,
+ * names no part.
+ */
+function partOwner(el) {
+  const at = innermost(el.parentElement);
+  return at && at.hasAttribute('data-so-code') ? at : null;
+}
+/** The class the editor gives a code placement's declared part through the hook its styles take (see the generator). */
+export const PART_CLASS = 'so-part--';
+/**
+ * The part a code component's element is: the one its author marked with `data-so-part`, or the one whose class the
+ * placement gave it (`so-part--total`). Only attributes are read.
+ */
+function partIdOf(el) {
+  if (HAS_ATTRIBUTE.call(el, 'data-so-part')) return el.getAttribute('data-so-part') || '';
+  // The placement's class comes after any the code writes itself, so the last one is the part's.
+  let part = '';
+  for (const c of el.classList || []) if (c.startsWith(PART_CLASS) && c.length > PART_CLASS.length) part = c.slice(PART_CLASS.length);
+  return part;
+}
+/**
+ * Whether a code component's element is `part`: by its author's marker, or, without one, by any part class the
+ * placement gave it. One element can take two parts' classes (a header's current page link is one of its menu links
+ * too), and is found as either, while a click on it names the last (partIdOf).
+ */
+function marksPart(el, part) {
+  if (HAS_ATTRIBUTE.call(el, 'data-so-part')) return el.getAttribute('data-so-part') === part;
+  return !!el.classList && el.classList.contains(PART_CLASS + part);
+}
+/** The attribute a code component's author marks text with, through the hook only the preview gives it (#1074). */
+export const TEXT_ATTR = 'data-so-text';
+/**
+ * The text a code component's author marked at `target`, as the editor names it: its placement's descriptor and the
+ * marker (the property, or a list's field and the item, it shows). Null when the nearest marker is not inside that
+ * placement's own markup (it is in content placed in a slot, or there is none before the editor's own element).
+ */
+export function textBindAt(target) {
+  for (let el = target instanceof Element ? target : target?.parentElement; el && el !== document.documentElement; el = el.parentElement) {
+    if (el.hasAttribute('data-so-node') || el.hasAttribute('data-so-slot-empty')) return null;
+    const bind = el.getAttribute(TEXT_ATTR);
+    if (!bind) continue;
+    const owner = partOwner(el);
+    return owner ? { ...descOf(owner), bind } : null;
+  }
+  return null;
+}
+/**
+ * Whether marked text being edited now shows something else: a list shown without keys gives its row to another item,
+ * whose marker Svelte writes in place. What the page writes there then is that item's, never what was typed.
+ */
+export const markMoved = (e) => !!e.desc.bind && e.el.getAttribute(TEXT_ATTR) !== e.desc.bind;
+/**
+ * What was typed over marked text, as the last input left it: kept for an edit whose element the page reuses. Its
+ * words are read while the element is still laid out, as a commit reads them (a copy's would run lines together).
+ */
+export function keepTyped() {
+  if (bridge.editing && bridge.editing.desc.bind && !markMoved(bridge.editing)) bridge.editing.typed = { el: bridge.editing.el.cloneNode(true), text: bridge.editing.el.innerText };
+}
+/** Whether `el` is the text `desc` names: its marker, inside the markup of the code placement `desc` names. */
+export function marksText(el, desc) {
+  if (el.getAttribute(TEXT_ATTR) !== desc.bind) return false;
+  const owner = partOwner(el);
+  return !!owner && sameDesc(descOf(owner), { ctx: desc.ctx, node: desc.node, items: desc.items });
+}
+/**
+ * The marked text the selection shows that an edit can begin on without a double-click (#2263): the editor's Edit
+ * text, from its chip and menu, the keyboard's way in. Each is named as a double-click names it (textBindAt), with
+ * whether it is rich text: the selected element itself when it is marked, else each marked element inside it, in the
+ * order the page shows them (a section's heading first), that belongs to the selection's own code placement (not to
+ * content placed in its slot) and that beginTextEdit would type into (HTML, holding no other of the editor's elements
+ * or marked text). At most 20; the editor takes the first its project lets be typed over.
+ */
+export function selectedTexts(el) {
+  if (!el || bridge.mode !== 'edit') return [];
+  const owner = el.hasAttribute('data-so-code') ? el : partOwner(el);
+  if (!owner) return [];
+  // Through the prototype: a form's control named "querySelectorAll" would hide the form's own.
+  const marked = [el, ...Element.prototype.querySelectorAll.call(el, `[${TEXT_ATTR}]`)].filter((t) => t.hasAttribute(TEXT_ATTR));
+  const out = [];
+  // One per property or field: the editor takes or refuses a list's items together (one filled from a collection, say),
+  // so a long list's rows never crowd out the text after it.
+  const paths = new Set();
+  for (const t of marked) {
+    if (out.length >= 20) break;
+    const bind = t.getAttribute(TEXT_ATTR);
+    if (!bind || bind.length > 600 || !(t instanceof HTMLElement) || partOwner(t) !== owner) continue;
+    const rich = t.classList.contains('so-rich');
+    const path = `${bind.split('#')[0]} ${rich}`;
+    if (paths.has(path) || !typeableText(t)) continue;
+    paths.add(path);
+    out.push({ ...descOf(owner), bind, rich });
+  }
+  return out;
+}
+/** Whether text shows at this width, where an edit begun on it could take the keyboard's focus. */
+export function shownText(el) {
+  return !!rectOf(el) && getComputedStyle(el).visibility !== 'hidden';
+}
+/**
+ * Whether marked text can be typed over where it shows: HTML holding no other of the editor's elements or marked
+ * text, as beginTextEdit requires. Through the prototype: a form's control named "querySelector" would hide the form's own.
+ */
+export function typeableText(el) {
+  return el instanceof HTMLElement && !Element.prototype.querySelector.call(el, `[data-so-node], [data-so-slot-empty], [${TEXT_ATTR}]`) && shownText(el);
+}
+/** The class prefix an item's own styles take, which the preview gives every item of a code placement's repeated parts. */
+const ITEM_CLASS = 'so-oi-';
+const partItemMaps = new WeakMap();
+/**
+ * Which item of which repeated part each item class names, in a code placement (`data-so-part-items`, written by the
+ * generator): read once per value of the attribute, since the pointer reads it on every move.
+ */
+function partItemsOf(owner) {
+  const raw = owner.getAttribute('data-so-part-items') || '';
+  const cached = partItemMaps.get(owner);
+  if (cached && cached.raw === raw) return cached.map;
+  let map = null;
+  try {
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) map = parsed;
+  } catch {
+    map = null;
+  }
+  partItemMaps.set(owner, { raw, map });
+  return map;
+}
+/** An item ID as the editor's item paths write it: "%" and "," escaped, so one ID stays one item. */
+function encodeItem(id) {
+  return String(id).replaceAll('%', '%25').replaceAll(',', '%2C');
+}
+/** The item (encoded) a code placement's repeated part is shown for, by the item class it carries; '' for none. */
+function partItemOf(el, owner, part) {
+  const map = partItemsOf(owner);
+  if (!map) return '';
+  for (const c of el.classList || []) {
+    if (!c.startsWith(ITEM_CLASS) || !Object.hasOwn(map, c)) continue;
+    const entry = map[c];
+    if (Array.isArray(entry) && entry[0] === part && typeof entry[1] === 'string') return encodeItem(entry[1]);
+  }
+  return '';
+}
+/**
+ * A marked part of a code placement: its placement's descriptor and the part's ID, or null for anything else. A part
+ * shown once per item of a list names its item (`partItem`, apart from the items the placement itself is shown for),
+ * so one card is picked rather than all of them.
+ */
+export function partDesc(el) {
+  // A form control named “hasAttribute” can shadow the method on its form.
+  if (HAS_ATTRIBUTE.call(el, 'data-so-node')) return null;
+  const part = partIdOf(el);
+  const owner = part ? partOwner(el) : null;
+  if (!owner) return null;
+  const item = partItemOf(el, owner, part);
+  return { ...descOf(owner), part, ...(item ? { partItem: item } : {}) };
+}
+/**
+ * What the pointer is on, as the editor names it: the innermost marked part of a code placement or editor element
+ * at `target`, with its descriptor; null when there is none.
+ */
+export function pointedAt(target) {
+  for (let el = target instanceof Element ? target : target?.parentElement; el && el !== document.documentElement; el = el.parentElement) {
+    if (el.hasAttribute('data-so-node')) return { el, desc: descOf(el) };
+    const slot = slotDescOf(el);
+    if (slot) return { el, desc: slot };
+    const desc = partDesc(el);
+    if (desc) return { el, desc };
+  }
+  return null;
+}
+/**
+ * The editor's elements at `target`, innermost first. Only attributes and tag names are read: anything that makes
+ * the browser lay the page out (an element's text, its box) would do so on every move of the pointer. With `parts`,
+ * the parts a code component's author marked are named too, each just inside the placement it belongs to.
+ */
+export function chainFrom(target, parts = false) {
+  const chain = [];
+  for (let el = parts ? target instanceof Element ? target : target?.parentElement : innermost(target); el && el !== document.documentElement; el = el.parentElement) {
+    if (el.hasAttribute('data-so-node')) chain.push({ ...descOf(el), tag: el.tagName.toLowerCase(), code: el.hasAttribute('data-so-code') });
+    else if (parts) {
+      // An empty slot's placeholder names that slot of its placement, innermost.
+      const desc = slotDescOf(el) || partDesc(el);
+      if (desc) chain.push({ ...desc, tag: el.tagName.toLowerCase() });
+    }
+  }
+  return chain;
+}
+export function textPreview(el) {
+  const t = (el.innerText || '').trim().replace(/\s+/g, ' ');
+  return t.length > 80 ? t.slice(0, 77) + '…' : t;
+}
+export function cssEscape(s) {
+  return window.CSS && CSS.escape ? CSS.escape(s) : s.replace(/["\\]/g, '\\$&');
+}
+export function findAll(desc) {
+  if (!desc) return [];
+  // A placement's empty slot: its placeholder, wherever the placement's component shows the slot.
+  if (typeof desc.slot === 'string') {
+    const sel = `[data-so-slot-empty="${cssEscape(desc.slot)}"][data-so-slot-ctx="${cssEscape(desc.ctx)}"][data-so-slot-node="${cssEscape(desc.node)}"]`;
+    return [...document.querySelectorAll(sel)].filter((el) => !desc.items || (el.getAttribute('data-so-slot-items') || '') === desc.items);
+  }
+  const sel = `[data-so-ctx="${cssEscape(desc.ctx)}"][data-so-node="${cssEscape(desc.node)}"]`;
+  const els = [...document.querySelectorAll(sel)].filter((el) => !desc.items || (el.getAttribute('data-so-items') || '') === desc.items);
+  const part = typeof desc.part === 'string' && desc.part ? desc.part : '';
+  // Text a code placement's author marked: every element of its own markup carrying that marker.
+  if (typeof desc.bind === 'string' && desc.bind) return els.filter((el) => el.hasAttribute('data-so-code')).flatMap((el) => [...el.querySelectorAll(`[${TEXT_ATTR}="${cssEscape(desc.bind)}"]`)].filter((t) => partOwner(t) === el));
+  if (!part) return els;
+  const item = typeof desc.partItem === 'string' ? desc.partItem : '';
+  // A marked part of a code placement: every element of that placement's own markup carrying the marker (the
+  // author's code can show one more than once), never one in another placement or in content placed in a slot. One
+  // item's part is the elements of it shown for that item.
+  const marked = `[data-so-part="${cssEscape(part)}"], .${cssEscape(PART_CLASS + part)}`;
+  return els
+    .filter((el) => el.hasAttribute('data-so-code'))
+    .flatMap((el) => [...el.querySelectorAll(marked)].filter((p) => !p.hasAttribute('data-so-node') && marksPart(p, part) && partOwner(p) === el && (!item || partItemOf(p, el, part) === item)));
+}
+/** The box an element is laid out as (with display: contents, its first child that shows), and whether its container
+ *  lays its items out by CSS order: only a flex or grid container does. */
+export function layoutItem(el) {
+  const shows = (c) => {
+    const position = getComputedStyle(c).position;
+    if (position === 'absolute' || position === 'fixed') return false;
+    const r = c.getBoundingClientRect();
+    return r.width > 0 || r.height > 0;
+  };
+  // The first child that lays out, through children that lay out no box either (an image's <picture>).
+  const laid = (box) => {
+    // Through the prototype: a form's control named "children" would hide the form's own.
+    for (const c of Object.getOwnPropertyDescriptor(Element.prototype, 'children').get.call(box)) {
+      if (getComputedStyle(c).display !== 'contents') {
+        if (shows(c)) return c;
+      } else {
+        const inner = laid(c);
+        if (inner) return inner;
+      }
+    }
+    return null;
+  };
+  const item = getComputedStyle(el).display === 'contents' ? laid(el) || el : el;
+  let parent = item.parentElement;
+  while (parent && getComputedStyle(parent).display === 'contents') parent = parent.parentElement;
+  return { item, ordered: !!parent && /(^|-)(flex|grid)$/.test(getComputedStyle(parent).display) };
+}
+/** The CSS order a layout item's own styles give it, whether or not its container lays items out by it: a flex or
+ *  grid container it is moved into would. */
+export function ownOrder(item) {
+  const order = Number.parseInt(getComputedStyle(item).order, 10);
+  return Number.isSafeInteger(order) ? order : 0;
+}
+export function rectOf(el) {
+  // Through the prototype: a form's control named "getBoundingClientRect" would hide the form's own.
+  let r = Element.prototype.getBoundingClientRect.call(el);
+  if (getComputedStyle(el).display === 'contents') {
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    // A child that lays out no box either (an image's <picture>) is measured by what is inside it.
+    for (const c of Object.getOwnPropertyDescriptor(Element.prototype, 'children').get.call(el)) {
+      const cr = rectOf(c);
+      if (!cr) continue;
+      x1 = Math.min(x1, cr.x); y1 = Math.min(y1, cr.y); x2 = Math.max(x2, cr.x + cr.width); y2 = Math.max(y2, cr.y + cr.height);
+    }
+    if (x1 === Infinity) return null;
+    return { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
+  }
+  if (!r.width && !r.height) return null;
+  return { x: r.left, y: r.top, width: r.width, height: r.height };
+}
+
+let emptySpaceSheet = null;
+export function setEmptySpace(next) {
+  const height = next && Number.isFinite(next.height) ? Math.min(4000, Math.max(0, Math.ceil(next.height))) : 0;
+  bridge.emptySpace = next && typeof next.key === 'string' ? { key: next.key, path: shownPath(), header: Array.isArray(next.header) ? next.header.slice(0, 50) : [] } : null;
+  if (!emptySpaceSheet) {
+    emptySpaceSheet = document.createElement('style');
+    document.head.appendChild(emptySpaceSheet);
+  }
+  const css = bridge.emptySpace ? `html[data-so-editing] main#main:not(:has(> *)) { min-height: ${height}px; }` : '';
+  if (emptySpaceSheet.textContent !== css) emptySpaceSheet.textContent = css;
+}
+/** Where that room is now, in the frame: the <main>'s top and height, and how far down the shared header reaches
+ *  (a header that stays at the top while the page scrolls covers the start of it). */
+export function emptyArea() {
+  if (!bridge.emptySpace || bridge.mode !== 'edit') return null;
+  const main = document.getElementById('main');
+  // The first section is on the page before the editor hears that it shows.
+  if (!main || main.querySelector(':scope > *')) return null;
+  const r = Element.prototype.getBoundingClientRect.call(main);
+  const headers = bridge.emptySpace.header.flatMap((desc) => findAll(desc).map(rectOf).filter(Boolean).slice(0, 1));
+  return { key: bridge.emptySpace.key, top: r.top, height: r.height, headerBottom: Math.max(0, ...headers.map((h) => h.y + h.height)) };
+}
+
+/** The shared header's boxes in view, one for each thing it holds at its top level: the editor keeps its Add buttons
+ *  off them. One scrolled away is left out, so scrolling on past it changes nothing the editor draws. */
+export function headerBoxes() {
+  if (bridge.mode !== 'edit') return [];
+  const shell = '[data-so-ctx="shell:header"], [data-so-ctx^="shell:header|"]';
+  return [...document.querySelectorAll(shell)].filter((el) => !el.parentElement?.closest(shell)).map(rectOf).filter((r) => r && r.width && r.height && r.y + r.height > 0 && r.y < innerHeight);
+}
+
+/** Read through the prototype, as the getters in readability.js are: a form's control named "hasAttribute" would hide it. */
+export const HAS_ATTRIBUTE = Element.prototype.hasAttribute;

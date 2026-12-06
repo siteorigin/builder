@@ -727,7 +727,7 @@ function team() {
 
 /** What the bridge reports for a click: every marked element from the one hit up, innermost first. */
 const CHAIN = `(el) => { const out = []; for (let e = el; e && e !== document.documentElement; e = e.parentElement) if (e.hasAttribute('data-so-node')) out.push({ ctx: e.getAttribute('data-so-ctx') || '', node: e.getAttribute('data-so-node') || '', items: e.getAttribute('data-so-items') || '', code: e.hasAttribute('data-so-code') }); return out; }`;
-/** The bridge's own lookup of the elements a descriptor names (bridge.client.js findAll), with their text. */
+/** The bridge's own lookup of the elements a descriptor names (findAll in src/runtime/bridge/dom.js), with their text. */
 const FIND = `(desc) => [...document.querySelectorAll('[data-so-ctx="' + CSS.escape(desc.ctx) + '"][data-so-node="' + CSS.escape(desc.node) + '"]')].filter((el) => !desc.items || (el.getAttribute('data-so-items') || '') === desc.items).map((el) => el.textContent.trim())`;
 
 describe('a component placed in a repeated list, in the editor', () => {

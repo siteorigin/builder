@@ -1,6 +1,6 @@
 /**
  * The visitor's built-in language selector at phone and desktop widths (#2836), in a real browser as the instrumented
- * layout prerenders it, measured by the preview's own readability checks (bridge.client.js): every link in
+ * layout prerenders it, measured by the preview's own readability checks (src/runtime/bridge/readability.js): every link in
  * `.so-language-selector` meets the 44×44px tap-target minimum below 768px without horizontal overflow or overlapping
  * boxes, in LTR and RTL, while staying compact (32px minimum height) at tablet and desktop widths.
  */

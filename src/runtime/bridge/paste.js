@@ -1,0 +1,200 @@
+// ---------------------------------------------------------------------------
+// Paste and drop into text being edited
+// ---------------------------------------------------------------------------
+
+import { bridge } from './state.js';
+
+/**
+ * Paste. Into rich text, formatting copied from elsewhere comes in as far as the text can hold it: paragraphs,
+ * headings, quotes, lists, bold, italic, links and line breaks, rebuilt from scratch so nothing else gets in
+ * (styles, classes, images, scripts). Paste and Match Style hands the page the plain text alone, and pastes plain
+ * words. Plain text takes the words alone, on one line. Either way it is one step of the text's own undo.
+ */
+export function onEditPaste(e) {
+  e.preventDefault();
+  if (!bridge.editing) return;
+  const data = e.clipboardData;
+  const html = bridge.editing.rich && data ? pastedRich(data.getData('text/html')) : '';
+  if (html) {
+    document.execCommand('insertHTML', false, html);
+    return;
+  }
+  const text = (data && data.getData('text/plain')) || '';
+  // Nothing to paste (an image alone): the selection stays as it is.
+  if (!text) return;
+  document.execCommand('insertText', false, bridge.editing.rich ? text : text.replace(/\s+/g, ' '));
+}
+
+/** Pasted elements dropped with everything inside them. */
+const PASTE_DROP = new Set(['HEAD', 'TITLE', 'META', 'LINK', 'BASE', 'STYLE', 'SCRIPT', 'TEMPLATE', 'NOSCRIPT', 'IFRAME', 'FRAME', 'OBJECT', 'EMBED', 'APPLET', 'SVG', 'MATH', 'CANVAS', 'IMG', 'PICTURE', 'VIDEO', 'AUDIO', 'MAP', 'AREA', 'INPUT', 'SELECT', 'TEXTAREA', 'BUTTON', 'OPTION', 'DIALOG']);
+/** Pasted blocks, as the rich text holds them. Anything else is read for its text, marks and links. */
+const PASTE_BLOCKS = { P: 'p', DIV: 'p', SECTION: 'p', ARTICLE: 'p', HEADER: 'p', FOOTER: 'p', MAIN: 'p', ASIDE: 'p', NAV: 'p', ADDRESS: 'p', PRE: 'p', FIGURE: 'p', FIGCAPTION: 'p', DL: 'p', DT: 'p', DD: 'p', TR: 'p', CAPTION: 'p', H1: 'h3', H2: 'h3', H3: 'h3', H4: 'h4', H5: 'h4', H6: 'h4', BLOCKQUOTE: 'blockquote', UL: 'ul', OL: 'ol', LI: 'li' };
+const HTML_NS = 'http://www.w3.org/1999/xhtml';
+
+/**
+ * A copied link's address as the rich text can store it, or '' when it cannot: its words are then pasted unlinked.
+ * A link to one of this site's pages copied from the preview is a link to that page. The editor checks the address
+ * again, and finds the page for a route, when the edit is committed.
+ */
+function pastedHref(raw) {
+  let href = raw.trim();
+  if (/^https?:\/\//i.test(href)) {
+    try {
+      const url = new URL(href);
+      if (url.origin === location.origin) href = url.pathname + url.hash;
+    } catch {
+      return '';
+    }
+  }
+  const storable =
+    /^https?:\/\/[^\s<>"]+$/i.test(href) ||
+    /^mailto:[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/i.test(href) ||
+    /^tel:[+0-9 ().-]{3,30}$/i.test(href) ||
+    /^#[A-Za-z][\w-]*$/.test(href) ||
+    /^\/(?!\/)[^\s<>"]*$/.test(href);
+  return storable && href.length <= 2000 ? href : '';
+}
+
+/** The relationships an author can declare on a link (LINK_RELS in the editor), in their order. */
+const LINK_RELS = ['nofollow', 'sponsored', 'ugc'];
+/** What a link whose clicks are counted carries (LINK_EVENT_ATTR in the editor): the event's name, or empty for its words. */
+export const LINK_EVENT_ATTR = 'data-siteorigin-event';
+/** The authored relationships an anchor's rel holds: the security tokens a new tab adds are the site's, not the author's. */
+export function authoredRels(a) {
+  const has = new Set(String(a.getAttribute('rel') || '').toLowerCase().split(/[ \t\n\f\r]+/));
+  return LINK_RELS.filter((t) => has.has(t));
+}
+
+/**
+ * Copied HTML as markup the rich text can hold, or '' when it holds no words. It is read in one pass, in reading
+ * order, as lines: each block (a paragraph, heading, quote or list item) is a line of its own, a block inside a list item, quote or heading is another line of that kind, and the items
+ * of a list inside a list join the outer one, as the rich text holds them. Every element written is a new one:
+ * only these blocks, bold, italic, line breaks, and a link's address, new tab and relationships.
+ */
+function pastedRich(html) {
+  if (!html || html.length > 2000000) return '';
+  // Parsed inert (nothing runs or loads), from inside a body: what comes before the copy's own body (comments, Word's
+  // conditional blocks) lands there too, never in the document itself, which Chromium is slow to add many nodes to.
+  const src = new DOMParser().parseFromString(`<body>${html}`, 'text/html').body;
+  /** { kind: '' (words outside any block) | 'p' | 'h3' | 'h4' | 'blockquote' | 'li', list, runs: [{ text } | { br }] with marks } */
+  const lines = [];
+  let line = null;
+  const add = (ctx, run) => {
+    if (!line) {
+      line = { kind: ctx.kind, list: ctx.list, runs: [] };
+      lines.push(line);
+    }
+    line.runs.push(run);
+  };
+  const walk = (n, ctx, m) => {
+    if (n.nodeType === Node.TEXT_NODE) {
+      const parts = m.pre ? n.nodeValue.split(/\r?\n/) : [n.nodeValue.replace(/[ \t\r\n\f]+/g, ' ')];
+      parts.forEach((text, i) => {
+        if (i) add(ctx, { br: true, m });
+        if (text) add(ctx, { text, m });
+      });
+      return;
+    }
+    // SVG and MathML (their titles and labels included) are not text.
+    if (n.nodeType !== Node.ELEMENT_NODE || n.namespaceURI !== HTML_NS || PASTE_DROP.has(n.tagName)) return;
+    if (n.tagName === 'BR') return add(ctx, { br: true, m });
+    const inner = { ...m };
+    const style = n.style || {};
+    const weight = style.fontWeight;
+    if (n.tagName === 'B' || n.tagName === 'STRONG' || n.tagName === 'TH') inner.strong = true;
+    // Google Docs wraps a whole copy in <b style="font-weight:normal">, and marks bold words with a style instead.
+    if (weight) inner.strong = weight === 'bold' || weight === 'bolder' || Number(weight) >= 600;
+    if (n.tagName === 'I' || n.tagName === 'EM') inner.em = true;
+    if (style.fontStyle) inner.em = style.fontStyle === 'italic' || style.fontStyle === 'oblique';
+    if (n.tagName === 'A') {
+      const href = pastedHref(n.getAttribute('href') || '');
+      if (href) {
+        inner.href = href;
+        inner.newTab = n.getAttribute('target') === '_blank';
+        inner.rel = authoredRels(n).join(' ');
+      } else {
+        delete inner.href;
+        delete inner.rel;
+      }
+    }
+    if (n.tagName === 'PRE') inner.pre = true;
+    const kind = PASTE_BLOCKS[n.tagName];
+    // A table cell's words stay apart from the next cell's.
+    if ((n.tagName === 'TD' || n.tagName === 'TH') && line && line.runs.length) add(ctx, { text: ' ', m });
+    let within = ctx;
+    if (kind === 'ul' || kind === 'ol') within = { kind: 'li', list: ctx.list || kind };
+    // A list item copied without its list is a paragraph.
+    else if (kind === 'li') within = ctx.list ? { kind: 'li', list: ctx.list } : { kind: 'p', list: '' };
+    else if (kind) within = ctx.kind === 'li' || ctx.kind === 'blockquote' || ctx.kind === 'h3' || ctx.kind === 'h4' ? ctx : { kind, list: '' };
+    // A block starts a line of its own, and what follows it starts another.
+    if (kind) line = null;
+    for (const c of n.childNodes) walk(c, within, inner);
+    if (kind) line = null;
+  };
+  for (const c of src.childNodes) walk(c, { kind: '', list: '' }, {});
+
+  /** A line without the spacing a page collapses at its ends (a non-breaking space stays); null when it holds no words. */
+  const trimmed = (l) => {
+    const spacing = (r) => r.text !== undefined && !/[^ \t\r\n\f]/.test(r.text);
+    let a = 0;
+    let b = l.runs.length;
+    while (a < b && spacing(l.runs[a])) a++;
+    while (b > a && spacing(l.runs[b - 1])) b--;
+    const runs = l.runs.slice(a, b);
+    return runs.some((r) => r.text !== undefined && /\S/.test(r.text)) ? { ...l, runs } : null;
+  };
+  const kept = lines.map(trimmed).filter(Boolean);
+  if (!kept.length) return '';
+  /** Text or a break inside its marks and link, joining the run before it where that has the same ones. */
+  const put = (parent, node, m) => {
+    let host = parent;
+    const wraps = [m.href !== undefined && 'A', m.strong && 'STRONG', m.em && 'EM'].filter(Boolean);
+    for (const tag of wraps) {
+      const last = host.lastChild;
+      const same = last && last.nodeType === Node.ELEMENT_NODE && last.tagName === tag && (tag !== 'A' || (last.getAttribute('href') === m.href && last.hasAttribute('target') === !!m.newTab && (last.getAttribute('rel') || '') === (m.rel || '')));
+      if (same) host = last;
+      else {
+        const w = document.createElement(tag);
+        if (tag === 'A') {
+          w.setAttribute('href', m.href);
+          if (m.newTab) w.setAttribute('target', '_blank');
+          if (m.rel) w.setAttribute('rel', m.rel);
+        }
+        host.appendChild(w);
+        host = w;
+      }
+    }
+    host.appendChild(node);
+  };
+  const fill = (el, runs) => {
+    for (const r of runs) put(el, r.br ? document.createElement('br') : document.createTextNode(r.text), r.m);
+  };
+  const out = document.createElement('div');
+  // Words alone, outside any block, go into the paragraph at the caret; a <br> that ended them showed nothing.
+  if (kept.length === 1 && !kept[0].kind) {
+    const runs = kept[0].runs;
+    fill(out, runs[runs.length - 1].br ? runs.slice(0, -1) : runs);
+    return out.innerHTML;
+  }
+  let list = null;
+  for (const l of kept) {
+    if (l.kind === 'li') {
+      if (!list || list.tagName.toLowerCase() !== l.list) {
+        list = document.createElement(l.list);
+        out.appendChild(list);
+      }
+      const item = document.createElement('li');
+      list.appendChild(item);
+      fill(item, l.runs);
+    } else {
+      list = null;
+      const block = document.createElement(l.kind || 'p');
+      out.appendChild(block);
+      fill(block, l.runs);
+    }
+  }
+  return out.innerHTML;
+}
+export function onEditDrop(e) {
+  e.preventDefault();
+}

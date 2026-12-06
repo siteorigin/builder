@@ -8,7 +8,7 @@ import type { PaletteScheme } from '@shared/color-scheme';
  */
 /**
  * How a measuring frame's name (its bridge's session) starts. The frame keeps its name through a reload, so its page's
- * bridge knows from its first moment that it does not speak for the canvas (see `measuring` in bridge.client.js).
+ * bridge knows from its first moment that it does not speak for the canvas (see `measuring` in runtime/bridge/state.js).
  */
 export const MEASURING_SESSION_PREFIX = 'so-measure-';
 

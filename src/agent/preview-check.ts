@@ -462,7 +462,7 @@ export interface Findings {
 }
 
 const OVERFLOW_KINDS = new Set(['horizontal-overflow', 'element-overflow', 'text-overflow']);
-/** How many findings the preview lists, all kinds together (MAX_ISSUES in bridge.client.js). */
+/** How many findings the preview lists, all kinds together (MAX_ISSUES in runtime/bridge/readability.js). */
 const LISTED_ISSUES = 40;
 /** How much of a script error the model is shown. */
 const ERROR_CHARS = 300;
