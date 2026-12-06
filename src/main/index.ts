@@ -1275,11 +1275,15 @@ function registerIpc() {
     if (!into || (!!from && Object.hasOwn(from, 'path') && Object.hasOwn(from, 'choose')) || (!path && !choose)) return { ok: false, message: 'That can’t be imported from here. Drop a file or folder from this computer, or choose one.' };
     return controller.reviewContentImport(String(opening ?? ''), { collectionId: into.collectionId as string | null, ...(into.pages === true ? { pages: true } : {}) }, path ? { path } : { choose: choose! }, typeof requestId === 'string' && requestId.length <= 100 ? requestId : undefined);
   });
-  handle('project:refreshPostImport', (id: unknown, opening: unknown, postTypes: unknown, download: unknown, intoHome: unknown, replaceStarter: unknown) =>
+  handle('project:refreshPostImport', (id: unknown, opening: unknown, postTypes: unknown, download: unknown, intoHome: unknown, replaceStarter: unknown, customFields: unknown) =>
     // Post types by their WordPress keys only: the controller takes those the review offered. A download names the
     // way of importing whose offer it takes, and nothing else (#2131).
-    Array.isArray(postTypes) && postTypes.length <= 100 && postTypes.every((t) => typeof t === 'string' && /^[a-z0-9_-]{1,20}$/.test(t))
-      ? controller.refreshPostImport(
+    !(Array.isArray(postTypes) && postTypes.length <= 100 && postTypes.every((t) => typeof t === 'string' && /^[a-z0-9_-]{1,20}$/.test(t)))
+      ? { ok: false, message: 'Those post types can’t be imported.' }
+      : // The custom fields ticked (#3879) by their meta keys, all of them well formed, or none given.
+        customFields !== undefined && !(Array.isArray(customFields) && customFields.length <= 1000 && customFields.every((k) => typeof k === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(k)))
+        ? { ok: false, message: 'Those custom fields can’t be imported.' }
+        : controller.refreshPostImport(
           String(id ?? ''),
           String(opening ?? ''),
           [...new Set(postTypes as string[])],
@@ -1287,9 +1291,10 @@ function registerIpc() {
           intoHome === true,
           // The starter pages imported pages take the place of (#3097), each by the ID the page is imported as and the starter
           // page's: the plan offers no other.
-          Array.isArray(replaceStarter) ? [...new Set(replaceStarter.filter((k): k is string => typeof k === 'string' && /^pg_wp[0-9a-f]{24}>[A-Za-z0-9_-]{1,64}$/.test(k)))].slice(0, 1000) : []
+          Array.isArray(replaceStarter) ? [...new Set(replaceStarter.filter((k): k is string => typeof k === 'string' && /^pg_wp[0-9a-f]{24}>[A-Za-z0-9_-]{1,64}$/.test(k)))].slice(0, 1000) : [],
+          // The controller takes those the review offered. Left out, the review's own stay chosen.
+          Array.isArray(customFields) ? [...new Set(customFields as string[])] : undefined
         )
-      : { ok: false, message: 'Those post types can’t be imported.' }
   );
   handle('project:commitPostImport', (id: unknown, opening: unknown, addToNavigation: unknown, existing: unknown) =>
     controller.commitPostImport(String(id ?? ''), String(opening ?? ''), addToNavigation === true, existing === 'update' ? 'update' : 'skip')
