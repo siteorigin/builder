@@ -5,7 +5,7 @@
  * drops the player (issue #73). A video file plays in the browser's own player, with its controls or as a muted loop
  * a visitor can pause, which waits to be played for a visitor who asks for reduced motion (#1899).
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { posix, resolve } from 'node:path';
 import { compile } from 'svelte/compiler';
 import { chromium, type Browser, type Frame, type Page } from 'playwright';
@@ -15,8 +15,8 @@ import { VIDEO_HELPER_FILE, VIDEO_JS, VIDEO_PLAYER_FILE, videoPlayerSvelte } fro
 import { generateVisitorTextJs } from '@generator/index';
 import { IMAGE_SVELTE } from '@generator/runtime-files';
 import { createStarterState } from '@catalogue/starters';
+import { bridge } from './bridge-script';
 
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://player.test';
 const SESSION = 'so-test';

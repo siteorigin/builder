@@ -7,8 +7,7 @@
  * plain column with every step's description and picture. The editor's layout inspection finds no overlapping boxes at
  * phone, tablet or desktop width.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
 import { chromium, type Browser, type Frame, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { InstanceNode, ProjectState } from '@shared/types';
@@ -18,8 +17,8 @@ import { generateProject } from '@generator/index';
 import { getTheme } from '@catalogue/index';
 import { bundle, removeRendered, serverHtml } from './generated-site';
 import { scopedStyles } from './fixtures/split-layout-styles';
+import { bridge } from './bridge-script';
 
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://steps.test';
 const SESSION = 'so-test';

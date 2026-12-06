@@ -4,15 +4,15 @@
  * site's hot update has put it on the page; the bridge waits for it, for a short while, and scrolls to it as it mounts.
  * The author scrolling, clicking or typing meanwhile, a newer request, another page and Preview each end the wait.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
 import { chromium, type Page } from 'playwright';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { bridge as source } from './bridge-script';
 
-const source = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
-// The wait, shortened so the test of its end is quick; the real one is long enough for a hot update to land.
+// The wait, shortened so the test of its end is quick; the real one is long enough for a hot update to land. The
+// bundle writes the declaration its own way (`var SCROLL_WAIT_MS = 3e3;`).
 const WAIT_MS = 600;
-const bridge = source.replace(/const SCROLL_WAIT_MS = \d+;/, `const SCROLL_WAIT_MS = ${WAIT_MS};`);
+const bridge = source.replace(/\b(const|let|var) SCROLL_WAIT_MS = [^;\n]+;/, `$1 SCROLL_WAIT_MS = ${WAIT_MS};`);
 const browserInstalled = existsSync(chromium.executablePath());
 
 const SECTIONS = ['hero', 'about', 'team', 'contact'];
