@@ -6,7 +6,7 @@
  *
  * A database holds far more than an import uses: people's passwords and email addresses, orders, comments, every
  * plugin's settings. Only an allowlist is kept, as rows stream past: the columns sql-dump.ts decodes, the meta keys and
- * options below, and of each user only the name the site shows. The dump is read twice: once for which items are kept,
+ * options below, and of each user only the name the site shows and the slug their archive's address spells. The dump is read twice: once for which items are kept,
  * so the second read lets go of the meta and terms of every other (an order's, a revision's) as soon as it reads them.
  * Nothing a row holds ever reaches an error message.
  */
@@ -33,8 +33,9 @@ const TABLES = {
   terms: ['term_id', 'name', 'slug'],
   term_taxonomy: ['term_taxonomy_id', 'term_id', 'taxonomy', 'parent'],
   term_relationships: ['object_id', 'term_taxonomy_id'],
-  // A user's display name alone: never their login, password, email address or any other detail.
-  users: ['ID', 'display_name'],
+  // A user's display name and nicename (the slug their public archive's address spells): never their login, password,
+  // email address or any other detail.
+  users: ['ID', 'user_nicename', 'display_name'],
   options: ['option_name', 'option_value']
 } as const satisfies Record<string, readonly string[]>;
 
@@ -100,7 +101,8 @@ class Kept {
   readonly terms = new Map<string, { name: string; slug: string }>();
   readonly taxonomies = new Map<string, { termId: string; taxonomy: string; parent: string }>();
   readonly relationships = new Map<string, string[]>();
-  readonly users = new Map<string, string>();
+  /** Each user's display name and nicename, by their ID. */
+  readonly users = new Map<string, { name: string; slug: string }>();
   readonly options = new Map<string, string>();
   /** Each theme's mods that are kept, by its stylesheet, until the active one is known. */
   readonly themeMods = new Map<string, ThemeMods>();
@@ -151,7 +153,7 @@ class Kept {
       }
       case 'users': {
         const name = trimmed(values, 'display_name');
-        if (name) this.users.set(idOf(values, 'ID'), name);
+        if (name) this.users.set(idOf(values, 'ID'), { name, slug: trimmed(values, 'user_nicename') });
         return;
       }
       case 'options': {
@@ -322,7 +324,7 @@ function assemble(kept: Kept): WordPressSite {
       title: text(p, 'post_title'),
       content: text(p, 'post_content'),
       excerpt: text(p, 'post_excerpt'),
-      // Its author by their user ID, which `authors` names: their login is never read.
+      // Its author by their user ID, which `authors` names and gives a slug: their login is never read.
       author: kept.users.has(author) ? author : '',
       link: links.of(p),
       terms: filed.length ? filed.map(({ taxonomy, slug, name }) => ({ taxonomy, slug, name })) : NO_TERMS,
@@ -341,8 +343,11 @@ function assemble(kept: Kept): WordPressSite {
     language: (language || 'en_US').replace(/_/g, '-'),
     items,
     terms,
-    // Only the authors of what is kept, by user ID.
-    authors: [...authors].sort(byId).map((login) => ({ login, name: kept.users.get(login)! })),
+    // Only the authors of what is kept, by user ID, with the slug WordPress keeps for them (an export's spells the same).
+    authors: [...authors].sort(byId).map((login) => {
+      const { name, slug } = kept.users.get(login)!;
+      return { login, name, ...(slug ? { slug } : {}) };
+    }),
     options,
     menus
   };
