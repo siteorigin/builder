@@ -26,8 +26,8 @@ export function writeSamplePrices(node: InstanceNode, def: ComponentDefinition, 
 
 /**
  * After a change of design (instance.swapComponent): each sample price goes where the new design carried its text, by
- * the same property and field, or for a list item, the item with its ID whose field of the same name, or else whose
- * only field, holds that text. One the new design did not carry goes.
+ * the same property and field, or for a list item, the item with its ID whose field of the same name, or else whose one
+ * price field, holds that text. One the new design did not carry, or not certainly, goes.
  */
 export function carrySamplePrices(node: InstanceNode, def: ComponentDefinition): void {
   const had = samplePricesOf(node);
@@ -39,16 +39,19 @@ export function carrySamplePrices(node: InstanceNode, def: ComponentDefinition):
       continue;
     }
     if (m.itemId === undefined) continue;
-    // The item, by its ID, in whichever list of the new design holds it.
+    // The item, by its ID, in whichever list of the new design holds it: the field of the same name if it holds the
+    // text, or else the one field holding it that is named for a price. Anything less certain lets the mark go.
+    let carried: SamplePrice | undefined;
     for (const [prop, schema] of Object.entries(def.properties)) {
-      if (schema.type !== 'list' || !Array.isArray(node.props[prop])) continue;
+      if (carried || schema.type !== 'list' || !Array.isArray(node.props[prop])) continue;
       const item = (node.props[prop] as ListItem[]).find((it) => it?.id === m.itemId);
       if (!item) continue;
       const fields = Object.keys(schema.fields).filter((f) => schema.fields[f].type === 'string' && item[f] === m.value);
-      const field = m.field !== undefined && fields.includes(m.field) ? m.field : fields.length === 1 ? fields[0] : undefined;
-      if (field) out.push({ prop, itemId: m.itemId, field, value: m.value });
-      break;
+      const priced = fields.filter((f) => /price/i.test(f));
+      const field = m.field !== undefined && fields.includes(m.field) ? m.field : priced.length === 1 ? priced[0] : undefined;
+      if (field) carried = { prop, itemId: m.itemId, field, value: m.value };
     }
+    if (carried) out.push(carried);
   }
   setSamplePrices(node, out);
 }

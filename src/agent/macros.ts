@@ -104,7 +104,7 @@ const SAMPLE_PRICE_PATH_CHARS = 200;
 
 /** Prices made up as placeholders (#3961): named so Project health asks the author for the real ones. */
 export const SAMPLE_PRICES_DESCRIPTION =
-  'Each price in these sections that you made up because the user gave none, by its place, such as "sections[2].props.plans[0].price" (a list item by its position as sent). Project health shows each as a sample price for the author to replace. Never list a price the user gave: a price sent again without being listed is taken as real.';
+  'Each price in these sections that you made up because the user gave none, by its place, such as "sections[2].props.plans[0].price" (a list item by its position as sent). Project health shows each as a sample price until the author changes it or keeps it as it is; sending it again unchanged leaves it a sample. Never list a price the user gave.';
 
 export const UPSERT_ARGS = z.object({
   slug: z.string().min(1).max(SLUG_CHARS).describe('Page path such as "services" or "/about/team/". "home" or "/" is the home page.'),
@@ -1543,9 +1543,14 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   const lockedNav = Object.entries(nav).filter(([, s]) => s === 'locked').map(([k]) => k);
   // The prices this call made up, as the page now holds them, and what the reply owes the author about them (#3961).
   const samplesNote = () => {
-    if (!good.some((c) => c.samplePrices?.length) || !saved) return {};
-    const shown = Object.values(saved.nodes).flatMap((n) => (n.kind === 'instance' ? liveSamplePrices(n, after.components[n.definitionId]).map((m) => m.value) : []));
-    return shown.length ? { samplePrices: { prices: shown, note: 'Say in your reply that these are sample prices for the author to replace with real ones; Project health lists them until they do.' } } : {};
+    if (!saved) return {};
+    const shown = good.flatMap((c) => {
+      const n = c.samplePrices?.length ? saved.nodes[c.nodeId] : undefined;
+      if (n?.kind !== 'instance') return [];
+      const named = new Set(c.samplePrices!.map((p) => parsePricePath(p)?.prop));
+      return liveSamplePrices(n, after.components[n.definitionId]).flatMap((m) => (named.has(m.prop) ? [m.value] : []));
+    });
+    return shown.length ? { samplePrices: { prices: shown, note: 'Say in your reply that these are sample prices for the author to replace with real ones.' } } : {};
   };
   const content = {
     ok: true,

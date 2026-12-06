@@ -233,7 +233,7 @@ describe('sample prices the AI writes (#3961)', () => {
     expect(named(copied)).toEqual(['Tidy price $90']);
   });
 
-  it('lets a live copy editor replace a sample price, but no guest name or clear one', async () => {
+  it('lets a live copy editor replace a sample price, but never name or alter one', async () => {
     const { now } = await built();
     const n = plansOn(now());
     const owner: OwnerRef = { kind: 'page', id: pageAt(now(), '/pricing/').id };
@@ -241,11 +241,25 @@ describe('sample prices the AI writes (#3961)', () => {
     const after = applyOperations(now(), ops).state;
     expect(plansOn(after).samplePrices).toBeUndefined();
     expect(copyEditorBatchProblem(now(), after, ops)).toBeNull();
-    for (const role of ['collaborator', 'copy-editor'] as const) {
-      const checked = checkEditBatch(role, { operations: [{ type: 'instance.setProp', owner, nodeId: n.id, prop: 'plans', value: itemsOf(n), samplePrices: [] }] });
-      expect(checked.ok).toBe(false);
-      if (role === 'collaborator') expect(JSON.stringify(checked)).toContain('samplePrices');
-    }
+    // Naming the other plan's price a sample is no edit of its words.
+    const naming: EditOperation[] = [{ type: 'instance.setProp', owner, nodeId: n.id, prop: 'plans', value: itemsOf(n), samplePrices: ['plans[1].price'] }];
+    const named2 = applyOperations(now(), naming).state;
+    expect(plansOn(named2).samplePrices).toHaveLength(2);
+    expect(copyEditorBatchProblem(now(), named2, naming)).not.toBeNull();
+    // A collaborator's AI request is checked as the collaborator's own edits are, and may name its sample prices.
+    expect(checkEditBatch('collaborator', { operations: naming }).ok).toBe(true);
+  });
+
+  it('carries a mark through a swap to the price, never to other text that matches it', async () => {
+    const { now } = await built();
+    const n = plansOn(now());
+    const owner: OwnerRef = { kind: 'page', id: pageAt(now(), '/pricing/').id };
+    const tidy = itemsOf(n)[0].id;
+    // Its badge says the same as its price; the menu's items have no badge, and carry the price.
+    const badged = applyOperations(now(), [{ type: 'instance.setProp', owner, nodeId: n.id, prop: 'plans', itemId: tidy, field: 'badge', value: '$90' }]).state;
+    const swapped = applyOperations(badged, [{ type: 'instance.swapComponent', owner, nodeId: n.id, componentId: 'pricing.menu', allowDrops: true }]).state;
+    const menu = pageAt(swapped, '/pricing/').nodes[n.id] as InstanceNode;
+    expect(menu.samplePrices?.map((m) => m.field)).toEqual(['price']);
   });
 
   it('offers samplePrices to the model', () => {
