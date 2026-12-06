@@ -136,6 +136,7 @@ import {
 } from '@shared/code-workspace';
 import { NETWORK_CODES } from './runtime/availability';
 import { createPreviewStage, removePreviewStage, sweepPreviewStages, syncPreviewStage } from './runtime/stage';
+import { toolsLocation } from './runtime/project-tools';
 import { nativeStore } from './runtime/native-store';
 import { clearComponentPreviews, componentPreviewsLeft, previewSpec, removeComponentPreview, writeComponentPreview } from './runtime/component-preview';
 import { earlyTakeable, warmForOpen, WARM_LIMIT_MS, WARM_WATCH_MS } from './runtime/warm-preview';
@@ -4012,7 +4013,9 @@ export class Controller {
       try {
         await unmarkTools(s.dir, stillOwned);
         await stillOwned();
-        await fs.rm(join(s.dir, 'node_modules'), { recursive: true, force: true });
+        // Only an install the project owns (project-tools.ts) is removed: one it shares is never this project's to clear.
+        const tools = toolsLocation(s.dir);
+        if (tools.owner === 'project') await fs.rm(tools.modules, { recursive: true, force: true });
       } catch (e) {
         // Taken over or closed meanwhile: the tools are someone else's now.
         if ((e as Error).message === 'Canceled') return;

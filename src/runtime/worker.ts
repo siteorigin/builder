@@ -24,6 +24,7 @@ import { homeClientModules, PREVIEW_CLIENT_DIRECTORY, previewClientAlias, waitFo
 import { PREVIEW_FIRST_PAGE, type PreviewStartStep } from '@shared/preview-start';
 import { serveBuilt } from './serve-built';
 import { allowLinksWithoutPrivilege } from './windows-links';
+import type { ToolsRun } from '../main/runtime/project-tools';
 
 type Msg =
   | { type: 'start'; dir: string; port?: number; packaged?: boolean; perf?: boolean }
@@ -100,16 +101,16 @@ const count = (name: string, by = 1) => {
  * stuck is known to work again only once that file has loaded. One that fails to load ends the step: Vite's own load
  * of it, which comes first, says what is wrong.
  */
-function loadNativeBinaries(dir: string) {
+function loadNativeBinaries(root: string) {
   let files: string[];
   try {
-    files = viteNativeBinaries(dir);
+    files = viteNativeBinaries(root);
   } catch {
     return;
   }
-  const req = createRequire(join(dir, 'package.json'));
+  const req = createRequire(join(root, 'package.json'));
   for (const path of files) {
-    const file = relative(dir, path);
+    const file = relative(root, path);
     let id: string | undefined;
     try {
       const s = statSync(path);
@@ -128,8 +129,17 @@ function loadNativeBinaries(dir: string) {
   }
 }
 
-async function loadVite(dir: string) {
-  const req = createRequire(join(dir, 'package.json'));
+/**
+ * The tools the editor named for this run (project-tools.ts): Vite and its native binaries load from their install, by
+ * its real path, as the project's own did. Never assumed to be in the project's folder.
+ */
+function toolsRoot(tools: ToolsRun | undefined): string {
+  if (!tools || typeof tools.root !== 'string' || typeof tools.viteCache !== 'string') throw new Error('The editor did not say where the website tools are.');
+  return canonicalDir(tools.root);
+}
+
+async function loadVite(root: string) {
+  const req = createRequire(join(root, 'package.json'));
   const entry = req.resolve('vite');
   return (await import(pathToFileURL(entry).href)) as typeof import('vite');
 }
@@ -227,20 +237,21 @@ function useRealProjectDir(dir: string): string {
   return real;
 }
 
-async function start(dir: string, wantedPort = 0, packaged = true) {
+async function start(dir: string, tools: ToolsRun, wantedPort = 0, packaged = true) {
   // Once the folder is moved, renamed or deleted, nothing this server runs makes it again at its old address (#1454).
   guardProjectFolder(dir);
+  const root = toolsRoot(tools);
   const site = JSON.parse(await readFile(join(dir, 'siteorigin/site.json'), 'utf8')) as { homePageId: string };
   const home = JSON.parse(await readFile(join(dir, 'siteorigin/pages', `${site.homePageId}.json`), 'utf8')) as { route: string };
   // macOS checks a native binary the first time anything loads it (syspolicyd), which stuck never ends: loaded as a step
   // of their own there, a start held up by that check says so (#3439). Elsewhere they load with Vite, as they always have.
   if (process.platform === 'darwin') {
     step('natives');
-    loadNativeBinaries(dir);
+    loadNativeBinaries(root);
   }
   step('loading');
   post({ type: 'trace', message: `loading Vite for ${dir}` });
-  const vite = await loadVite(dir);
+  const vite = await loadVite(root);
   mark('runtime.viteLoaded');
   step('creating');
   post({ type: 'trace', message: `Vite ${vite.version ?? ''} loaded; creating the server` });
@@ -260,6 +271,8 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
     const resolved = await vite.resolveConfig({
       root: dir,
       configFile: join(dir, 'vite.config.js'),
+      // The project's own, wherever its tools are (project-tools.ts): relative, so Vite resolves it from this root.
+      cacheDir: tools.viteCache,
       logLevel: 'warn',
       clearScreen: false,
       plugins: [
@@ -369,7 +382,7 @@ async function flushOutput() {
   await Promise.race([Promise.all([flush(process.stdout), flush(process.stderr)]), new Promise((done) => setTimeout(done, 2000))]);
 }
 
-async function build(dir: string, bundled = false) {
+async function build(dir: string, tools: ToolsRun, bundled = false) {
   const logs: string[] = [];
   // Errors keep their own room, so a flood of warnings cannot push one out.
   const errors: string[] = [];
@@ -381,12 +394,13 @@ async function build(dir: string, bundled = false) {
     allowLinksWithoutPrivilege();
     // Finding the project and loading its Vite are part of the build: a failure there is a build failure.
     const real = useRealProjectDir(dir);
-    const vite = await loadVite(real);
+    const vite = await loadVite(toolsRoot(tools));
     if (bundled) packages = bundlePackages(real);
     // Multi-environment build, equivalent to the `vite build` command.
     const builder = await vite.createBuilder({
       root: real,
       configFile: join(real, 'vite.config.js'),
+      cacheDir: tools.viteCache,
       logLevel: 'warn',
       clearScreen: false,
       ...(packages ? { plugins: [packages.plugin] } : {}),
@@ -422,7 +436,7 @@ port.on('message', async (ev) => {
       marks = m.perf === true;
       mark('runtime.started');
       try {
-        await start(useRealProjectDir(m.dir), m.port, m.packaged !== false);
+        await start(useRealProjectDir(m.dir), m.tools, m.port, m.packaged !== false);
       } catch (e) {
         // The start itself failed, unlike an error reported while it goes on (reportUncaught), which it may survive.
         // Read as the serializer reads it: whatever was thrown, even nothing, is the start's failure.
@@ -467,7 +481,7 @@ port.on('message', async (ev) => {
       if (server && serverDir && idle && typeof m.route === 'string') warmRoute(server, serverDir, m.route, idle);
     }
     else if (m.type === 'build') {
-      await build(m.dir, m.bundlePackages);
+      await build(m.dir, m.tools, m.bundlePackages);
       // The editor ends this worker once it has the result. Exiting here instead could lose it: on Windows the message
       // is still being written when the process goes, and the build read as one that exited without a word. Only a
       // worker nobody ended goes on its own, long after.
