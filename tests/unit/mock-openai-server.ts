@@ -119,7 +119,7 @@ export class MockOpenAIServer {
   /** Requests whose client went away before the reply finished. */
   disconnects = 0;
   models: unknown = { object: 'list', data: [{ id: 'test-model', object: 'model' }] };
-  /** Other GET routes, such as a server's own `/props`, by path. Any GET not listed here answers 404. */
+  /** Other routes, such as a server's own `/props` or `/api/show`, by path. Any GET or `/api/` request not listed answers 404. */
   routes: Record<string, { status?: number; body: unknown; delayMs?: number }> = {};
   /** Answers a chat request when no scripted reply is left; without one, such a request gets a 500. */
   respond: MockResponder | null = null;
@@ -177,7 +177,8 @@ export class MockOpenAIServer {
       res.end(JSON.stringify(this.models));
       return;
     }
-    if (req.method === 'GET') {
+    // A server's own routes (Ollama's `POST /api/show`) are never a chat request.
+    if (req.method === 'GET' || req.url?.startsWith('/api/')) {
       const route = this.routes[req.url ?? ''];
       if (route?.delayMs) await new Promise((resolve) => setTimeout(resolve, route.delayMs));
       if (res.destroyed) return;
