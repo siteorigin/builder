@@ -480,14 +480,15 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
       };
       // Another post of the folder, by its file.
       if (MARKDOWN.test(path)) {
-        // From the post's own folder, then each folder above it up to the chosen one, nearest first: a generator
+        // Where it names a file as written (from the post's folder, or from the chosen folder for a leading slash),
+        // then a post that had this address; only then each folder above the post, nearest first: a generator
         // reads `/blog/a.md` from its input folder (`content/`), and `blog/a.md` from the post's folder or there.
-        let found: string | undefined;
-        for (let n = f.dir.length; n >= 0 && found === undefined; n--) {
+        const from = (n: number) => {
           const segs = segmentsWithin(f.dir.slice(0, n), path.replace(/^\/+/, ''));
-          found = segs ? byFile.get(segs.join('/').toLowerCase()) : undefined;
-        }
-        const post = found || had();
+          return segs ? byFile.get(segs.join('/').toLowerCase()) : undefined;
+        };
+        let post = from(path.startsWith('/') ? 0 : f.dir.length) || had();
+        for (let n = f.dir.length - 1; n >= 0 && post === undefined; n--) post = from(n);
         return post ? toPost(post) : gone();
       }
       const page = path.startsWith('/') ? pageLink(path, t, query, section, pages, newTab, links) : null;
