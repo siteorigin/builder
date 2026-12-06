@@ -804,16 +804,19 @@ describe('starting the new version once this one has gone (#3870)', () => {
     const run = vi.fn(() => child);
     let started = false;
     const starting = startAfterExit('/home/a/SiteOrigin.AppImage', ['--x'], 42, run as never, { HOME: '/home/a', PATH: '/usr/bin' }).then(() => (started = true));
-    expect(run).toHaveBeenCalledWith('/usr/bin/env', ['bash', '-c', RELAUNCH_SCRIPT, 'siteorigin-relaunch', '42', '/home/a/SiteOrigin.AppImage', '--x'], {
+    expect(run).toHaveBeenCalledWith('/usr/bin/env', ['bash', '-p', '-c', RELAUNCH_SCRIPT, 'siteorigin-relaunch', '42', '/home/a/SiteOrigin.AppImage', '--x'], {
       detached: true,
       stdio: ['ignore', 'pipe', 'ignore'],
-      env: { HOME: '/home/a', PATH: '/usr/bin' }
+      env: { HOME: '/home/a', PATH: '/usr/bin', RELAUNCH_READY: 'siteorigin-relaunch-ready' }
     });
     child.emit('spawn');
     await flush();
-    // Running is not ready: it has yet to let go of the old descriptors.
-    expect(started).toBe(false);
+    // Running is not ready: it has yet to let go of the old descriptors. Nor is other output, in pieces or not.
     child.stdout.emit('data', Buffer.from('r'));
+    child.stdout.emit('data', Buffer.from('siteorigin-relaunch-'));
+    await flush();
+    expect(started).toBe(false);
+    child.stdout.emit('data', Buffer.from('ready'));
     await starting;
     expect(child.stdout.destroy).toHaveBeenCalled();
     expect(child.unref).toHaveBeenCalled();
@@ -841,7 +844,7 @@ describe('starting the new version once this one has gone (#3870)', () => {
   it('hands the waiter none of the old AppImage’s mount paths, with a search path still to run in', async () => {
     const run = vi.fn((..._args: unknown[]) => {
       const child = fakeChild();
-      queueMicrotask(() => child.stdout.emit('data', Buffer.from('r')));
+      queueMicrotask(() => child.stdout.emit('data', Buffer.from('siteorigin-relaunch-ready')));
       return child;
     });
     const env = {
@@ -849,6 +852,9 @@ describe('starting the new version once this one has gone (#3870)', () => {
       LD_LIBRARY_PATH: '/tmp/.mount_SiteOrabc/usr/lib:/opt/lib',
       PATH: '/tmp/.mount_SiteOrabc:/tmp/.mount_SiteOrabc/usr/bin:/usr/bin:/tmp/.mount_SiteOrabcdef/bin',
       XDG_DATA_DIRS: '/tmp/.mount_SiteOrabc/usr/share',
+      GSETTINGS_SCHEMA_DIR: '/tmp/.mount_SiteOrabc/usr/share/glib-2.0/schemas',
+      BASH_ENV: '/home/a/.bashenv',
+      ENV: '/home/a/.shinit',
       HOME: '/home/a'
     };
     await startAfterExit('/home/a/SiteOrigin.AppImage', [], 42, run as never, env);
@@ -856,7 +862,8 @@ describe('starting the new version once this one has gone (#3870)', () => {
       APPDIR: '/tmp/.mount_SiteOrabc',
       LD_LIBRARY_PATH: '/opt/lib',
       PATH: '/usr/bin:/tmp/.mount_SiteOrabcdef/bin',
-      HOME: '/home/a'
+      HOME: '/home/a',
+      RELAUNCH_READY: 'siteorigin-relaunch-ready'
     });
     // Launched with only the mount on its search path (PATH unset, AppRun found through env's default).
     await startAfterExit('/x', [], 42, run as never, { APPDIR: '/m', PATH: '/m:/m/usr/bin' });
@@ -864,11 +871,12 @@ describe('starting the new version once this one has gone (#3870)', () => {
   });
 
   it.runIf(process.platform === 'linux')('lets go of every inherited descriptor before it waits, so the old mount can go', async () => {
-    const gone = spawn('true');
-    await new Promise((r) => gone.on('exit', r));
+    // The app it waits for is still running for the first 2 s.
+    const app = spawn('sleep', ['2']);
     // The waiter runs RELAUNCH_SCRIPT with fd 3 an inheritable pipe, as an AppImage's keep-alive pipe is.
-    const child = spawn('/usr/bin/env', ['bash', '-c', RELAUNCH_SCRIPT, 'siteorigin-relaunch', String(gone.pid), 'sleep', '3'], {
-      stdio: ['ignore', 'pipe', 'ignore', 'pipe']
+    const child = spawn('/usr/bin/env', ['bash', '-p', '-c', RELAUNCH_SCRIPT, 'siteorigin-relaunch', String(app.pid), 'sleep', '3'], {
+      stdio: ['ignore', 'pipe', 'ignore', 'pipe'],
+      env: { ...process.env, RELAUNCH_READY: 'ready' }
     });
     const ready = new Promise((r) => child.stdout!.once('data', r));
     const keepAlive = child.stdio[3] as NodeJS.ReadableStream;
@@ -879,9 +887,10 @@ describe('starting the new version once this one has gone (#3870)', () => {
       keepAlive.on('close', () => r(Date.now() - t0));
     });
     await ready;
-    // Without the cleanup, the pipe would stay held until sleep 3 ended.
-    expect(await released).toBeLessThan(2000);
+    // Let go while the app still runs: not after the wait, and not held by the new version's sleep 3.
+    expect(await released).toBeLessThan(1000);
     child.kill();
+    app.kill();
   });
 });
 

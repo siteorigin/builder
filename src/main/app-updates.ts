@@ -224,11 +224,14 @@ function withoutPathsIn(value: string | undefined, dir: string | undefined, sepa
 /**
  * The waiter: closes every descriptor above stdio it was handed (an AppImage's runtime leaves its mount's keep-alive
  * pipe open in the app, and whatever holds it keeps the old image mounted), says it is ready, waits for process $1 to
- * exit, then runs the rest of its arguments. Bash, which an AppImage's own AppRun already needs.
+ * exit, then runs the rest of its arguments. Bash, which an AppImage's own AppRun already needs, run with -p so no
+ * startup file (BASH_ENV) runs first or prints something that would pass for its signal.
  */
+const RELAUNCH_READY = 'siteorigin-relaunch-ready';
+
 export const RELAUNCH_SCRIPT = [
   'for f in /proc/$$/fd/*; do n=${f##*/}; [[ $n =~ ^[0-9]+$ ]] && (( n > 2 )) && eval "exec $n>&-"; done',
-  'printf r; exec >/dev/null',
+  'printf %s "$RELAUNCH_READY"; exec >/dev/null',
   'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done',
   'shift; exec "$@"'
 ].join('\n');
@@ -256,10 +259,13 @@ export function startAfterExit(
   }
   // A launch whose only search path was the old mount's still needs bash, sleep and the new AppRun's env.
   cleaned.PATH ??= '/usr/local/bin:/usr/bin:/bin';
+  delete cleaned.BASH_ENV;
+  delete cleaned.ENV;
+  cleaned.RELAUNCH_READY = RELAUNCH_READY;
   return new Promise<void>((resolve, reject) => {
     let child: ReturnType<typeof spawn>;
     try {
-      child = run('/usr/bin/env', ['bash', '-c', RELAUNCH_SCRIPT, 'siteorigin-relaunch', String(pid), file, ...args], {
+      child = run('/usr/bin/env', ['bash', '-p', '-c', RELAUNCH_SCRIPT, 'siteorigin-relaunch', String(pid), file, ...args], {
         detached: true,
         stdio: ['ignore', 'pipe', 'ignore'],
         env: cleaned
@@ -269,12 +275,17 @@ export function startAfterExit(
       return;
     }
     let ready = false;
-    child.stdout?.once('data', () => {
+    let said = '';
+    const heard = (data: Buffer | string) => {
+      said += String(data);
+      if (!said.includes(RELAUNCH_READY)) return;
       ready = true;
+      child.stdout?.off('data', heard);
       child.stdout?.destroy();
       child.unref();
       resolve();
-    });
+    };
+    child.stdout?.on('data', heard);
     child.once('error', (error) => {
       if (!ready) reject(error);
     });
