@@ -338,8 +338,8 @@ export function siteKeyTooLong(def: ComponentDefinition | undefined, prop: strin
 
 /** Where a form service takes Turnstile's secret key, by the endpoint's host. */
 const TURNSTILE_SECRET: Array<[RegExp, string]> = [
-  [/(?:^|\.)formspree\.io$/, 'The secret key goes in the form’s settings at Formspree, under CAPTCHA.'],
-  [/(?:^|\.)usebasin\.com$/, 'The secret key goes in the form’s settings at Basin, under Spam.'],
+  [/(?:^|\.)formspree\.io$/, 'At Formspree, open the form’s CAPTCHA section, choose Cloudflare Turnstile under Adjust settings, then paste the secret key.'],
+  [/(?:^|\.)usebasin\.com$/, 'At Basin, open the form’s Settings, then Spam: paste the site key and the secret key, and turn on Require valid a Turnstile response.'],
   [/(?:^|\.)(?:forminit|getform)\.(?:com|io)$/, 'The secret key goes in the form’s settings at Forminit (formerly Getform), under CAPTCHA.']
 ];
 
