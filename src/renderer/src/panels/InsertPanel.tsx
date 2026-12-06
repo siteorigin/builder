@@ -803,16 +803,16 @@ const placeLead = (lead: string) => {
  * A line with no item is a sentence over up to two rows. An item's line gives the item one row and its placement the
  * other, and a placement row keeps its relation ("new section after") whole and shortens the place's name if it must.
  */
-function Placement({ verb, target }: { verb: string; target?: string }) {
+function Placement({ verb, target, stacked }: { verb: string; target?: string; stacked?: boolean }) {
   return (
-    <span className="rl">
+    <span className={`rl${stacked ? ' stacked' : ''}`}>
       <span className="rel">{verb}</span>
       {target && <b className="tgt">{target}</b>}
     </span>
   );
 }
 function LineText({ line, row }: { line: Line; row?: boolean }) {
-  if (row) return <Placement verb={line.verb} target={line.target} />;
+  if (row) return <Placement verb={line.verb} target={line.target} stacked />;
   if (line.name)
     return (
       <>
@@ -2448,7 +2448,6 @@ export function InsertPanel() {
             {slotItems.length > 0 && elementGroup('slots', SLOTS, slotItems)}
             {lead && yours}
             {savedItems.length > 0 && savedGroup}
-            {elementGroup('columns', COLUMN_LAYOUTS, elements.filter((it) => it.group === COLUMN_LAYOUTS))}
             {[...groups.entries()].map(([group, list], gi) => (
               <section key={group} className="insert-group" data-kind={list[0].kind} data-group={list[0].kind === 'block' ? 'blocks' : undefined} aria-labelledby={`${id}-g${gi}`}>
                 <h4 className="insert-head" id={`${id}-g${gi}`}>
@@ -2478,6 +2477,8 @@ export function InsertPanel() {
                 />
               </section>
             ))}
+            {/* Ready-made sections lead; the abstract layouts follow them. */}
+            {elementGroup('columns', COLUMN_LAYOUTS, elements.filter((it) => it.group === COLUMN_LAYOUTS))}
             {elementGroup('basics', 'Basic elements', elements.filter((it) => it.group !== COLUMN_LAYOUTS))}
             {!lead && yours}
             {!savedItems.length && savedGroup}

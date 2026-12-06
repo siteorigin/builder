@@ -52,6 +52,9 @@
   .insert-where .nm, .insert-where .rl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .insert-where .rl { display: flex; gap: 0.3em; }
   .insert-where .rl:has(.tgt) .rel { max-width: 75%; }
+  /* The next destination stacks its relation over its place, so each gets the row's full width. */
+  .insert-where .rl.stacked { flex-direction: column; gap: 0; }
+  .insert-where .rl.stacked:has(.tgt) .rel { max-width: none; }
   .insert-where .rl .rel { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .insert-where .rl .tgt { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .insert-where-done { color: var(--text); animation: insert-added 200ms ease-out; }
