@@ -2165,6 +2165,14 @@ describe('create metrics', () => {
     // Installed by npm in the store (the shipped tools were not its lock's): npm's steps are still asked for.
     const npmInstalled = new Trace([...one('create', 10_000, 1).filter((x) => !x.name.startsWith('tools.')), span('tools.store', 15_205, 300, { attrs: { installed: true, shipped: false } }), ...one('createAgain', 40_000, 2, 0.5)]);
     expect(create.measure(npmInstalled, facts).missing).toEqual(expect.arrayContaining(['tools.check', 'tools.npm']));
+    // One entry from the shipped tools and another installed by npm in the same creation: npm's steps are asked for.
+    const mixed = new Trace([
+      ...one('create', 10_000, 1).filter((x) => !x.name.startsWith('tools.')),
+      span('tools.store', 15_205, 300, { attrs: { installed: true, shipped: true } }),
+      span('tools.store', 15_210, 300, { attrs: { installed: true, shipped: false } }),
+      ...one('createAgain', 40_000, 2, 0.5)
+    ]);
+    expect(create.measure(mixed, facts).missing).toEqual(expect.arrayContaining(['tools.check', 'tools.npm']));
   });
 
   it('list the locked packages npm ci installs here: those needed, through what each needs, never another computer’s', () => {

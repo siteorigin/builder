@@ -282,10 +282,11 @@ let shippedFound: Promise<{ root: string; key: string } | null> | null = null;
  * a Linux app's, made for glibc, are not on a musl system), and each of those bindings has its native file, as the
  * build made sure (build/starter-toolchain.cjs, treeProblems). Their folder and the store's key for their lock
  * (toolsIdentity), else null: a universal Mac app's tools, which carry no record, are installed by npm as any other.
- * Looked at once per app run, since the app's own files never change while it runs.
+ * Found usable, they are taken as usable for the rest of the app run, since the app's own files never change while it
+ * runs; not found so, they are looked at again next time, as a look a busy disk failed says nothing.
  */
 function shippedTools(): Promise<{ root: string; key: string } | null> {
-  return (shippedFound ??= (async () => {
+  const looking = (shippedFound ??= (async () => {
     const root = shippedToolsDir();
     if (!root) return null;
     const lock = await fs.readFile(join(root, 'package-lock.json'), 'utf8').catch(() => null);
@@ -295,6 +296,10 @@ function shippedTools(): Promise<{ root: string; key: string } | null> {
     for (const [at, entry] of Object.entries(installed)) if (at && entry && (entry.os || entry.cpu || entry.libc) && !(await holdsNative(join(root, ...at.split('/'))))) return null;
     return { root, key };
   })());
+  void looking.then((found) => {
+    if (!found && shippedFound === looking) shippedFound = null;
+  });
+  return looking;
 }
 
 /** Whether the package folder at `dir` holds a native module (a `.node` file), its own nested packages left out. */
@@ -356,6 +361,9 @@ async function installShipped(dir: string, key: string, onLine: (line: string) =
   }
 }
 
+/** Windows can refuse a command's shim for a moment while something (an indexer, antivirus) holds a file open. */
+const SHIM_RETRY = new Set(['EPERM', 'EACCES', 'EBUSY']);
+
 /** npm's module that links a package's commands (`bin-links`), as far as it is used here. */
 type BinLinks = ((opts: { path: string; pkg: unknown; top: boolean; global: boolean; force: boolean }) => Promise<unknown>) & { resetSeen(): void };
 
@@ -363,22 +371,36 @@ type BinLinks = ((opts: { path: string; pkg: unknown; top: boolean; global: bool
  * Link the commands of every package installed in `root` (`root`/node_modules/.bin, and a nested package's beside it)
  * as `npm ci` does, with npm's own module and in npm's order: shallower packages first, then by path, the first to
  * claim a name keeping it. The shipped tools carry none (a link is a file macOS code signing and the update zip have to
- * carry), and a project's own scripts run commands from there (ToolsLocation.bin).
+ * carry), and a project's own scripts run commands from there (ToolsLocation.bin). On Windows, a shim refused for a
+ * moment has every command linked again in the same order, a few times with a longer wait each: bin-links never writes
+ * a command it was asked for already, so it is made to forget them all first.
  */
 async function linkCommands(root: string): Promise<void> {
   const binLinks = npmModule<BinLinks>('bin-links');
   const installed = lockEntries(parsed(await readRecord(root))) ?? {};
   const depth = (at: string) => at.split('node_modules/').length;
   const order = new Intl.Collator('en').compare;
-  const linked = Object.keys(installed)
-    .filter((at) => at && installed[at]?.bin)
-    .sort((a, b) => depth(a) - depth(b) || order(a, b));
-  // bin-links remembers each command it linked, for the whole process: forgotten before and after, as npm does per run.
-  binLinks.resetSeen();
+  const linked = await Promise.all(
+    Object.keys(installed)
+      .filter((at) => at && installed[at]?.bin)
+      .sort((a, b) => depth(a) - depth(b) || order(a, b))
+      .map(async (at) => {
+        const path = join(root, ...at.split('/'));
+        return { path, pkg: JSON.parse(await fs.readFile(join(path, 'package.json'), 'utf8')) as unknown };
+      })
+  );
   try {
-    for (const at of linked) {
-      const path = join(root, ...at.split('/'));
-      await binLinks({ path, pkg: JSON.parse(await fs.readFile(join(path, 'package.json'), 'utf8')), top: false, global: false, force: false });
+    for (let attempt = 1; ; attempt++) {
+      // bin-links remembers each command it linked, for the whole process: forgotten before each pass, as npm does per
+      // run, and after the last.
+      binLinks.resetSeen();
+      try {
+        for (const { path, pkg } of linked) await binLinks({ path, pkg, top: false, global: false, force: false });
+        return;
+      } catch (e) {
+        if (process.platform !== 'win32' || !SHIM_RETRY.has((e as NodeJS.ErrnoException).code ?? '') || attempt > 5) throw e;
+        await new Promise((r) => setTimeout(r, 500 * attempt));
+      }
     }
   } finally {
     binLinks.resetSeen();

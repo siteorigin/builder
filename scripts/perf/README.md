@@ -922,7 +922,8 @@ imported), `session` (the documents written, `session.writeDocs`, and the first 
 `makeWay` (the open project closing, if any) and `attach`; then, after the create call has returned (the editor opens
 before the website tools are set up, #3830), `dependencies` (from the install starting beside the project while the
 photos are encoded to its tools moved in: `tools.check`, every check of what the tools need,
-`tools.npm`, every npm run, and `tools.marker`) and `startRuntime` (the new project's first preview start, which sets
+`tools.npm`, every npm run, and `tools.marker`, none of them for an entry the shared store had already or set up from
+the tools a packaged app ships) and `startRuntime` (the new project's first preview start, which sets
 the tools up) (spans); `editorShown` (Create pressed to the editor on screen: what the author waits for before editing),
 the preview's start as in `open`, and `canvasReady` (Create pressed to the home page ready in the canvas), with
 `fromDialog` (New project pressed to the same). Counts, over the whole creation: file writes (all, the images', the
