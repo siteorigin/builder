@@ -13,16 +13,25 @@
  * and is then read as zip-members.ts reads a ZIP file (the same ZipArchive), so whatever reads a Duplicator backup's ZIP
  * file reads its DupArchive too. A member's bytes are read only when asked for, each glob checked against the size and
  * CRC-32 its header gives (of its bytes as stored before version 5, of what they hold from it), and the whole file
- * against its header's. An archive protected by a password is refused before any of it is indexed.
+ * against its header's.
+ *
+ * An archive protected by a password (#3711) keeps a SHA-512 `crypt()` hash of it in its header (`<P>`): it is opened
+ * only with a password that hash was made from, checked before anything past the header is read (DupArchiveLocked
+ * with none, ArchivePasswordWrong with another). Each glob of a file flagged encrypted is then its IV and its bytes,
+ * deflated first when the file is compressed, encrypted with AES-256-CBC under a key the password makes: from version
+ * 5.0.1 the first 32 characters of its SHA-256 in hex, before it the password itself, as PHP's OpenSSL pads or cuts a
+ * key. The glob's hash, of what it holds, tells a glob that was changed. The password is held only by the open archive.
  *
  * The archive is untrusted: names are held to the project reader's rules (unzip.ts), sizes to what the file holds, and
  * a header that is not one ends the read as damaged. Nothing here depends on Electron, so it is unit tested directly.
  */
+import { createDecipheriv, createHash } from 'node:crypto';
 import { Readable, addAbortSignal } from 'node:stream';
 import { promisify } from 'node:util';
 import { crc32, inflateRaw, type ZlibOptions } from 'node:zlib';
+import { isShaCrypt, shaCryptMatches } from './sha-crypt';
 import { NameTree, ZipError, safeEntryPath } from './unzip';
-import { MAX_MEMBERS, MAX_NAMES, type IndexProgress, type ZipArchive, type ZipMember, type ZipSource } from './zip-members';
+import { ArchivePasswordWrong, MAX_MEMBERS, MAX_NAMES, type IndexProgress, type ZipArchive, type ZipMember, type ZipSource } from './zip-members';
 
 /** Raw inflate with `info`, which also hands back how many bytes it consumed. */
 const inflate = promisify(inflateRaw) as unknown as (buffer: Buffer, opts: ZlibOptions & { info: true }) => Promise<{ buffer: Buffer; engine: { bytesWritten: number } }>;
@@ -30,7 +39,7 @@ const inflate = promisify(inflateRaw) as unknown as (buffer: Buffer, opts: ZlibO
 /** Whether the start of a file is a DupArchive's: its header, `<A><V>`. */
 export const isDupArchive = (bytes: Buffer) => bytes.subarray(0, 6).toString('latin1') === '<A><V>';
 
-/** Said of an archive Duplicator protected with a password: Import can't read one. */
+/** Said of an archive Duplicator protected with a password, opened without one (#3711). */
 export class DupArchiveLocked extends ZipError {
   constructor() {
     super('That backup is protected by a password, so it was not opened.');
@@ -46,6 +55,8 @@ const damagedMember = (path: string) => new ZipError(`${quote(path)} in the back
 /** Duplicator's flags: the files are deflated, or encrypted. */
 const FLAG_COMPRESS = 1;
 const FLAG_CRYPT = 2;
+/** AES's block, and the IV ahead of every encrypted glob. */
+const BLOCK = 16;
 /** The longest a header's field is read as (Duplicator's own reader stops there too), and a path's longest. */
 const MAX_FIELD = 1024;
 const MAX_PATH_BYTES = 4096;
@@ -157,29 +168,63 @@ function cursor(source: ZipSource, opts: { start?: number; window?: number; fail
 
 type Cursor = ReturnType<typeof cursor>;
 
-/** The archive's header: its version from 5 or before it, and its flags. Throws DupArchiveLocked for one protected by a password. */
-async function readHeader(c: Cursor): Promise<{ v5: boolean; flags: number }> {
+/** Whether version `version` (digits and dots) is at least 5.0.1, as PHP's version_compare tells: a part left out is less than any. */
+function atLeast501(version: string): boolean {
+  const parts = version.split('.').map(Number);
+  const wanted = [5, 0, 1];
+  for (let i = 0; i < wanted.length; i++) {
+    if (parts[i] === undefined) return false;
+    if (parts[i] !== wanted[i]) return parts[i] > wanted[i];
+  }
+  return true;
+}
+
+/** The key password `password` makes for the globs of an archive of `version`, as Duplicator makes it (DupArchive::decrypt). */
+function globKey(password: string, version: string): Buffer {
+  const key = Buffer.alloc(32);
+  // From 5.0.1 the password's SHA-256 in hex, of which AES-256 takes 32 characters; before it the password, padded with NULs or cut.
+  if (atLeast501(version)) key.write(createHash('sha256').update(password, 'utf8').digest('hex').slice(0, 32), 'latin1');
+  else Buffer.from(password, 'utf8').copy(key, 0, 0, 32);
+  return key;
+}
+
+/**
+ * The archive's header: its version from 5 or before it, its flags, and when it is protected by a password (#3711) the
+ * key `password` makes for its globs, once its hash says it is the archive's. Throws DupArchiveLocked for one protected
+ * by a password opened without one, and ArchivePasswordWrong with another; one whose hash isn't one Duplicator writes,
+ * or flagged encrypted with no hash to tell its password, is damaged.
+ */
+async function readHeader(c: Cursor, password?: string): Promise<{ v5: boolean; flags: number; key: Buffer | null }> {
   await c.expect('<A>');
   const version = (await c.field('V')).toString('latin1');
   const parts = /^(\d{1,4})(?:\.\d{1,6}){0,3}$/.exec(version);
   if (!parts) throw c.fail();
   const v5 = Number(parts[1]) >= 5;
   let flags: number;
+  let key: Buffer | null = null;
   if (v5) {
     flags = await c.flags();
-    const password = await c.field('P');
-    if (password.length || flags & FLAG_CRYPT) throw new DupArchiveLocked();
+    const hash = (await c.field('P')).toString('latin1');
+    if (hash.length) {
+      if (!isShaCrypt(hash)) throw c.fail();
+      await c.expect('</A>');
+      if (password === undefined) throw new DupArchiveLocked();
+      if (!shaCryptMatches(password, hash)) throw new ArchivePasswordWrong();
+      return { v5, flags, key: globKey(password, version) };
+    }
+    if (flags & FLAG_CRYPT) throw c.fail();
   } else {
     // PHP's FILTER_VALIDATE_BOOLEAN: these are true, anything else false.
     flags = /^(?:1|true|on|yes)$/i.test((await c.field('C')).toString('latin1').trim()) ? FLAG_COMPRESS : 0;
   }
   await c.expect('</A>');
-  return { v5, flags };
+  return { v5, flags, key };
 }
 
 /**
  * Whether `head` (the start of a file that isDupArchive) is a DupArchive's header Import can read: `locked` when it is
- * protected by a password, `damaged` when it is not a header Duplicator writes. Nothing past the header is looked at.
+ * protected by a password (#3711), which reading it asks for, `damaged` when it is not a header Duplicator writes.
+ * Nothing past the header is looked at.
  */
 export async function dupArchiveHeader(head: Buffer): Promise<'readable' | 'locked' | 'damaged'> {
   const source: ZipSource = { size: head.length, read: async (buffer, position) => head.copy(buffer, 0, position, Math.min(head.length, position + buffer.length)), close: async () => undefined };
@@ -210,7 +255,8 @@ async function readPath(c: Cursor, close: string): Promise<string> {
 /**
  * The next glob's header of a file of `size` bytes, `held` of them in the globs before it, kept as `flags` say: what
  * it holds and stores, and its CRC-32. One that holds or stores nothing, more than the file has left, or more than a
- * glob ever does, or (kept as it is) stores other than it holds, is not one Duplicator writes.
+ * glob ever does, or (kept as it is) stores other than it holds, or (encrypted) stores other than an IV and whole
+ * blocks, is not one Duplicator writes.
  */
 async function readGlob(c: Cursor, size: number, held: number, flags: number): Promise<{ original: number; stored: number; hash: string }> {
   await c.expect('<G>');
@@ -220,6 +266,7 @@ async function readGlob(c: Cursor, size: number, held: number, flags: number): P
   await c.expect('</G>');
   if (!original || !stored || held + original > size || original > MAX_GLOB || stored > MAX_GLOB || !CRC.test(hash)) throw c.fail();
   if (!(flags & (FLAG_COMPRESS | FLAG_CRYPT)) && stored !== original) throw c.fail();
+  if (flags & FLAG_CRYPT && (stored % BLOCK || stored < 2 * BLOCK || (!(flags & FLAG_COMPRESS) && stored !== BLOCK + (Math.floor(original / BLOCK) + 1) * BLOCK))) throw c.fail();
   return { original, stored, hash: hash.toLowerCase() };
 }
 
@@ -256,10 +303,10 @@ function fileMember(header: { size: number; flags: number; hash: string; path: s
 }
 
 /** The members the archive's headers list, every name checked and every limit kept before any member is read. */
-async function readIndex(source: ZipSource, signal?: AbortSignal, onRead?: IndexProgress): Promise<{ v5: boolean; archiveFlags: number; members: ZipMember[]; placements: Map<ZipMember, Placement> }> {
+async function readIndex(source: ZipSource, password: string | undefined, signal?: AbortSignal, onRead?: IndexProgress): Promise<{ v5: boolean; archiveFlags: number; key: Buffer | null; members: ZipMember[]; placements: Map<ZipMember, Placement> }> {
   let reported = 0;
   const c = cursor(source, { signal, onRead: onRead && ((done, total) => onRead((reported = done), total)) });
-  const { v5, flags: archiveFlags } = await readHeader(c);
+  const { v5, flags: archiveFlags, key } = await readHeader(c, password);
   const members: ZipMember[] = [];
   const placements = new Map<ZipMember, Placement>();
   const tree = new NameTree();
@@ -301,7 +348,7 @@ async function readIndex(source: ZipSource, signal?: AbortSignal, onRead?: Index
   }
   // The whole archive walked: said, when its last window stopped short of its end (a large file's last glob after it).
   if (reported < source.size) onRead?.(source.size, source.size);
-  return { v5, archiveFlags, members, placements };
+  return { v5, archiveFlags, key, members, placements };
 }
 
 /**
@@ -309,21 +356,22 @@ async function readIndex(source: ZipSource, signal?: AbortSignal, onRead?: Index
  * is told how much of the archive has been read, out of how much, as it is: a large backup's headers take a while to
  * walk on a slow disk. With `locate`, only the archive's own header is read: it lists no members, and each is found
  * by `locate` where a review found it (its header's offset), so reading a few files of it never walks the rest.
+ * `password` opens one protected by a password (#3711), checked against its header's hash before anything else is read.
  */
-export async function readDupArchive(source: ZipSource, opts: { signal?: AbortSignal; onIndex?: IndexProgress; locate?: boolean } = {}): Promise<ZipArchive> {
+export async function readDupArchive(source: ZipSource, opts: { signal?: AbortSignal; onIndex?: IndexProgress; locate?: boolean; password?: string } = {}): Promise<ZipArchive> {
   let index: Awaited<ReturnType<typeof readIndex>>;
   try {
     opts.signal?.throwIfAborted();
     if (opts.locate) {
-      const { v5, flags } = await readHeader(cursor(source, { window: 4096 }));
-      index = { v5, archiveFlags: flags, members: [], placements: new Map() };
-    } else index = await readIndex(source, opts.signal, opts.onIndex);
+      const { v5, flags, key } = await readHeader(cursor(source, { window: 4096 }), opts.password);
+      index = { v5, archiveFlags: flags, key, members: [], placements: new Map() };
+    } else index = await readIndex(source, opts.password, opts.signal, opts.onIndex);
     opts.signal?.throwIfAborted();
   } catch (e) {
     await source.close();
     throw e;
   }
-  const { v5, archiveFlags, members, placements } = index;
+  const { v5, archiveFlags, key, members, placements } = index;
   const byPath = new Map(members.map((m) => [m.path, m]));
   const listed = new Set(members);
   /** The files `locate` looked for, by where their headers are: each looked for once, however often it is asked for. */
@@ -336,30 +384,44 @@ export async function readDupArchive(source: ZipSource, opts: { signal?: AbortSi
     if (!listed.has(member)) return 'That file is not in this backup.';
     const name = quote(member.path);
     if (member.directory) return `${name} in the backup is a folder, not a file.`;
-    if (member.encrypted) return `${name} in the backup is encrypted, so it could not be read.`;
+    // Encrypted, it is read only with the archive's password (#3711).
+    if (member.encrypted && !key) return `${name} in the backup is encrypted, so it could not be read.`;
     return null;
   };
 
   /**
    * The member's bytes, a glob at a time: its globs' headers walked again from its first, each glob's bytes read,
-   * inflated on their own when the file is compressed, and checked, then the whole file.
+   * decrypted when the file is encrypted (#3711), inflated on their own when it is compressed, and checked, then the
+   * whole file.
    */
   async function* content(member: ZipMember, placement: Placement): AsyncGenerator<Buffer> {
     const fail = () => damagedMember(member.path);
     // A glob's header is short: a small window reads it without the bytes after it.
     const c = cursor(source, { start: placement.first, window: 4096, fail });
     let crc = 0;
+    const sealed = member.encrypted ? key : null;
+    const flags = (member.method === 8 ? FLAG_COMPRESS : 0) | (sealed ? FLAG_CRYPT : 0);
     for (let held = 0; held < member.size; ) {
-      const glob = await readGlob(c, member.size, held, member.method === 8 ? FLAG_COMPRESS : 0);
+      const glob = await readGlob(c, member.size, held, flags);
       const stored = await readAt(source, c.at, glob.stored, fail);
       c.skip(glob.stored);
       let bytes: Buffer = stored;
+      if (sealed) {
+        // Its IV, then its bytes: a glob this key doesn't open (its padding wrong) is damaged.
+        try {
+          const decipher = createDecipheriv('aes-256-cbc', sealed, stored.subarray(0, BLOCK));
+          bytes = Buffer.concat([decipher.update(stored.subarray(BLOCK)), decipher.final()]);
+        } catch {
+          throw fail();
+        }
+      }
       if (member.method === 8) {
         // Every stored byte is the glob's deflated data, and it holds exactly what its header says, never more.
-        const { buffer, engine } = await inflate(stored, { maxOutputLength: Math.max(glob.original, 1), info: true }).catch(() => {
+        const packed = bytes;
+        const { buffer, engine } = await inflate(packed, { maxOutputLength: Math.max(glob.original, 1), info: true }).catch(() => {
           throw fail();
         });
-        if (engine.bytesWritten !== stored.length) throw fail();
+        if (engine.bytesWritten !== packed.length) throw fail();
         bytes = buffer;
       }
       // A glob's hash is of its bytes as stored before version 5, of what they hold from it.
