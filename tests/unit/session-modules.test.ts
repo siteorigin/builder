@@ -67,6 +67,29 @@ function reached(entry: string): Map<string, string> {
   return via;
 }
 
+/** Where `source` (the module at `file`) takes a function from another module the session hosts, rather than a type or a constant. */
+function crossings(file: string, source: ts.SourceFile, functions: string[]): string[] {
+  const out: string[] = [];
+  (function walk(node: ts.Node) {
+    const spec =
+      (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)
+        ? node.moduleSpecifier.text
+        : ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments[0] && ts.isStringLiteralLike(node.arguments[0])
+          ? node.arguments[0].text
+          : null;
+    const target = spec && sourceOf(resolve(file), spec);
+    if (spec && target && HOSTED_FILES.some((f) => resolve(f) === target)) {
+      const names = ts.isImportDeclaration(node) ? node.importClause?.namedBindings : ts.isExportDeclaration(node) ? node.exportClause : undefined;
+      const typeOnly = (ts.isImportDeclaration(node) && node.importClause?.isTypeOnly) || (ts.isExportDeclaration(node) && node.isTypeOnly);
+      if (!names || ts.isNamespaceImport(names) || ts.isNamespaceExport(names)) {
+        if (!typeOnly) out.push(`${spec} (whole module)`);
+      } else if (!typeOnly) for (const el of names.elements) if (!el.isTypeOnly && functions.includes((el.propertyName ?? el.name).text)) out.push(`${spec} ${(el.propertyName ?? el.name).text}`);
+    }
+    ts.forEachChild(node, walk);
+  })(source);
+  return out;
+}
+
 describe('the modules ProjectSession delegates to', () => {
   it('never import session.ts, directly or through another module, even for a type', () => {
     for (const entry of MODULES) {
@@ -122,7 +145,18 @@ describe('the modules ProjectSession delegates to', () => {
         if (named && ts.isNamedImports(named)) for (const el of named.elements) imported.add(el.name.text);
       }
       expect(exported.filter((name) => !imported.has(name) && new RegExp(`(?<![.\\w])${name}\\s*\\(`).test(text.replace(new RegExp(`function ${name}\\(`, 'g'), '')))).toEqual([]);
+      // Nor reaches another of them for a function by any other way: an alias, a namespace, a dynamic import or a
+      // re-export. Only types and constants cross between them.
+      expect(crossings(entry, source, exported), entry).toEqual([]);
     }
+    // The check sees an alias, a namespace, a re-export and a dynamic import for what they are.
+    const probe = ts.createSourceFile(
+      resolve('src/main/project/session-history.ts'),
+      "import { putBlob as store } from './session-conflicts'; import * as w from './session-writes'; export { copy } from './session-commands'; void import('./session-lock'); import type { ConvertOptions } from './session-conflicts';",
+      ts.ScriptTarget.Latest,
+      true
+    );
+    expect(crossings('src/main/project/session-history.ts', probe, exported)).toEqual(['./session-conflicts putBlob', './session-writes (whole module)', './session-commands copy', './session-lock (whole module)']);
   });
 
   it('leave session.ts exporting what it did, as the very same values', () => {

@@ -804,7 +804,8 @@ export class ProjectSession extends EventEmitter {
   refreshLock(): Promise<'mine' | 'lost' | 'unknown'> {
     return projectLocking.refreshLock(this.host);
   }
-  private checkLock(claimed = !!this.fence?.claimed, beat = true): Promise<'mine' | 'lost' | 'unknown'> {
+  /** `claimed` defaults to whether the command under way holds the claim, worked out where the check runs (session-lock.ts). */
+  private checkLock(claimed?: boolean, beat = true): Promise<'mine' | 'lost' | 'unknown'> {
     return projectLocking.checkLock(this.host, claimed, beat);
   }
   private stopHeartbeat(): void {
@@ -906,7 +907,8 @@ export class ProjectSession extends EventEmitter {
   prepareSiteIcons(): Promise<void> {
     return canonicalConflicts.prepareSiteIcons(this.host);
   }
-  siteIconSource(dir = this.dir): Promise<string> {
+  /** `dir` defaults to the project's folder (session-conflicts.ts). */
+  siteIconSource(dir?: string): Promise<string> {
     return canonicalConflicts.siteIconSource(this.host, dir);
   }
 
@@ -1709,7 +1711,8 @@ export class ProjectSession extends EventEmitter {
   private pinnedBlobs(): Set<string> {
     return undoHistory.pinnedBlobs(this.host);
   }
-  private blobsNamedOnDisk(files = [this.local('journal.json'), this.local('sessions', 'active-run.json'), this.local('conflicts.json')]): Promise<Set<string>> {
+  /** `files` defaults to the journal, the active run's marker and the conflict list (session-history.ts). */
+  private blobsNamedOnDisk(files?: string[]): Promise<Set<string>> {
     return undoHistory.blobsNamedOnDisk(this.host, files);
   }
   private collectGarbageNow(): Promise<void> {
