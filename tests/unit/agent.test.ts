@@ -7402,13 +7402,26 @@ describe('search and AI-agent settings (#598)', () => {
     }
   });
 
+  /** The page tool without its branch for other themes' sections, which only a full native run is offered, once. */
+  const typedSectionsOnly = (tool: ToolDefinition, full: boolean): ToolDefinition => {
+    const sections = (tool.parameters.properties as { sections: { items: { oneOf: Array<{ required: string[] }> } } }).sections;
+    const other = sections.items.oneOf.filter((b) => b.required.includes('packId'));
+    expect(other, tool.name).toHaveLength(full ? 1 : 0);
+    // Exactly that branch, and only its options and props open: the rest of the tool is checked below.
+    for (const b of other as Array<{ required: string[]; properties?: Record<string, unknown> }>) expect([b.required, Object.keys(b.properties ?? {})], tool.name).toEqual([['componentId', 'packId'], ['componentId', 'packId', 'index', 'variant', 'variants', 'props']]);
+    const kept = { ...sections, items: { ...sections.items, oneOf: sections.items.oneOf.filter((b) => !other.includes(b)) } };
+    return { ...tool, parameters: { ...tool.parameters, properties: { ...(tool.parameters.properties as object), sections: kept } } };
+  };
   it('gives every SEO tool a schema a grammar compiles as it is, with no open values', () => {
     const state = createStarterState('business', 'Test', false);
     for (const capabilities of [{ toolCalling: 'native' as const, contextWindowTokens: 400_000 }, local]) {
       const base = { state, selection: null, capabilities, codeEnabled: false, definitionOps: false };
       const offered = [...toolsForRun(base).tools, ...toolsForRun({ ...base, page: { route: '/about/' } }).tools].filter((t) => ['update_page_seo', 'update_site_seo', 'upsert_page_with_sections', 'update_site_brand'].includes(t.name));
       expect(new Set(offered.map((t) => t.name)).size).toBe(4);
-      for (const t of offered) {
+      for (const offeredTool of offered) {
+        // A full run's page tool takes another installed theme's section by one branch whose props that theme's design
+        // checks (#3801): the one open value in it, never offered to a grammar (a constrained run is always focused).
+        const t = offeredTool.name === 'upsert_page_with_sections' ? typedSectionsOnly(offeredTool, capabilities.toolCalling === 'native') : offeredTool;
         // The two SEO tools need no conversion at all; the page and brand tools are checked as a grammar gets them.
         if (t.name.endsWith('_seo')) expect(findForbiddenShapes(t.parameters), t.name).toEqual([]);
         const strict = toStrictSchema(t.parameters);

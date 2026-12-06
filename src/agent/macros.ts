@@ -17,10 +17,11 @@ import { isLanguageCode, pageLanguage, translationPeers } from '@shared/language
 import { showsPart } from '@shared/page-shell';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { CANONICAL_URL_MAX } from '@shared/seo';
-import { catalogueComponent, catalogueEntries } from '@catalogue/index';
+import { catalogueComponent, catalogueEntries, findTheme, listThemes } from '@catalogue/index';
 import { hasCollections, listsEntries } from '@shared/entry-feed';
 import { FORM_SERVICES, TURNSTILE_PROP, readsFormServices } from '@shared/form-contract';
 import { applyOperation } from '@engine/apply';
+import { definitionPack } from '@engine/install';
 import { sameValue } from '@engine/restore';
 import { displayName, headerMenuSlot, itemLinkPairs, menuRoom, shellMenu } from '@engine/tree';
 import { lockedAt, lockedInside } from '@engine/locks';
@@ -37,6 +38,9 @@ const MAX_SECTIONS = 16;
 
 const MAX_BLOCKS = 12;
 
+/** The installed theme whose design a section or block is, when not the site theme's (#3801): two themes may each ship one under the same componentId. */
+const PACK_ARG = z.string().min(1).max(40).optional().describe("The installed theme whose design this is, when not the site theme's. Omit for the site theme.");
+
 const VARIANTS_ARG = z.record(z.string(), z.string()).optional().describe('Options by axis, such as { "tone": "muted", "layout": "two-columns" }. Axes left out keep their choice.');
 
 /**
@@ -46,18 +50,20 @@ const VARIANTS_ARG = z.record(z.string(), z.string()).optional().describe('Optio
 export const BLOCK_ARGS = z
   .object({
     componentId: z.string().min(1),
+    packId: PACK_ARG,
     variant: z.string().optional(),
     variants: VARIANTS_ARG,
     props: z.record(z.string(), z.unknown()).optional()
   })
   .loose();
 export type BlockInput = z.infer<typeof BLOCK_ARGS>;
-const BLOCK_KEYS = new Set(['componentId', 'variant', 'variants', 'props']);
+const BLOCK_KEYS = new Set(['componentId', 'packId', 'variant', 'variants', 'props']);
 
 const SLOTS_DESCRIPTION = 'For a section with slots, such as layout.section ("content") or layout.split ("primary", "secondary"): the blocks in each slot, in order. A slot sent sets its blocks: one of the same componentId is updated in place, others are added, and blocks left out go. Slots left out keep what they hold.';
 
 export const SECTION_ARGS = z.object({
   componentId: z.string().min(1),
+  packId: PACK_ARG,
   index: z.number().int().min(0).optional().describe('With repair: the section index the error named.'),
   variant: z.string().optional(),
   variants: VARIANTS_ARG,
@@ -265,24 +271,38 @@ const isThemeBlock = (def: ComponentDefinition | undefined): boolean => def?.own
  * block is read from this one definition when the tool lists it, takes it and leaves it on a page, so a newer release
  * that changes the role cannot have one call refuse what another removes.
  */
-function themeDesign(state: ProjectState, componentId: string): ComponentDefinition | undefined {
-  const themed = catalogueComponent(state.site.themeId, componentId);
+function themeDesign(state: ProjectState, componentId: string, packId?: string): ComponentDefinition | undefined {
+  // Another theme is looked up strictly: never the default theme in place of one this app doesn't have.
+  const themed = packId === undefined ? catalogueComponent(state.site.themeId, componentId) : findTheme(packId)?.components.find((c) => c.componentId === componentId);
   return themed && Object.hasOwn(state.components, themed.id) ? state.components[themed.id] : themed;
 }
 
-/** The definition a section's componentId names: a theme section, or a project component by definition ID. */
-function sectionDefinition(state: ProjectState, id: string): { def: ComponentDefinition; ref: { componentId: string } | { definitionId: string } } | null {
-  const themed = themeDesign(state, id);
-  if (themed && themed.category !== 'shell' && !isThemeBlock(themed)) return { def: themed, ref: { componentId: id } };
+/** The theme a call names, or undefined for the site theme's: naming the site theme outright reads as a bare ID does. */
+const namedPack = (state: ProjectState, packId: string | undefined): string | undefined => (packId !== undefined && packId !== state.site.themeId ? packId : undefined);
+
+type DefinitionRef = { componentId: string; packId?: string } | { definitionId: string };
+
+/**
+ * The definition a section's componentId names: a theme section, or a project component by definition ID. With
+ * `packId`, only that installed theme's section, which the insert installs on first use (#3801).
+ */
+function sectionDefinition(state: ProjectState, id: string, packId?: string): { def: ComponentDefinition; ref: DefinitionRef } | null {
+  const pack = namedPack(state, packId);
+  const themed = themeDesign(state, id, pack);
+  if (themed && themed.category !== 'shell' && !isThemeBlock(themed)) return { def: themed, ref: { componentId: id, ...(pack ? { packId: pack } : {}) } };
+  // A theme named, the site's included, is that theme's section: never a project component by its definition ID.
+  if (packId !== undefined) return null;
   const own = Object.hasOwn(state.components, id) ? state.components[id] : undefined;
   if (own && own.owner === 'project' && own.category !== 'shell') return { def: own, ref: { definitionId: id } };
   return null;
 }
 
 /** The definition a slotted block's componentId names: a theme block, or a project component that inserts as an element. */
-function blockDefinition(state: ProjectState, id: string): { def: ComponentDefinition; ref: { componentId: string } | { definitionId: string } } | null {
-  const themed = themeDesign(state, id);
-  if (themed && themed.category !== 'shell' && isThemeBlock(themed)) return { def: themed, ref: { componentId: id } };
+function blockDefinition(state: ProjectState, id: string, packId?: string): { def: ComponentDefinition; ref: DefinitionRef } | null {
+  const pack = namedPack(state, packId);
+  const themed = themeDesign(state, id, pack);
+  if (themed && themed.category !== 'shell' && isThemeBlock(themed)) return { def: themed, ref: { componentId: id, ...(pack ? { packId: pack } : {}) } };
+  if (packId !== undefined) return null;
   const own = Object.hasOwn(state.components, id) ? state.components[id] : undefined;
   if (own && own.owner === 'project' && own.category !== 'shell' && definitionRole(state, own.id) === 'element') return { def: own, ref: { definitionId: id } };
   return null;
@@ -327,10 +347,23 @@ function slotHome(state: ProjectState, block: ComponentDefinition): { componentI
 }
 
 /** Why a block cannot be one of the page's sections, and the section slot that takes it instead. */
-function blockAsSection(state: ProjectState, block: ComponentDefinition, componentId: string): string {
+function blockAsSection(state: ProjectState, block: ComponentDefinition, componentId: string, packId?: string): string {
   const home = slotHome(state, block);
   if (!home) return `"${componentId}" is a block, not a section: it goes inside a section's slot or a column, and no section of this theme has a slot that takes it.`;
-  return `"${componentId}" is a block, not a section: it goes in a section's slots. Send it as { "componentId": "${home.componentId}", "slots": { "${home.slot}": [{ "componentId": "${componentId}", "props": { ... } }] } } in its place, or in a slot of another section that has them.`;
+  const pack = packId ? `, "packId": "${packId}"` : '';
+  return `"${componentId}" is a block, not a section: it goes in a section's slots. Send it as { "componentId": "${home.componentId}", "slots": { "${home.slot}": [{ "componentId": "${componentId}"${pack}, "props": { ... } }] } } in its place, or in a slot of another section that has them.`;
+}
+
+/**
+ * Why another theme named by a section or block has nothing under its componentId (#3801): the theme isn't installed,
+ * or it ships no such section or block. Null when the theme has the component, so its role is what is wrong.
+ */
+function namedPackProblem(packId: string, componentId: string, block: boolean): { field: 'packId' | 'componentId'; message: string } | null {
+  const pack = findTheme(packId);
+  if (!pack) return { field: 'packId', message: `the theme "${packId}" is not installed. Installed themes: ${listThemes().map((t) => t.id).join(', ')}` };
+  if (pack.components.some((c) => c.componentId === componentId && c.category !== 'shell')) return null;
+  const names = catalogueEntries(packId).filter((e) => !!e.block === block).map((e) => e.componentId).join(', ') || 'none';
+  return { field: 'componentId', message: `${pack.name} (${packId}) has no ${block ? 'block' : 'section'} "${componentId}". Its ${block ? 'blocks' : 'sections'}: ${names}` };
 }
 
 /** A lowercase address, in any script ("/about/", "/お問い合わせ/"); a capitalised word is a label, not an address. */
@@ -834,7 +867,7 @@ function planSections(
   state: ProjectState,
   nodes: Record<string, GraphNode>,
   roots: readonly string[],
-  sections: Array<{ defId: string; publicId?: string }>,
+  sections: Array<{ defId: string; publicId?: string; pack?: string }>,
   removeOthers: boolean,
   removable: (id: string) => boolean,
   /** Whether a placement of another definition of the component may stand for a catalogue request. */
@@ -851,7 +884,11 @@ function planSections(
   };
   const matches = sections.map((s) => claim((n) => n.definitionId === s.defId));
   sections.forEach((s, i) => {
-    if (!matches[i] && s.publicId) matches[i] = claim((n) => state.components[n.definitionId]?.componentId === s.publicId && standsIn(n));
+    // Only a placement of the same theme's design: two themes may each ship one under the same componentId (#3801).
+    if (!matches[i] && s.publicId) matches[i] = claim((n) => {
+      const def = state.components[n.definitionId];
+      return def?.componentId === s.publicId && definitionPack(state, def) === s.pack && standsIn(n);
+    });
   });
   const wanted: Slot[] = matches.map((id, i) => (id ? { kind: 'keep', id, section: i } : { kind: 'new', section: i }));
   const others = roots.filter((id) => !used.has(id));
@@ -1035,11 +1072,10 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
 
   const issues: FieldIssue[] = [];
   const owner = { kind: 'page' as const, id: pageId };
-  const resolved = sections.map((s) => sectionDefinition(scratch, s.componentId));
+  const resolved = sections.map((s) => sectionDefinition(scratch, s.componentId, s.packId));
   type Resolved = NonNullable<(typeof resolved)[number]>;
-  // Only a catalogue request may match another definition of the same component; a project one names its own.
-  const publicIdOf = (r: Resolved) => ('componentId' in r.ref ? r.def.componentId : undefined);
-  const wantOf = (r: Resolved | null) => (r ? { defId: r.def.id, publicId: publicIdOf(r) } : { defId: '' });
+  // Only a catalogue request may match another definition of the same component, of the same theme; a project one names its own.
+  const wantOf = (r: Resolved | null) => (r ? ('componentId' in r.ref ? { defId: r.def.id, publicId: r.def.componentId, pack: definitionPack(scratch, r.def) } : { defId: r.def.id }) : { defId: '' });
   const nodes = page?.nodes ?? {};
   // Where each section lands decides what its values are checked against: a placement it updates is checked
   // against its own stored values, as the engine checks them, so a value sent back unchanged is never refused.
@@ -1068,8 +1104,8 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     path: string;
     nodeId: string;
     node?: InstanceNode;
-    /** The componentId it was sent with. */
-    sent: string;
+    /** The componentId it was sent with, and the other theme it named, if any. */
+    sent: { componentId: string; packId?: string };
   };
   const place = (s: SectionInput | BlockInput, r: Resolved, path: string, node: InstanceNode | undefined): Placement => {
     // The options of the definition the placement writes to: an existing fork of a catalogue component may differ.
@@ -1084,7 +1120,7 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     };
     const { props, deferred } = checkProps(placed, s.props ?? {}, scratch, `${path}.props`, issues, node?.props, itemIds);
     // A new placement's node ID is chosen here, so the blocks of a new section can go into it in the same batch.
-    return { def: r.def, ref: r.ref, props, deferred, variants, path, nodeId: node?.id ?? newId('n'), node, sent: s.componentId };
+    return { def: r.def, ref: r.ref, props, deferred, variants, path, nodeId: node?.id ?? newId('n'), node, sent: { componentId: s.componentId, ...('packId' in r.ref && r.ref.packId ? { packId: r.ref.packId } : {}) } };
   };
 
   /** The blocks a section's call sends for one of its slots, and where each lands among what the slot holds. */
@@ -1107,11 +1143,17 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       const blocks = list.map((b, j) => {
         const path = `${at}.slots.${name}[${j}]`;
         const extra = Object.keys(b).filter((k) => !BLOCK_KEYS.has(k));
-        for (const k of extra) issues.push({ field: `${path}.${k}`, message: 'a block takes only componentId, variant, variants and props' });
+        for (const k of extra) issues.push({ field: `${path}.${k}`, message: 'a block takes only componentId, packId, variant, variants and props' });
         if (extra.length) return null;
-        const r = blockDefinition(scratch, b.componentId);
+        const r = blockDefinition(scratch, b.componentId, b.packId);
         if (!r) {
-          const section = sectionDefinition(scratch, b.componentId);
+          const pack = namedPack(scratch, b.packId);
+          const missing = pack ? namedPackProblem(pack, b.componentId, true) : null;
+          if (missing) {
+            issues.push({ field: `${path}.${missing.field}`, message: missing.message });
+            return null;
+          }
+          const section = sectionDefinition(scratch, b.componentId, b.packId);
           const fits = slotBlocks(scratch).filter((d) => !decl || takesComponent(decl, d)).map((d) => (d.owner === 'project' ? d.id : d.componentId)).join(', ') || 'none';
           issues.push({
             field: `${path}.componentId`,
@@ -1143,9 +1185,15 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     const at = `sections[${i}]`;
     const r = resolved[i];
     if (!r) {
-      const block = blockDefinition(scratch, s.componentId);
+      const pack = namedPack(scratch, s.packId);
+      const missing = pack ? namedPackProblem(pack, s.componentId, false) : null;
+      if (missing) {
+        issues.push({ field: `${at}.${missing.field}`, message: missing.message });
+        return null;
+      }
+      const block = blockDefinition(scratch, s.componentId, s.packId);
       if (block) {
-        issues.push({ field: `${at}.componentId`, message: blockAsSection(scratch, block.def, s.componentId) });
+        issues.push({ field: `${at}.componentId`, message: blockAsSection(scratch, block.def, s.componentId, pack) });
         return null;
       }
       const names = catalogueEntries(state.site.themeId).filter((e) => !e.block).map((e) => e.componentId).join(', ');
@@ -1365,9 +1413,10 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     good.map((c, i) => ({
       index: i,
       nodeId: c.nodeId,
-      componentId: c.def.componentId ?? c.def.id,
+      // As it was sent, so it names the same design when sent again: a fork by its definition ID, another theme's with packId.
+      ...c.sent,
       // A locked section took nothing this call sent it, its blocks included.
-      ...(locked(c.nodeId) ? { locked: true } : c.slots.length ? { slots: Object.fromEntries(c.slots.map((slot) => [slot.name, slot.blocks.map((b) => ({ componentId: b.sent, nodeId: b.nodeId }))])) } : {})
+      ...(locked(c.nodeId) ? { locked: true } : c.slots.length ? { slots: Object.fromEntries(c.slots.map((slot) => [slot.name, slot.blocks.map((b) => ({ ...b.sent, nodeId: b.nodeId }))])) } : {})
     }));
   if (!ops.length) {
     // A repair is merged into the whole rejected draft: with nothing to change, the page already is that draft.
@@ -1519,6 +1568,46 @@ export function shopComponentOffered(state: ProjectState, def: ComponentDefiniti
   return offerShop || def?.category !== 'commerce' || Object.hasOwn(state.components, def.id);
 }
 
+/** What a large model's page tool says of another installed theme's sections (#3801). */
+const OTHER_THEME_NOTE = 'A section or block of another installed theme names it with packId, and its componentId in that theme; without packId, componentId is the site theme\'s. Its props are checked against that theme\'s design when the call arrives.';
+
+/**
+ * The one branch a large model's page tool takes another installed theme's section by (#3801): its theme and
+ * componentId, with props, options and blocks checked against that theme's design when the call arrives. Listing every
+ * theme's sections would send each theme's whole catalogue with every request. Null when no other theme is installed.
+ */
+function otherThemeSchemas(state: ProjectState, blocks: boolean): { section: JsonSchema; block: JsonSchema } | null {
+  const others = listThemes().map((t) => t.id).filter((id) => id !== state.site.themeId);
+  if (!others.length) return null;
+  const options = {
+    variant: { type: 'string' },
+    variants: { type: 'object', additionalProperties: { type: 'string' } },
+    props: { type: 'object', description: "Its properties, as that theme's design names them." }
+  };
+  // In its own slots, a block may be the site theme's (no packId) or any installed theme's.
+  const anyBlock = {
+    type: 'object',
+    properties: { componentId: { type: 'string' }, packId: { type: 'string', enum: listThemes().map((t) => t.id) }, ...options },
+    required: ['componentId'],
+    additionalProperties: false
+  };
+  // In a typed section's slots, beside the site theme's typed blocks, which forbid packId.
+  const block = { ...anyBlock, properties: { ...anyBlock.properties, packId: { type: 'string', enum: others } }, required: ['componentId', 'packId'] };
+  const section = {
+    type: 'object',
+    properties: {
+      componentId: { type: 'string', description: 'Its componentId in that theme, such as "hero.split".' },
+      packId: { type: 'string', enum: others },
+      index: { type: 'integer' },
+      ...options,
+      ...(blocks ? { slots: { type: 'object', additionalProperties: { type: 'array', maxItems: MAX_BLOCKS, items: anyBlock } } } : {})
+    },
+    required: ['componentId', 'packId'],
+    additionalProperties: false
+  };
+  return { section, block };
+}
+
 /** Tool schema for one project: each section is typed by its component, with closed props. */
 /** `only`: the route of the one page a run may build; the call then cannot link the page to a translation either. */
 /** `focused`: a small model's run, whose tool lists only what focusedListing keeps. */
@@ -1568,6 +1657,8 @@ export function upsertToolSchema(state: ProjectState, only?: string, focused = f
       additionalProperties: false
     };
   };
+  // A full run names another installed theme's section or block by one branch of its own; a focused run, compact or not, by none.
+  const foreign = focused || compact ? null : otherThemeSchemas(state, blocks);
   // Each block is written once, under $defs, however many slots take it.
   const typed = blocks ? slotBlocks(state, offered).flatMap(listed) : [];
   const blockDefs: Record<string, JsonSchema> = {};
@@ -1581,9 +1672,13 @@ export function upsertToolSchema(state: ProjectState, only?: string, focused = f
     for (const name of Object.keys(d.slots ?? {})) {
       const decl = usableSlot(d, name);
       const fits = typed.filter((b) => !decl || takesComponent(decl, b));
-      if (!fits.length) continue;
+      // A slot no site block fits may still take another theme's, in a full run that asks for blocks; one that holds nothing takes none.
+      if (!fits.length && (!blocks || !foreign || decl?.max === 0)) continue;
       // Only a slot's own limit is written: the call's cap on blocks is checked when it arrives, and every byte here is sent.
-      properties[name] = { type: 'array', ...(decl?.max !== undefined ? { maxItems: Math.min(MAX_BLOCKS, decl.max) } : {}), items: { oneOf: fits.map(blockRef) } };
+      // Another theme's block too, in a full run: the slot's rules are checked against its design when the call arrives.
+      if (foreign) blockDefs.otherThemeBlock = foreign.block;
+      const items = [...fits.map(blockRef), ...(foreign ? [{ $ref: '#/$defs/otherThemeBlock' }] : [])];
+      properties[name] = { type: 'array', ...(decl?.max !== undefined ? { maxItems: Math.min(MAX_BLOCKS, decl.max) } : {}), items: { oneOf: items } };
     }
     return Object.keys(properties).length ? { type: 'object', properties, additionalProperties: false } : null;
   };
@@ -1593,7 +1688,7 @@ export function upsertToolSchema(state: ProjectState, only?: string, focused = f
         typed.map((d) => (d.owner === 'project' ? d.id : d.componentId))
       )
     : {
-        oneOf: defs.map((d) => branch(d, true, slotsSchema(d)))
+        oneOf: [...defs.map((d) => branch(d, true, slotsSchema(d))), ...(foreign ? [foreign.section] : [])]
       };
   // Defined only where a required image refers to it: every byte here is sent with each constrained request.
   const requiredImage = JSON.stringify([section, blockDefs]).includes('"#/$defs/requiredImage"');
@@ -1632,7 +1727,7 @@ export function upsertToolSchema(state: ProjectState, only?: string, focused = f
         maxItems: MAX_SECTIONS,
         items: section,
         description:
-          `The page, top to bottom.${compact ? " A section's props and variant axes are its component's: read_component shows them." : ''}${Object.keys(blockDefs).length || (compact && typed.length) ? " A block goes in a section's slots, never here." : ''} variant picks one option; variants picks one per axis, such as { "tone": "muted", "layout": "two-columns" }, and axes left out keep their choice. Link props are strings: a route such as /contact/, an https:// URL, mailto:, tel:, #anchor, or "". Rich text is a string with blank lines between paragraphs.`
+          `The page, top to bottom.${compact ? " A section's props and variant axes are its component's: read_component shows them." : ''}${Object.keys(blockDefs).length || (compact && typed.length) ? " A block goes in a section's slots, never here." : ''}${foreign ? ` ${OTHER_THEME_NOTE}` : ''} variant picks one option; variants picks one per axis, such as { "tone": "muted", "layout": "two-columns" }, and axes left out keep their choice. Link props are strings: a route such as /contact/, an https:// URL, mailto:, tel:, #anchor, or "". Rich text is a string with blank lines between paragraphs.`
       },
       placements: { ...PLACEMENT_LIST_SCHEMA, maxItems: MAX_SECTIONS },
       repair: { type: 'boolean', description: 'After an error: sections holds only the failed sections, each with the index the error named.' }
