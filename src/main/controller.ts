@@ -35,6 +35,7 @@ import { AUDIO_EXTENSIONS, DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSION
 import { editSourceOf, sameEdit, settleEdit, type ImageEdit } from '@shared/image-edit';
 import { postReader, stopPostReads } from './posts-import/process';
 import { ReadStopped } from './posts-import/client';
+import type { SiteKeeping } from './posts-import/wxr';
 import { sourceSpoolRoot, sourceStores, sourceSyncRunner, stopSourceSyncs } from './sources/process';
 import type { Oid } from './git/protocol';
 import type { DeploymentStatus, PushPublicationResult, RemoteResult } from './remote/binding';
@@ -87,7 +88,7 @@ import { csvText } from '@shared/csv';
 import { offeredDownloads, postImportPreview } from './posts-import/preview';
 import { applyDownloads, createDownloadStore, downloadPictures, dropDownloads, type DownloadStore } from './posts-import/download';
 import type { ImageFetcher } from './sources/run';
-import { dropPlan, loadPlan, storePlan, sweepPlans, type StoredPlan } from './posts-import/review-store';
+import { dropPlan, loadPlan, siteFolder, storePlan, sweepPlans, type StoredPlan } from './posts-import/review-store';
 import { folderReader, openPictures, type PictureReader } from './posts-import/pictures';
 import { isImageBlock } from '@shared/richtext';
 import { MAX_PICTURE_BYTES, pictureFile, type ParsedSource, type PictureOrigin, type SourceMedia } from './posts-import/source';
@@ -374,7 +375,9 @@ interface PostReviewRead {
 /**
  * The posts import under review (see Controller.postImport). `downloads`: the pictures downloaded for it so far (#2131),
  * kept by the review read again from it; `offer`: the addresses it offers to download, for each way of importing the
- * posts already here; `downloading`: a download under way, which letting go of the review stops.
+ * posts already here; `downloading`: a download under way, which letting go of the review stops. `site`: the WordPress
+ * site its first read kept (#3699), which each choice converts again rather than reading the export, kept by the review
+ * that choice makes; `reading`: such a read under way, which its file is removed only after.
  */
 interface PendingPostImport {
   id: string;
@@ -387,6 +390,8 @@ interface PendingPostImport {
   pictures: PictureOrigin;
   read: PostReviewRead;
   refreshing?: boolean;
+  site: StoredPlan | null;
+  reading?: Promise<unknown>;
   downloads: DownloadStore | null;
   offer: Record<PostImportExisting, string[]>;
   downloading?: { abort: AbortController; done: Promise<void> };
@@ -5956,24 +5961,29 @@ export class Controller {
 
   /**
    * Put `next` under review, letting go of the one it replaces and its plan on disk, and stopping any download of its
-   * pictures: those it downloaded go too, once the download has ended, unless `next` (read again from it) keeps them.
+   * pictures: those it downloaded and the site it kept go too, once the download or read of it has ended, unless
+   * `next` (read again from it) keeps them.
    */
   private setPostImport(next: Controller['postImport']): void {
     const old = this.postImport;
     this.postImport = next;
     if (old && old !== next) {
       this.dropReview(old.stored);
-      this.letGoOfDownloads(old, next);
+      this.letGoOf(old, next);
     }
   }
 
-  /** Stop `old`'s download, and remove its downloaded pictures once it has ended, unless `next` keeps them. */
-  private letGoOfDownloads(old: PendingPostImport, next: PendingPostImport | null): void {
+  /**
+   * Stop `old`'s download, and once it and any read of its kept site have ended, remove its downloaded pictures and
+   * that site, unless `next` keeps them.
+   */
+  private letGoOf(old: PendingPostImport, next: PendingPostImport | null): void {
     old.downloading?.abort.abort();
+    const ended = Promise.allSettled([old.downloading?.done, old.reading]);
     const store = old.downloads;
-    if (!store || next?.downloads === store) return;
-    const ended = old.downloading?.done ?? Promise.resolve();
-    void this.trackReview(ended.catch(() => undefined).then(() => dropDownloads(store)));
+    if (store && next?.downloads !== store) void this.trackReview(ended.then(() => dropDownloads(store)));
+    const site = old.site;
+    if (site && next?.site !== site) void this.trackReview(ended.then(() => dropPlan(site)));
   }
 
   /**
@@ -6012,9 +6022,10 @@ export class Controller {
   }
 
   /**
-   * Read review `id`'s WordPress export again with the post types `postTypes` chosen (#2132), into the same collection,
-   * and put the new review in its place once it is ready. Until then review `id` is still the one under review: one
-   * that can't be read leaves it so, and one canceled or replaced meanwhile is no one's.
+   * Plan review `id`'s WordPress export again with the post types `postTypes` chosen (#2132), into the same collection,
+   * from the site its first read kept (#3699), and put the new review in its place once it is ready. Until then review
+   * `id` is still the one under review: one that can't be planned leaves it so, and one canceled or replaced meanwhile
+   * is no one's.
    */
   async refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome = false, replaceStarter: string[] = []): Promise<PostImportReviewResult> {
     const s = this.session;
@@ -6023,7 +6034,7 @@ export class Controller {
     if (!s || pending.session !== s || opening !== pending.opening || opening !== this.workspaceKey || this.closing) return { ok: false, message: 'The project was closed before the posts could be read.' };
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
     // One read again at a time: the first decides what the review becomes.
-    if (pending.refreshing) return { ok: false, message: 'The export is already being read again.' };
+    if (pending.refreshing) return { ok: false, message: 'The review is already being updated.' };
     const offered = new Set(pending.read.postTypes);
     if (pending.read.kind !== 'wordpress' || postTypes.some((t) => !offered.has(t))) return { ok: false, message: 'Those post types can’t be imported.' };
     // Only the addresses this review showed the author, for the way of importing they chose (#2131).
@@ -6035,17 +6046,21 @@ export class Controller {
     const generation = this.postReviews;
     // Read again, it is never imported as it was: the author is choosing other types (#2132).
     pending.refreshing = true;
+    const planned = this.planReview(s, opening, pending.read, postTypes, () => generation === this.postReviews && this.postImport === pending, { from: pending, ...(urls ? { download: urls } : {}) }, intoHome, replaceStarter, id);
+    pending.reading = planned;
     try {
-      return await this.planReview(s, opening, pending.read, postTypes, () => generation === this.postReviews && this.postImport === pending, { from: pending, ...(urls ? { download: urls } : {}) }, intoHome, replaceStarter, id);
+      return await planned;
     } finally {
       pending.refreshing = false;
+      if (pending.reading === planned) pending.reading = undefined;
     }
   }
 
   /**
    * Read `read.file` in the import reader and plan its import into `read.collectionId`, writing nothing, then put the
    * review in place of any other while `current()` says it is still wanted. `postTypes`: the WordPress post types read
-   * as posts, the reader's default without.
+   * as posts, the reader's default without. A WordPress review's first read keeps the site it read (#3699), and a review
+   * read again converts the site its review kept, never reading the export again.
    */
   private async planReview(
     s: ProjectSession,
@@ -6076,7 +6091,33 @@ export class Controller {
       if (requestId && this.postRead === reading && !signal.aborted) this.send('posts:readProgress', { requestId, name, progress } satisfies PostReadProgressEvent);
     };
     const review = perf.span('posts.review', { kind });
+    // The site this review keeps (#3699): its review's, or one this first read keeps, which is this call's to remove
+    // until the review it makes is put in place.
+    let site = again?.from.site ?? null;
+    let ownSite: StoredPlan | null = null;
+    // Settles once this call has let go of a site it kept (settleReviews waits for it).
+    let settled: (() => void) | undefined;
     try {
+      let keeping: SiteKeeping | undefined;
+      if (site) keeping = { from: { file: site.file, bytes: site.bytes, sha256: site.sha256 } };
+      else if (kind === 'wordpress' && !again) {
+        // From here a close waits for this call to make, and let go of, the site it keeps.
+        void this.trackReview(new Promise<void>((done) => (settled = done)));
+        try {
+          const root = this.postReviewRoot();
+          await (this.reviewsSwept ??= sweepPlans(root));
+          // Closed or let go of meanwhile: nothing is made for it.
+          if (this.session !== s || opening !== this.workspaceKey || this.closing) return closed;
+          if (!current()) return { ok: false };
+          const made = await this.trackReview(siteFolder(root));
+          ownSite = { dir: made.dir, file: made.file, bytes: 0, sha256: '' };
+          keeping = { keep: made.file };
+        } catch {
+          return { ok: false, message: 'The posts could not be read: there was no room on this computer to keep what was read. Check that there is space on the disk, then choose Import posts again.' };
+        }
+        if (this.session !== s || opening !== this.workspaceKey || this.closing) return closed;
+        if (!current()) return { ok: false };
+      }
       // The pages the reader links to and the project the plan is made against are the same revision of it.
       const revision = s.revision;
       const pages = readerPages(s.state);
@@ -6089,10 +6130,20 @@ export class Controller {
         const withPages = kind === 'wordpress' && (collectionId === null || collectionId === POSTS_COLLECTION_ID);
         // Said before the reader starts, so the author can cancel a read that never gets as far as its first report.
         report({ phase: kind === 'wordpress' ? 'file' : 'folder', done: 0 });
-        source = await postReader.read(kind, file, pages, knownPosts(s.state, collectionId), withPages, postTypes, { signal, onProgress: report });
+        const got = await postReader.read(kind, file, pages, knownPosts(s.state, collectionId), withPages, postTypes, { signal, onProgress: report, ...(keeping ? { keeping } : {}) });
+        if (ownSite) {
+          // What the reader says it wrote, taken only as a size and a digest: the file is the one made here.
+          const { kept } = got;
+          if (!kept || !Number.isSafeInteger(kept.bytes) || kept.bytes <= 0 || !/^[0-9a-f]{64}$/.test(String(kept.sha256))) throw new Error(`${basename(file)} was read, but the review could not keep what was read.`);
+          site = { ...ownSite, bytes: kept.bytes, sha256: kept.sha256 };
+        }
+        delete got.kept;
+        source = got;
       } catch (e) {
         // Cancelled, or replaced by another review: nothing to say. Stopped by the project closing: it says so.
         if (e instanceof ReadStopped) return this.session !== s || opening !== this.workspaceKey || this.closing ? closed : { ok: false };
+        // Let go of meanwhile, a read that failed is no one's to explain.
+        if (!current()) return { ok: false };
         return { ok: false, message: (e as Error).message };
       } finally {
         read();
@@ -6182,10 +6233,14 @@ export class Controller {
       }
       // Pictures are read later from where the reader found them (the very folder it checked them in, never one moved
       // into its place), each only when it is the very file found.
-      this.setPostImport({ id, session: s, opening, revision, stored, problems, pictures: source.pictures, read: { kind, file, collectionId, postTypes: (source.postTypes ?? []).map((t) => t.type) }, downloads, offer });
+      this.setPostImport({ id, session: s, opening, revision, stored, problems, pictures: source.pictures, read: { kind, file, collectionId, postTypes: (source.postTypes ?? []).map((t) => t.type) }, site, downloads, offer });
+      ownSite = null;
       return { ok: true, preview };
     } finally {
       if (this.postRead === reading) this.postRead = null;
+      // A first read whose review never came: the site it kept goes, its read having ended.
+      if (ownSite) this.dropReview(ownSite);
+      settled?.();
       review();
     }
   }
@@ -6215,14 +6270,17 @@ export class Controller {
   private async commitPostImportNow(id: string, opening: string, addToNavigation: boolean, existing: PostImportExisting): Promise<PostImportResult> {
     const pending = this.postImport;
     if (!pending || pending.id !== id) return { ok: false, message: 'This import was already finished or canceled. Choose Import posts again.' };
-    if (pending.refreshing) return { ok: false, message: 'The export is being read again with the post types chosen. Import once its review shows.' };
-    // Taken, once: its plan on disk and its downloaded pictures go whatever comes of it.
+    if (pending.refreshing) return { ok: false, message: 'The review is being updated with the choices made. Import once it shows.' };
+    // Taken, once: its plan on disk and its downloaded pictures go whatever comes of it. The site it kept is not
+    // needed to import it, so it goes now.
     this.postImport = null;
+    this.dropReview(pending.site);
+    pending.site = null;
     try {
       return await this.commitPending(pending, opening, addToNavigation, existing);
     } finally {
       this.dropReview(pending.stored);
-      this.letGoOfDownloads(pending, null);
+      this.letGoOf(pending, null);
     }
   }
 
