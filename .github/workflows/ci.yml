@@ -1,7 +1,7 @@
 name: CI
 
-# Pull requests only, and only the unit tests a pull request can affect, on
-# Linux. Nothing runs on a push to `develop`, and nothing here builds the app,
+# Pull requests only: the type check, and only the unit tests a pull request can
+# affect, on Linux. Nothing runs on a push to `develop`, and nothing here builds the app,
 # runs e2e or covers another OS: the local stabilize skill
 # (.agents/skills/stabilize) owns the full suite on the merged tree (CLAUDE.md,
 # Testing).
@@ -17,6 +17,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The whole type check (`npm run typecheck`: all four tsconfigs), not narrowed
+  # to the diff: a type error in a file no changed test imports still fails.
+  typecheck:
+    name: Typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+
   # The unit tests the diff can reach: Vitest's `--changed` follows the import
   # graph from every changed file to the test files that import it, and runs the
   # whole suite when a force-rerun trigger changes (package.json, the lockfile,
