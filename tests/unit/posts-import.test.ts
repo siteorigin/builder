@@ -3,7 +3,7 @@
  * Posts collection (slugs, categories and tags, old addresses kept working, pictures found beside the export) and
  * applied as one batch the engine accepts.
  */
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -32,10 +32,12 @@ import { redirectRecords, resolveRedirects } from '@shared/redirects';
 import { findEntry } from '@shared/collections';
 import { readWordPress, wordpressDay } from '../../src/main/posts-import/wxr';
 import { readMarkdownFolder } from '../../src/main/posts-import/folder';
+import { parseXml } from '../../src/main/posts-import/xml';
 import { checkPlan, importedPageId, knownPosts, planOperations, planPostImport, selectPlan, readerPages } from '../../src/main/posts-import/plan';
 import { todayDate } from '../../src/shared/dates';
+import { POST_READ_PHASES } from '../../src/shared/api';
 import { postImportPreview } from '../../src/main/posts-import/preview';
-import { createSourceReader, type ReadReply, type ReadRequest, type ReaderHandle } from '../../src/main/posts-import/client';
+import { createSourceReader, PROGRESS_EVERY_MS, READ_IDLE_MS, ReadStopped, throttledProgress, type ReadProgress, type ReadReply, type ReadRequest, type ReaderHandle } from '../../src/main/posts-import/client';
 import { readFrontmatter } from '../../src/main/posts-import/markdown';
 import { markdownToHtml } from '../../src/shared/markdown-html';
 import { readContained } from '../../src/main/posts-import/files';
@@ -1077,19 +1079,19 @@ describe('the import reader process', () => {
     expect(spawned).toEqual([{ killed: true }]);
   });
 
-  it('says why when the reader fails, crashes or takes too long, and ends it', async () => {
+  it('says why when the reader fails, crashes or stops making progress, and ends it', async () => {
     const failing = fakeWorker((m, w) => w.reply({ id: m.id, ok: false, error: 'export.xml is damaged.' }));
     await expect(createSourceReader(failing.spawn).read('wordpress', '/x/export.xml', {})).rejects.toThrow('export.xml is damaged.');
     const crashing = fakeWorker((_m, w) => w.exit());
     await expect(createSourceReader(crashing.spawn).read('wordpress', '/x/export.xml', {})).rejects.toThrow(/the reader stopped/);
     const slow = fakeWorker(() => undefined);
-    await expect(createSourceReader(slow.spawn, { timeoutMs: 20 }).read('wordpress', '/x/export.xml', {})).rejects.toThrow(/took too long/);
+    await expect(createSourceReader(slow.spawn, { idleMs: 20 }).read('wordpress', '/x/export.xml', {})).rejects.toThrow(/made no progress/);
     expect([...failing.spawned, ...crashing.spawned, ...slow.spawned].every((s) => s.killed)).toBe(true);
   });
 
   it('ignores a late or foreign reply, and stop() ends a read in progress', async () => {
     const { spawn } = fakeWorker((m, w) => w.reply({ id: m.id + 1, ok: true, source }));
-    const reader = createSourceReader(spawn, { timeoutMs: 5000 });
+    const reader = createSourceReader(spawn, { idleMs: 5000 });
     const read = reader.read('wordpress', '/x/export.xml', {});
     setTimeout(() => reader.stop(), 10);
     await expect(read).rejects.toThrow('The import was stopped.');
@@ -1140,6 +1142,126 @@ describe('the import reader process', () => {
     await createSourceReader(silent.spawn, { onStats: () => undefined }).read('wordpress', '/x/export.xml', {});
     await new Promise((r) => setTimeout(r, 1100));
     expect(silent.spawned[0].killed).toBe(true);
+  });
+});
+
+describe('the import reader process: a long read (#3691)', () => {
+  afterEach(() => void vi.useRealTimers());
+  /** A reader that does nothing until told: `reply` sends from it, and `killed` says whether it was ended. */
+  function heldWorker() {
+    const readers: Array<{ id: number; reply: (r: ReadReply) => void; killed: boolean }> = [];
+    const spawn = (): ReaderHandle => {
+      const listeners: Record<string, Array<(x: unknown) => void>> = {};
+      const reader = { id: 0, reply: (r: ReadReply) => (listeners.message ?? []).forEach((l) => l(r)), killed: false };
+      readers.push(reader);
+      return {
+        postMessage: (m) => void (reader.id = m.id),
+        on: (e: string, l: (x: never) => void) => ((listeners[e] ??= []).push(l as (x: unknown) => void), undefined),
+        kill: () => ((reader.killed = true), true)
+      } as ReaderHandle;
+    };
+    return { spawn, readers };
+  }
+  const answer: ParsedSource = { kind: 'wordpress', label: 'export.xml', pictures: folderLookup('/x', '/x').origin, posts: [], media: [], skipped: [] };
+
+  it('lets a read that keeps reporting progress run past a minute, and passes each report on', async () => {
+    vi.useFakeTimers();
+    const { spawn, readers } = heldWorker();
+    const seen: ReadProgress[] = [];
+    const read = createSourceReader(spawn).read('wordpress', '/x/export.xml', {}, undefined, false, undefined, { onProgress: (p) => seen.push(p) });
+    // Five minutes, a report every 30 seconds: never quiet for as long as the reader is given.
+    for (let i = 1; i <= 10; i++) {
+      await vi.advanceTimersByTimeAsync(30_000);
+      readers[0].reply({ id: readers[0].id, progress: { phase: 'items', done: i, total: 10 } });
+    }
+    readers[0].reply({ id: readers[0].id, ok: true, source: answer });
+    await expect(read).resolves.toEqual(answer);
+    expect(seen).toEqual(Array.from({ length: 10 }, (_, i) => ({ phase: 'items', done: i + 1, total: 10 })));
+    expect(readers[0].killed).toBe(true);
+  });
+
+  it('counts batches of posts and a new step as progress, and passes on only a report that is one', async () => {
+    vi.useFakeTimers();
+    const { spawn, readers } = heldWorker();
+    const seen: ReadProgress[] = [];
+    const read = createSourceReader(spawn).read('wordpress', '/x/export.xml', {}, undefined, false, undefined, { onProgress: (p) => seen.push(p) });
+    await vi.advanceTimersByTimeAsync(READ_IDLE_MS - 1000);
+    readers[0].reply({ id: readers[0].id, posts: [{ key: 'k0' } as SourcePost] });
+    await vi.advanceTimersByTimeAsync(READ_IDLE_MS - 1000);
+    // Garbled, another read's, or of no step the reader takes: none is passed on.
+    readers[0].reply({ id: readers[0].id, progress: { phase: 'parse', done: -1 } } as unknown as ReadReply);
+    readers[0].reply({ id: readers[0].id, progress: { phase: 'guess', done: 1 } } as unknown as ReadReply);
+    readers[0].reply({ id: readers[0].id + 1, progress: { phase: 'parse', done: 1 } });
+    // Past its total, it is all of it.
+    readers[0].reply({ id: readers[0].id, progress: { phase: 'parse', done: 9, total: 4 } });
+    await vi.advanceTimersByTimeAsync(READ_IDLE_MS - 1000);
+    // A later step, from nothing done, is a step on: the wait starts again from it.
+    readers[0].reply({ id: readers[0].id, progress: { phase: 'items', done: 0 } });
+    await vi.advanceTimersByTimeAsync(READ_IDLE_MS - 1000);
+    readers[0].reply({ id: readers[0].id, ok: true, source: answer });
+    await expect(read).resolves.toMatchObject({ posts: [{ key: 'k0' }] });
+    expect(seen).toEqual([
+      { phase: 'parse', done: 4, total: 4 },
+      { phase: 'items', done: 0 }
+    ]);
+  });
+
+  it('ends a reader that keeps saying the same thing, less, or an earlier step, as one that has stopped', async () => {
+    vi.useFakeTimers();
+    const { spawn, readers } = heldWorker();
+    const seen: ReadProgress[] = [];
+    const read = createSourceReader(spawn).read('wordpress', '/x/export.xml', {}, undefined, false, undefined, { onProgress: (p) => seen.push(p) });
+    const settled = expect(read).rejects.toThrow(/made no progress for 60 seconds/);
+    for (let t = 0; t < 7; t++) {
+      readers[0].reply({ id: readers[0].id, progress: { phase: 'parse', done: 50, total: 100 } });
+      readers[0].reply({ id: readers[0].id, progress: { phase: 'parse', done: 40, total: 100 } });
+      // Going back a step and on again is a loop, not progress.
+      readers[0].reply({ id: readers[0].id, progress: { phase: 'file', done: 1 } });
+      readers[0].reply({ id: readers[0].id, posts: [] });
+      await vi.advanceTimersByTimeAsync(10_000);
+    }
+    await settled;
+    expect(seen).toEqual([{ phase: 'parse', done: 50, total: 100 }]);
+    expect(readers[0].killed).toBe(true);
+  });
+
+  it('ends a read whose reader stops reporting, saying so', async () => {
+    vi.useFakeTimers();
+    const { spawn, readers } = heldWorker();
+    const read = createSourceReader(spawn).read('wordpress', '/x/export.xml', {});
+    const settled = expect(read).rejects.toThrow('export.xml stopped being read: the reader made no progress for 60 seconds, so it was ended. The file may be damaged.');
+    await vi.advanceTimersByTimeAsync(30_000);
+    readers[0].reply({ id: readers[0].id, progress: { phase: 'file', done: 5 } });
+    // Quiet from here on: a minute after its last report, not after it started.
+    await vi.advanceTimersByTimeAsync(READ_IDLE_MS - 1);
+    expect(readers[0].killed).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await settled;
+    expect(readers[0].killed).toBe(true);
+  });
+
+  it('ends the reader when the read is cancelled, ignores it afterwards, and starts the next read afresh', async () => {
+    const { spawn, readers } = heldWorker();
+    const reader = createSourceReader(spawn);
+    const abort = new AbortController();
+    const seen: ReadProgress[] = [];
+    const first = reader.read('wordpress', '/x/export.xml', {}, undefined, false, undefined, { signal: abort.signal, onProgress: (p) => seen.push(p) });
+    readers[0].reply({ id: readers[0].id, progress: { phase: 'folder', done: 1 } });
+    abort.abort();
+    await expect(first).rejects.toBeInstanceOf(ReadStopped);
+    expect(readers[0].killed).toBe(true);
+    // What the ended reader still sends is no one's.
+    readers[0].reply({ id: readers[0].id, progress: { phase: 'folder', done: 2 } });
+    readers[0].reply({ id: readers[0].id, ok: true, source: answer });
+    expect(seen).toEqual([{ phase: 'folder', done: 1 }]);
+    // The next read has a reader of its own.
+    const next = reader.read('wordpress', '/x/export.xml', {});
+    expect(readers).toHaveLength(2);
+    readers[1].reply({ id: readers[1].id, ok: true, source: answer });
+    await expect(next).resolves.toEqual(answer);
+    // A read asked for with its signal already aborted never starts a reader.
+    await expect(reader.read('wordpress', '/x/export.xml', {}, undefined, false, undefined, { signal: abort.signal })).rejects.toBeInstanceOf(ReadStopped);
+    expect(readers).toHaveLength(2);
   });
 });
 
@@ -2380,7 +2502,7 @@ describe('the import reader process: what it asks and how it stops', () => {
     const sent: ReadRequest[] = [];
     let killed = 0;
     const spawn = (): ReaderHandle => ({ postMessage: (m: ReadRequest) => void sent.push(m), on: () => undefined, kill: () => (killed++, true) }) as unknown as ReaderHandle;
-    const reader = createSourceReader(spawn, { timeoutMs: 5000 });
+    const reader = createSourceReader(spawn, { idleMs: 5000 });
     const pagesMap = { pg_1: { id: 'pg_1', route: '/about/' } };
     const reads = [reader.read('wordpress', '/x/a.xml', pagesMap), reader.read('markdown', '/x/posts', {})];
     expect(sent.map((m) => [m.kind, m.path, m.pages])).toEqual([
@@ -4672,5 +4794,95 @@ describe('an imported blog moved before the website is exported (#3093)', () => 
     expect((back.site.redirects ?? []).map((r) => r.from)).not.toContain('/journal/hello/');
     const on = applyOperations(back, [{ type: 'collection.update', collectionId: 'posts', route: '/notes/' }]).state;
     expect((on.site.redirects ?? []).filter((r) => r.entryId).map((r) => r.from)).toEqual(['/journal/hello/']);
+  });
+});
+
+describe('how far a read has got (#3691)', () => {
+  /** Each step's reports, in order: the steps in the order taken, and each moving on, never back. */
+  const steps = (seen: ReadProgress[]) => {
+    const order: string[] = [];
+    for (const [i, p] of seen.entries()) {
+      if (order.at(-1) !== p.phase) order.push(p.phase);
+      const before = seen[i - 1];
+      if (before?.phase === p.phase) expect(p.done).toBeGreaterThanOrEqual(before.done);
+      if (p.total !== undefined) expect(p.done).toBeLessThanOrEqual(p.total);
+    }
+    return order;
+  };
+
+  it('a WordPress export says it is reading the file, its XML, sorting it out, its posts, then looking for their pictures', async () => {
+    const seen: ReadProgress[] = [];
+    const posts = Array.from({ length: 3 }, (_, i) => item(i + 1, { ...published, title: `Post ${i}` }, i ? '' : '<img src="https://old.example/wp-content/uploads/a.jpg"><img src="https://old.example/wp-content/uploads/b.jpg">'));
+    const file = wxr(posts);
+    await readWordPress(file, {}, undefined, undefined, false, undefined, (p) => seen.push(p));
+    expect(steps(seen)).toEqual(['file', 'parse', 'index', 'items', 'pictures']);
+    const size = readFileSync(file).length;
+    expect(seen.filter((p) => p.phase === 'file')).toEqual([{ phase: 'file', done: 0 }, { phase: 'file', done: size, total: size }]);
+    const of = (phase: string) => seen.filter((p) => p.phase === phase).map((p) => [p.done, p.total]);
+    expect(of('index')).toEqual([[0, 3], [1, 3], [2, 3]]);
+    expect(of('items')).toEqual([[0, 3], [1, 3], [2, 3]]);
+    expect(of('pictures')).toEqual([[0, 2], [1, 2]]);
+  });
+
+  it('a folder of Markdown posts says it is looking through the folder, reading the files, then the posts', async () => {
+    const seen: ReadProgress[] = [];
+    const dir = mdFolder({ 'a.md': '# A', 'b.md': '# B', 'sub/c.md': '# C' });
+    // Empty folders are looked through too, and each is a step on.
+    for (const e of ['e1', 'e2', 'e3']) mkdirSync(join(dir, e));
+    await readMarkdownFolder(dir, {}, undefined, (p) => seen.push(p));
+    expect(steps(seen)).toEqual(['folder', 'files', 'index', 'items']);
+    const folder = seen.filter((p) => p.phase === 'folder').map((p) => p.done);
+    expect(folder[0]).toBe(0);
+    expect(new Set(folder).size).toBe(folder.length);
+    expect(folder.length).toBeGreaterThanOrEqual(6);
+    const of = (phase: string) => seen.filter((p) => p.phase === phase).map((p) => [p.done, p.total]);
+    for (const phase of ['files', 'index', 'items']) expect(of(phase)).toEqual([[0, 3], [1, 3], [2, 3]]);
+  });
+
+  it('a long XML text reports its parse as it goes, from inside it', () => {
+    const marks: Array<[number, number]> = [];
+    const text = `<root>${'<a>x</a>'.repeat(5000)}</root>`;
+    parseXml(text, undefined, (done, total) => marks.push([done, total]));
+    expect(marks.length).toBeGreaterThanOrEqual(4);
+    expect(marks.every(([done, total]) => total === text.length && done > 0 && done < total)).toBe(true);
+    for (const [i, [d]] of marks.entries()) if (i) expect(d).toBeGreaterThan(marks[i - 1][0]);
+  });
+
+  it('the reader sends a new step at once, and more of one at most every so often, never the same again', () => {
+    let now = 0;
+    const sent: ReadProgress[] = [];
+    const report = throttledProgress((p) => sent.push(p), () => now, 250);
+    report({ phase: 'parse', done: 0, total: 10 });
+    // An earlier step is never sent.
+    report({ phase: 'file', done: 5 });
+    now = 100;
+    // Too soon after the last.
+    report({ phase: 'parse', done: 3, total: 10 });
+    now = 300;
+    // Not moving on.
+    report({ phase: 'parse', done: 0, total: 10 });
+    report({ phase: 'parse', done: 4, total: 10 });
+    // Too soon again, but a new step.
+    report({ phase: 'parse', done: 5, total: 10 });
+    now = 310;
+    report({ phase: 'items', done: 0, total: 2 });
+    expect(sent).toEqual([
+      { phase: 'parse', done: 0, total: 10 },
+      { phase: 'parse', done: 4, total: 10 },
+      { phase: 'items', done: 0, total: 2 }
+    ]);
+    // The steps' one order: sorting out comes before the posts, and the pictures after them.
+    expect(POST_READ_PHASES).toEqual(['file', 'folder', 'parse', 'files', 'index', 'items', 'pictures']);
+    // A quarter of a second, unless told otherwise.
+    const byDefault: ReadProgress[] = [];
+    const clock = { t: 0 };
+    const send = throttledProgress((p) => byDefault.push(p), () => clock.t);
+    send({ phase: 'files', done: 0 });
+    clock.t = PROGRESS_EVERY_MS - 1;
+    send({ phase: 'files', done: 1 });
+    clock.t = PROGRESS_EVERY_MS;
+    send({ phase: 'files', done: 2 });
+    expect(byDefault.map((p) => p.done)).toEqual([0, 2]);
+    expect(PROGRESS_EVERY_MS).toBe(250);
   });
 });

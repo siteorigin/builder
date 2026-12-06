@@ -158,11 +158,11 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
   const change = () => page.getByTestId('publish-target').getByRole('button', { name: 'Change where it publishes', exact: true }).click();
   /** Where to publish: a select-only combobox whose options are the destinations (#2866). */
   const destinations = () => page.getByTestId('publish-destination').getByRole('combobox');
-  /** A destination's option, read whether or not the list is open. */
-  const destination = (name: string) => page.getByTestId('publish-destination').getByRole('option', { name, exact: true, includeHidden: true });
+  /** A destination's option, read whether or not the list is open: its list is in the body (#3774). */
+  const destination = (name: string) => page.getByTestId('publish-destination-list').getByRole('option', { name, exact: true, includeHidden: true });
   const chooseDestination = async (name: string) => {
     if ((await destinations().getAttribute('aria-expanded')) !== 'true') await destinations().click();
-    await page.getByTestId('publish-destination').getByRole('option', { name, exact: true }).click();
+    await page.getByTestId('publish-destination-list').getByRole('option', { name, exact: true }).click();
   };
   /** A destination can be chosen: the select is free and the option itself isn't unavailable. */
   const choosable = async (name: string) => !(await destinations().isDisabled()) && (await destination(name).getAttribute('aria-disabled')) !== 'true';

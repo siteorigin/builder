@@ -12,6 +12,8 @@ import {
   FORM_PROVIDERS,
   FORM_SERVICES,
   PROJECT_ENDPOINT_STATIC,
+  SITE_ADDRESS_IMPORT,
+  WEB3FORMS_REDIRECT_NOTES,
   PROJECT_ENDPOINT_WORDS,
   PROJECT_SERVICE_SOURCE,
   SERVICE_SOURCE,
@@ -118,6 +120,45 @@ describe('contact form service settings', () => {
     expect(formServiceSetup(contactForm, { provider: 'web3forms', fields: [text] })).not.toHaveProperty('files');
     expect(formServiceSetup(contactForm, { provider: 'web3forms', fields: { $prop: 'fields' } })).not.toHaveProperty('files');
     expect(formServiceSetup(contactForm, { provider: 'web3forms' })).not.toHaveProperty('files');
+  });
+
+  it('says when a Web3Forms visitor without JavaScript never reaches the page after sending (#3684)', () => {
+    const signup = getTheme('foundation').components.find((c) => c.componentId === 'block.signup')!;
+    const page = { type: 'page', target: 'about' };
+    for (const form of [contactForm, signup]) {
+      const note = (redirect: unknown, baseUrl?: string, provider = 'web3forms') => formServiceSetup(form, { provider, accessKey: 'k', redirect }, { baseUrl })?.redirect;
+      // A page of the site, while the site has no full https:// address for it.
+      expect(note(page)).toBe(WEB3FORMS_REDIRECT_NOTES.unset);
+      expect(note(page, '/handbook')).toBe(WEB3FORMS_REDIRECT_NOTES.unset);
+      expect(note(page, 'http://intranet.local/handbook')).toBe(WEB3FORMS_REDIRECT_NOTES.http);
+      expect(note({ type: 'entry', target: 'e1' })).toBe(WEB3FORMS_REDIRECT_NOTES.unset);
+      expect(note(page, 'https://example.com/handbook')).toBeUndefined();
+      // A web address needs no Public URL, only https://.
+      expect(note({ type: 'url', target: 'http://studio.example/thanks/' }, 'https://example.com')).toBe(WEB3FORMS_REDIRECT_NOTES.insecure);
+      expect(note({ type: 'url', target: 'https://studio.example/thanks/' })).toBeUndefined();
+      // Nowhere to go, a bound value, or a service that reaches the page another way.
+      expect(note({ type: 'none', target: 'about' })).toBeUndefined();
+      expect(note({ type: 'page', target: '' })).toBeUndefined();
+      expect(note({ type: 'email', target: 'a@b.example' })).toBeUndefined();
+      expect(note({ type: 'tel', target: '+44 20 7946 0000' })).toBeUndefined();
+      expect(note({ type: 'anchor', target: 'top' })).toBeUndefined();
+      expect(note({ $prop: 'thanks', type: 'page', target: 'about' })).toBeUndefined();
+      // The other links to the site's own pages.
+      for (const type of ['collection', 'feed', 'storefront', 'document']) expect(note({ type, target: 'x' }), type).toBe(WEB3FORMS_REDIRECT_NOTES.unset);
+      expect(note(page, undefined, 'netlify')).toBeUndefined();
+      expect(note(page, undefined, 'endpoint')).toBeUndefined();
+    }
+    // A copy whose code never reads the site's address can't be helped by one.
+    const unaware = { ...contactForm, source: contactForm.source!.replace(SITE_ADDRESS_IMPORT, '') };
+    expect(contactForm.source).toContain(SITE_ADDRESS_IMPORT);
+    expect(formServiceSetup(unaware, { provider: 'web3forms', accessKey: 'k', redirect: page })?.redirect).toBeUndefined();
+    // One that reads it however its import is spelled can.
+    const respelled = { ...contactForm, source: contactForm.source!.replace(SITE_ADDRESS_IMPORT, 'import {siteAddress} from "../runtime/site-address.js";') };
+    expect(formServiceSetup(respelled, { provider: 'web3forms', accessKey: 'k', redirect: page })?.redirect).toBe(WEB3FORMS_REDIRECT_NOTES.unset);
+    // The note follows the schema's default when the placement stores none.
+    const thanks = { ...contactForm, properties: { ...contactForm.properties, redirect: { ...contactForm.properties.redirect, default: page } } } as ComponentDefinition;
+    expect(formServiceSetup(thanks, { provider: 'web3forms', accessKey: 'k' })?.redirect).toBe(WEB3FORMS_REDIRECT_NOTES.unset);
+    expect(formServiceSetup(thanks, { provider: 'web3forms', accessKey: 'k', redirect: null })?.redirect).toBe(WEB3FORMS_REDIRECT_NOTES.unset);
   });
 
   it('shows every setting when the settings cannot be sorted by service', () => {

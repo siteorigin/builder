@@ -13,7 +13,7 @@ import { MAX_LAYOUT_WIDGETS, pageBuilderParts, unsupportedWidgets, widgetHtml, w
 import { ELEMENTOR, elementorParts, elementorWidgetName } from './elementor';
 import { MediaTable } from './media';
 import type { PictureLookup } from './pictures';
-import { MAX_IMPORT_PAGES, MAX_IMPORT_POSTS, PICTURE_EXTENSIONS, POSTS_PER_BATCH, importedPageId, type KnownPosts, type ParsedSource, type SourcePage, type SourcePost, type SourceTerm, type SourceWidget } from './source';
+import { MAX_IMPORT_PAGES, MAX_IMPORT_POSTS, PICTURE_EXTENSIONS, POSTS_PER_BATCH, importedPageId, type KnownPosts, type ParsedSource, type ReportProgress, type SourcePage, type SourcePost, type SourceTerm, type SourceWidget } from './source';
 import { entryLink, importedPageLink, linkNotes, pageLink, postLink, reportNotes } from './notes';
 import { wordpressSeo, wordpressSocialImages, type SeoItem } from './wordpress-seo';
 import { footnotesOf, type PostMeta } from './wordpress-meta';
@@ -126,6 +126,8 @@ export interface WordPressSourceOptions {
    * is left empty. Without it the site is left as it was, to be converted again.
    */
   consume?: boolean;
+  /** Told how far the conversion has got (#3691). */
+  progress?: ReportProgress;
 }
 
 /**
@@ -133,9 +135,9 @@ export interface WordPressSourceOptions {
  * types read as posts (#2132): `post` and any of the site's custom types. Without it, `post` is read when the site has
  * posts, or else its one custom type when it has just one and no pages are asked for. With `emit`, posts are handed
  * to it in batches as they are read (POSTS_PER_BATCH at a time, in order), and the source returned holds only those
- * read after the last batch; pages are few, and come in the source returned.
+ * read after the last batch; pages are few, and come in the source returned. `progress` is told how far the read has got.
  */
-export async function wordpressSource(site: WordPressSite, { label, pictures: lookup, pages, emit, known, withPages = false, postTypes, consume = false }: WordPressSourceOptions): Promise<ParsedSource> {
+export async function wordpressSource(site: WordPressSite, { label, pictures: lookup, pages, emit, known, withPages = false, postTypes, consume = false, progress }: WordPressSourceOptions): Promise<ParsedSource> {
   let siteOrigin: string | undefined;
   try {
     siteOrigin = site.home ? new URL(site.home).origin : undefined;
@@ -188,7 +190,9 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
   const customs = [...available.keys()].filter((t) => t !== 'post');
   const chosen = new Set(postTypes ? postTypes.filter((t) => available.has(t)) : available.has('post') ? ['post'] : customs.length === 1 && !withPages ? customs : []);
   const typeList = [...available].sort(([a], [b]) => Number(b === 'post') - Number(a === 'post')).map(([type, count]) => ({ type, count, chosen: chosen.has(type) }));
-  for (const item of site.items) {
+  // Sorting out every item (an attachment's caption is read here) is a step of its own before the posts are (#3691).
+  for (const [n, item] of site.items.entries()) {
+    progress?.({ phase: 'index', done: n, total: site.items.length });
     const { type } = item;
     if (type === 'attachment') {
       const { id } = item;
@@ -524,7 +528,12 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
     return { keys: socialImages.length ? { socialImages } : {}, notes };
   };
 
+  // Each post and page read is a step on: they are what takes the time once the export is read.
+  const toRead = accepted.length + acceptedPages.length;
+  let itemsRead = 0;
+  const step = () => progress?.({ phase: 'items', done: itemsRead++, total: toRead });
   while (accepted.length) {
+    step();
     const { item, key, status } = accepted.shift()!;
     const ownLink = item.link;
     const oldPath = oldPathOf(ownLink, siteOrigin);
@@ -576,6 +585,7 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
   // The pages, after every post has gone: a page needs no date, and is never batched.
   const sourcePages: SourcePage[] = [];
   while (acceptedPages.length) {
+    step();
     const { item, key, status } = acceptedPages.shift()!;
     const ownLink = item.link;
     const oldPath = oldPathOf(ownLink, siteOrigin);
@@ -613,7 +623,7 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
       notes: [...(failed ? [`Its text could not be read: ${read.failed}`] : read.notes), ...search.notes, ...shared.notes]
     });
   }
-  await media.resolve();
+  await media.resolve(progress);
 
   const out: string[] = [];
   for (const [type, titles] of skipped) {

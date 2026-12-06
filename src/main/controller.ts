@@ -6,7 +6,7 @@ import { constants as fsConstants, existsSync, promises as fs, statSync } from '
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { AiTurnCaptures, AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportFormat, ExportNotesChoice, ExportNotesConsent, ExportResult, StaticExportOptions, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
+import type { AiTurnCaptures, AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportFormat, ExportNotesChoice, ExportNotesConsent, ExportResult, StaticExportOptions, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import type { ApplyResult, EditBatch, EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
 import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, ProjectState, SourceDoc } from '@shared/types';
@@ -34,6 +34,7 @@ import { startFreshSite } from '@engine/fresh-site';
 import { AUDIO_EXTENSIONS, DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, fontName, importAssetBatch, importImageBytes, importPackageImage, makePendingCopies, MEDIA_PARALLEL, isAssetOfKind, inspectLibraryImage, isOpaquePicture, libraryWebCopyPlan, locateAssetFile, measuredWebCopyPlan, originalNameOf, pictureMime, releaseMediaWorkers, restoreAssetFiles, restoreEditSource, reviewAudioFile, reviewImportFile, storeImageEdit, storeLibraryWebCopy } from './project/assets';
 import { editSourceOf, sameEdit, settleEdit, type ImageEdit } from '@shared/image-edit';
 import { postReader, stopPostReads } from './posts-import/process';
+import { ReadStopped } from './posts-import/client';
 import { sourceSpoolRoot, sourceStores, sourceSyncRunner, stopSourceSyncs } from './sources/process';
 import type { Oid } from './git/protocol';
 import type { DeploymentStatus, PushPublicationResult, RemoteResult } from './remote/binding';
@@ -4188,6 +4189,7 @@ export class Controller {
     // once nothing more of the project is taken in). One still being read or kept is no one's now.
     this.postReviews++;
     this.setPostImport(null);
+    this.postRead?.abort.abort();
     stopPostReads();
     // So does a source being synced: its worker is ended, and a reply already in nothing lands.
     for (const sync of this.sourceSyncs) sync.abort();
@@ -5909,6 +5911,12 @@ export class Controller {
   postMediaFetch?: ImageFetcher;
   /** Reviews begun (and projects closed): a review that ends after a later one began, or its project closed, is no one's. */
   private postReviews = 0;
+  /**
+   * The import being read for a review, until its review is ready (#3691): `requestId` names its progress events and its
+   * cancel (the renderer's, or the review read again), and aborting `abort` ends its reader. One at a time: a review
+   * begun, a cancel or the project closing ends it.
+   */
+  private postRead: { requestId: string | undefined; abort: AbortController } | null = null;
   /** Plans being kept or removed on disk: a close waits for them, so none outlives its project. */
   private reviewWork = new Set<Promise<unknown>>();
   /** What earlier runs left in the reviews' folder, swept once, before this run keeps its first plan there. */
@@ -5963,7 +5971,7 @@ export class Controller {
    * import reader, and plan the import into collection `collectionId` (null: Posts, made when the project has none),
    * writing nothing. The review replaces any earlier one.
    */
-  async reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null, path?: string): Promise<PostImportReviewResult> {
+  async reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null, path?: string, requestId?: string): Promise<PostImportReviewResult> {
     const s = this.session;
     const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };
     if (!s || opening !== this.workspaceKey || this.closing) return closed;
@@ -5976,6 +5984,8 @@ export class Controller {
     if (target && !pagesMayCome) return { ok: false, message: target };
     this.setPostImport(null);
     const generation = ++this.postReviews;
+    // A read for an earlier review is no one's now: its reader goes at once, not when it finishes.
+    this.postRead?.abort.abort();
     let file = path;
     if (!file) {
       // The chooser names the collection the posts go into, when it is there already.
@@ -5988,7 +5998,7 @@ export class Controller {
       file = r.filePaths[0];
     }
     if (this.session !== s || opening !== this.workspaceKey || this.closing) return closed;
-    return this.planReview(s, opening, { kind, file, collectionId }, undefined, () => generation === this.postReviews);
+    return this.planReview(s, opening, { kind, file, collectionId }, undefined, () => generation === this.postReviews, undefined, false, [], requestId);
   }
 
   /**
@@ -6016,7 +6026,7 @@ export class Controller {
     // Read again, it is never imported as it was: the author is choosing other types (#2132).
     pending.refreshing = true;
     try {
-      return await this.planReview(s, opening, pending.read, postTypes, () => generation === this.postReviews && this.postImport === pending, { from: pending, ...(urls ? { download: urls } : {}) }, intoHome, replaceStarter);
+      return await this.planReview(s, opening, pending.read, postTypes, () => generation === this.postReviews && this.postImport === pending, { from: pending, ...(urls ? { download: urls } : {}) }, intoHome, replaceStarter, id);
     } finally {
       pending.refreshing = false;
     }
@@ -6032,15 +6042,29 @@ export class Controller {
     opening: string,
     { kind, file, collectionId }: Omit<PostReviewRead, 'postTypes'>,
     postTypes: string[] | undefined,
-    current: () => boolean,
+    wanted: () => boolean,
     /** A review read again: the one it replaces, whose downloaded pictures it keeps, and the addresses to download first. */
     again?: { from: PendingPostImport; download?: string[] },
     /** The old site's front page goes on the Home page (#2155). */
     intoHome = false,
     /** The starter pages imported pages take the place of (#3097), by the keys the review offered them by. */
-    replaceStarter: string[] = []
+    replaceStarter: string[] = [],
+    /** Names the read's progress events and its cancel (#3691). */
+    requestId?: string
   ): Promise<PostImportReviewResult> {
     const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };
+    // Another review began while the chooser was open: this one is no one's, and its reader never starts.
+    if (!wanted()) return { ok: false };
+    const reading = { requestId, abort: new AbortController() };
+    this.postRead?.abort.abort();
+    this.postRead = reading;
+    const { signal } = reading.abort;
+    // A review cancelled is no one's, however far it has got: read, kept on disk, or checked.
+    const current = () => wanted() && !signal.aborted;
+    const name = basename(file);
+    const report = (progress: PostReadProgress | null) => {
+      if (requestId && this.postRead === reading && !signal.aborted) this.send('posts:readProgress', { requestId, name, progress } satisfies PostReadProgressEvent);
+    };
     const review = perf.span('posts.review', { kind });
     try {
       // The pages the reader links to and the project the plan is made against are the same revision of it.
@@ -6052,12 +6076,18 @@ export class Controller {
         // The posts imported before, so a link to one this export leaves out still goes to its entry (#1519). An import
         // into Posts brings a WordPress export's pages too (#1847); one into another collection brings its posts alone.
         const withPages = kind === 'wordpress' && (collectionId === null || collectionId === POSTS_COLLECTION_ID);
-        source = await postReader.read(kind, file, pages, kind === 'wordpress' ? knownPosts(s.state, collectionId) : undefined, withPages, postTypes);
+        // Said before the reader starts, so the author can cancel a read that never gets as far as its first report.
+        report({ phase: kind === 'wordpress' ? 'file' : 'folder', done: 0 });
+        source = await postReader.read(kind, file, pages, kind === 'wordpress' ? knownPosts(s.state, collectionId) : undefined, withPages, postTypes, { signal, onProgress: report });
       } catch (e) {
+        // Cancelled, or replaced by another review: nothing to say. Stopped by the project closing: it says so.
+        if (e instanceof ReadStopped) return this.session !== s || opening !== this.workspaceKey || this.closing ? closed : { ok: false };
         return { ok: false, message: (e as Error).message };
       } finally {
         read();
       }
+      // Read: what is left is preparing the review.
+      report(null);
       if (this.session !== s || opening !== this.workspaceKey || this.closing) return closed;
       // Another review began meanwhile: this one is no one's, so it is not planned.
       if (!current()) return { ok: false };
@@ -6144,12 +6174,20 @@ export class Controller {
       this.setPostImport({ id, session: s, opening, revision, stored, problems, pictures: source.pictures, read: { kind, file, collectionId, postTypes: (source.postTypes ?? []).map((t) => t.type) }, downloads, offer });
       return { ok: true, preview };
     } finally {
+      if (this.postRead === reading) this.postRead = null;
       review();
     }
   }
 
+  /** Cancel read `requestId` (reviewPostImport's): its reader is ended and its review answers with nothing to say (#3691). */
+  stopPostRead(requestId: string): void {
+    if (requestId && this.postRead?.requestId === requestId) this.postRead.abort.abort();
+  }
+
   /** Forget review `id`. */
   cancelPostImport(id: string): void {
+    // Being read again (#3691): that read ends with it.
+    if (this.postRead?.requestId === id) this.postRead.abort.abort();
     if (this.postImport?.id === id) this.setPostImport(null);
   }
 

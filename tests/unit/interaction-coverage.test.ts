@@ -55,11 +55,11 @@ describe('what the readers find in the app', () => {
     const redo = (p: NodeJS.Platform) => (appMenuTemplate(p, { projectOpen: true, developer: false }, MENU_ACTIONS).find((m) => m.label === 'Edit')!.submenu as MenuItemConstructorOptions[]).find((i) => i.id === 'edit-redo')!.accelerator;
     expect([redo('win32'), redo('darwin'), redo('linux')]).toEqual(['Control+Y', 'Shift+CommandOrControl+Z', 'Shift+CommandOrControl+Z']);
     // Export, Duplicate Project and Close Project are offered only with a project open.
-    const file = (p: NodeJS.Platform, open: boolean) => (appMenuTemplate(p, { projectOpen: open, developer: false }, MENU_ACTIONS).find((m) => m.label === 'File')!.submenu as MenuItemConstructorOptions[]).filter((i) => i.id === 'export' || i.id === 'duplicate-project' || i.id === 'close-project').map((i) => [i.id, i.enabled]);
+    const file = (p: NodeJS.Platform, open: boolean) => (appMenuTemplate(p, { projectOpen: open, developer: false }, MENU_ACTIONS).find((m) => m.label === 'File')!.submenu as MenuItemConstructorOptions[]).filter((i) => i.id === 'export' || i.id === 'import-wordpress' || i.id === 'duplicate-project' || i.id === 'close-project').map((i) => [i.id, i.enabled]);
     for (const p of ['darwin', 'win32', 'linux'] as const)
       expect([file(p, true), file(p, false)], p).toEqual([
-        [['export', true], ['duplicate-project', true], ['close-project', true]],
-        [['export', false], ['duplicate-project', false], ['close-project', false]]
+        [['export', true], ['import-wordpress', true], ['duplicate-project', true], ['close-project', true]],
+        [['export', false], ['import-wordpress', false], ['duplicate-project', false], ['close-project', false]]
       ]);
   });
 

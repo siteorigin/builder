@@ -198,7 +198,7 @@ describe('File menu commands', () => {
   });
 
   it('with no window and a project still open, Export and Close Project bring the editor back and act on it', () => {
-    for (const cmd of ['export', 'duplicate-project', 'close-project'] as const) {
+    for (const cmd of ['export', 'import-wordpress', 'duplicate-project', 'close-project'] as const) {
       const { router, state, sent, ready } = setup({ opening: '/sites/a#1' });
       router.run(cmd);
       expect(state.opens).toBe(1);
@@ -210,7 +210,7 @@ describe('File menu commands', () => {
   });
 
   it('drops Export and Close Project when the project they were chosen for closes or another opens first', () => {
-    for (const cmd of ['export', 'duplicate-project', 'close-project'] as const)
+    for (const cmd of ['export', 'import-wordpress', 'duplicate-project', 'close-project'] as const)
       for (const next of [null, '/sites/b#2', '/sites/a#2']) {
         const { router, state, sent, ready } = setup({ opening: '/sites/a#1' });
         router.run(cmd);

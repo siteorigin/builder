@@ -181,7 +181,7 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { ti
       expect(await item(page).textContent()).toContain('Import from WordPress…');
       expect(await item(page).textContent()).toContain('Its pages come in as pages of the site, and any posts into Posts');
       await item(page).click();
-      await expect.poll(() => reads(page)).toEqual([['wordpress', 'w1', null]]);
+      await expect.poll(() => reads(page)).toEqual([['wordpress', 'w1', null, expect.stringMatching(/^post-read-/)]]);
     }));
 
   it('says it is reading while the export is read, and cannot start it twice', () =>

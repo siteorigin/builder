@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type DragEvent, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react';
 import { ArrowRight, CircleAlert, Folder, FolderOpen, Moon, Pin, Plus, Search, Settings, Sun, Users, X } from 'lucide-react';
 import type { RecentProject, TrustRequest } from '@shared/api';
 import { api, errorText, getState, memoryRelease, restoreLayout, setState, toast, useStore, whenThemesReady } from './store';
@@ -195,6 +195,13 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   // Readings of the list are numbered: one that comes back after a newer one was shown is dropped.
   const reads = useRef(0);
   const shownRead = useRef(0);
+  // Once, when the first-run button first appears: a later render must not pull focus back from wherever it went.
+  const heroFocused = useRef(false);
+  const focusHero = useCallback((el: HTMLButtonElement | null) => {
+    if (!el || heroFocused.current) return;
+    heroFocused.current = true;
+    if ((!document.activeElement || document.activeElement === document.body) && openDialogs.length === 0) el.focus();
+  }, []);
   // The reading a Remove or Pin's focus waits for: one started before it (when the window came back, say) shows the old
   // list, and must leave the focus target for the list the change makes. Infinity while the change is being saved.
   const focusRead = useRef(0);
@@ -231,10 +238,23 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       if (cmd === 'settings' && !openingRef.current) setState({ modal: { kind: 'settings' } });
     };
     window.addEventListener('builder-command', onCmd);
+    // Cmd/Ctrl+N is free on Welcome (there is no page to add), so it starts a project here as the menu's Shift+N does.
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.defaultPrevented || e.repeat || e.isComposing || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'n') return;
+      if (!(mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return;
+      if (openDialogs.length || openingRef.current) return;
+      e.preventDefault();
+      perfMark('newProject.requested', { from: 'shortcut' });
+      setCreating(true);
+    };
+    window.addEventListener('keydown', onKey);
     // A File menu command chosen while there was no window (macOS) is sent now that Welcome can act on it.
     api.menuReady();
     perfMarkOnce('launch.firstInteractive');
-    return () => window.removeEventListener('builder-command', onCmd);
+    return () => {
+      window.removeEventListener('builder-command', onCmd);
+      window.removeEventListener('keydown', onKey);
+    };
   }, []);
 
   // Why a damaged project was not opened is said in a dialog: focus goes back once that has gone too.
@@ -671,7 +691,17 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             <div className="hero-copy">
               <h2 id="welcome-hero-title">Make your first website</h2>
               <p className="hero-pitch">Start with a ready-made site and edit it right on the page. No code needed. The site is yours&nbsp;to&nbsp;keep.</p>
-              <button className="btn btn-primary btn-lg" disabled={!!opening} aria-keyshortcuts={keys.newProject.aria} onClick={() => setCreating(true)}>
+              <button
+                className="btn btn-primary btn-lg"
+                disabled={!!opening}
+                aria-keyshortcuts={keys.newProject.aria}
+                // First run: focus starts on the primary action, so Tab does not walk the sidebar and App settings first.
+                ref={focusHero}
+                onClick={() => {
+                  perfMark('newProject.requested', { from: 'welcome' });
+                  setCreating(true);
+                }}
+              >
                 <Plus /> New project
               </button>
             </div>

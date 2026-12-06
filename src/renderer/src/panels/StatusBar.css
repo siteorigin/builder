@@ -5,6 +5,14 @@
   .status-bar > button, .status-bar > .preview-status { flex: none; white-space: nowrap; }
   /* A working or starting preview is reported as text; it becomes a button (with the chevron) once there is something to do. */
   .status-bar > span.preview-status { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px; }
+  /* An import being read (#3691): what it has got to gives way in a narrow window, its Cancel never. */
+  .status-bar > .post-read-status { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 24px; padding: 0 2px 0 6px; }
+  .post-read-status > .spinner { flex: none; }
+  /* A long name gives way before how far the read has got does. */
+  .post-read-status > .post-read-name { flex: 0 1 auto; min-width: 3em; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .post-read-status > .post-read-text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .post-read-status > .post-read-cancel { flex: none; border: 0; background: transparent; color: var(--text); height: 22px; padding: 0 6px; border-radius: var(--r-sm); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; }
+  .post-read-status > .post-read-cancel:hover { background: var(--hover); }
   .status-bar > button:hover, .status-bar .crumbs button:hover { background: var(--hover); color: var(--text); }
   .status-bar > button svg, .status-bar .crumbs svg, .status-bar > .row svg { width: 13px; height: 13px; }
   .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }

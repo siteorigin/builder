@@ -253,7 +253,7 @@ try {
   await eventually(async () => assert.match(await dialog.getByTestId('publish-host-moved').innerText(), /Cloudflare takes a static site only/));
   const destination = await openPublishDestinations(dialog);
   await destination.click();
-  const cloudflare = dialog.getByTestId('publish-destination').getByRole('option', { name: 'Cloudflare', exact: true });
+  const cloudflare = dialog.page().getByTestId('publish-destination-list').getByRole('option', { name: 'Cloudflare', exact: true });
   assert.equal(await cloudflare.getAttribute('aria-disabled'), 'true', 'Cloudflare cannot be chosen for a site with server');
   await choosePublishDestination(dialog, 'Netlify');
 

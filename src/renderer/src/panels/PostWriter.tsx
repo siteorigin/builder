@@ -54,7 +54,7 @@ import { boundSite, carriedByRun, liveUpdateTarget, sayWebsiteChange } from '../
 import { PostTermFields, postTaxonomies } from './PostTerms';
 import { entryTermLabels } from '@shared/entry-fields';
 import type { EditOperation } from '@shared/ops';
-import { closeOpenEntry, openLayout, openSeoView, setMode, showContentIndex } from '../lib/actions';
+import { closeOpenEntry, importIntoSite, openLayout, openSeoView, setMode, showContentIndex } from '../lib/actions';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { visitAddress } from './Canvas';
 import { SeoInlineActions, subjectKey, useDocumentPreview, useTypedSeo } from './SeoPreview';
@@ -381,6 +381,17 @@ export function PostWriter({ hidden }: { hidden: boolean }) {
                   <p>A collection is a list of entries your site shows, such as posts, people or projects. Choose a starter to create and open one, with the fields it needs.</p>
                 </div>
                 <AddCollection state={state} onMade={onCollectionMade} />
+                <div className="content-start-import" role="group" aria-label="Import content">
+                  <p>Already have a site? Bring its posts and pages in.</p>
+                  <div className="content-start-import-actions">
+                    <button className="btn btn-sm" data-testid="content-import-wordpress" onClick={() => void importIntoSite('wordpress')}>
+                      Import from WordPress…
+                    </button>
+                    <button className="btn btn-sm" data-testid="content-import-markdown" onClick={() => void importIntoSite('markdown')}>
+                      Import Markdown posts…
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           )

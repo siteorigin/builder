@@ -1,11 +1,12 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Download, FileDown, TriangleAlert } from 'lucide-react';
-import type { PostImportExisting, PostImportKind, PostImportPreview, PostImportPreviewPage, PostImportPreviewPost, PostImportResult, PostImportReviewResult } from '@shared/api';
+import type { PostImportExisting, PostImportKind, PostImportPreview, PostImportPreviewPage, PostImportPreviewPost, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent } from '@shared/api';
 import { formatCalendarDate } from '@shared/dates';
 import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
 import { api, getState, setState, toast, undoAction, useStore } from '../store';
 import { Modal, Spinner } from '../components/ui';
 import { flushOpenPost } from '../lib/post-draft';
+import { postReadProgressText, withPostRead } from '../lib/post-read';
 import { enterToggles, ReviewDisclosure, ReviewHeading, ReviewSummary } from './ImportReview';
 import './ImportReview.css';
 
@@ -17,7 +18,10 @@ import './ImportReview.css';
  */
 export async function reviewPostImport(kind: PostImportKind, collectionId: string | null, opening: string, beforeShow?: () => void): Promise<void> {
   if (getState().snapshot?.workspaceKey !== opening || getState().leaving) return;
-  const r = await api.project.reviewPostImport(kind, opening, collectionId);
+  // The status bar says how far the read has got, with a Cancel, wherever it was asked from (#3691).
+  const r = await withPostRead(opening, kind, (requestId) => api.project.reviewPostImport(kind, opening, collectionId, requestId));
+  // Cancelled: nothing more to say.
+  if (!r) return;
   const current = getState().snapshot?.workspaceKey === opening && !getState().leaving;
   if (!r.ok) {
     if (r.message && current) toast(r.message, 'error');
@@ -309,6 +313,27 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
   const [readingTypes, setReadingTypes] = useState(false);
   // Downloading the missing pictures from the old site, which the author asked for (#2131).
   const [downloading, setDownloading] = useState(false);
+  // How far reading it again has got (#3691): null before the reader first reports, and once it has read.
+  const [readProgress, setReadProgress] = useState<PostReadProgress | null>(null);
+  const [readDone, setReadDone] = useState(false);
+  // The read again being followed, let go of once it answers or the dialog goes.
+  const following = useRef<(() => void) | null>(null);
+  useEffect(() => () => following.current?.(), []);
+  /** Follow the read again of review `id`, from before it is asked for, so its first report is never missed. */
+  const follow = (id: string) => {
+    following.current?.();
+    setReadProgress(null);
+    setReadDone(false);
+    const off = api.on('posts:readProgress', (e: PostReadProgressEvent) => {
+      if (e.requestId !== id) return;
+      setReadProgress(e.progress);
+      setReadDone(!e.progress);
+    });
+    following.current = () => {
+      off();
+      following.current = null;
+    };
+  };
   const typesChanged = types.join('\n') !== chosenTypes(preview).join('\n');
   // The latest review this dialog holds, for a read that comes back after it closed.
   const shown = useRef(preview.id);
@@ -462,6 +487,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     replaceStarter = (preview.starterPages ?? []).filter((p) => p.into).map((p) => p.key),
     from = 'types'
   }: { download?: PostImportExisting; intoHome?: boolean; replaceStarter?: string[]; from?: 'types' | 'front' | `starter:${string}` } = {}) => {
+    follow(preview.id);
     setReading(true);
     setReadingTypes(!download && from === 'types');
     if (download) setDownloading(true);
@@ -484,6 +510,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     } catch {
       r = { ok: false, message: download ? 'The pictures could not be downloaded. Try again.' : 'The export could not be read again. Try again.' };
     } finally {
+      following.current?.();
       setReading(false);
       setReadingTypes(false);
       setDownloading(false);
@@ -936,10 +963,14 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
   // One place says what the dialog is doing, there from the start so each change is announced (WCAG 4.1.3).
   const status = busy
     ? `${!n && !newPages.length ? 'Updating' : 'Importing'}… This can take a minute with many pictures.`
-    : downloading
+    : downloading && (readDone || !readProgress)
       ? `Downloading the pictures from ${hosts.join(', ')}…`
       : reading
-        ? `Reading ${fromSource} again…`
+        ? readProgress
+          ? `Reading ${fromSource} again: ${postReadProgressText(readProgress, preview.kind)}…`
+          : readDone
+            ? `${postReadProgressText(null, preview.kind)}…`
+            : `Reading ${fromSource} again…`
         : '';
   const statusLine = (
     <span className="post-import-status" role="status" data-testid="post-import-status">

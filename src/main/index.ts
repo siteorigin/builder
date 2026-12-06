@@ -1266,9 +1266,10 @@ function registerIpc() {
     if (typeof id !== 'string' || typeof digest !== 'string' || !at || typeof opening !== 'string' || !Number.isInteger(revision)) return { ok: false, message: 'That place can’t take a component.' };
     return controller.insertSavedComponent(id, digest, at, opening, revision as number);
   });
-  handle('project:reviewPostImport', (kind: unknown, opening: unknown, collectionId: unknown) =>
-    // Null makes Posts when the project has none; anything else names a collection, which must be there.
-    controller.reviewPostImport(kind === 'markdown' ? 'markdown' : 'wordpress', String(opening ?? ''), collectionId === null ? null : String(collectionId ?? ''))
+  handle('project:reviewPostImport', (kind: unknown, opening: unknown, collectionId: unknown, requestId: unknown) =>
+    // Null makes Posts when the project has none; anything else names a collection, which must be there. The request's
+    // ID names its progress events and its cancel (#3691).
+    controller.reviewPostImport(kind === 'markdown' ? 'markdown' : 'wordpress', String(opening ?? ''), collectionId === null ? null : String(collectionId ?? ''), undefined, typeof requestId === 'string' && requestId.length <= 100 ? requestId : undefined)
   );
   handle('project:refreshPostImport', (id: unknown, opening: unknown, postTypes: unknown, download: unknown, intoHome: unknown, replaceStarter: unknown) =>
     // Post types by their WordPress keys only: the controller takes those the review offered. A download names the
@@ -1290,6 +1291,7 @@ function registerIpc() {
     controller.commitPostImport(String(id ?? ''), String(opening ?? ''), addToNavigation === true, existing === 'update' ? 'update' : 'skip')
   );
   handle('project:cancelPostImport', (id: unknown) => controller.cancelPostImport(String(id ?? '')));
+  handle('project:stopPostRead', (requestId: unknown) => controller.stopPostRead(String(requestId ?? '')));
   // Records from a spreadsheet or JSON file, and a collection out to a spreadsheet (#1917): the editor plans and commits the import.
   handle('project:readRecordFile', (opening: unknown, collectionId: unknown) =>
     typeof opening === 'string' && typeof collectionId === 'string' ? controller.readRecordFile(opening, collectionId) : { ok: false, message: 'That collection is no longer in the project.' }
@@ -2232,6 +2234,8 @@ function updateProjectMenu() {
     const item = Menu.getApplicationMenu()?.getMenuItemById(id);
     if (item) item.enabled = open;
   }
+  const importWp = Menu.getApplicationMenu()?.getMenuItemById('import-wordpress');
+  if (importWp) importWp.enabled = open && !controller.remote.active;
   const duplicate = Menu.getApplicationMenu()?.getMenuItemById('duplicate-project');
   if (duplicate) duplicate.enabled = open && !controller.remote.active;
   // While this app is in another computer's live session, or asking to join one, no project of its own opens.

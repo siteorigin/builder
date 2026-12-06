@@ -25,13 +25,20 @@ export async function openRegularFile(path: string): Promise<{ handle: FileHandl
   }
 }
 
+/** How much a read that reports how far it has got (`onBytes`) asks for at a time. */
+const REPORTED_CHUNK = 1024 * 1024;
+
 /**
  * The bytes of an opened file of `size` bytes, or null when it holds more than `maxBytes` (it grew after its stat):
- * one byte past the limit is read to tell.
+ * one byte past the limit is read to tell. With `onBytes`, it is read a piece at a time and told the bytes read so far
+ * after each.
  */
-export async function readAtMost(handle: FileHandle, size: number, maxBytes: number): Promise<Buffer | null> {
+export async function readAtMost(handle: FileHandle, size: number, maxBytes: number, onBytes?: (read: number) => void): Promise<Buffer | null> {
   const buf = Buffer.alloc(Math.min(size, maxBytes) + 1);
   let n = 0;
-  for (let r = 1; r > 0 && n < buf.length; n += r) r = (await handle.read(buf, n, buf.length - n, n)).bytesRead;
+  for (let r = 1; r > 0 && n < buf.length; n += r) {
+    r = (await handle.read(buf, n, onBytes ? Math.min(buf.length - n, REPORTED_CHUNK) : buf.length - n, n)).bytesRead;
+    if (r > 0) onBytes?.(Math.min(n + r, size));
+  }
   return n > maxBytes ? null : buf.subarray(0, n);
 }

@@ -7,7 +7,7 @@
  */
 import { createHash } from 'node:crypto';
 import { extname } from 'node:path';
-import type { SourceMedia } from './source';
+import type { ReportProgress, SourceMedia } from './source';
 import { MAX_PICTURE_BYTES, PICTURE_EXTENSIONS } from './source';
 import { safeSegments } from './files';
 import { CONVERT_MAX_BYTES } from '@shared/picture-formats';
@@ -172,9 +172,13 @@ export class MediaTable {
     return { candidates: path.startsWith('/') ? [segs, ['static', ...segs], ['public', ...segs]] : [segs], file: segs.join('/'), download };
   }
 
-  /** Find each picture's file. */
-  async resolve(): Promise<void> {
+  /** Find each picture's file, saying to `progress` how many have been looked for. */
+  async resolve(progress?: ReportProgress): Promise<void> {
+    const total = this.pending.length;
+    let done = 0;
     for (const p of this.pending) {
+      // Before each, so a lookup that never ends is the last thing said.
+      progress?.({ phase: 'pictures', done: done++, total });
       if (p.media.path) continue;
       // Not in the folder: its web address is kept, for the review to offer downloading it.
       if (p.media.problem) {
