@@ -1649,6 +1649,8 @@ export interface SiteIntegrations {
   umami?: { websiteId: string; host?: string; script?: string; collector?: string };
   /** Rybbit, by the site ID from Rybbit's own settings; `host` is the author's own Rybbit, else Rybbit Cloud. */
   rybbit?: { siteId: string; host?: string };
+  /** GoatCounter, by the account's code, or the full collector address of a self-hosted instance. */
+  goatcounter?: { site: string };
   /** Cloudflare Web Analytics, by the token in its JS snippet. */
   cloudflare?: { token: string };
   /** Microsoft Clarity, by the project ID from Clarity's own settings. */

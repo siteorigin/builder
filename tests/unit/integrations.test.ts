@@ -237,7 +237,7 @@ describe('the analytics services', () => {
   });
 
   it('knows which services count the forms the website sends, and says where Plausible needs a goal to show them (#3613)', () => {
-    expect(INTEGRATIONS.filter((i) => i.formEvent).map((i) => i.id)).toEqual(['fathom', 'plausible', 'simpleAnalytics', 'pirsch', 'umami', 'rybbit', 'clarity', 'googleAnalytics', 'googleAds', 'posthog', 'matomo']);
+    expect(INTEGRATIONS.filter((i) => i.formEvent).map((i) => i.id)).toEqual(['fathom', 'plausible', 'simpleAnalytics', 'pirsch', 'umami', 'rybbit', 'goatcounter', 'clarity', 'googleAnalytics', 'googleAds', 'posthog', 'matomo']);
     expect(integration('plausible').setup).toContain('To see the forms sent, add “Form submitted” as a custom event goal in Plausible.');
   });
 
@@ -393,6 +393,44 @@ describe('the analytics services', () => {
   });
 });
 
+describe('GoatCounter (#3621)', () => {
+  const add = (site: string) => run(fresh(), integrations({ goatcounter: { site } }));
+
+  it('keeps an account’s code, or a self-hosted instance’s full collector address, from what an author pastes', () => {
+    for (const typed of [' MyCode ', 'mycode.goatcounter.com', 'https://mycode.goatcounter.com/', '//mycode.goatcounter.com/count'])
+      expect(add(typed).site.integrations).toEqual({ goatcounter: { site: 'mycode' } });
+    expect(add('river-side').site.integrations).toEqual({ goatcounter: { site: 'river-side' } });
+    for (const typed of ['https://stats.example.com/count/', 'https://stats.example.com/count', 'stats.example.com/count', '//stats.example.com/count'])
+      expect(add(typed).site.integrations).toEqual({ goatcounter: { site: 'https://stats.example.com/count' } });
+    for (const typed of ['stats.example.com', 'https://stats.example.com', 'http://stats.example.com/count', '/count', 'a', 'my code', 'https://stats.example.com/count?x=1', 'https://x.test/"><script>'])
+      expect(refusal(fresh(), integrations({ goatcounter: { site: typed } }))).toContain('GoatCounter');
+    expect(add('mycode').site.integrations).toBeDefined();
+    expect(run(add('mycode'), integrations({ goatcounter: null })).site.integrations).toBeUndefined();
+  });
+
+  it('writes count.js with the account’s or the instance’s collector, and hears of page changes', () => {
+    const tag = (collector: string) => `<script data-goatcounter="${collector}" data-goatcounter-settings='{"no_onload": true}' async src="https://gc.zgo.at/count.js"></script>`;
+    expect(integrationHead(add('mycode').site)).toContain(tag('https://mycode.goatcounter.com/count'));
+    expect(integrationHead(add('https://stats.example.com/count').site)).toContain(tag('https://stats.example.com/count'));
+    expect(tellsPageChanges(add('mycode').site)).toBe(true);
+    expect(projectSummary(add('mycode'), 1).site).toHaveProperty('integrations', { goatcounter: { site: 'mycode' } });
+  });
+
+  it('is left out of Builder’s hidden windows, and asks the author before the AI sends visits to their own address', () => {
+    expect(quietRequest('https://gc.zgo.at/count.js', 'script')).toBe(true);
+    expect(quietRequest('https://mycode.goatcounter.com/count?p=/', 'image')).toBe(true);
+    expect(quietRequest('https://stats.example.com/count?p=/', 'image')).toBe(false);
+    expect(quietRequest('https://www.goatcounter.com/help/js', 'mainFrame')).toBe(false);
+    const own = add('https://stats.example.com/count');
+    rememberOwnIntegrations(own.site);
+    expect(quietRequest('https://stats.example.com/count?p=/', 'image')).toBe(true);
+    expect(quietRequest('https://stats.example.com/logo.png', 'image')).toBe(false);
+    forgetOwnIntegrations();
+    expect(headCodeChange(fresh(), add('mycode'))).toBeNull();
+    expect(headCodeChange(fresh(), own)?.after).toContain('https://stats.example.com/count');
+  });
+});
+
 describe('what Site settings says of an added service (#3616)', () => {
   it('says it is set up and loads on the published website, behind consent while the site asks, never that it counts visits', () => {
     const asking = 'Set up. Its code is on every page of the published website, run once a visitor accepts, never in the editor’s preview.';
@@ -411,6 +449,7 @@ describe('what Site settings says of an added service (#3616)', () => {
       pirsch: { service: 'https://dashboard.pirsch.io/', setting: 'https://docs.pirsch.io/get-started/frontend-integration' },
       umami: { service: 'https://cloud.umami.is/', setting: 'https://docs.umami.is/docs/collect-data' },
       rybbit: { service: 'https://app.rybbit.io/', setting: 'https://rybbit.com/docs/script' },
+      goatcounter: { service: 'https://www.goatcounter.com/', setting: 'https://www.goatcounter.com/help/js' },
       cloudflare: { service: 'https://dash.cloudflare.com/?to=/:account/web-analytics', setting: 'https://developers.cloudflare.com/web-analytics/get-started/' },
       clarity: { service: 'https://clarity.microsoft.com/projects', setting: 'https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-setup' },
       googleAnalytics: { service: 'https://analytics.google.com/', setting: 'https://support.google.com/analytics/answer/9539598' },
@@ -1034,7 +1073,7 @@ describe('asking visitors for consent', () => {
 
 describe('telling a service of each page a visitor moves to (#3607)', () => {
   const PAGE_CHANGES = 'src/lib/siteorigin/runtime/page-changes.js';
-  // Fathom and Google Analytics stand in for services that ask (Matomo does, below).
+  // Fathom and Google Analytics stand in for services that ask (GoatCounter and Matomo do).
   const stub = integration('fathom');
   const second = integration('googleAnalytics');
   const TELL = '(view) => window.views.push(view)';
@@ -1054,8 +1093,8 @@ describe('telling a service of each page a visitor moves to (#3607)', () => {
   it('adds nothing to a site whose services follow page changes themselves', () => {
     delete stub.pageChanges;
     const s = run(fresh(), integrations({ fathom: { siteId: 'ABCDEFGH' }, plausible: { site: 'example.com' }, umami: { websiteId: UUID }, cloudflare: { token: TOKEN }, googleAnalytics: { measurementId: 'G-AB12CD34EF' } }));
-    // Matomo alone asks, and it is not added here.
-    expect(INTEGRATIONS.filter((i) => i.pageChanges).map((i) => i.id)).toEqual(['matomo']);
+    // GoatCounter and Matomo alone ask, and neither is added here.
+    expect(INTEGRATIONS.filter((i) => i.pageChanges).map((i) => i.id)).toEqual(['goatcounter', 'matomo']);
     expect(tellsPageChanges(s.site)).toBe(false);
     const files = generateProject(s);
     expect(files.has(PAGE_CHANGES)).toBe(false);

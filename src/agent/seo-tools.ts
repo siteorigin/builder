@@ -121,7 +121,8 @@ export const SITE_SEO_ARGS = z
       .object(Object.fromEntries(VERIFICATION_SERVICES.map(({ id }) => [id, text(VERIFICATION_INPUT_MAX)])) as Record<VerificationServiceId, ReturnType<typeof text>>)
       .strict()
       .optional(),
-    fathomSiteId: text(FATHOM_ID_MAX)
+    fathomSiteId: text(FATHOM_ID_MAX),
+    goatcounterSite: text(200)
   })
   .strict();
 export type SiteSeoArgs = z.infer<typeof SITE_SEO_ARGS>;
@@ -135,10 +136,10 @@ export const PAGE_SEO_BRIEF = 'Send only what changes; "" restores a default. st
  * run's tool offers them (#1950), and the general tool set stays inside the room its window keeps for reads.
  */
 export const SITE_SEO_DESCRIPTION =
-  'Set how search engines and AI agents find and read the whole site: whether search engines may list it at all (noindex), description, public address, language, link preview image (a library assetId), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy, verification codes and Fathom, none needing Developer mode. Send only what changes; "" or [] clears a field, null resets identity or crawlerPolicy, and inside them only the fields given change. Identity only from facts the user gave.';
+  'Set how search engines and AI agents find and read the whole site: whether search engines may list it at all (noindex), description, public address, language, link preview image (a library assetId), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy, verification codes, Fathom, GoatCounter, none needing Developer mode. Send only what changes; "" or [] clears a field, null resets identity or crawlerPolicy, and inside them only the fields given change. Identity only from facts the user gave.';
 /** A focused run's description, with the favicon and Site search its tool also sets (#1950). */
 export const SITE_SEO_FOCUSED_DESCRIPTION =
-  'Set how search engines and AI agents find and read the whole site: whether search engines may list it at all (noindex), description, public address, language, link preview image and favicon (library assetIds), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy, which search the site\'s Site search runs (search: its own index, or Upstash search), verification codes and Fathom, none needing Developer mode. Send only what changes; "" or [] clears a field, null resets identity, crawlerPolicy or search, and inside them only the fields given change. Identity only from facts the user gave.';
+  'Set how search engines and AI agents find and read the whole site: whether search engines may list it at all (noindex), description, public address, language, link preview image and favicon (library assetIds), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy, which search the site\'s Site search runs (search: its own index, or Upstash search), verification codes, Fathom, GoatCounter, none needing Developer mode. Send only what changes; "" or [] clears a field, null resets identity, crawlerPolicy or search, and inside them only the fields given change. Identity only from facts the user gave.';
 export const SITE_SEO_BRIEF = '"" or [] clears; null resets identity, crawlerPolicy or search. favicon is a library image assetId. Identity only from facts the user gave.';
 
 /** The page tool's schema; `onlyPageId` is the one page a run limited to it may change. */
@@ -191,12 +192,17 @@ export async function runPageSeo(args: PageSeoArgs, host: ToolHost, callId: stri
 
 export async function runSiteSeo(args: SiteSeoArgs, host: ToolHost, callId: string): Promise<ToolOutcome> {
   const state = host.state();
-  const { identity, crawlerPolicy, search, verification, fathomSiteId, ...rest } = args;
+  const { identity, crawlerPolicy, search, verification, fathomSiteId, goatcounterSite, ...rest } = args;
   const update: Record<string, unknown> = given(rest);
   // Only the services given change, so an empty set of them changes nothing; "" is a change (a removal).
   if (verification && Object.keys(given(verification)).length) update.verification = given(verification);
-  // Fathom Analytics by its site ID, flat to keep the tool small; "" removes it, as the operation's null does.
-  if (fathomSiteId !== undefined) update.integrations = { fathom: fathomSiteId.trim() ? { siteId: fathomSiteId } : null };
+  // Fathom Analytics and GoatCounter by their one setting, flat to keep the tool small; "" removes one, as the
+  // operation's null does.
+  const integrations = {
+    ...(fathomSiteId !== undefined ? { fathom: fathomSiteId.trim() ? { siteId: fathomSiteId } : null } : {}),
+    ...(goatcounterSite !== undefined ? { goatcounter: goatcounterSite.trim() ? { site: goatcounterSite } : null } : {})
+  };
+  if (Object.keys(integrations).length) update.integrations = integrations;
   const issues: FieldIssue[] = [];
   if (update.socialImage !== undefined) update.socialImage = imageField(state, 'socialImage', update.socialImage as string, issues);
   if (update.favicon !== undefined) update.favicon = imageField(state, 'favicon', update.favicon as string, issues);
