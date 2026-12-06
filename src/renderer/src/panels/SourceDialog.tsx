@@ -818,9 +818,11 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
   // The conversion script and the GraphQL query, kept for a crash (#3838) while they differ from the saved settings, and
   // taken back as the dialog opens on those settings again after one. Kept, too, while the form is kept unsaved for the
   // next opening. Never the other settings: those hold credentials.
-  // Only while its editor is shown: the script for a source that converts its records, the query for a GraphQL one.
+  // Kept while the form holds it, shown or not; taken back and offered only while its editor shows (the script for a
+  // source that converts its records, the query for a GraphQL one).
   const codeCopy = (k: 'converter' | 'graphql', label: string, shown: boolean) => ({
-    key: snap && collection && form && savedForm && snap.workspaceKey === opening && shown ? `code:source:${collectionId}:${k}` : null,
+    key: snap && collection && form && savedForm && snap.workspaceKey === opening ? `code:source:${collectionId}:${k}` : null,
+    shown,
     label,
     saved: savedForm?.[k] ?? null,
     edit: form?.[k] ?? null,

@@ -18,9 +18,12 @@ import {
   dropDraftCopyLater,
   flushDraftCopies,
   freezeDraftCopies,
+  liveDraftCopy,
   noDraftCopies,
+  orphanDraftCopy,
   releaseDraftCopy,
-  sealDraftCopies,
+  unparkDraftCopies,
+  writeDraftCopiesNow,
   keepDraftCopy,
   recoveredDraftCopy,
   resetDraftCopiesForTests,
@@ -300,21 +303,42 @@ describe('leaving the project', () => {
     expect(left).toBe(true);
   });
 
-  it('with nothing unsaved, writes what the page still holds and keeps it so as the page goes, unless called off', async () => {
+  it('with nothing unsaved, writes what the page still holds as the project is left, and goes on as before', async () => {
     open();
     keepDraftCopy(OPENING, 'code:source:c1:converter', { label: 'S', text: 'a script', base: '', revision: 3 });
-    await sealDraftCopies();
+    await writeDraftCopiesNow();
     expect(texts()).toEqual({ 'code:source:c1:converter': 'a script' });
-    const before = writes.length;
-    // The dialog unmounting, and the page going.
-    dropDraftCopy('code:source:c1:converter');
-    await flushDraftCopies();
-    vi.advanceTimersByTime(COPY_MOST_MS);
-    expect(writes).toHaveLength(before);
-    resumeDraftCopies();
+    expect(liveDraftCopy('code:source:c1:converter')?.text).toBe('a script');
     dropDraftCopy('code:source:c1:converter');
     vi.advanceTimersByTime(COPY_IDLE_MS);
     expect(last().copies).toEqual([]);
+  });
+
+  it('keeps what was discarded on leaving discarded when the project never goes, and keeps what is typed after', async () => {
+    open([copy('field:b', 'read back')]);
+    keepDraftCopy(OPENING, 'field:a', { label: 'A', text: 'typed', base: '', revision: 3 });
+    await discardDraftCopies();
+    expect(last().copies).toEqual([]);
+    unparkDraftCopies();
+    // Called off later still brings nothing back.
+    resumeDraftCopies();
+    expect(waitingDraftCopies()).toBe(0);
+    keepDraftCopy(OPENING, 'field:c', { label: 'C', text: 'newer', base: '', revision: 3 });
+    vi.advanceTimersByTime(COPY_IDLE_MS);
+    expect(texts()).toEqual({ 'field:c': 'newer' });
+  });
+
+  it('keeps text a gone field still holds for its next showing, never over what that showing holds', () => {
+    open([copy('field:a', 'from before')]);
+    orphanDraftCopy(OPENING, 'field:a', { label: 'A', text: 'refused', base: '', revision: 3 });
+    expect(recoveredDraftCopy('field:a')).toMatchObject({ copy: { text: 'refused' }, state: 'waiting' });
+    expect(recoveredDraftCopy('field:a~')).toMatchObject({ copy: { text: 'from before' }, state: 'changed' });
+    keepDraftCopy(OPENING, 'field:b', { label: 'B', text: 'newer', base: '', revision: 3 });
+    orphanDraftCopy(OPENING, 'field:b', { label: 'B', text: 'older refused', base: '', revision: 3 });
+    expect(liveDraftCopy('field:b')?.text).toBe('newer');
+    expect(recoveredDraftCopy('field:b')).toBeUndefined();
+    orphanDraftCopy('/elsewhere#1', 'field:c', { label: 'C', text: 'x', base: '', revision: 3 });
+    expect(recoveredDraftCopy('field:c')).toBeUndefined();
   });
 
   it('waits for nothing when a project keeps no copies (open read-only)', async () => {
@@ -370,6 +394,7 @@ describe('the set as it crosses to the main process', () => {
       copy('field:page:p1:node:f|prop:accounts|item:r1:webhookSecret', 'k2'),
       copy('field:default:c1:connection:apiKey|text', 'k3'),
       copy('field:page:p1:node:a|url', 'https://:pw@example.test/'),
+      copy('field:page:p1:node:a|tabbed', 'https://:pass\tword@example.test/'),
       copy('field:page:p1:node:a|repo', 'https://ghp_token@github.com/acme/site.git'),
       copy('field:page:p1:node:a|link', 'https://example.test/', { base: 'https://ann:pw@example.test/' }),
       copy('field:page:p1:node:f|prop:connection|field:host', 'db.example')
@@ -378,6 +403,9 @@ describe('the set as it crosses to the main process', () => {
     expect(['apiKey', 'webhookSecret', 'accessToken', 'password', 'heading', 'title'].map(unkeptProp)).toEqual([true, true, true, true, false, false]);
     expect(holdsCredential('https://example.test/a@b')).toBe(false);
     expect(holdsCredential('mailto:ann@example.test')).toBe(false);
+    // An address in prose followed by an email address is not a sign-in.
+    expect(holdsCredential('See https://example.test or write to ann@example.test')).toBe(false);
+    expect(holdsCredential('See https://example.test\nann@example.test')).toBe(false);
   });
 
   it('keeps at most the count limit', () => {

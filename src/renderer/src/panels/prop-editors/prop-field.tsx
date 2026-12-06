@@ -8,13 +8,14 @@ import type { ListPlace, TypedText } from '../../lib/reveal';
 import { FieldHome, missingNote, NoDraftCopies, RequiredMark } from '../../components/ui';
 import { unkeptProp } from '@shared/draft-copies';
 import type { TableEdit } from '@engine/table';
+import { formDestinationProp } from '@engine/fresh-site';
 import { TableEditor } from '../TableEditor';
 import { type FieldAction, type LinkPairs, type ListFill, type ListItemNote, type ListOp, type ListOrder, type ListReveal, type ReadValue } from './shared';
 import { ComputedList } from './computed-list';
 import { ListEditor } from './list-editor';
 import { ScalarField } from './scalar-field';
 
-export function PropField({ name, schema, value, onChange, onField, onList, onTable, read, alive, itemAlive, state, openItem, label, hint, annotate, hiddenFields, itemField, linkPairs, error, action, place, everywhere, template, pickImages, pickOnly, fill, order, refused, setProps, copyOnly, sameTab, typedAt, tooLong }: {
+function PropFieldBody({ name, schema, value, onChange, onField, onList, onTable, read, alive, itemAlive, state, openItem, label, hint, annotate, hiddenFields, itemField, linkPairs, error, action, place, everywhere, template, pickImages, pickOnly, fill, order, refused, setProps, copyOnly, sameTab, typedAt, tooLong }: {
   name: string;
   schema: PropSchema;
   value: unknown;
@@ -110,11 +111,23 @@ export function PropField({ name, schema, value, onChange, onField, onList, onTa
   const shown = typedAt && schema.type === 'string' ? <TypedOnPage at={typedAt} prop={name}>{field}</TypedOnPage> : field();
   return (
     <FieldHome part={`prop:${name}`} alive={alive}>
-      {/* A credential's text is never kept outside its field for a crash (lib/draft-copies.ts). */}
-      {unkeptProp(name) ? <NoDraftCopies>{shown}</NoDraftCopies> : shown}
+      {shown}
     </FieldHome>
   );
 }
+
+/**
+ * A property's editor. A credential's text is never kept outside its field for a crash (lib/draft-copies.ts): a
+ * property named as one, or (`secret`) one the design hands on to a form's destination (see credentialProp).
+ */
+export function PropField({ secret, ...props }: Parameters<typeof PropFieldBody>[0] & { secret?: boolean }) {
+  const body = <PropFieldBody {...props} />;
+  return secret || unkeptProp(props.name) ? <NoDraftCopies>{body}</NoDraftCopies> : body;
+}
+
+/** Whether a design's property holds a credential: by its name, or because the design hands it on to a form's
+ *  destination or Turnstile key, however deep (engine/fresh-site). */
+export const credentialProp = (components: ProjectState['components'], defId: string, prop: string): boolean => unkeptProp(prop) || formDestinationProp(components, defId, prop);
 
 /**
  * Shows on the page what is typed into a code placement's text field before it is saved (see lib/reveal). Typing ends

@@ -109,7 +109,7 @@ import { designGridRef, isGridChild } from '../lib/grid-child';
 import { TagField } from './TagField';
 import { codePartTextProps } from '../../../shared/code-text';
 import { countsLinks } from '@shared/link-count';
-import { ContactMismatch, CountsLinks, FEED_QUERY_PICKS, FeedQueryField, FieldGroups, groupFields, ImageEditor, LinkEditor, PropField, ScalarField, IconPicker, useRevealedItem, type FeedQueryPick, type ListFill, type ListItemNote, type ListOp } from './PropEditors';
+import { ContactMismatch, CountsLinks, credentialProp, FEED_QUERY_PICKS, FeedQueryField, FieldGroups, groupFields, ImageEditor, LinkEditor, PropField, ScalarField, IconPicker, useRevealedItem, type FeedQueryPick, type ListFill, type ListItemNote, type ListOp } from './PropEditors';
 import { asCodeTakes } from '../lib/richtext';
 import { StyleControls } from './StyleControls';
 import { ConditionControls } from './ConditionControls';
@@ -1864,6 +1864,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
                 <PropField
                   key={key}
                   name={key}
+                  secret={credentialProp(state.components, def.id, key)}
                   schema={asCodeTakes(state, def, key, isHeadingLevel(schema) ? { ...schema, description: HEADING_LEVEL_HINT } : schema)}
                   label={label}
                   tooLong={key === TURNSTILE_PROP ? (text) => siteKeyTooLong(def, key, text) : undefined}
@@ -3029,9 +3030,11 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
               <EntryBoundNote state={state} owner={owner} node={node} value={node.label} label="Label" />
             ) : (
               <div data-field="label">
-                <Field label="Label">
-                  <DraftInput prose wrap className="input input-wrap" value={String(node.label)} onCommit={(v) => content('label', v)} />
-                </Field>
+                <FieldHome root={`${owner.kind}:${owner.id}:${node.id}`} alive={nodeAlive(owner, node.id)}>
+                  <Field label="Label">
+                    <DraftInput prose wrap className="input input-wrap" recover={`${owner.kind}:${owner.id}:${node.id}|label`} value={String(node.label)} onCommit={(v) => content('label', v)} />
+                  </Field>
+                </FieldHome>
               </div>
             )}
             <EntryBoundNote state={state} owner={owner} node={node} value={node.link} label="Link" />
@@ -3414,7 +3417,7 @@ function DefaultField({ state, def, prop, field, part = field, schema, onChange,
     </div>
   );
   // A default that holds a credential (a form's access key passed on) is never kept outside its field (#3838).
-  return secret || unkeptProp(prop) || (part !== undefined && unkeptProp(part)) ? <NoDraftCopies>{shown}</NoDraftCopies> : shown;
+  return secret || credentialProp(state.components, def.id, prop) || (part !== undefined && unkeptProp(part)) ? <NoDraftCopies>{shown}</NoDraftCopies> : shown;
 }
 
 /**
@@ -3492,22 +3495,25 @@ function DesignContentSection({ state, def, node }: { state: ProjectState; def: 
       case 'text':
         return (
           <div key={f.field} data-field="text">
+            {/* The node's place in its design: what is typed here is kept for a crash (#3838). */}
+            <FieldHome root={`component:${def.id}:${node.id}`} alive={nodeAlive({ kind: 'component', id: def.id }, node.id)}>
             {node.kind === 'text' && node.rich ? (
               <Field label="Text" hint={hint} controlId={`${def.id}-${node.id}-text`}>
                 <RichTextField id={`${def.id}-${node.id}-text`} describedBy={hint ? `${def.id}-${node.id}-text-note` : undefined} value={richTextToMarkdown(toRichText(f.value), state.pages)} onCommit={(v, edit) => void applyWith(edit, [designContentOp(def, node.id, 'text', v)], editLabel(state, 'Edit', here), `${def.id}:${node.id}:text`)} pages={state.pages} />
               </Field>
             ) : (
               <Field label="Text" hint={hint}>
-                <DraftInput prose multiline rows={2} value={Array.isArray(f.value) ? richTextToMarkdown(toRichText(f.value), state.pages) : String(f.value ?? '')} onCommit={(v) => void applyOps([designContentOp(def, node.id, 'text', v)], editLabel(state, 'Edit', here), `${def.id}:${node.id}:text`)} />
+                <DraftInput prose multiline rows={2} recover={`component:${def.id}:${node.id}|text`} value={Array.isArray(f.value) ? richTextToMarkdown(toRichText(f.value), state.pages) : String(f.value ?? '')} onCommit={(v) => void applyOps([designContentOp(def, node.id, 'text', v)], editLabel(state, 'Edit', here), `${def.id}:${node.id}:text`)} />
               </Field>
             )}
+            </FieldHome>
           </div>
         );
       case 'label':
         return (
           <div key={f.field} data-field="label">
             <Field label={`${kind} text`} hint={hint}>
-              <DraftInput prose wrap className="input input-wrap" value={String(f.value ?? '')} onCommit={(v) => void applyOps([designContentOp(def, node.id, 'label', v)], editLabel(state, 'Edit', here), `${def.id}:${node.id}:label`)} />
+              <DraftInput prose wrap className="input input-wrap" recover={`component:${def.id}:${node.id}|label`} value={String(f.value ?? '')} onCommit={(v) => void applyOps([designContentOp(def, node.id, 'label', v)], editLabel(state, 'Edit', here), `${def.id}:${node.id}:label`)} />
             </Field>
           </div>
         );

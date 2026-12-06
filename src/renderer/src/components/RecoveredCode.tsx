@@ -3,7 +3,7 @@ import { History } from 'lucide-react';
 import type { DraftCopy } from '@shared/draft-copies';
 import { useStore } from '../store';
 import { CopiedStatus, useCopyText } from './ui';
-import { dropDraftCopy, keepDraftCopy, onDraftCopiesChange, recoveredDraftCopy, releaseDraftCopy, reviewDraftCopy, settleDraftCopy, takeDraftCopy } from '../lib/draft-copies';
+import { dropDraftCopy, keepDraftCopy, liveDraftCopy, onDraftCopiesChange, recoveredDraftCopy, releaseDraftCopy, reviewDraftCopy, settleDraftCopy, takeDraftCopy } from '../lib/draft-copies';
 
 export interface CodeCopyOptions {
   /** Where the code belongs, lasting across a reload and a reopen (`code:file:<path>`); null until the code is read. */
@@ -21,7 +21,13 @@ export interface CodeCopyOptions {
   /** Whether unsaved text the editor closes on stays kept, as a dialog keeps its form for the next opening: its copy
    *  then stays too, until the next showing takes it up. */
   keepOnClose?: () => boolean;
+  /** Whether the editor shows now (default true). A hidden one (another mode of its dialog is open) still keeps what it
+   *  holds, but takes nothing back and offers nothing until it shows. */
+  shown?: boolean;
 }
+
+/** Where a copy kept for this editor began, when it began from the code as it is now. */
+const sameStart = (c: DraftCopy | undefined, saved: string): { base: string; revision: number } | undefined => (c && c.base === saved ? { base: c.base, revision: c.revision } : undefined);
 
 /**
  * A code editor's unsaved text, kept for a crash (#3838, lib/draft-copies.ts), and taken back when the editor shows the
@@ -29,7 +35,7 @@ export interface CodeCopyOptions {
  * project revision; already saved, it is let go; otherwise it is offered (`offer`) for the author to use, copy or
  * discard, never put back on its own. Nothing is ever saved from here: the editor's own Save does that.
  */
-export function useCodeCopy({ key, label, saved, edit, restore, revert, keepOnClose }: CodeCopyOptions): { offer: DraftCopy | null; use: () => void; discard: () => void } {
+export function useCodeCopy({ key, label, saved, edit, restore, revert, keepOnClose, shown = true }: CodeCopyOptions): { offer: DraftCopy | null; use: () => void; discard: () => void } {
   const snap = useStore((s) => s.snapshot);
   const opening = snap?.workspaceKey;
   // What editing began from: the code as it was then, and the project's revision.
@@ -39,7 +45,8 @@ export function useCodeCopy({ key, label, saved, edit, restore, revert, keepOnCl
   latest.current = { saved, edit, restore, revert, keepOnClose };
   const dirty = key !== null && saved !== null && edit !== null && edit !== saved;
   if (!dirty) start.current = null;
-  else start.current ??= { base: saved, revision: snap?.revision ?? 0 };
+  // Shown again on what it kept (a dialog reopened on its kept form): editing began where that copy began.
+  else start.current ??= (key && sameStart(liveDraftCopy(key), saved)) || { base: saved, revision: snap?.revision ?? 0 };
 
   useEffect(() => {
     if (!key) return;
@@ -79,7 +86,7 @@ export function useCodeCopy({ key, label, saved, edit, restore, revert, keepOnCl
   };
 
   useEffect(() => {
-    if (!key) return;
+    if (!key || !shown) return;
     const takeUp = () => {
       const now = latest.current;
       const found = recoveredDraftCopy(key);
@@ -92,11 +99,11 @@ export function useCodeCopy({ key, label, saved, edit, restore, revert, keepOnCl
     };
     takeUp();
     return onDraftCopiesChange(takeUp);
-  }, [key, saved !== null]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, saved !== null, shown]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The oldest copy kept to look at: its own key, or one set aside beside newer changes (`key~`, `key~~`, …).
   const offered = () => {
-    if (!key) return undefined;
+    if (!key || !shown) return undefined;
     for (let k = key, i = 0; i < 8; k += '~', i++) {
       const r = recoveredDraftCopy(k);
       if (r?.state === 'changed') return r;

@@ -16,7 +16,8 @@ const SITE = 'http://draft-recovery.test';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 const KEY = 'code:file:src/lib/format.ts';
 
-// A code editor of one file: the text box shows the unsaved edit, or what the file holds; Save writes the edit.
+// A code editor of one file: the text box shows the unsaved edit, or what the file holds; Save writes the edit. It can be
+// hidden (another mode of its dialog open) and closed keeping its edit for its next opening, as the source dialog keeps its form.
 const ENTRY = [
   "import { createElement as h, useState } from 'react';",
   "import { createRoot } from 'react-dom/client';",
@@ -28,15 +29,25 @@ const ENTRY = [
   'window.snapshotNow = () => ({ workspaceKey: "/sites/bakery#1", revision: window.revision, aiBusy: false, state: { site: { themeId: "default" }, tokens: { overrides: {}, custom: [] }, pages: {} } });',
   'window.project = () => flushSync(() => setState({ snapshot: window.snapshotNow() }));',
   'function Editor() {',
-  '  const [edit, setEdit] = useState(null);',
+  '  const [edit, setEdit] = useState(window.keptEdit ?? null);',
+  "  const [shown, setShown] = useState(window.values.hidden !== 'yes');",
+  '  window.hide = () => flushSync(() => setShown(false));',
+  '  window.show = () => flushSync(() => setShown(true));',
+  '  const change = (v) => { window.keptEdit = v; setEdit(v); };',
   '  const [saved, setSaved] = useState(null);',
   '  window.read = () => flushSync(() => setSaved(window.values.file));',
-  "  const kept = useCodeCopy({ key: 'code:file:src/lib/format.ts', label: 'Edit src/lib/format.ts', saved, edit, restore: setEdit, revert: () => setEdit(null) });",
+  "  const kept = useCodeCopy({ key: 'code:file:src/lib/format.ts', label: 'Edit src/lib/format.ts', saved, edit, restore: change, revert: () => change(null), shown, keepOnClose: () => !!window.keepForms });",
   '  const save = () => { window.values = { file: edit }; window.revision++; window.project(); setSaved(edit); setEdit(null); };',
-  "  return h('div', null, h('textarea', { 'aria-label': 'Code', value: edit ?? saved ?? '', onChange: (e) => setEdit(e.target.value) }), h('button', { onClick: save }, 'Save'), kept.offer && h(RecoveredCodeOffer, { offer: kept.offer, onUse: kept.use, onDiscard: kept.discard }));",
+  "  return h('div', null, h('textarea', { 'aria-label': 'Code', value: edit ?? saved ?? '', onChange: (e) => change(e.target.value) }), h('button', { onClick: save }, 'Save'), kept.offer && h(RecoveredCodeOffer, { offer: kept.offer, onUse: kept.use, onDiscard: kept.discard }));",
+  '}',
+  'function App() {',
+  '  const [open, setOpen] = useState(true);',
+  '  window.close = () => flushSync(() => setOpen(false));',
+  '  window.reopen = () => { flushSync(() => setOpen(true)); window.read(); };',
+  '  return open ? h(Editor) : null;',
   '}',
   'window.project();',
-  "flushSync(() => createRoot(document.getElementById('root')).render(h(Editor)));",
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(App)));",
   // The file is read a moment after the editor opens, as the workspace reads it.
   'window.read();'
 ].join('\n');
@@ -169,6 +180,30 @@ describe.skipIf(!browserInstalled)('a code editor\'s unsaved text survives the e
     expect(await offer().count()).toBe(0);
     await page.clock.runFor(2_000);
     expect(await lastWrite()).toEqual([]);
+  });
+
+  it('keeps a hidden editor\'s edit, and takes nothing back into it until it shows', async () => {
+    await edit();
+    await page.evaluate('window.hide()');
+    await page.clock.runFor(2_000);
+    expect(await lastWrite()).toEqual([expect.objectContaining({ key: KEY, text: EDITED })]);
+    await reload({ values: { file: VALUES.file, hidden: 'yes' } });
+    await expect.poll(cards).toEqual([{ key: KEY, text: EDITED, state: 'waiting' }]);
+    expect(await code().inputValue()).toBe(VALUES.file);
+    await page.evaluate('window.show()');
+    await expect.poll(() => code().inputValue()).toBe(EDITED);
+    expect(await cards()).toEqual([{ key: KEY, text: EDITED, state: 'back' }]);
+  });
+
+  it('keeps an edit closed for its next opening at the revision it began, reopened after the project moved on', async () => {
+    await page.evaluate('window.keepForms = true');
+    await edit();
+    await page.evaluate('window.close()');
+    await page.evaluate('window.revision++; window.project()');
+    await page.evaluate('window.reopen()');
+    await expect.poll(() => code().inputValue()).toBe(EDITED);
+    await page.clock.runFor(2_000);
+    expect(await lastWrite()).toEqual([expect.objectContaining({ key: KEY, text: EDITED, revision: 5 })]);
   });
 
   it('keeps an offered edit beside new changes typed while it is unanswered, and still offers it', async () => {

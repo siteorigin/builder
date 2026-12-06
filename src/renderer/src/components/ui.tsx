@@ -13,7 +13,7 @@ import { holdsCredential, unkeptKey } from '@shared/draft-copies';
 import { fieldLabel } from '../lib/edit-label';
 import { heldHeading, heldPrompt, type HeldAction } from '../lib/held';
 import { dropKeptDraft, goneReport, grouped as groupedCount, keepDraft, keptDraft, keptDraftKey, keptField, keptOnLeave, keptRefusal, limitNote, notSentReport, tooLongReport, unsavedReport } from '../lib/kept-drafts';
-import { dropDraftCopy, dropDraftCopyLater, keepDraftCopy, onDraftCopiesChange, recoveredDraftCopy, returnDraftCopy, reviewDraftCopy, settleDraftCopy, takeDraftCopy, type CopyCard, type CopyState } from '../lib/draft-copies';
+import { dropDraftCopy, dropDraftCopyLater, keepDraftCopy, onDraftCopiesChange, orphanDraftCopy, recoveredDraftCopy, returnDraftCopy, reviewDraftCopy, settleDraftCopy, takeDraftCopy, type CopyCard, type CopyState } from '../lib/draft-copies';
 import { useDraftCopyCards } from '../lib/draft-recovery';
 import { runPhase } from '../lib/savestate';
 import { POST_SAVE_DELAY, POST_SAVE_MAX_WAIT } from '../lib/post-draft';
@@ -1772,7 +1772,7 @@ function DraftField({
     const text = draftRef.current;
     if (!from?.base || cancelled.current || text === from.value || holdsCredential(text) || holdsCredential(from.value)) {
       if (holdsCopy.current) {
-        if (sent) dropDraftCopyLater(at, appliesLanded());
+        if (sent) dropDraftCopyLater(at, takenIn(text));
         else dropDraftCopy(at);
       }
       holdsCopy.current = false;
@@ -2123,7 +2123,7 @@ function DraftField({
       // Its copy for a crash goes once what it sent has landed, unless the text was not saved: kept for its place, or only
       // offered to copy just below. (An editor that failed writes nothing more, so this takes nothing from its reload.)
       const letGo = () => {
-        if (at && holdsCopy.current && (!field || mine())) dropDraftCopyLater(at, appliesLanded());
+        if (at && holdsCopy.current && (!field || mine())) dropDraftCopyLater(at, takenIn(text));
       };
       // Not saved, and offered to copy as the field goes: its copy waits for the field's next showing (now, or after a
       // crash), which takes it back while the project still holds what typing began from; its notice can discard it.
@@ -2184,8 +2184,7 @@ function DraftField({
       // Its copy waits for the field's next showing, which takes it back while the project still holds what it began from.
       const at = copyAtRef.current;
       if (at && from.base && text !== from.value && !holdsCredential(text)) {
-        keepDraftCopy(from.base.workspaceKey, at, { label: labelAt.current ?? unsentLabel(null, nameRef.current), text, base: from.value, revision: from.base.revision });
-        returnDraftCopy(at);
+        orphanDraftCopy(from.base.workspaceKey, at, { label: labelAt.current ?? unsentLabel(null, nameRef.current), text, base: from.value, revision: from.base.revision });
       }
       if (text.trim() && useStore.getState().snapshot?.workspaceKey === from.base?.workspaceKey) toast(`${refusedReport(nameRef.current)} The field went away, so copy it to keep it.`, 'error', copyTextAction(text, labelAt.current ?? unsentLabel(null, nameRef.current)));
       return;
@@ -2669,6 +2668,27 @@ function UnsentRow({ u }: { u: UnsentCard }) {
 }
 
 /** What a kept copy's notice says about where it stands (lib/draft-copies.ts, #3838). */
+/**
+ * Resolves once what a field just sent has landed and the project has taken it: an edit held back for the author (the AI
+ * was working, or its field changed somewhere else meanwhile) waits until that is answered, so its text is still kept
+ * for a crash until then.
+ */
+function takenIn(text: string): Promise<unknown> {
+  const ws = useStore.getState().snapshot?.workspaceKey;
+  const held = () => useStore.getState().heldEdits.some((h) => h.workspace === ws && h.text === text);
+  return appliesLanded().then(
+    () =>
+      held() &&
+      new Promise<void>((resolve) => {
+        const off = useStore.subscribe(() => {
+          if (held()) return;
+          off();
+          resolve();
+        });
+      })
+  );
+}
+
 const COPY_STATE_WORDS: Record<CopyState, string> = {
   waiting: 'Not saved yet. It goes back in place when you open where you typed it.',
   back: 'Back in place, and not saved yet.',
@@ -2710,7 +2730,8 @@ function DraftCopyRow({ c }: { c: CopyCard }) {
           <button className="btn btn-sm btn-primary" onClick={() => copy(c.text)}>
             {copied ? (copied === 'yes' ? 'Copied' : 'Could not copy') : 'Copy text'}
           </button>
-          <button className="btn btn-sm btn-ghost" onClick={() => settleDraftCopy(c.key)} {...enterOnKeyUp}>
+          {/* Pressed, it takes no focus: the field it discards from is not left first, which would save that very text. */}
+          <button className="btn btn-sm btn-ghost" onMouseDown={(e) => e.preventDefault()} onClick={() => settleDraftCopy(c.key)} {...enterOnKeyUp}>
             Discard
           </button>
         </span>

@@ -1,7 +1,7 @@
 import { appliesLanded, leavingEnded, retainRefused, savesInFlight, settle, type Settled } from './pending';
 import { api, confirmDialog, copyTextAction, editRunStatus, getConfirm, getState, keepUnsentAnswer, markDraft, pendingConfirms, setState, toast, useStore } from '../store';
 import { clearKeptDrafts, goneReport, keptDraftKey, pruneKeptDrafts } from './kept-drafts';
-import { discardDraftCopies, dropDraftCopy, resumeDraftCopies, sealDraftCopies } from './draft-copies';
+import { discardDraftCopies, dropDraftCopy, resumeDraftCopies, unparkDraftCopies, writeDraftCopiesNow } from './draft-copies';
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -53,8 +53,9 @@ function leaveAgreed() {
   keepUnsentAnswer();
   if (holdTimer) clearTimeout(holdTimer);
   holdTimer = setTimeout(() => {
-    // The project never went (a switch that stopped short): fields keep copies again.
-    resumeDraftCopies();
+    // The project has not gone yet (a switch that stopped short, or a quit still waiting on other work): what was
+    // discarded stays so, and what is typed from now on is kept again.
+    unparkDraftCopies();
     setState({ leaving: false });
   }, 60000);
 }
@@ -141,11 +142,11 @@ export async function prepareToLeave(asking: () => void): Promise<boolean> {
   if (!problems.length) {
     leaveAgreed();
     // Nothing a field counts as unsaved is left. What the page still holds that no field counts (code in a dialog that
-    // keeps its form for its next opening) is written as it is, and kept for the next opening of the project; saved
-    // text's copies went as their saves landed.
+    // keeps its form for its next opening) is written as it is, for the next opening of the project; saved text's copies
+    // go as their saves land, first.
     await appliesLanded();
     await wait(0);
-    await sealDraftCopies();
+    await writeDraftCopiesNow();
     finish();
     return true;
   }

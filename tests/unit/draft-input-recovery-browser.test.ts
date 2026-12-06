@@ -19,13 +19,14 @@ const KEY = 'field:page:p1:node:a|text';
 
 // A page's fields: one with a lasting place, one holding a credential, one inside fields that keep nothing, one password,
 // one with no place, one whose save waits for the test (as a save queued behind another does), and one whose check
-// refuses an exclamation mark that the test can take away. Each other commit is written at once and moves the project's
+// refuses an exclamation mark that the test can take away, and one whose save the project holds back for the author (its
+// field changed elsewhere meanwhile) until the test answers it. The notices show. Each other commit is written at once and moves the project's
 // revision on, as a save does.
 const ENTRY = [
   "import { createElement as h, useState } from 'react';",
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
-  `import { DraftInput, NoDraftCopies } from ${renderer('components/ui')};`,
+  `import { DraftInput, NoDraftCopies, Toasts } from ${renderer('components/ui')};`,
   `import { trackApply } from ${renderer('lib/pending')};`,
   `import { RenderFailure } from ${renderer('components/RenderFailure')};`,
   `import { setState, useStore } from ${renderer('store')};`,
@@ -44,10 +45,12 @@ const ENTRY = [
   '  window.showChecked = () => flushSync(() => setChecked(true));',
   '  const write = (name, v) => { window.values = { ...window.values, [name]: v }; window.revision++; queueMicrotask(window.project); };',
   '  const commit = (name) => (v) => { window.commits.push({ name, v }); write(name, v); };',
+  '  window.answerHeld = () => setState({ heldEdits: [] });',
+  '  const held = (v) => { window.commits.push({ name: "held", v }); trackApply(new Promise((done) => queueMicrotask(() => { setState({ heldEdits: [{ id: 1, key: "held", workspace: "/sites/bakery#1", operations: [], label: "Edit held", base: [], place: "Home", text: v, phase: "changed", seq: 1 }] }); done({ ok: false, message: "Changed elsewhere." }); }))); };',
   '  const slow = (v) => { window.commits.push({ name: "slow", v }); trackApply(new Promise((done) => (window.landSlow = () => { write("slow", v); done({ ok: true }); }))); };',
   "  const field = (name, props) => h(DraftInput, { className: 'input', ariaLabel: name, value: window.values[name], onCommit: commit(name), ...props });",
   "  const noBang = (v) => (v.includes('!') ? { message: 'No exclamation marks.' } : null);",
-  "  return h('div', null, h(Boom), field('text', { recover: 'page:p1:node:a|text', multiline: true }), field('key', { recover: 'page:p1:node:a|key', noCopy: true }), h(NoDraftCopies, null, field('token', { recover: 'page:p1:node:a|token' })), field('pass', { recover: 'page:p1:node:a|pass', type: 'password' }), field('plain', {}), field('slow', { recover: 'page:p1:node:a|slow', onCommit: slow }), checked && field('checked', { recover: 'page:p1:node:a|checked', check: noBang }), h('button', null, 'Elsewhere'));",
+  "  return h('div', null, h(Boom), field('text', { recover: 'page:p1:node:a|text', multiline: true }), field('key', { recover: 'page:p1:node:a|key', noCopy: true }), h(NoDraftCopies, null, field('token', { recover: 'page:p1:node:a|token' })), field('pass', { recover: 'page:p1:node:a|pass', type: 'password' }), field('plain', {}), field('slow', { recover: 'page:p1:node:a|slow', onCommit: slow }), checked && field('checked', { recover: 'page:p1:node:a|checked', check: noBang }), field('held', { recover: 'page:p1:node:a|held', onCommit: held }), h('button', null, 'Elsewhere'), h(Toasts));",
   '}',
   'window.project();',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(RenderFailure, null, h(App))));"
@@ -93,7 +96,7 @@ async function bundle(): Promise<string> {
   return chunk.code;
 }
 
-const VALUES = { text: 'Hello', key: '', token: '', pass: '', plain: 'Plain', slow: 'Slow', checked: 'Hi' };
+const VALUES = { text: 'Hello', key: '', token: '', pass: '', plain: 'Plain', slow: 'Slow', checked: 'Hi', held: 'Held' };
 
 describe.skipIf(!browserInstalled)('text typed and not saved yet survives the editor stopping', { timeout: 60_000 }, () => {
   let browser: Browser;
@@ -167,6 +170,30 @@ describe.skipIf(!browserInstalled)('text typed and not saved yet survives the ed
     await page.clock.runFor(2_000);
     expect(await lastWrite()).toEqual([]);
     expect(await cards()).toEqual([]);
+  });
+
+  it('discards from its notice without saving, though typed on and still focused', async () => {
+    await typeInto('text', ' there');
+    await page.clock.runFor(2_000);
+    await reload();
+    await expect.poll(() => field('text').inputValue()).toBe('Hello there');
+    await typeInto('text', ' again');
+    await page.getByRole('region', { name: 'Text kept that is not saved yet' }).getByRole('button', { name: 'Discard' }).click();
+    expect(await commits()).toEqual([]);
+    await expect.poll(() => field('text').inputValue()).toBe('Hello');
+    await page.clock.runFor(2_000);
+    expect(await lastWrite()).toEqual([]);
+  });
+
+  it('keeps the copy of text the project holds back for the author, until that is answered', async () => {
+    await typeInto('held', ' text');
+    await page.getByRole('button', { name: 'Elsewhere' }).click();
+    expect(await commits()).toEqual([{ name: 'held', v: 'Held text' }]);
+    await page.clock.runFor(2_000);
+    expect(await lastWrite()).toEqual([expect.objectContaining({ key: 'field:page:p1:node:a|held', text: 'Held text' })]);
+    await page.evaluate('window.answerHeld()');
+    await page.clock.runFor(2_000);
+    expect(await lastWrite()).toEqual([]);
   });
 
   it('keeps the copy when the editor fails, so the reload still has it', async () => {

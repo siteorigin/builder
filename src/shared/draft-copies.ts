@@ -35,8 +35,8 @@ const SECRET_NAME = /secret|token|passw|api[-_ ]?key|access[-_ ]?key|private[-_ 
 export const unkeptProp = (name: string): boolean => UNKEPT_PROPS.has(name) || SECRET_NAME.test(name);
 
 /** Text that carries a credential: a web address with sign-in details in it (`https://ann:pw@host/`, `https://:pw@host/`,
- *  a token as its user name). */
-export const holdsCredential = (text: string): boolean => /[a-z][a-z0-9+.-]*:\/\/[^\s/?#@]*@/i.test(text);
+ *  a token as its user name), whatever else those hold but a space or a line break (which end the address in prose). */
+export const holdsCredential = (text: string): boolean => /[a-z][a-z0-9+.-]*:\/\/[^ \r\n/?#@]*@/i.test(text);
 
 const KEY = /^(field|code):[^\n]{1,1024}$/;
 
