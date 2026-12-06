@@ -23,7 +23,6 @@ import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { goToShellPart, groupCount, liveGroup, openAsset, openOutline, pageOutOfSight, selectPage } from '../lib/actions';
 import { destinationForDiagnostic, destinationLabel, diagnosticTarget } from '../lib/destinations';
 import { openEditorDestination } from '../lib/open-destination';
-import { NotesControl } from './NotesPopover';
 import { PostReadStatus } from './PostReadStatus';
 import { healthDiagnostics, sampleGroups, statusTallies, sampleInventory, sampleKindOf, type SampleArea, type SampleItem } from '../lib/sample-review';
 import type { SampleContactKind } from '@shared/sample-contact';
@@ -323,8 +322,6 @@ export function StatusBar() {
         <span className="grow" aria-hidden="true" />
       )}
       <HeldStyle />
-      {/* The shown project's pinned notes and tasks (#770, #2962), just before Project health. */}
-      <NotesControl />
       {/* Each severity keeps its own glyph and words, so both can be picked out at a glance; red rests only on problems. */}
       <Tooltip side="top" label="Project health" state="Open Project health to check this project for problems">
         <button ref={problemsRef} className={`problems${errors ? ' error' : warnings ? ' warn' : ''}`} onClick={openHealth}>

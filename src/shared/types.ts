@@ -2114,6 +2114,11 @@ export interface ProjectTask {
   /** A longer note about the task. Absent while empty. */
   note?: string;
   target?: ProjectTaskTarget;
+  /**
+   * Lined up for the AI (Up next for AI in Notes & tasks): an open task the author means to hand to the AI assistant
+   * with the others lined up, in the list's order. Absent while not; ticking a task off takes it out.
+   */
+  queued?: true;
 }
 
 /**

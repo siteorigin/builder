@@ -141,13 +141,15 @@ describe.skipIf(!browserInstalled)('Command menu Enter (#1371)', { timeout: 60_0
     expect(await page.evaluate('window.__store.getState().rightTab')).toBe('inspect');
     expect(await page.locator('[data-tasks]').count()).toBe(1);
 
-    // Project tasks row opens (or retargets) the popover at the Project tasks heading.
+    // Project tasks row opens (or retargets) the popover at its Tasks tab.
+    const tasksTab = '.notes-popover [role="tab"][aria-selected="true"]';
+    const focusedTab = () => page.evaluate(`document.activeElement?.matches(${JSON.stringify(tasksTab)}) ? document.activeElement.getAttribute('aria-label') : null`);
     await page.evaluate(`window.__store.setState({ modal: { kind: 'cmdk' }, rightTab: 'inspect' })`);
     await search.fill('project tasks');
     await expect.poll(() => page.locator('[role="option"][aria-selected="true"]').textContent()).toContain('Project tasks');
     await page.keyboard.press('Enter');
-    await page.locator('.notes-popover [data-tasks-heading]').waitFor();
-    await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Project tasks');
+    await page.locator(tasksTab).waitFor();
+    await expect.poll(focusedTab).toMatch(/^Tasks\b/);
     expect(await page.evaluate('window.__store.getState().rightTab')).toBe('inspect');
 
     // Read-only projects hide "Add a project task…" and keep "Project tasks", and leave a closed dock closed.
@@ -155,10 +157,10 @@ describe.skipIf(!browserInstalled)('Command menu Enter (#1371)', { timeout: 60_0
     await search.fill('project task');
     await expect.poll(() => page.locator('[role="option"]').allTextContents()).toEqual(expect.arrayContaining([expect.stringContaining('Project tasks')]));
     expect((await page.locator('[role="option"]').allTextContents()).some((t) => t.includes('Add a project task'))).toBe(false);
-    // Calling showProjectTasks(true) on an initially read-only opening falls back to focusing the heading without a composer.
+    // Calling showProjectTasks(true) on an initially read-only opening falls back to focusing the Tasks tab without a composer.
     await page.evaluate(`window.__store.setState({ modal: null }); window.__showProjectTasks(true)`);
-    await page.locator('.notes-popover [data-tasks-heading]').waitFor();
-    await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Project tasks');
+    await page.locator(tasksTab).waitFor();
+    await expect.poll(focusedTab).toMatch(/^Tasks\b/);
     expect(await page.locator('[data-task-composer]').count()).toBe(0);
     expect(await page.evaluate('window.__store.getState().dockOpen')).toBe(false);
     expect(errors).toEqual([]);

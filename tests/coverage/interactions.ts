@@ -461,11 +461,17 @@ export const INTERACTIONS: Interaction[] = [
   {
     id: 'projects.tasks',
     area: 'projects',
-    intent: 'Keep a private to-do list of follow-up work on the site, each task linked to where it is done',
+    intent: 'Keep a private to-do list of follow-up work on the site, each task linked to where it is done, and line tasks up for the AI',
     start: 'A project open',
-    routes: ['command:tasks', 'command:add-task', 'status:Notes & tasks', 'dialog:Publish › View tasks', 'panel:AI › result card › Project tasks', 'item:ProjectTasks:Move up', 'item:ProjectTasks:Move down', 'item:ProjectTasks:Add a note', 'item:ProjectTasks:Remove task', 'item:ProjectTasks:<data>', 'item:ProjectTasks:Remove link'],
-    outcome: 'Enter adds a task and keeps the field ready; ticking, moving, clearing and editing each make one History step of the canonical to-do list, which saved versions carry and exports leave out unless the editable project is asked to include it',
-    scenario: 'Business starter · status bar popover',
+    routes: [
+      ...['command:tasks', 'command:add-task', 'key:t', 'toolbar:Notes & tasks', 'dialog:Publish › View tasks', 'panel:AI › result card › Project tasks'],
+      ...['item:ProjectTasks:Move up', 'item:ProjectTasks:Move down', 'item:ProjectTasks:Add a note', 'item:ProjectTasks:Remove task', 'item:ProjectTasks:<data>', 'item:ProjectTasks:Remove link'],
+      ...['item:ProjectTasks:Link to…', 'item:ProjectTasks:Change link…', 'item:ProjectTasks:Site settings…', 'item:ProjectTasks:Back'],
+      ...['item:ProjectTasks:Line up for AI', 'item:ProjectTasks:Take out of AI queue', 'item:ProjectTasks:Only tasks for *', 'item:ProjectTasks:Only tasks for this page', 'item:ProjectTasks:Copy list as text', 'item:ProjectTasks:Clear done'],
+      ...['item:NotesPopover:Make a task', 'item:NotesPopover:Make a task for AI']
+    ],
+    outcome: 'Enter adds a task and keeps the field ready; ticking, moving, clearing, linking, lining up for the AI and editing each make one History step of the canonical to-do list, which saved versions carry and exports leave out unless the editable project is asked to include it',
+    scenario: 'Business starter · toolbar popover',
     proof: [
       { test: 'tests/unit/project-tasks.test.ts', kind: 'unit', step: 'saves each change as a History step of its own, survives reopening, and undoes back to no list at all' },
       { test: 'tests/unit/project-tasks-browser.test.ts', kind: 'unit', step: 'adds a task with Enter and stays in the field for the next, ignoring an empty one' },
@@ -474,8 +480,33 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/notes-popover-browser.test.ts', kind: 'unit', step: 'shows only Notes for live-session guests and never exposes tasks even if present in state (#2890)' },
       { test: 'tests/unit/command-menu-enter-browser.test.ts', kind: 'unit', step: 'opens Notes & tasks at the new-task field or task list from Cmd/Ctrl+K without switching the right panel (#2890)' },
       { test: 'tests/e2e/project-tasks.mjs', kind: 'e2e', step: 'status bar Notes & tasks opens with both Pinned notes and Project tasks sections' },
-      { test: 'tests/e2e/project-tasks.mjs', kind: 'e2e', step: 'Cmd/Ctrl+K and Publish open Project tasks in the status bar’s Notes & tasks popover without switching the right panel' }
+      { test: 'tests/e2e/project-tasks.mjs', kind: 'e2e', step: 'Cmd/Ctrl+K and Publish open Project tasks in the status bar’s Notes & tasks popover without switching the right panel' },
+      { test: 'tests/unit/project-tasks-browser.test.ts', kind: 'unit', step: 'links a task to any page or entry and to the added site settings, with nothing open' },
+      { test: 'tests/unit/project-tasks-browser.test.ts', kind: 'unit', step: 'ticks a task off into Done, clears the done ones, and moves a task among its lane with Alt+arrows' },
+      { test: 'tests/unit/project-tasks-browser.test.ts', kind: 'unit', step: 'lines tasks up for the AI in a lane of their own, in the order it takes them, and takes one out again (#2890)' },
+      { test: 'tests/e2e/design/notes-tasks.mjs', kind: 'design' }
+    ],
+    gaps: [
+      { missing: 'Work on with AI handing the queue to the AI panel, and Cmd/Ctrl+Shift+T, are only captured on screen (tests/e2e/design/notes-tasks.mjs), never checked by a test', owner: 'projects' },
+      { missing: 'The page filter, Copy list as text, Change link… and Make a task (for AI) from a note are never chosen by a test', owner: 'projects' },
+      { missing: 'tests/e2e/project-tasks.mjs still looks for the popover in the status bar, where #2890 no longer puts it', owner: 'projects' }
     ]
+  },
+  {
+    id: 'projects.notes',
+    area: 'projects',
+    intent: 'Pin notes about the site where the editor is, resolve them, and hand one to the AI',
+    start: 'A project open, notes pinned by the host and by guests',
+    routes: ['toolbar:Notes & tasks', 'item:NotesPopover:Fix with AI', 'item:NotesPopover:Delete note'],
+    outcome: 'Enter pins a note to the selection or the page shown; Resolve moves it under Resolved once the host keeps it; a note leads to its page and element, post or index at the width it was written at; Fix with AI puts a request about it in the AI message box, unsent; a guest sees Notes alone',
+    scenario: 'Business starter · toolbar popover',
+    proof: [
+      { test: 'tests/unit/notes-popover-browser.test.ts', kind: 'unit', step: 'shows how many notes are open, lists them, and pins a new one where the editor is' },
+      { test: 'tests/unit/notes-popover-browser.test.ts', kind: 'unit', step: 'resolves a note, and takes the editor to a note’s page with its element selected' },
+      { test: 'tests/unit/notes-popover-browser.test.ts', kind: 'unit', step: 'offers Fix with AI on an open note, which puts a request about it in the AI message box without sending it (#2000)' },
+      { test: 'tests/unit/notes-popover-browser.test.ts', kind: 'unit', step: 'hangs its window under the toolbar button, lined up with its right edge, inside the window (#2890)' }
+    ],
+    gaps: [{ missing: 'No test deletes a note from its More menu', owner: 'projects' }]
   },
   // ---- pages ----
   {

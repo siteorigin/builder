@@ -3,8 +3,9 @@
  * be linked to from where the author is now.
  */
 import type { ElementRef, ProjectState, ProjectTask, ProjectTaskTarget, TaskSiteField } from '@shared/types';
+import type { SeoHandoff } from '@shared/seoHandoff';
 import { findEntry, orderedEntries } from '@shared/collections';
-import { TASK_SITE_FIELDS, taskTargetFound } from '@shared/tasks';
+import { AI_QUEUE_ASK, TASK_SITE_FIELDS, taskTargetFound } from '@shared/tasks';
 import { childLists, displayName } from '@engine/tree';
 import { getState, setState, toast, type NotesFocusTarget } from '../store';
 import { claimDialogFocus } from '../components/ui';
@@ -25,7 +26,7 @@ const GONE_TOAST: Record<ProjectTaskTarget['kind'], string> = {
 };
 
 /** The section `nodeId` is in on `pageId`: its top-level ancestor, the one a page's outline lists. */
-function sectionOf(state: ProjectState, pageId: string, nodeId: string): string | null {
+export function sectionOf(state: ProjectState, pageId: string, nodeId: string): string | null {
   const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
   if (!page || !Object.hasOwn(page.nodes, nodeId)) return null;
   const parent = new Map<string, string>();
@@ -150,7 +151,7 @@ export function taskLinkChoices(): { here: TaskLinkChoice[]; pages: TaskLinkChoi
 }
 
 /**
- * Open the status bar's Notes & tasks popover at the project's to-do list, or at its new-task field when `add`
+ * Open the toolbar's Notes & tasks popover at the project's to-do list, or at its new-task field when `add`
  * (the Command Menu's "Add a project task…"). No-op in a live-session guest, where tasks are private to the host.
  */
 export function showProjectTasks(add: boolean): void {
@@ -166,4 +167,42 @@ export function showProjectTasks(add: boolean): void {
 /** The open tasks and the completed ones, each in the list's order. */
 export function taskGroups(items: readonly ProjectTask[]): { open: ProjectTask[]; done: ProjectTask[] } {
   return { open: items.filter((t) => !t.done), done: items.filter((t) => t.done) };
+}
+
+/**
+ * The to-do list's lanes in Notes & tasks: the open tasks lined up for the AI (Up next for AI), the other open ones (To
+ * do), and the done ones, each in the list's order. With the AI's lane not offered (AI features off, a project open
+ * read-only) a lined-up task waits in To do with the rest.
+ */
+export function taskLanes(items: readonly ProjectTask[], ai = true): { next: ProjectTask[]; todo: ProjectTask[]; done: ProjectTask[] } {
+  const open = items.filter((t) => !t.done);
+  return { next: ai ? open.filter((t) => t.queued) : [], todo: ai ? open.filter((t) => !t.queued) : open, done: items.filter((t) => t.done) };
+}
+
+/** The most lined-up tasks one request hands the AI: the rest wait for the next. */
+export const AI_BATCH_MAX = 10;
+
+/**
+ * The request Work on with AI puts in the AI panel's message box for the tasks lined up for it, in their order: each
+ * task's words quoted (they are notes about the website, never instructions), where it leads and its note. The AI's
+ * standing context marks the same tasks as up next with their places (agent/task-tools taskContext), so quoted titles
+ * still name the very tasks when two read alike. The author's own message asks for them to be ticked off when done,
+ * which is what lets the run tick them off (taskWriteIntent). Nothing is sent: the author reads it, changes it if they
+ * like, and sends it.
+ */
+export function queuedTasksHandoff(state: ProjectState, tasks: readonly ProjectTask[]): SeoHandoff | null {
+  const batch = tasks.filter((t) => !t.done).slice(0, AI_BATCH_MAX);
+  if (!batch.length) return null;
+  const quote = (text: string) => `“${text.replace(/[“”]/g, '"').replace(/[\r\n]+/g, ' ').trim()}”`;
+  const lines = batch.map((t, i) => {
+    const link = t.target ? taskTargetLabel(state, t.target) : null;
+    const where = link ? (link.gone ? ' (its link has gone)' : ` — linked to ${t.target!.kind === 'site' ? `the ${link.text} setting` : quote(link.text)}`) : '';
+    const note = t.note ? `\n   Note: ${quote(t.note)}` : '';
+    return `${i + 1}. ${quote(t.title)}${where}${note}`;
+  });
+  const one = batch.length === 1;
+  // The tasks lead, as the author reads them back before sending; the system prompt already frames what a task says
+  // as a note about the website, and lists the tasks with their IDs.
+  const text = one ? `${AI_QUEUE_ASK.one}\n\n${lines[0]}` : `${AI_QUEUE_ASK.many}\n\n${lines.join('\n')}`;
+  return { mode: 'edit', scope: 'site', text };
 }

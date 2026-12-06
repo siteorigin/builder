@@ -65,6 +65,7 @@ import './panels/SourceDialog.css';
 import { PasteStyleModal } from './panels/StylePaste';
 import { DuplicateProjectModal, NewProjectModal, TrustProjectModal } from './components/ProjectDialogs';
 import { REDESIGN_EVENT } from './lib/redesign';
+import { showProjectTasks } from './lib/project-tasks';
 import { importIntoSite, askAiAbout, askAiAboutComponent, deleteLayers, duplicateLayers, leaveLayout, leaveStudioToEdit, moveLayers, openComponentStudio, planLayers, setMode, setStudioView, ungroupLayers, wrapLayers } from './lib/actions';
 import { StudioControls } from './panels/StudioControls';
 import { copyComponent, copySelection, pasteCopy, restoreHeldCopy } from './lib/clipboard';
@@ -157,6 +158,11 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
   if (mod && key.toLowerCase() === 'k') {
     if (s.modal?.kind !== 'cmdk') perfMark('cmdk.requested');
     setState({ modal: s.modal?.kind === 'cmdk' ? null : { kind: 'cmdk' } });
+    return true;
+  }
+  // Notes & tasks (#2890), open at a new task, from anywhere in the editor. Never over another dialog.
+  if (mod && shift && key.toLowerCase() === 't') {
+    if (!s.modal && !openDialogs.length) showProjectTasks(true);
     return true;
   }
   // Find and replace in the site's content. Never over another dialog, which could hold an unsaved draft.

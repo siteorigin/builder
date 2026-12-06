@@ -68,7 +68,8 @@ const STORED_TASK = z
     title: TASK_TITLE,
     done: z.boolean(),
     note: TASK_NOTE.refine((t) => t !== '', 'An empty note is left out.').optional(),
-    target: TASK_TARGET.optional()
+    target: TASK_TARGET.optional(),
+    queued: z.literal(true).optional()
   })
   .strict();
 
@@ -151,3 +152,13 @@ export function taskWriteRefusal(ops: readonly { type: string }[], grant: TaskWr
   if (ops.length !== grant.ops.length || ops.some((o, i) => !GRANTABLE.has(o.type) || JSON.stringify(o) !== JSON.stringify(grant.ops[i]))) return 'The task tool writes only the changes it composed.';
   return null;
 }
+
+/**
+ * How Work on with AI in Notes & tasks asks for the tasks lined up for the AI: one, or several in their order. The
+ * author's own message asking for them to be ticked off is what lets the run tick them off (agent/task-tools
+ * taskWriteIntent); the numbered, quoted tasks follow after a blank line.
+ */
+export const AI_QUEUE_ASK = {
+  one: "Work on this task from my to-do list, then tick it off the to-do list. If you can't finish it, tell me why.",
+  many: "Work through these tasks from my to-do list, in this order, and tick each one off the to-do list as you finish it. Tell me about any you can't finish."
+} as const;

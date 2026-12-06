@@ -1,45 +1,72 @@
 import './NotesPopover.css';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDown, ArrowUpRight, ChevronRight, StickyNote, Trash2, X } from 'lucide-react';
+import { ChevronRight, Circle, CircleCheck, Ellipsis, ListChecks, ListPlus, Lock, MapPin, Sparkles, StickyNote, Trash2, Users, X } from 'lucide-react';
 import { NOTE_TEXT_MAX, normalizeNoteText, type LiveNote } from '@shared/live/notes';
 import { VIEWPORT_PRESETS } from '@shared/styles';
-import { projectTasks } from '@shared/tasks';
-import { getState, projectHistory, setState, useStore } from '../store';
+import { MAX_TASKS, newTaskId, projectTasks } from '@shared/tasks';
+import { projectDisplayName } from '@shared/project-name';
+import { TEXT_LIMITS } from '@shared/text-limits';
+import { applyOps, getState, projectHistory, setState, toast, useStore } from '../store';
 import { quietFocus, Tooltip } from '../components/Tooltip';
-import { openDialogs, openMenus, TOOLBAR_MOVED, useDialogOpen } from '../components/ui';
+import { openDialogs, openMenus, Segmented, TOOLBAR_MOVED, useDialogOpen, useMenu, type MenuItem } from '../components/ui';
+import { shownLive } from '../lib/live-host';
 import { focusedSurface } from '../lib/history';
-import { isRemoteShell } from '../lib/remote-session';
+import { aiHandoffOffered, guestAiWaits, isRemoteShell } from '../lib/remote-session';
+import { openSeoChat } from '../lib/actions';
+import { isMac } from './canvas/shortcut-text';
 import { refLabel } from '@shared/model';
 import { refreshNotes } from '../lib/notes-feed';
+import { sectionOf, showProjectTasks } from '../lib/project-tasks';
+import { platformKeys } from './CopyPaste';
 import { registerUnsent } from '../lib/pending';
 import { jumpToCollectionNote } from './collection-preview';
 import { addNote, deleteNote, jumpToNote, noteAge, notePlaceLabel, notePlaceNow, noteRights, noteWidthLabel, openNotes, resolveNote } from '../lib/notes';
 import { noteHandoff } from '@shared/noteHandoff';
 import { isImeComposing } from '../lib/ime';
-import { AiHandoffButton } from '../components/AiHandoff';
-import { ProjectTasks, type TaskDraft } from './ProjectTasks';
+import { caretToField, ProjectTasks, type TaskDraft } from './ProjectTasks';
 
 const countOf = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+export type NotesView = 'tasks' | 'notes';
+
+/** Where a new note pins: the selected element on its page, or the page shown, as the composer's foot says it. */
+function useNoteWhere(): string | null {
+  return useStore((s) => {
+    const place = notePlaceNow(s);
+    const st = s.snapshot?.state;
+    if (!place || !st) return null;
+    const page = st.pages[place.pageId]?.title || 'Untitled page';
+    return place.target ? `${refLabel(st, place.target)} on ${page}` : page;
+  });
+}
+
+/** A note being written, kept while the popover is closed and opened again within the same opening of a project. */
+export interface NoteDraft {
+  text: string;
+  sending: boolean;
+}
+
 /**
- * Notes & tasks at the right end of the status bar (#770, #2890, #2962): the shown project's pinned notes and (for the
- * project's host) its private to-do list in one popover that opens upward, with the open notes and open tasks counted
- * the way Project health counts its own. Always shown for a local project so a first task can be added from it; in a
- * remote shell a guest sees only the host's Notes as before, never the host's private tasks.
+ * Notes & tasks in the toolbar, right of Redo (#770, #2890, #2962): the shown project's pinned notes and (for the
+ * project's host) its private to-do list, a small app of its own that hangs below the toolbar. Tasks and Notes are two
+ * views of it; the tasks stand in three lanes (Up next for AI, To do, Done), and those lined up for the AI go to the AI
+ * panel's message box together. Its button counts what is open. In a remote shell a guest sees only the host's Notes,
+ * never the host's private tasks.
  */
-export function NotesControl() {
+export function NotesControl({ compact = false }: { compact?: boolean }) {
   const opening = useStore((s) => s.snapshot?.workspaceKey ?? null);
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
   const notes = useStore((s) => s.notes);
   const open = useStore((s) => s.notesOpen);
   const remote = useStore(isRemoteShell);
+  const focusRequest = useStore((s) => s.notesFocusRequest);
   const openTaskCount = useStore((s) => (isRemoteShell(s) || !s.snapshot ? 0 : projectTasks(s.snapshot.state).filter((t) => !t.done).length));
   const trigger = useRef<HTMLButtonElement>(null);
   const returnFocusFrame = useRef<number | null>(null);
   const id = useId();
 
-  // Keep an unsubmitted new-task draft across popover close/reopen within the same opening; switching projects resets it.
+  // Keep an unsubmitted new task and note across popover close/reopen within the same opening; switching projects resets them.
   const [draftByOpening, setDraftByOpening] = useState<{ opening: string | null; draft: TaskDraft }>({ opening: null, draft: { text: '' } });
   const taskDraft = draftByOpening.opening === opening ? draftByOpening.draft : { text: '' };
   const setTaskDraft = useCallback(
@@ -50,6 +77,29 @@ export function NotesControl() {
       }),
     [opening]
   );
+  const [noteByOpening, setNoteByOpening] = useState<{ opening: string | null; draft: NoteDraft }>({ opening: null, draft: { text: '', sending: false } });
+  const noteDraft = noteByOpening.opening === opening ? noteByOpening.draft : { text: '', sending: false };
+  const setNoteDraft = useCallback(
+    (next: Partial<NoteDraft>) => setNoteByOpening((prev) => ({ opening, draft: { ...(prev.opening === opening ? prev.draft : { text: '', sending: false }), ...next } })),
+    [opening]
+  );
+  // A note being written when the live session ends is offered back to copy (see registerUnsent), open or closed.
+  const where = useNoteWhere();
+  const unsent = useRef({ draft: noteDraft, where });
+  unsent.current = { draft: noteDraft, where };
+  useEffect(() => registerUnsent(() => (unsent.current.draft.text.trim() ? { label: unsent.current.where ? `Note on ${unsent.current.where}` : 'Note', text: unsent.current.draft.text, ...(unsent.current.draft.sending ? { uncertain: true } : {}) } : null)), []);
+
+  // Which view shows: Tasks first for the project's own author, kept as last chosen within the opening; a request to
+  // open at the notes or at the tasks (the Command Menu, Publish's tasks line) shows that view.
+  const [viewByOpening, setViewByOpening] = useState<{ opening: string | null; view: NotesView }>({ opening: null, view: 'tasks' });
+  let view: NotesView = remote ? 'notes' : viewByOpening.opening === opening ? viewByOpening.view : 'tasks';
+  const requested: NotesView | null = !remote && focusRequest && focusRequest.opening === opening ? (focusRequest.target === 'notes' ? 'notes' : 'tasks') : null;
+  if (requested && requested !== view) {
+    view = requested;
+    setViewByOpening({ opening, view });
+  }
+  const setView = useCallback((v: NotesView) => setViewByOpening({ opening, view: v }), [opening]);
+
   const pendingAddByOpening = useRef<{ opening: string | null; ref: MutableRefObject<boolean> }>({ opening: null, ref: { current: false } });
   if (pendingAddByOpening.current.opening !== opening) pendingAddByOpening.current = { opening, ref: { current: false } };
   const writableByOpening = useRef<{ opening: string | null; writable: boolean }>({ opening: null, writable: false });
@@ -90,28 +140,31 @@ export function NotesControl() {
   const openNoteCount = notes && (!opening || notes.opening === opening) ? openNotes(notes.notes).length : 0;
   const count = remote ? openNoteCount : openNoteCount + openTaskCount;
   const heading = remote ? 'Notes' : 'Notes & tasks';
-  // Quiet with nothing open (no zero); otherwise only what is open, e.g. "2 notes · 4 tasks".
-  const counts = [openNoteCount > 0 && countOf(openNoteCount, 'note'), !remote && openTaskCount > 0 && countOf(openTaskCount, 'task')].filter(Boolean).join(' · ');
-  const label = count === 0 ? `${heading}: none open` : `${heading}: ${counts} open`;
+  // What is open, in words: "3 tasks to do, 2 notes open"; the button shows the total beside its glyph.
+  const counts = [!remote && openTaskCount > 0 && `${countOf(openTaskCount, 'task')} to do`, openNoteCount > 0 && `${countOf(openNoteCount, 'note')} open`].filter(Boolean).join(', ');
+  const label = count === 0 ? `${heading}, nothing open` : `${heading}, ${counts}`;
+  const Glyph = remote ? StickyNote : ListChecks;
   return (
     <>
-      <Tooltip side="top" label={`${heading}, ${count === 0 ? 'none open' : `${counts} open`}`}>
+      <Tooltip label={heading} state={count === 0 ? 'Nothing open' : counts} keys={remote ? undefined : platformKeys('⇧⌘T')}>
         <button
           ref={trigger}
           type="button"
-          className="notes-btn"
+          className={`icon-btn notes-btn${count > 0 && !compact ? ' counted' : ''}`}
           aria-haspopup="dialog"
           aria-expanded={open}
           aria-controls={open ? id : undefined}
           aria-label={label}
+          aria-keyshortcuts={remote ? undefined : isMac ? 'Meta+Shift+T' : 'Control+Shift+T'}
           onClick={() => {
             if (open) return dismiss('none');
             refreshNotes();
-            setState({ notesOpen: true, notesFocusRequest: opening ? { opening, target: 'notes' } : null });
+            setState({ notesOpen: true, notesFocusRequest: opening ? { opening, target: view === 'notes' ? 'notes' : 'new-task' } : null });
           }}
         >
-          <StickyNote aria-hidden="true" />
-          <span className="notes-text">{count === 0 ? heading : counts}</span>
+          <Glyph aria-hidden="true" />
+          {/* The total while there is room; a narrow toolbar keeps the glyph and a dot, the words in the tooltip. */}
+          {count > 0 && (compact ? <span className="notes-dot" aria-hidden="true" /> : <span className="notes-count-total" aria-hidden="true">{count}</span>)}
         </button>
       </Tooltip>
       {open && (
@@ -119,8 +172,12 @@ export function NotesControl() {
           id={id}
           trigger={trigger}
           dismiss={dismiss}
+          view={view}
+          onViewChange={setView}
           taskDraft={taskDraft}
           onTaskDraftChange={setTaskDraft}
+          noteDraft={noteDraft}
+          onNoteDraftChange={setNoteDraft}
           pendingAdd={pendingAddByOpening.current.ref}
           openedWritable={writableByOpening.current.writable}
         />
@@ -133,25 +190,32 @@ function NotesPopover({
   id,
   trigger,
   dismiss,
+  view,
+  onViewChange,
   taskDraft,
   onTaskDraftChange,
+  noteDraft,
+  onNoteDraftChange,
   pendingAdd,
   openedWritable
 }: {
   id: string;
   trigger: React.RefObject<HTMLButtonElement | null>;
   dismiss: (mode: 'none' | 'trigger' | 'destination') => void;
+  view: NotesView;
+  onViewChange: (v: NotesView) => void;
   taskDraft: TaskDraft;
   onTaskDraftChange: (next: TaskDraft | ((cur: TaskDraft) => TaskDraft)) => void;
+  noteDraft: NoteDraft;
+  onNoteDraftChange: (next: Partial<NoteDraft>) => void;
   pendingAdd: MutableRefObject<boolean>;
   openedWritable: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  const scroller = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
-  // Tasks below the fold, once the notes above them grow: the head offers the way down, with what is still to do.
-  const [tasksBelow, setTasksBelow] = useState(false);
+  const [pos, setPos] = useState<{ left: number; top: number; maxHeight: number } | null>(null);
   const openTasks = useStore((s) => (isRemoteShell(s) || !s.snapshot ? 0 : projectTasks(s.snapshot.state).filter((t) => !t.done).length));
+  const allTasks = useStore((s) => (isRemoteShell(s) || !s.snapshot ? 0 : projectTasks(s.snapshot.state).length));
+  const projectName = useStore((s) => (s.snapshot ? projectDisplayName(s.snapshot.state) : ''));
   const opening = useStore((s) => s.snapshot?.workspaceKey ?? null);
   const leaving = useStore((s) => s.leaving);
   const remote = useStore(isRemoteShell);
@@ -160,17 +224,9 @@ function NotesPopover({
   // Each read as a value of its own: a selector that made a new object every time would never settle.
   const canAdd = useStore((s) => noteRights(s).add);
   const canManage = useStore((s) => noteRights(s).manage);
+  const hosting = useStore((s) => shownLive(s).phase !== 'idle');
   const asking = useDialogOpen();
   const wasAsking = useRef(asking);
-  useEffect(() => {
-    const root = scroller.current;
-    // Shown until the first thing to act on in Project tasks is in view: the composer, or the heading when it is locked.
-    const heading = root?.querySelector('[data-task-composer]') ?? root?.querySelector('[data-tasks-heading]');
-    if (!root || !heading || typeof IntersectionObserver === 'undefined') return;
-    const watch = new IntersectionObserver(([e]) => setTasksBelow(e.intersectionRatio < 1 && e.boundingClientRect.bottom > (e.rootBounds?.bottom ?? 0)), { root, threshold: [0, 1] });
-    watch.observe(heading);
-    return () => watch.disconnect();
-  }, [remote, pos]);
   const hadFocus = useRef(false);
   const ownedMenu = `[data-menu-owner="${CSS.escape(id)}"]`;
   const didInitialFocus = useRef(false);
@@ -205,8 +261,8 @@ function NotesPopover({
     return () => cancelAnimationFrame(frame);
   }, [asking]);
 
-  // If a DOM update (e.g. Undo moving a task row between To do and Completed) unmounts the focused control without
-  // firing blur, keep focus on the popover so Redo and Escape still reach it.
+  // If a DOM update (e.g. Undo moving a task row between lanes) unmounts the focused control without firing blur, keep
+  // focus on the popover so Redo and Escape still reach it.
   useLayoutEffect(() => {
     const el = box.current;
     if (!hadFocus.current || !el?.isConnected || openDialogs.length || document.querySelector(ownedMenu)) return;
@@ -222,14 +278,15 @@ function NotesPopover({
     };
   }, []);
 
-  // Place focus on the requested part (notes, tasks heading, or new-task composer) once any closing modal has detached.
+  // Place focus on the requested part (the notes' composer, the Tasks tab, or the new-task composer) once any closing
+  // modal has detached and the requested view shows.
   useEffect(() => {
     if (asking) return;
     if (focusRequest && opening && focusRequest.opening !== opening) {
       if (getState().notesFocusRequest === focusRequest) setState({ notesFocusRequest: null });
       return;
     }
-    const target = remote ? (focusRequest || !didInitialFocus.current ? 'notes' : null) : focusRequest?.target ?? (didInitialFocus.current ? null : 'notes');
+    const target = remote ? (focusRequest || !didInitialFocus.current ? 'notes' : null) : focusRequest?.target ?? (didInitialFocus.current ? null : view === 'notes' ? 'notes' : 'new-task');
     if (!target) return;
     didInitialFocus.current = true;
     const req = focusRequest;
@@ -239,33 +296,29 @@ function NotesPopover({
       if (!el?.isConnected || openDialogs.length) return false;
       if ((getState().snapshot?.workspaceKey ?? null) !== reqOpening) return false;
       if (req && getState().notesFocusRequest !== req) return false;
+      const tab = el.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
       let next: HTMLElement | null = null;
-      if (target === 'new-task') {
-        next = el.querySelector<HTMLElement>('[data-task-composer]') ?? el.querySelector<HTMLElement>('[data-tasks-heading]');
-      } else if (target === 'tasks') {
-        next = el.querySelector<HTMLElement>('[data-tasks-heading]');
-      } else {
+      if (target === 'new-task') next = el.querySelector<HTMLElement>('[data-task-composer]') ?? tab;
+      else if (target === 'tasks') next = tab ?? el.querySelector<HTMLElement>('[data-tasks]');
+      else {
         const scope = el.querySelector<HTMLElement>('[data-notes-part]') ?? el;
         // A note's button in the open list only: one folded away under Resolved cannot take focus.
-        next =
-          ['textarea:not(:disabled)', '.notes-list[aria-label="Open notes"] .notes-jump', 'button:not(:disabled)'].map((q) => scope.querySelector<HTMLElement>(q)).find(Boolean) ??
-          el.querySelector<HTMLElement>('.share-head button:not(:disabled)') ??
-          el;
+        next = ['textarea:not(:disabled)', '.notes-list[aria-label="Open notes"] .notes-jump'].map((q) => scope.querySelector<HTMLElement>(q)).find(Boolean) ?? tab ?? el.querySelector<HTMLElement>('.notes-head button:not(:disabled)');
       }
-      const dest = next ?? el;
-      if (next && (target === 'tasks' || target === 'new-task')) next.scrollIntoView?.({ block: 'nearest' });
-      dest.focus({ preventScroll: true });
-      if (document.activeElement !== dest) return false;
+      // The view it asks for shows on the next render: wait for it.
+      if (!next) return false;
+      next.focus({ preventScroll: true });
+      if (document.activeElement !== next) return false;
       if (req && getState().notesFocusRequest === req) setState({ notesFocusRequest: null });
       return true;
     };
     if (applyFocus()) return;
     const frame = requestAnimationFrame(() => {
-      applyFocus();
+      if (!applyFocus()) box.current?.focus({ preventScroll: true });
       if (req && getState().notesFocusRequest === req) setState({ notesFocusRequest: null });
     });
     return () => cancelAnimationFrame(frame);
-  }, [focusRequest, asking, remote, opening]);
+  }, [focusRequest, asking, remote, opening, view]);
 
   // A press anywhere else, or focus going into the preview frame, puts it away; the trigger button toggles it itself,
   // and portalled menus owned by this popover count as part of it.
@@ -296,19 +349,21 @@ function NotesPopover({
     };
   }, [trigger, dismiss, closeWithFlush, ownedMenu]);
 
-  // Above the status bar's right end, its right edge with the end of Project health (the last of the bar's own items),
-  // so it rises over the Inspector rather than the canvas being worked on, kept 8px inside the window. Follows resize
-  // and the buttons' widths as the counts change.
+  // Below its button in the toolbar, its right edge with the button's, kept 8px inside the window, as Share's popover
+  // hangs from Share: it never covers the toolbar, and its height is what the window leaves below the bar (to a cap).
+  // Follows resize and the toolbar wrapping.
   useLayoutEffect(() => {
     const place = () => {
       const el = box.current;
       const a = trigger.current?.getBoundingClientRect();
       if (!el || !a) return;
-      const end = trigger.current?.parentElement?.querySelector('.problems')?.getBoundingClientRect().right ?? a.right;
       const w = el.offsetWidth;
-      const left = Math.max(8, Math.min(Math.max(a.right, end) - w, window.innerWidth - w - 8));
-      const top = Math.max(8, a.top - el.offsetHeight - 6);
-      setPos((p) => (p && p.left === left && p.top === top ? p : { left, top }));
+      const left = Math.max(8, Math.min(a.right - w, window.innerWidth - w - 8));
+      // Hung 6px under its button, as Share's is, so the window reads as the button's.
+      const top = Math.round(a.bottom + 6);
+      // A window of a steady size, as an app's is: it never grows and shrinks with a fold or a view.
+      const maxHeight = Math.min(540, Math.max(280, window.innerHeight - top - 12));
+      setPos((p) => (p && p.left === left && p.top === top && p.maxHeight === maxHeight ? p : { left, top, maxHeight }));
     };
     place();
     window.addEventListener('resize', place);
@@ -318,8 +373,6 @@ function NotesPopover({
       ro = new ResizeObserver(place);
       if (box.current) ro.observe(box.current);
       if (trigger.current) ro.observe(trigger.current);
-      // A neighbour widening (Project health's tallies) moves the button without resizing it.
-      for (const sib of trigger.current?.parentElement?.children ?? []) ro.observe(sib);
     }
     return () => {
       window.removeEventListener('resize', place);
@@ -332,30 +385,71 @@ function NotesPopover({
   const list = currentNotes?.notes ?? [];
   const open = list.filter((n) => !n.resolved);
   const done = list.filter((n) => n.resolved);
-  const notesList = !currentNotes ? (
-    <p className="share-quiet notes-empty">Reading the notes…</p>
-  ) : open.length === 0 && done.length === 0 ? (
-    // The host's composer above says where a note goes; a guest, who may not be able to leave one, is told there are none.
-    remote ? <p className="share-quiet notes-empty">No notes yet.</p> : null
-  ) : (
-    <>
-      <ul className="notes-list" aria-label="Open notes">
-        {open.length === 0 ? <li className="share-quiet notes-empty">Every note is resolved.</li> : open.map((n) => <NoteRow key={n.id} note={n} manage={canManage} onJump={() => dismiss('destination')} />)}
-      </ul>
-      {done.length > 0 && (
-        <details className="notes-done">
-          <summary>
-            <ChevronRight className="notes-done-mark" aria-hidden="true" />
-            Resolved ({done.length})
-          </summary>
-          <ul className="notes-list" aria-label="Resolved notes">
-            {done.map((n) => (
-              <NoteRow key={n.id} note={n} manage={canManage} onJump={() => dismiss('destination')} />
-            ))}
-          </ul>
-        </details>
-      )}
-    </>
+  const panel = `${id}-${view}`;
+  const where = useNoteWhere();
+  // Who wrote what is worth a face only once more than one person has written.
+  const authors = new Set(list.map((n) => n.authorName)).size > 1;
+  const notesView = (
+    <div className="notes-view" data-notes-part {...(remote ? {} : { role: 'tabpanel', id: panel, 'aria-labelledby': `${panel}-tab` })}>
+      {remote && !canAdd && <p className="share-quiet notes-locked">{currentNotes?.guestNotes === false ? 'The host has turned off notes from guests.' : 'You can read the notes, but not leave one.'}</p>}
+      {/* Stays mounted while notes are off, so a draft is kept (and still offered back when the session ends). */}
+      <NoteForm locked={!canAdd} draft={noteDraft} onDraftChange={onNoteDraftChange} />
+      <div className="notes-scroll">
+        {!currentNotes ? (
+          <p className="notes-empty-line">Reading the notes…</p>
+        ) : open.length === 0 && done.length === 0 ? (
+          <div className="notes-empty">
+            <span className="notes-empty-tile" aria-hidden="true">
+              <MapPin />
+            </span>
+            <p className="notes-empty-title">{remote ? 'No notes yet' : 'Pin a note to this page'}</p>
+            <p>{remote ? 'Notes the host and guests pin to the site show here.' : where ? `Type above and press Enter to pin one to ${where}. To pin to part of the page, select it first.` : 'Open a page to pin a note to it.'}</p>
+          </div>
+        ) : (
+          <>
+            {open.length > 0 ? (
+              <section className="lane-card notes-card" aria-labelledby={`${id}-open`}>
+                <div className="notes-lane-head">
+                  <h3 id={`${id}-open`}>Open</h3>
+                  <span className="notes-lane-count">{open.length}</span>
+                </div>
+                <ul className="notes-list" aria-label="Open notes">
+                  {open.map((n) => (
+                    <NoteRow key={n.id} note={n} manage={canManage} showAuthor={authors} portalOwner={id} onJump={() => dismiss('destination')} />
+                  ))}
+                </ul>
+              </section>
+            ) : (
+              <div className="notes-empty all-done">
+                <span className="notes-empty-tile done" aria-hidden="true">
+                  <CircleCheck />
+                </span>
+                <p className="notes-empty-title">Every note is resolved</p>
+              </div>
+            )}
+            {done.length > 0 && (
+              <details className="notes-fold">
+                <summary>
+                  <ChevronRight className="notes-fold-mark" aria-hidden="true" />
+                  Resolved <span className="notes-lane-count">{done.length}</span>
+                </summary>
+                <ul className="notes-list lane-card" aria-label="Resolved notes">
+                  {done.map((n) => (
+                    <NoteRow key={n.id} note={n} manage={canManage} showAuthor={authors} portalOwner={id} onJump={() => dismiss('destination')} />
+                  ))}
+                </ul>
+              </details>
+            )}
+          </>
+        )}
+      </div>
+      <div className="notes-foot">
+        <span className="notes-foot-note">
+          {hosting || remote ? <Users aria-hidden="true" /> : <Lock aria-hidden="true" />}
+          {remote ? 'Everyone in this session sees these' : hosting ? 'Guests in this session see notes' : 'Only you see notes until you share the project'}
+        </span>
+      </div>
+    </div>
   );
 
   return createPortal(
@@ -367,7 +461,7 @@ function NotesPopover({
       role="dialog"
       aria-labelledby={`${id}-title`}
       tabIndex={-1}
-      style={pos ?? { right: 8, bottom: 32, opacity: 0 }}
+      style={pos ? { left: pos.left, top: pos.top, height: pos.maxHeight } : { right: 8, top: 52, opacity: 0 }}
       onFocus={() => (hadFocus.current = true)}
       onBlur={(e) => {
         const to = e.relatedTarget as Node | null;
@@ -408,86 +502,94 @@ function NotesPopover({
             e.stopPropagation();
             projectHistory(key === 'y' || e.shiftKey ? 'redo' : 'undo');
           }
+          // The open shortcut again: from the new-task field it puts the window away; from anywhere else it goes there.
+          if (mod && e.shiftKey && !e.altKey && key === 't') {
+            e.preventDefault();
+            e.stopPropagation();
+            if ((e.target as HTMLElement).matches('[data-task-composer]')) closeWithFlush('trigger');
+            else showProjectTasks(true);
+          }
         }
       }}
     >
-      <div className="share-head">
-        <h2 id={`${id}-title`}>{remote ? 'Notes' : 'Notes & tasks'}</h2>
-        {!remote && tasksBelow && (
-          <button
-            type="button"
-            className="notes-tasks-jump"
-            aria-label={openTasks ? `Go to Project tasks, ${openTasks} to do` : 'Go to Project tasks'}
-            onClick={() => {
-              const heading = scroller.current?.querySelector<HTMLElement>('[data-tasks-heading]');
-              heading?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-              heading?.focus({ preventScroll: true });
-            }}
-          >
-            {openTasks ? `Tasks · ${openTasks} to do` : 'Tasks'}
-            <ArrowDown aria-hidden="true" />
-          </button>
+      {/* The app's identity: its tile, its name over the project's and where the list stands, its two views (the host's),
+          and Close; in Tasks, how much of the list is done along its foot. */}
+      <div className="notes-head">
+        <span className="notes-app-tile" aria-hidden="true">
+          {remote ? <StickyNote /> : <ListChecks />}
+        </span>
+        <div className="notes-title">
+          <h2 id={`${id}-title`}>{remote ? 'Notes' : 'Notes & tasks'}</h2>
+          <Tooltip label={projectName} clipped>
+            <p className="notes-subtitle" tabIndex={-1}>
+              {projectName}
+            </p>
+          </Tooltip>
+        </div>
+        {!remote && (
+          <Segmented
+            tabs
+            label="Notes & tasks views"
+            value={view}
+            onChange={onViewChange}
+            options={[
+              { value: 'tasks', label: <TabLabel text="Tasks" count={openTasks} />, name: openTasks ? `Tasks, ${openTasks} to do` : 'Tasks', controls: `${id}-tasks` },
+              { value: 'notes', label: <TabLabel text="Notes" count={open.length} />, name: open.length ? `Notes, ${open.length} open` : 'Notes', controls: `${id}-notes` }
+            ]}
+          />
         )}
-        <Tooltip label="Close">
-          <button type="button" className="icon-btn" aria-label="Close" onClick={() => closeWithFlush('trigger')}>
+        <Tooltip label="Close" keys="Esc">
+          <button type="button" className="icon-btn sm notes-close" aria-label="Close" onClick={() => closeWithFlush('trigger')}>
             <X />
           </button>
         </Tooltip>
+        {!remote && view === 'tasks' && allTasks > 0 && (
+          <span className="notes-progress" aria-hidden="true">
+            <span style={{ width: `${((allTasks - openTasks) / allTasks) * 100}%` }} />
+          </span>
+        )}
+        {!remote && view === 'tasks' && allTasks > 0 && (
+          <span className="sr-only">
+            {allTasks - openTasks} of {allTasks} tasks done
+          </span>
+        )}
       </div>
-      {remote ? (
-        <div className="share-body">
-          {!canAdd && <p className="share-quiet">{currentNotes?.guestNotes === false ? 'The host has turned off notes from guests.' : 'You can read the notes, but not leave one.'}</p>}
-          {/* Stays mounted while notes are off, so a draft is kept (and still offered back when the session ends). */}
-          <NoteForm locked={!canAdd} />
-          <div className="share-scroll notes-scroll">{notesList}</div>
-        </div>
+      {remote || view === 'notes' ? (
+        notesView
       ) : (
-        <div className="share-body notes-combined-body">
-          <div ref={scroller} className="share-scroll notes-combined-scroll">
-            <section className="notes-part" aria-labelledby={`${id}-notes-heading`} data-notes-part>
-              <div className="notes-part-head">
-                <StickyNote aria-hidden="true" />
-                <h3 id={`${id}-notes-heading`}>Pinned notes</h3>
-                {currentNotes && list.length > 0 && <span className="notes-part-count">{open.length > 0 ? `${open.length} open` : 'All resolved'}</span>}
-              </div>
-              <NoteForm locked={!canAdd} />
-              {notesList && <div className="notes-part-list">{notesList}</div>}
-            </section>
-            <ProjectTasks
-              heading="Project tasks"
-              portalOwner={id}
-              onNavigate={() => dismiss('destination')}
-              draft={taskDraft}
-              onDraftChange={onTaskDraftChange}
-              pendingAdd={pendingAdd}
-              openedWritable={openedWritable}
-            />
-          </div>
-        </div>
+        <ProjectTasks
+          panelId={panel}
+          portalOwner={id}
+          onNavigate={() => dismiss('destination')}
+          draft={taskDraft}
+          onDraftChange={onTaskDraftChange}
+          pendingAdd={pendingAdd}
+          openedWritable={openedWritable}
+        />
       )}
     </div>,
     document.body
   );
 }
 
+/** A view's name with its count beside it (none at zero), each its own width so choosing a view moves nothing. */
+function TabLabel({ text, count }: { text: string; count: number }) {
+  return (
+    <>
+      <span className="seg-label" data-label={text}>
+        {text}
+      </span>
+      {count > 0 && <span className="notes-tab-count">{count}</span>}
+    </>
+  );
+}
+
 /** A note to pin to what is selected now, or to the page shown. */
-function NoteForm({ locked }: { locked: boolean }) {
-  const [text, setText] = useState('');
-  const [sending, setSending] = useState(false);
+function NoteForm({ locked, draft, onDraftChange }: { locked: boolean; draft: NoteDraft; onDraftChange: (next: Partial<NoteDraft>) => void }) {
+  const { text, sending } = draft;
   const formId = useId();
   const field = useRef<HTMLTextAreaElement>(null);
-  const where = useStore((s) => {
-    const place = notePlaceNow(s);
-    const st = s.snapshot?.state;
-    if (!place || !st) return null;
-    const page = st.pages[place.pageId]?.title || 'Untitled page';
-    return place.target ? `${refLabel(st, place.target)} on ${page}` : page;
-  });
-  // A note being written when the live session ends is offered back to copy (see registerUnsent).
-  const unsent = useRef({ text, where, sending });
-  unsent.current = { text, where, sending };
-  // One being pinned may have reached the host.
-  useEffect(() => registerUnsent(() => (unsent.current.text.trim() ? { label: unsent.current.where ? `Note on ${unsent.current.where}` : 'Note', text: unsent.current.text, ...(unsent.current.sending ? { uncertain: true } : {}) } : null)), []);
+  const where = useNoteWhere();
   const length = [...text.normalize('NFC').replace(/\s+/gu, ' ').trim()].length;
   const usable = normalizeNoteText(text) !== null;
   const over = length > NOTE_TEXT_MAX;
@@ -496,12 +598,11 @@ function NoteForm({ locked }: { locked: boolean }) {
   const near = length >= NOTE_TEXT_MAX * 0.8;
   const send = async () => {
     if (locked || !usable || sending) return;
-    setSending(true);
+    onDraftChange({ sending: true });
     const from = document.activeElement;
     const kept = await addNote(text);
-    setSending(false);
+    onDraftChange(kept ? { sending: false, text: '' } : { sending: false });
     if (!kept) return;
-    setText('');
     // Pinned with the button, which goes with the text: the field takes focus for the next, as after Enter.
     requestAnimationFrame(() => {
       const at = document.activeElement;
@@ -513,12 +614,13 @@ function NoteForm({ locked }: { locked: boolean }) {
   const typed = text.trim().length > 0;
   return (
     <form
-      className={`notes-form${typed ? ' typed' : ''}`}
+      className={`notes-composer notes-form${typed ? ' typed' : ''}${over ? ' over' : ''}`}
       onSubmit={(e) => {
         e.preventDefault();
         void send();
       }}
     >
+      <div className="notes-composer-box" onMouseDown={caretToField}>
       <textarea
         ref={field}
         className="textarea"
@@ -529,32 +631,39 @@ function NoteForm({ locked }: { locked: boolean }) {
         value={text}
         // What is typed while a note is being sent would be lost when the field empties for it.
         readOnly={sending || locked}
-        placeholder={where ? 'Add a note' : 'Open a page to leave a note on it'}
+        placeholder={where ? 'New note' : 'Open a page to leave a note on it'}
         disabled={!where}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => onDraftChange({ text: e.target.value })}
         onKeyDown={(e) => {
           // Enter pins the note; Shift+Enter is the only line break a note keeps (as a space).
-          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+          if (e.key === 'Enter' && !e.shiftKey && !isImeComposing(e)) {
             e.preventDefault();
             void send();
           }
         }}
       />
-      <div className="notes-form-foot">
-        <span id={`${formId}-where`} className="share-quiet notes-where">
-          {where ? `Pins to ${where}` : 'No page shown'}
+      <div className="notes-composer-foot">
+        <span id={`${formId}-where`} className="notes-where">
+          <MapPin aria-hidden="true" />
+          {where ? (
+            <span>
+              Pins to <b>{where}</b>
+            </span>
+          ) : (
+            'No page shown'
+          )}
         </span>
         <span id={`${formId}-limit`} className="sr-only">
           Up to {NOTE_TEXT_MAX} characters.
         </span>
         {over ? (
-          <span id={`${formId}-over`} className="notes-count over">
+          <span id={`${formId}-over`} className="notes-composer-count over">
             {length - NOTE_TEXT_MAX} too many
           </span>
         ) : (
           near && (
-            <span className="share-quiet notes-count" aria-hidden="true">
-              {length} / {NOTE_TEXT_MAX}
+            <span className="notes-composer-count" aria-hidden="true">
+              {NOTE_TEXT_MAX - length} left
             </span>
           )
         )}
@@ -562,17 +671,45 @@ function NoteForm({ locked }: { locked: boolean }) {
         <span className="sr-only" aria-live="polite">
           {over ? `${length - NOTE_TEXT_MAX} characters too many` : near ? `${NOTE_TEXT_MAX - length} characters left` : ''}
         </span>
+        {!typed && where && !locked && (
+          <span className="notes-keys" aria-hidden="true">
+            <kbd className="kbd">↵</kbd> pin
+          </span>
+        )}
         {typed && (
-          <button type="submit" className="btn btn-sm" aria-disabled={locked || !where || !usable || sending ? true : undefined} aria-describedby={over ? `${formId}-over` : undefined}>
+          <button type="submit" className="btn btn-sm btn-primary notes-composer-submit" aria-disabled={locked || !where || !usable || sending ? true : undefined} aria-describedby={over ? `${formId}-over` : undefined}>
             Pin note
           </button>
         )}
+      </div>
       </div>
     </form>
   );
 }
 
-function NoteRow({ note, manage, onJump }: { note: LiveNote; manage: boolean; onJump: () => void }) {
+/** The title a task made from a note takes: the note itself, or its start when it runs past a task's limit. */
+function noteTaskTitle(text: string): string {
+  const max = TEXT_LIMITS.taskTitle;
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max - 1);
+  const at = cut.lastIndexOf(' ');
+  return `${(at > max * 0.6 ? cut.slice(0, at) : cut).trimEnd()}…`;
+}
+
+function NoteRow({ note, manage, showAuthor, portalOwner, onJump }: { note: LiveNote; manage: boolean; showAuthor: boolean; portalOwner: string; onJump: () => void }) {
+  const menu = useMenu();
+  // The host's to-do list takes a note as a task (#1927): never a guest's, whose session has no list.
+  const tasksOpen = useStore((s) => !isRemoteShell(s) && !!s.snapshot && !s.snapshot.readOnly);
+  const aiOn = useStore(aiHandoffOffered);
+  const aiBusy = useStore((s) => !!s.runStatus || !!guestAiWaits(s));
+  /** Fix with AI (#2000): the AI panel opens on the note's element or page with a request about it, never sent; the
+   *  list puts itself away once the request is in the message box. */
+  const fixWithAi = () => {
+    const s = getState();
+    const now = s.notes?.notes.find((n) => n.id === note.id);
+    const h = s.snapshot && now ? noteHandoff(s.snapshot.state, now, isRemoteShell(s)) : null;
+    if (h) void openSeoChat(h).then((ok) => ok && onJump());
+  };
   const place = useStore((s) => (s.snapshot ? notePlaceLabel(s.snapshot.state, note) : ''));
   // Who left it says something only when it wasn't the author reading the list: a guest's note, or any note to a guest.
   const byline = useStore((s) => (isRemoteShell(s) || note.authorRole !== 'host' ? note.authorName : null));
@@ -597,17 +734,57 @@ function NoteRow({ note, manage, onJump }: { note: LiveNote; manage: boolean; on
     requestAnimationFrame(() => {
       const at = document.activeElement;
       if (!box.isConnected || (at && at !== document.body && at !== box)) return;
-      const check = nextId ? box.querySelector<HTMLElement>(`[data-note="${CSS.escape(nextId)}"] input[type='checkbox']`) : null;
+      const check = nextId ? box.querySelector<HTMLElement>(`[data-note="${CSS.escape(nextId)}"] .note-resolve`) : null;
       const folded = check?.closest('details:not([open])');
       (folded?.querySelector<HTMLElement>('summary') ?? check ?? box.querySelector<HTMLElement>('.notes-form textarea'))?.focus();
     });
   };
+  /** The note as a task on the to-do list, linked to where the note is, and left open here. */
+  const makeTask = async (forAi: boolean) => {
+    const s = getState();
+    const now = s.notes?.notes.find((n) => n.id === note.id) ?? note;
+    if (!s.snapshot || projectTasks(s.snapshot.state).length >= MAX_TASKS) return void toast(`The to-do list holds at most ${MAX_TASKS} tasks. Clear done ones or remove some first.`, 'info');
+    const title = noteTaskTitle(now.text);
+    // Where the note is pinned, as closely as a task can say it: its section of the page, else the page or the entry.
+    const pinned = now.pageId !== undefined && now.target?.owner.kind === 'page' && now.target.owner.id === now.pageId ? sectionOf(s.snapshot.state, now.pageId, now.target.instancePath[0] ?? now.target.nodeId) : null;
+    const target =
+      now.pageId !== undefined
+        ? pinned
+          ? { kind: 'section' as const, pageId: now.pageId, nodeId: pinned }
+          : { kind: 'page' as const, pageId: now.pageId }
+        : now.entryId !== undefined
+          ? { kind: 'entry' as const, entryId: now.entryId }
+          : undefined;
+    const ok = await applyOps(
+      [{ type: 'task.add', taskId: newTaskId(), title, ...(title !== now.text ? { note: now.text } : {}), ...(target ? { target } : {}), ...(forAi ? { queued: true } : {}) }],
+      'Add project task from note'
+    );
+    if (ok) toast(forAi ? 'Added to Up next for AI in Tasks' : 'Added to To do in Tasks', 'info');
+  };
+  const moreMenu = (el: HTMLElement) => {
+    const canFix = aiOn && !note.resolved && (note.pageId !== undefined || entryAsk);
+    const items: MenuItem[] = [
+      ...(canFix ? [{ label: 'Fix with AI', icon: <Sparkles />, disabled: aiBusy, description: aiBusy ? 'The AI is busy. Try again when it finishes.' : undefined, onSelect: fixWithAi } as MenuItem, { separator: true } as MenuItem] : []),
+      ...(tasksOpen && !note.resolved
+        ? [
+            { label: 'Make a task', icon: <ListPlus />, onSelect: () => void makeTask(false) } as MenuItem,
+            ...(aiOn ? [{ label: 'Make a task for AI', icon: <Sparkles />, onSelect: () => void makeTask(true) } as MenuItem] : [])
+          ]
+        : []),
+      ...(manage ? [...(tasksOpen && !note.resolved ? [{ separator: true } as MenuItem] : []), { label: 'Delete note', icon: <Trash2 />, danger: true, onSelect: () => void run(() => deleteNote(note.id), 'next') } as MenuItem] : [])
+    ];
+    menu.openAt(el, items, 'Note actions', { portalOwner });
+  };
+  const offersMore = manage || (tasksOpen && !note.resolved) || (aiOn && !note.resolved && (note.pageId !== undefined || entryAsk));
+  const initial = [...note.authorName.trim()][0]?.toUpperCase() ?? '?';
   return (
-    <li ref={rowRef} className={`notes-row list-row${note.resolved ? ' resolved' : ''}`} data-note={note.id}>
-      {manage && (
-        <Tooltip label={note.resolved ? 'Open again' : 'Resolve'}>
-          <input type="checkbox" className="row-check" aria-label={note.resolved ? `Resolved: ${note.text}. Open it again` : `Resolve: ${note.text}`} checked={note.resolved} disabled={busy} onChange={(e) => void run(() => resolveNote(note.id, e.target.checked), 'follow')} />
-        </Tooltip>
+    <li ref={rowRef} className={`notes-row list-row${note.resolved ? ' resolved' : ''}${showAuthor ? ' authored' : ''}`} data-note={note.id}>
+      {/* Who left it, as a face, once more than one person has: the author's initial, the host's own in the accent. Said
+          in words in the meta line. */}
+      {showAuthor && (
+        <span className={`note-author${note.authorRole === 'host' ? ' host' : ''}`} aria-hidden="true">
+          {initial}
+        </span>
       )}
       {/* No tooltip: the row already prints where it goes, and one would only cover the next row. */}
       <button
@@ -624,7 +801,7 @@ function NoteRow({ note, manage, onJump }: { note: LiveNote; manage: boolean; on
         {/* Where it leads first, as a task's link does; then when, who (if not you), and a width other than the desktop's. */}
         <span className="notes-meta">
           <span className="notes-place">
-            <ArrowUpRight aria-hidden="true" />
+            <MapPin aria-hidden="true" />
             {place}
           </span>
           {` · ${noteAge(note.createdAt)}`}
@@ -633,30 +810,30 @@ function NoteRow({ note, manage, onJump }: { note: LiveNote; manage: boolean; on
         </span>
       </button>
       <div className="row-actions">
-        {/* Fix with AI (#2000): the AI panel opens on the note's element or page with a request about it, never sent. */}
-        {!note.resolved && (note.pageId !== undefined || entryAsk) && (
-          <AiHandoffButton
-            label="Fix with AI"
-            iconOnly
-            className="icon-btn sm notes-ai"
-            request={() => {
-              // The note as it is now: one deleted or resolved since this row was drawn asks for nothing.
-              const s = getState();
-              const now = s.notes?.notes.find((n) => n.id === note.id);
-              const h = s.snapshot && now ? noteHandoff(s.snapshot.state, now, isRemoteShell(s)) : null;
-              if (h) onJump();
-              return h;
-            }}
-          />
+        {offersMore && (
+          <Tooltip label="More">
+            <button type="button" className="icon-btn sm note-more" aria-label={`Note actions: ${note.text}`} disabled={busy} {...menu.triggerProps(`note:${note.id}`)} onClick={(e) => moreMenu(e.currentTarget)}>
+              <Ellipsis />
+            </button>
+          </Tooltip>
         )}
+        {/* Resolving is the row's own action, as ticking is a task's: always there, never behind a hover. */}
         {manage && (
-          <Tooltip label="Delete note">
-            <button type="button" className="icon-btn sm notes-delete" aria-label={`Delete note: ${note.text}`} disabled={busy} onClick={() => void run(() => deleteNote(note.id), 'next')}>
-              <Trash2 />
+          <Tooltip label={note.resolved ? 'Open again' : 'Resolve'}>
+            <button
+              type="button"
+              className="icon-btn sm note-resolve"
+              aria-pressed={note.resolved}
+              aria-label={note.resolved ? `Resolved: ${note.text}. Open it again` : `Resolve: ${note.text}`}
+              disabled={busy}
+              onClick={() => void run(() => resolveNote(note.id, !note.resolved), 'follow')}
+            >
+              {note.resolved ? <CircleCheck /> : <><Circle className="resolve-rest" /><CircleCheck className="resolve-hover" /></>}
             </button>
           </Tooltip>
         )}
       </div>
+      {menu.node}
     </li>
   );
 }
