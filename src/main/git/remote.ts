@@ -552,11 +552,11 @@ export async function compareRemote(repo: Pick<Repo, 'source' | 'exists'>, targe
  * most projects.
  */
 async function foreignHistory(fs: PromiseFsClient, gitdir: string): Promise<Set<Oid>> {
-  const text = await fs.promises.readFile(join(gitdir, ADOPTED_FILE), 'utf8').then(
+  const text: string = await fs.promises.readFile(join(gitdir, ADOPTED_FILE), 'utf8').then(
     (t: string | Uint8Array) => String(t),
     (e: unknown) => (['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException)?.code ?? '') ? '' : Promise.reject(e))
   );
-  return new Set(text.split('\n').filter((l) => OID_RE.test(l)));
+  return new Set(text.split('\n').filter((l: string) => OID_RE.test(l)));
 }
 
 /** Whether commit `oid` is in the repository (false for anything else, or nothing, under its name). */
