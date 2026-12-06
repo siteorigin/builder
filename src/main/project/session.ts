@@ -11,7 +11,7 @@ import { collectionGrantRefusal, type CollectionWriteGrant } from '@shared/colle
 import type { SourceConnectGrant, SourceRemoveGrant, SourceWriteGrant } from '@shared/sources';
 import { sourceConnectRefusal, sourceRemoveRefusal, sourceWriteRefusal } from '../sources/grant';
 import { type ApplyResult, type EditBatch, type EditOperation, type ToolError, validateOperation } from '@shared/ops';
-import type { AiTurnReview, CloudCopy, ConflictChoice, FileText, MissingAssetFiles, RestoreVersionResult, SavedCopy, SaveFailure, StorageInfo, VersionReview, VersionsInfo } from '@shared/api';
+import type { AiTurnReview, CloudCopy, ConflictChoice, FileText, MissingAssetFiles, RestoreVersionResult, RetrySaveResult, SavedCopy, SaveFailure, StorageInfo, VersionReview, VersionsInfo } from '@shared/api';
 import { axesOf, choicesLost } from '@shared/variants';
 import { formatRefusal, isOtherFormat } from '@shared/format';
 import { applyOperations, type Clipboard, walkOperations } from '@engine/apply';
@@ -31,7 +31,7 @@ import { developerModeRefusal } from '@engine/developer-mode';
 import { CONTENT_MODE_UNLOCK, contentModeOn, contentModeRefusal } from '@engine/content-mode';
 import { libraryFiles } from './asset-files';
 import { DRAFT_ASSETS_DIR, keptDraftAssetsNote, restoreDraftAssets } from './draft-assets';
-import type { WriteFailure } from './save-error';
+import { retryFailureMessage, type WriteFailure } from './save-error';
 import { CUSTOM_DIR, defFile, designCalled, generateManagedComponent, generateProject, GENERATOR_VERSION } from '@generator/index';
 import type { ComponentImport } from '@engine/component-package';
 import { sendsFormMessages } from '@shared/form-contract';
@@ -42,7 +42,7 @@ import { type IconInput, SiteIconMaker } from './site-icons';
 import { checkSvelteSource, codeAxisPropProblems, codeContractNames, codeManifestProblems, codePartTexts, componentSources, projectTokenVars } from '../codecheck';
 import type { DocVersions } from './turn-review';
 import { ensureDir, type Looked, readIfExists, readJson, safeJoin, sha, type StagedWrite, toJson } from './fsutil';
-import { ASSETS_DOC, DOC_DIR, type DocReader, foreignDocument, MANIFEST_FILE, ProjectFormatError, readProject, stateToAuthoredSources, stateToDocs } from './documents';
+import { ASSETS_DOC, DOC_DIR, type DocReader, foreignDocument, MANIFEST_FILE, ProjectFormatError, readProject, shareUnchanged, stateToAuthoredSources, stateToDocs } from './documents';
 import { perf, timed } from '../perf';
 import { svelteCompiler } from '../lazy-packages';
 import { checkHeld, readFields, sameValue } from '@shared/held';
@@ -51,9 +51,10 @@ import { hashFileAt, lookAt, readFileAt, readTextAt, stampOf, statTrusted } from
 import { type PendingOutcome, type SavedVersion, VersionStore } from './versions';
 import type { VersionsGit } from './versions-git';
 import { HashMemo } from './hash-memo';
+import { isRunFile } from './run-files';
 import { projectFilesIn } from './authored-files';
 import type { ActiveRunInfo, Attempt, CommitOptions, Conflict, DroppedRun, GeneratedManifest, HistoryEntry, HistoryFile, Journal, PendingNotes, PersistOptions, ReadOnlyInfo, RunMarker, SessionEvent } from './session-types';
-import { assertKnownRollback, browserGlobalDiagnostics, BUILD_FILES, DiskConflictError, FATAL_CODES, foreignJournal, GuardRefusal, historyRevision, LOCAL_DIR, LOCK_UNCHECKED, missingCodeMessage, sameContent, textOf, UNSETTLED, writtenByHand } from './session-shared';
+import { assertKnownRollback, browserGlobalDiagnostics, BUILD_FILES, DiskConflictError, FATAL_CODES, foreignJournal, GuardRefusal, historyRevision, LOCAL_DIR, LOCK_UNCHECKED, missingCodeMessage, readPresent, sameContent, textOf, UNSETTLED, writtenByHand } from './session-shared';
 import * as savedVersions from './session-saved-versions';
 import { BEFORE_THEME, type CaptureOptions, type ExportedVersion, ORIGINAL_HANDOVER, type SavedVersionsHost, STARTING_VERSION } from './session-saved-versions';
 import * as aiRuns from './session-ai-runs';
@@ -466,7 +467,7 @@ export class ProjectSession extends EventEmitter {
   /** What the editor copied most recently, newest last. Held only while this project is open; never saved. A
    *  few are kept so a paste pressed before a later copy finished still finds the copy it followed. */
   private clipboards: Clipboard[] = [];
-  /** A save failed after its journal was written: only reopening the project can finish it, so nothing else is written. */
+  /** A save failed after its journal was written: only Retry (retrySave) or reopening the project can finish it, so nothing else is written. */
   private settledLost = false;
   private get unsettled(): boolean {
     return this.settledLost;
@@ -743,23 +744,7 @@ export class ProjectSession extends EventEmitter {
     s.history = usableHistory(historyFile);
     // Before the first sweep, which collects what no saved version names.
     await s.versions.load();
-    // The version of a restore the app stopped recording is finished first (#1155): listed, or told of.
-    const recorded = await s.versions.recordPending().catch((): PendingOutcome => ({ state: 'unreadable' }));
-    if (recorded.state === 'pending')
-      s.recoveryNotes.push(`Restoring “${recorded.version}” finished, but the site as it left it is not in Saved versions yet. ${recorded.reason} It is added the next time the project opens or a version is saved. Your work from before is saved as “${recorded.backup}”.`);
-    else if (recorded.state === 'moved')
-      s.recoveryNotes.push(`Restoring “${recorded.version}” finished, but the project’s version history was changed by something else before the site as it left it was added, so both were left as they are. Your work from before is saved as “${recorded.backup}”.`);
-    else if (recorded.state === 'unreadable') s.recoveryNotes.push('The version of a restore that was still being saved could not be read, so it was left as it is.');
-    const interrupted = await s.versions.takeRestoring().catch(() => null);
-    // A restore whose version was noted is told of by what became of that version, above.
-    const owed = recorded.state === 'unreadable' ? undefined : recorded.op;
-    // Or listed already: only the note of the restore was left behind.
-    if (!interrupted || (interrupted.op && (interrupted.op === owed || s.versions.versions.some((v) => v.id === interrupted.op)))) {
-      // Told of above, or nothing to tell.
-    } else if (interrupted.settled)
-      s.recoveryNotes.push(`Restoring “${interrupted.version}” finished, but the site as it left it could not be saved as a version of its own. Your work from before is saved as “${interrupted.backup}” in History, under Saved versions.`);
-    else
-      s.recoveryNotes.push(`Restoring “${interrupted.version}” was interrupted, so some of it may be missing. Your work from before is saved as “${interrupted.backup}” in History, under Saved versions.`);
+    await s.recoverRestore();
     const manifestAt = Date.now();
     const manifest = await readTextAt(join(dir, 'siteorigin', 'generated-manifest.json'));
     if (manifest) perf.count('files.read');
@@ -793,6 +778,30 @@ export class ProjectSession extends EventEmitter {
     const sweeping = perf.span('session.open.sweep');
     await s.sweep();
     sweeping();
+  }
+
+  /**
+   * What became of a restore of a saved version a save stopped part way (#1155): its version finished and listed, or told
+   * of, as opening finds it, and as Retry of the save finds it once that is finished (retrySave).
+   */
+  private async recoverRestore() {
+    // The version of a restore the app stopped recording is finished first (#1155): listed, or told of.
+    const recorded = await this.versions.recordPending().catch((): PendingOutcome => ({ state: 'unreadable' }));
+    if (recorded.state === 'pending')
+      this.recoveryNotes.push(`Restoring “${recorded.version}” finished, but the site as it left it is not in Saved versions yet. ${recorded.reason} It is added the next time the project opens or a version is saved. Your work from before is saved as “${recorded.backup}”.`);
+    else if (recorded.state === 'moved')
+      this.recoveryNotes.push(`Restoring “${recorded.version}” finished, but the project’s version history was changed by something else before the site as it left it was added, so both were left as they are. Your work from before is saved as “${recorded.backup}”.`);
+    else if (recorded.state === 'unreadable') this.recoveryNotes.push('The version of a restore that was still being saved could not be read, so it was left as it is.');
+    const interrupted = await this.versions.takeRestoring().catch(() => null);
+    // A restore whose version was noted is told of by what became of that version, above.
+    const owed = recorded.state === 'unreadable' ? undefined : recorded.op;
+    // Or listed already: only the note of the restore was left behind.
+    if (!interrupted || (interrupted.op && (interrupted.op === owed || this.versions.versions.some((v) => v.id === interrupted.op)))) {
+      // Told of above, or nothing to tell.
+    } else if (interrupted.settled)
+      this.recoveryNotes.push(`Restoring “${interrupted.version}” finished, but the site as it left it could not be saved as a version of its own. Your work from before is saved as “${interrupted.backup}” in History, under Saved versions.`);
+    else
+      this.recoveryNotes.push(`Restoring “${interrupted.version}” was interrupted, so some of it may be missing. Your work from before is saved as “${interrupted.backup}” in History, under Saved versions.`);
   }
 
   /**
@@ -883,6 +892,9 @@ export class ProjectSession extends EventEmitter {
   private diskContent(path: string): Promise<string | null> {
     return canonicalConflicts.diskContent(this.host, path);
   }
+  private diskPresent(path: string): Promise<string | null> {
+    return canonicalConflicts.diskPresent(this.host, path);
+  }
   private removeCanonical(path: string): Promise<void> {
     return canonicalConflicts.removeCanonical(this.host, path);
   }
@@ -900,8 +912,9 @@ export class ProjectSession extends EventEmitter {
   private saveConflicts(): Promise<undefined> {
     return canonicalConflicts.saveConflicts(this.host);
   }
-  private loadConflicts(): Promise<void> {
-    return canonicalConflicts.loadConflicts(this.host);
+  /** `read` is the record's text when the caller has read it; `strict` reads as a Retry does (session-conflicts.ts). */
+  private loadConflicts(read?: string | null, strict = false): Promise<void> {
+    return canonicalConflicts.loadConflicts(this.host, read, strict);
   }
   resolveConflict(path: string, choice: ConflictChoice, opts: ConvertOptions = {}): Promise<{ ok: boolean; message?: string; definitionId?: string }> {
     return canonicalConflicts.resolveConflict(this.host, path, choice, opts);
@@ -1122,14 +1135,15 @@ export class ProjectSession extends EventEmitter {
   private sameAsVersion(path: string, disk: string | null, blob: string | null): Promise<boolean> {
     return canonicalConflicts.sameAsVersion(this.host, path, disk, blob);
   }
-  private recoverJournal(): Promise<void> {
-    return canonicalConflicts.recoverJournal(this.host);
+  /** A Retry passes `replayed`, which collects the files the replay leaves as the save meant (session-conflicts.ts). */
+  private recoverJournal(replayed: Set<string> | null = null): Promise<'none' | 'set-aside' | 'finished'> {
+    return canonicalConflicts.recoverJournal(this.host, replayed);
   }
   private markerFit(m: unknown, markerText: string): Promise<'fits' | 'other' | 'unfit'> {
     return canonicalConflicts.markerFit(this.host, m, markerText);
   }
-  private recoverInterruptedRun(): Promise<void> {
-    return canonicalConflicts.recoverInterruptedRun(this.host);
+  private recoverInterruptedRun(strict = false): Promise<void> {
+    return canonicalConflicts.recoverInterruptedRun(this.host, strict);
   }
   private syncFoldersOf(paths: string[]): Promise<void> {
     return canonicalConflicts.syncFoldersOf(this.host, paths);
@@ -1249,7 +1263,7 @@ export class ProjectSession extends EventEmitter {
   // Commands (the edit pipeline stays here): session-commands.ts
   // -------------------------------------------------------------------------
 
-  /** A save did not finish (see persist): nothing more is written until the project is reopened. */
+  /** A save did not finish (see persist): nothing more is written until Retry (retrySave) or a reopen finishes it. */
   get saveUnfinished(): boolean {
     return this.unsettled;
   }
@@ -1261,10 +1275,149 @@ export class ProjectSession extends EventEmitter {
   }
 
 
-  /** A save that failed, for the editor's save indicator: an unfinished one until reopening, a failed one until a later save succeeds. */
+  /**
+   * A save that failed, for the editor's save indicator: an unfinished one until Retry or a reopen finishes it (saying
+   * why the last Retry failed, if one did), a failed one until a later save succeeds.
+   */
   get saveFailure(): SaveFailure | null {
-    if (this.unsettled) return { kind: 'unfinished', ...(this.failedSave ? { label: this.failedSave.label } : {}), message: UNSETTLED };
+    if (this.unsettled) return { kind: 'unfinished', ...(this.failedSave ? { label: this.failedSave.label } : {}), message: UNSETTLED, ...(this.retryFailed ? { retryError: this.retryFailed } : {}) };
     return this.failedSave ? { kind: 'failed', ...this.failedSave } : null;
+  }
+
+  /** Why the last Retry of the save that did not finish failed, until one finishes it (#3840). */
+  private retryFailed: string | null = null;
+  /** What a Retry that failed after finishing part of the save found to tell, told with the Retry that finishes it. */
+  private retryNotes: string[] = [];
+  /** A Retry that failed later on had finished the journal of the save that did not finish (RetrySaveResult.finished). */
+  private retryFinished = false;
+  /** The documents and files a Retry that failed later on changed, announced with the Retry that finishes the save. */
+  private retryChanged = { docs: new Set<string>(), files: new Set<string>() };
+
+  /**
+   * Finish a save that did not finish without closing the project (#3840), as reopening it would: its journal is
+   * finished (and an AI request it stopped is undone), the project is read again from its files, with the History, undo
+   * position and revision they hold, and the website's files are written again from it. Saving goes on once it
+   * succeeds, at a revision past any the editor was shown. One that fails leaves the save for another Retry, or a
+   * reopen, to finish, with nothing more saved meanwhile, and says why, in its result and in the save indicator
+   * (saveFailure).
+   */
+  retrySave(): Promise<RetrySaveResult> {
+    // Even when the project's claim cannot be taken to start it: said in the same words.
+    return this.serialize((): Promise<RetrySaveResult> => this.retrySaveLocked()).catch((e: unknown) => ({ ok: false, message: retryFailureMessage(e, this.dir) }));
+  }
+
+  private async retrySaveLocked(): Promise<RetrySaveResult> {
+    if (!this.unsettled) return { ok: true, finished: false, notes: [] };
+    if (!(await this.stillOwner())) return { ok: false, message: this.readOnly?.reason ?? LOCK_UNCHECKED };
+    // A request still running ends first: its rollback, which sees the save unfinished, leaves its marker for this.
+    if (this.activeRun) return { ok: false, message: 'The AI is still working. Wait for it to finish, or stop it, then choose Retry.' };
+    const noted = this.recoveryNotes.length;
+    const changed = this.retryChanged;
+    try {
+      const published = await this.publishing(async () => {
+        await this.reloadHolds();
+        // Every file the replay leaves as the save meant, written now or already: the preview and its server are told
+        // of them, as the save that stopped never told them.
+        const replayed = new Set<string>();
+        try {
+          if ((await this.recoverJournal(replayed)) === 'finished') this.retryFinished = true;
+        } finally {
+          // Also those of a replay that stopped part way: what it wrote is on disk, and the preview shows it.
+          for (const f of replayed) {
+            changed.files.add(f);
+            this.landing?.add(f);
+          }
+        }
+        await this.recoverInterruptedRun(true);
+        // As opening reads it: files still in conflict as SiteOrigin Builder's version, found sound before anything is
+        // generated from it. Its History, revision and generated manifest are read as they are, or not at all: one
+        // that cannot be read now is never taken for none.
+        const read = await readProject(this.dir, { overlay: this.pending });
+        const fatal = this.documentDiagnostics(read.state).filter((d) => d.severity === 'error' && FATAL_CODES.has(d.code));
+        if (fatal.length) throw new Error(`The project’s documents are inconsistent: ${fatal.slice(0, 4).map((d) => d.message).join(' ')}`);
+        const pin = themePinProblem(read.state);
+        if (pin) throw new Error(pin);
+        const historyFile = await readPresent(this.local('history', 'history.json')).then((t) => (t ? (JSON.parse(t) as HistoryFile) : null));
+        const history = usableHistory(historyFile);
+        const local = await readPresent(this.local('state.json'));
+        const recorded: unknown = local ? JSON.parse(local).revision : 0;
+        // The later of the two records, as opening takes it: a save that records History records its revision there
+        // instead (HistoryFile.revision).
+        const onDisk = Math.max(Number.isSafeInteger(recorded) && (recorded as number) >= 0 ? (recorded as number) : 0, historyRevision(historyFile));
+        const manifest = await readPresent(join(this.dir, 'siteorigin', 'generated-manifest.json'));
+        const nextDocs = stateToDocs(frozen(read.state));
+        for (const p of new Set([...this.docs.keys(), ...nextDocs.keys()])) if (this.docs.get(p) !== nextDocs.get(p)) changed.docs.add(p);
+        // Past every revision the editor (or a guest) was shown, whatever it showed at it: recorded, so a reopen reads
+        // the same revision.
+        const revision = Math.max(onDisk, this.revision + 1);
+        await this.writeRevision(revision);
+        this.state = shareUnchanged(this.state, this.docs, read.state, nextDocs);
+        this.docs = nextDocs;
+        this.history = history;
+        this.revision = revision;
+        // What the files the website's are generated into say is this app's, as a reopen reads it: a claim made only
+        // in memory by the save that stopped is not one.
+        this.generated = (manifest ? (JSON.parse(manifest) as GeneratedManifest | null) : null) ?? { generator: GENERATOR_VERSION, files: {} };
+        this.manifestRead = null;
+        this.noteAbsentSources(read.state, read.raw);
+        for (const p of changed.docs) this.landing?.add(p);
+        if (await this.reconcileHolds(this.state)) await this.saveConflicts();
+        const files = await this.publishGenerated(false);
+        // Every file the preview takes from this Retry (the project files the journal moved among them).
+        for (const f of [...files, ...(this.landing ?? [])]) changed.files.add(f);
+        return files;
+      });
+      for (const f of published) changed.files.add(f);
+      // What became of a restore the save belonged to, told once the save is finished: one that fails before this
+      // leaves it for the next Retry, or a reopen, to tell.
+      await this.recoverRestore();
+    } catch (e) {
+      this.retryNotes.push(...this.recoveryNotes.splice(noted));
+      this.retryFailed = retryFailureMessage(e, this.dir);
+      // The save indicator says why at once, though the save was unfinished already.
+      this.emit('save-failed');
+      return { ok: false, message: this.retryFailed };
+    }
+    const notes = [...this.retryNotes, ...this.recoveryNotes.splice(noted)];
+    const finished = this.retryFinished;
+    this.retryNotes = [];
+    this.retryFinished = false;
+    this.retryChanged = { docs: new Set(), files: new Set() };
+    this.retryFailed = null;
+    this.failedSave = null;
+    this.journalInPlace = false;
+    this.unsettled = false;
+    const changedDocs = [...changed.docs];
+    this.emit('changed', { revision: this.revision, changedDocs, changedFiles: [...new Set([...changedDocs, ...changed.files])], label: 'Finish interrupted save', source: 'system' } satisfies SessionEvent);
+    // History notes a finished step moves (#2000) follow it, and the preview's server starts again for the variables
+    // a finished Undo of an AI step put back, as both do once a reopen finishes it.
+    if (this.notesPending().length) this.emit('notes');
+    const runFiles = [...changed.files].filter(isRunFile);
+    if (runFiles.length) this.emit('run-files', runFiles);
+    return { ok: true, finished, notes };
+  }
+
+  /**
+   * The project's holds as a reopen reads them back (loadConflicts), before Retry finishes a save: those on record, less
+   * any whose file has since been put back to SiteOrigin Builder's version. A hold made only in memory (by a Retry that
+   * then failed before recording it) is decided again by the replay, as a reopen decides it, one on record that a failed
+   * Retry let go of in memory alone is held again, and a file whose hold was settled since is the journal's to write
+   * again. A record that cannot be read just now fails the Retry, with the holds as they were.
+   */
+  private async reloadHolds() {
+    const text = await readPresent(this.local('conflicts.json'));
+    const was = { pending: this.pending, attempts: this.attempts, conflicts: this.conflicts, loadedHolds: this.loadedHolds };
+    this.pending = new Map();
+    this.attempts = new Map([...was.attempts].filter(([path]) => !was.pending.has(path)));
+    this.conflicts = was.conflicts.filter((c) => !was.pending.has(c.path));
+    this.loadedHolds = new Set();
+    try {
+      await this.loadConflicts(text, true);
+    } catch (e) {
+      // Left as they were: the next Retry, or a reopen, reads them back again.
+      Object.assign(this, was);
+      throw e;
+    }
   }
 
   /** Run `fn` while holding the writer lock, so no edit or regeneration lands while it reads the project. */
@@ -2362,6 +2515,7 @@ type SessionSees = {
   dir: ProjectSession['dir'];
   diskConflict: ProjectSession['diskConflict'];
   diskContent: ProjectSession['diskContent'];
+  diskPresent: ProjectSession['diskPresent'];
   dismissedCopies: ProjectSession['dismissedCopies'];
   docHash: ProjectSession['docHash'];
   docName: ProjectSession['docName'];

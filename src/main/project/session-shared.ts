@@ -3,6 +3,7 @@
  * here so none of them imports session.ts.
  */
 import { randomBytes } from 'node:crypto';
+import { promises as fs } from 'node:fs';
 import { NOTE_CHANGE_SCHEMA } from '@shared/live/notes';
 import { ASSET_TOKEN_RE } from './asset-files';
 import { CUSTOM_DIR } from '@generator/index';
@@ -35,7 +36,7 @@ const LIBRARY_FOLDER_FILE = /^static\/assets\/[^/]+$/;
 export const writtenByHand = (path: string) =>
   BUILD_FILES.has(path) || (path.startsWith('src/') && !path.startsWith(`${CUSTOM_DIR}/`)) || (heldAsMedia(path) && !(LIBRARY_FOLDER_FILE.test(path) && ASSET_TOKEN_RE.test(path)));
 
-export const UNSETTLED = 'An earlier save did not finish, so nothing more is saved until the project is closed and reopened.';
+export const UNSETTLED = 'An earlier save did not finish, so nothing more is saved until it is finished: choose Retry in Project health, or close and reopen the project.';
 
 export const LOCK_UNCHECKED = 'The project lock could not be checked, so nothing was changed. Try again.';
 
@@ -190,6 +191,11 @@ export function historyText(history: HistoryFile, revision: number | undefined):
 export function historyRevision(file: HistoryFile | null): number {
   const r = file?.revision;
   return Number.isInteger(r) && r! >= 0 ? r! : 0;
+}
+
+/** A file's text, or null when it is not there. Any other failure to read it is thrown: never taken for no file. */
+export function readPresent(path: string): Promise<string | null> {
+  return fs.readFile(path, 'utf8').catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
 }
 
 /** The largest version shown as text when comparing or reading a saved copy. */

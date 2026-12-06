@@ -6,7 +6,7 @@ import { constants as fsConstants, existsSync, promises as fs, statSync } from '
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { AiTurnCaptures, AiTurnReview, CollectionCsvResult, ContentImportResult, ContentImportSource, ContentImportTarget, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportDestination, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportFormat, ExportNotesChoice, ExportNotesConsent, ExportResult, StaticExportOptions, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
+import type { AiTurnCaptures, AiTurnReview, CollectionCsvResult, ContentImportResult, ContentImportSource, ContentImportTarget, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportDestination, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportFormat, ExportNotesChoice, ExportNotesConsent, ExportResult, StaticExportOptions, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecheckExportResult, RestoreVersionResult, RetrySaveResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import type { ApplyResult, EditBatch, EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
 import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, ProjectState, SourceDoc } from '@shared/types';
@@ -52,6 +52,7 @@ import type {
   FormerPublishingResult,
   HostingCancelResult,
   HostingCheckLiveResult,
+  HostingDeploymentsResult,
   HostingConnectResult,
   DnsManager,
   HostingDomainDnsResult,
@@ -1438,6 +1439,8 @@ export class Controller {
     if (refusal) return shared(refusal);
     if (r.ok) return { ok: true, revision: r.revision, results: (r.results ?? []).map(sharedIds) };
     if (session.readOnly) return refuse('READ_ONLY', 'The host’s project is open read-only, so it can’t be changed now.', false);
+    // A save of the host's that did not finish is the host's to retry, in their Project health (#3840): never the guest's.
+    if (session.saveUnfinished) return refuse('CONFLICT', 'The host’s last save did not finish, so nothing more is saved until the host finishes it.', false);
     const error = r.error ?? { code: 'INTERNAL', message: 'The host could not make that edit.', recoverable: false };
     const code = (RPC_ERROR_CODES as readonly string[]).includes(error.code) ? (error.code as RpcError['code']) : 'INTERNAL';
     // The engine's words, never its details.
@@ -2475,6 +2478,18 @@ export class Controller {
     return r;
   }
 
+  /**
+   * Retry, in Project health, of a save that did not finish (#3840), for the project `opening` names, never another
+   * opened since: finished as reopening the project would, and saving goes on (ProjectSession.retrySave).
+   */
+  async retrySave(opening: unknown): Promise<RetrySaveResult> {
+    const s = this.session;
+    if (!s || this.closing || typeof opening !== 'string' || opening !== this.workspaceKey) return { ok: false, message: 'The project was closed, so nothing was changed.' };
+    // An AI request still running ends first: what becomes of its changes is its own rollback's to decide.
+    if (this.aiBusy()) return { ok: false, message: 'The AI is still working. Wait for it to finish, or stop it, then choose Retry.' };
+    return s.retrySave();
+  }
+
   /** Read the project documents from disk now, as the file watcher does (an edit was refused because its file changed). */
   async reloadFromDisk(): Promise<{ ok: boolean; message?: string }> {
     const s = this.session;
@@ -3494,6 +3509,17 @@ export class Controller {
           },
           () => undefined
         );
+    return found ? { token: found.token, type: found.format === 'png' ? 'image/png' : 'image/jpeg', bytes: new Uint8Array(found.bytes) } : null;
+  }
+
+  /**
+   * The picture kept of the first page of the project at `dir` (#1766), as Welcome shows it on the project's card: the
+   * site as it looked the last time it was open here. Read as it is, with no check of it begun: the card shows the
+   * page as it was left, and opening it checks the picture as ever.
+   */
+  async recentPicture(dir: unknown): Promise<{ token: string; type: string; bytes: Uint8Array } | null> {
+    if (typeof dir !== 'string' || !this.kept || this.remote.active) return null;
+    const found = await this.kept.peek(canonicalDir(dir), this.session?.settleMs ?? 3000, { check: false }).catch(() => null);
     return found ? { token: found.token, type: found.format === 'png' ? 'image/png' : 'image/jpeg', bytes: new Uint8Array(found.bytes) } : null;
   }
 
@@ -4794,7 +4820,7 @@ export class Controller {
    */
   private duplicateBlocked(s: ProjectSession): string | null {
     if (this.aiBusy()) return 'Wait for the AI to finish before duplicating the project.';
-    if (s.saveUnfinished) return 'A save did not finish, so the project’s files may be out of date. Close and reopen the project, then duplicate it.';
+    if (s.saveUnfinished) return 'A save did not finish, so the project’s files may be out of date. Choose Retry in Project health to finish it, then duplicate the project.';
     if (s.saveFailure) return 'A change could not be saved, so the copy would leave it out. Make the change again (Project health says what went wrong), then duplicate the project.';
     return null;
   }
@@ -8255,6 +8281,14 @@ export class Controller {
 
   hostingRestartApp(request: unknown): Promise<HostingPublishResult> {
     return this.hosting.hostingRestartApp(request);
+  }
+
+  hostingDeployments(bindingId: unknown): Promise<HostingDeploymentsResult> {
+    return this.hosting.hostingDeployments(bindingId);
+  }
+
+  hostingRollback(request: unknown): Promise<HostingPublishResult> {
+    return this.hosting.hostingRollback(request);
   }
 
   // -------------------------------------------------------------------------

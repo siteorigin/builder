@@ -32,18 +32,21 @@ export function settledState(s: { failed?: boolean; conflict: boolean; runStatus
 
 /**
  * What the save indicator says about a save that failed: its words beside the glyph, its hover title, and, in Project
- * health (where activating it leads), what failed and what to do about it.
+ * health (where activating it leads), what failed and what to do about it. `retry`: Project health can retry a save that
+ * did not finish here (#3840); a project open read-only cannot, so reopening is what finishes it.
  */
-export function saveFailureNotice(f: SaveFailure): { text: string; title: string; what: string; next: string } {
+export function saveFailureNotice(f: SaveFailure, retry = true): { text: string; title: string; what: string; next: string } {
   const named = f.label ? `“${f.label}”` : null;
   if (f.kind === 'unfinished')
     return {
       text: 'Save not finished',
-      title: 'A save did not finish, so nothing more is saved. Open Project health for what to do',
+      title: `A save did not finish, so nothing more is saved. Open Project health ${retry ? 'to retry it' : 'for what to do'}`,
       what: `${named ? `Saving ${named}` : 'A save'} did not finish, so nothing more is saved for now.`,
-      // Reopening finishes the save it names from its journal (#1435): what it was saving is kept, but changes made after it
-      // are not. One it cannot name may have left nothing to finish, so nothing is promised of it.
-      next: `Check that the project folder can be written to, then close and reopen the project${named ? ` to finish saving ${named}` : ''}. Changes you make until then are not saved.`
+      // Retry finishes the save it names from its journal (#3840), as reopening does (#1435): what it was saving is kept,
+      // but changes made after it are not. One it cannot name may have left nothing to finish, so nothing is promised of it.
+      next: retry
+        ? `Check that the disk has room and the project folder can be written to, then choose Retry${named ? ` to finish saving ${named}` : ''}. Changes you make until then are not saved.`
+        : `Close and reopen the project${named ? ` to finish saving ${named}` : ' to finish it'}. Changes you make until then are not saved.`
     };
   return {
     text: 'Save failed',

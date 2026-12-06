@@ -303,7 +303,7 @@ export function Toolbar() {
   // failed and what to do. A failed save leads: until a save succeeds again, the screen is ahead of the disk.
   type Save = { kind: 'saved' | 'pending' | 'ai' | 'ask' | 'wait' | 'error'; icon: ReactNode; text: string; title: string };
   const ai = <Sparkles className="ai-glyph" />;
-  const failure = saveFailure ? saveFailureNotice(saveFailure) : null;
+  const failure = saveFailure ? saveFailureNotice(saveFailure, !snap.readOnly) : null;
   const save: Save = failure
     ? { kind: 'error', icon: <CircleAlert />, text: failure.text, title: failure.title }
     : conflicts

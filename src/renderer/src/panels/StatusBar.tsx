@@ -8,7 +8,7 @@ import { BUDGETED_KINDS, KIND_NAMES, bytesText, type PagePerformance, type Perfo
 import { diagnosticKey } from '@engine/validate';
 import { isSampleFinding, keptSampleKey } from '@engine/sample-content';
 import { Tooltip } from '../components/Tooltip';
-import { api, applyOps, confirmDialog, getState, keepSampleContent, keepSamples, setState, toast, undoSampleKeep, useStore } from '../store';
+import { api, applyOps, confirmDialog, getState, keepSampleContent, keepSamples, retryUnfinishedSave, setState, toast, undoSampleKeep, useStore } from '../store';
 import { refKey, type ElementRef, type ProjectState } from '@shared/types';
 import { findEntry } from '@shared/collections';
 import type { GuestRole } from '@shared/live/limits';
@@ -1300,6 +1300,10 @@ export function HealthModal() {
   const settling = useRef<{ path: string; before: string[] } | null>(null);
   // Reinstalling the website tools: held while asked, and a failure said beside the action, with its details closed.
   const [repair, setRepair] = useState<'asking' | { failed: string } | null>(null);
+  // Retry of a save that did not finish (#3840) while it runs, and why the last one did not run when main never got to
+  // try (the AI still working, the project's lock): why one that ran failed is in the save's failure (retryError).
+  const [retrying, setRetrying] = useState(false);
+  const [retryRefused, setRetryRefused] = useState<{ opening: string; message: string } | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   // What the last action did: its row may be gone by the time it finishes.
   const [status, setStatus] = useState('');
@@ -1437,6 +1441,21 @@ export function HealthModal() {
       setRepair({ failed: (e as Error).message || String(e) });
     }
   };
+  const retrySave = async () => {
+    if (retrying) return;
+    const opening = snap.workspaceKey;
+    setRetrying(true);
+    setRetryRefused(null);
+    try {
+      const r = await retryUnfinishedSave();
+      if (!r.ok) setRetryRefused({ opening, message: r.message });
+    } finally {
+      setRetrying(false);
+    }
+  };
+  // What the last attempt here was told leads (a refusal main gave without trying, for this opening alone, cleared as the
+  // next attempt starts); otherwise the save's own account of its last Retry.
+  const retryWhy = (retryRefused?.opening === snap.workspaceKey ? retryRefused.message : null) ?? snap.saveFailure?.retryError ?? null;
   const repairFailed =
     repair && repair !== 'asking' ? (
       <div className="health-inline-result" role="status">
@@ -1467,7 +1486,7 @@ export function HealthModal() {
   const starting = !toolsFailed && (phase === 'starting' || phase === 'opening');
   // The website tools' own state (the page loading is the summary's to say).
   const toolsBusy = runtime.state === 'preparing' || runtime.state === 'starting';
-  const failure = snap.saveFailure ? saveFailureNotice(snap.saveFailure) : null;
+  const failure = snap.saveFailure ? saveFailureNotice(snap.saveFailure, !readOnly) : null;
   const problems = errors.length + snap.conflicts.length + (toolsFailed || pageFailed ? 1 : 0) + (failure ? 1 : 0);
   const updates = snap.themeUpdates?.available ?? [];
   const kept = snap.themeUpdates?.kept ?? [];
@@ -1808,7 +1827,27 @@ export function HealthModal() {
           <HealthGroup title="Problems" count={problems} tone="danger" anchor="problems">
             {/* First: until a save succeeds again, the project on disk is behind what the editor shows. */}
             {failure && (
-              <HealthRow tone="danger" icon={<CircleAlert />} details={snap.saveFailure!.kind === 'failed' ? <ErrorDetails text={snap.saveFailure!.message} /> : undefined}>
+              <HealthRow
+                tone="danger"
+                icon={<CircleAlert />}
+                // Where the save stopped, it is finished in place, as reopening the project would finish it (#3840).
+                actions={
+                  snap.saveFailure!.kind === 'unfinished' && !readOnly ? (
+                    <button className="btn btn-sm btn-primary" aria-disabled={retrying || undefined} onClick={() => void retrySave()}>
+                      {retrying ? 'Retrying…' : 'Retry'}
+                    </button>
+                  ) : undefined
+                }
+                details={
+                  snap.saveFailure!.kind === 'failed' ? (
+                    <ErrorDetails text={snap.saveFailure!.message} />
+                  ) : (
+                    <div className="health-inline-result" role="status">
+                      {retryWhy && <p className="health-hint">{retryWhy}</p>}
+                    </div>
+                  )
+                }
+              >
                 <strong>{failure.what}</strong> {failure.next}
               </HealthRow>
             )}

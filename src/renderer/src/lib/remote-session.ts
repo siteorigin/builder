@@ -618,6 +618,8 @@ export function remoteApi(joinId: string): RemoteApi {
         const entry = mine();
         return entry && (await refreshFrom(entry)) ? { ok: true } : { ok: false, message: 'The host’s project could not be read.' };
       },
+      // A save on the host's computer that did not finish is the host's to retry.
+      retrySave: async () => ({ ok: false as const, message: 'Only the host can finish a save on their computer.' }),
       retryPreview: async () => {
         const at = getState().remoteReload;
         setState({ remoteReload: { seq: at.seq + 1, revision: at.revision } });

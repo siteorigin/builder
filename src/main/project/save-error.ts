@@ -36,30 +36,44 @@ export function failedFolder(e: unknown, projectDir: string): string | null {
   return rel.split(sep).join('/');
 }
 
-/**
- * What the editor says about a change that could not be written to the project's folder: which folder, in plain words,
- * and what to do (see WriteFailure). Never the system's error code, the temporary file's name or the whole path.
- */
-export function saveFailureMessage(e: unknown, projectDir: string, kind: WriteFailure): string {
+/** Why a file operation failed, in plain words (which folder, never the file), and what the author can do about it. */
+function failureReason(e: unknown, projectDir: string): { what: string; fix?: string } {
   const code = (e as { code?: unknown } | null)?.code;
   const rel = failedFolder(e, projectDir);
   const folder = rel === null ? 'a folder it is saved in' : rel === '' ? 'the project folder' : `the folder “${rel}”`;
-  const why: { what: string; fix?: string } =
-    code === 'ENOSPC' || code === 'EDQUOT'
-      ? { what: 'there is not enough space on the disk', fix: 'Free up some space' }
-      : code === 'EROFS'
-        ? { what: `${folder} is on a drive that cannot be written to`, fix: 'Move the project to a drive you can save to' }
-        : code === 'EACCES' || code === 'EPERM'
-          ? { what: `${folder} cannot be written to`, fix: 'Check that you can save files there' }
-          : systemError(e)
-            ? { what: `${folder} could not be written to`, fix: 'Check that you can save files there' }
-            : // Not a file system error: the reason is already in words of its own.
-              { what: e instanceof Error && e.message ? e.message.replace(/\.$/, '') : 'something went wrong' };
+  return code === 'ENOSPC' || code === 'EDQUOT'
+    ? { what: 'there is not enough space on the disk', fix: 'Free up some space' }
+    : code === 'EROFS'
+      ? { what: `${folder} is on a drive that cannot be written to`, fix: 'Move the project to a drive you can save to' }
+      : code === 'EACCES' || code === 'EPERM'
+        ? { what: `${folder} cannot be written to`, fix: 'Check that you can save files there' }
+        : systemError(e)
+          ? { what: `${folder} could not be written to`, fix: 'Check that you can save files there' }
+          : // Not a file system error: the reason is already in words of its own.
+            { what: e instanceof Error && e.message ? e.message.replace(/\.$/, '') : 'something went wrong' };
+}
+
+/**
+ * What the editor says about a change that could not be written to the project's folder: which folder, in plain words,
+ * and what to do (see WriteFailure). Never the system's error code, the temporary file's name or the whole path. A
+ * save that did not finish is finished by Retry in Project health (#3840), or by reopening the project.
+ */
+export function saveFailureMessage(e: unknown, projectDir: string, kind: WriteFailure): string {
+  const why = failureReason(e, projectDir);
   const then = (rest: string) => (why.fix ? `${why.fix}, then ${rest}` : rest.charAt(0).toUpperCase() + rest.slice(1));
-  if (kind === 'unfinished') return `That change is not saved yet: ${why.what}. ${then('close and reopen the project to finish saving it.')}`;
-  if (kind === 'landed') return `That change is saved, but saving did not finish: ${why.what}. ${then('close and reopen the project to finish.')}`;
-  if (kind === 'blocked') return `That change could not be saved: ${why.what}. ${then('close and reopen the project, and make the change again.')}`;
+  if (kind === 'unfinished') return `That change is not saved yet: ${why.what}. ${then('choose Retry in Project health to finish saving it.')}`;
+  if (kind === 'landed') return `That change is saved, but saving did not finish: ${why.what}. ${then('choose Retry in Project health to finish.')}`;
+  if (kind === 'blocked') return `That change could not be saved: ${why.what}. ${then('choose Retry in Project health, and save this change again.')}`;
   return `That change could not be saved: ${why.what}.${why.fix ? ` ${why.fix}, then try again.` : ''}`;
+}
+
+/**
+ * Why Retry did not finish a save that did not finish (#3840), in the same plain words: the save is left as it was, for
+ * another Retry or a reopen to finish.
+ */
+export function retryFailureMessage(e: unknown, projectDir: string): string {
+  const why = failureReason(e, projectDir);
+  return `The save still could not be finished: ${why.what}. ${why.fix ? `${why.fix}, then choose Retry again.` : 'Choose Retry again, or close and reopen the project.'}`;
 }
 
 /** Whether `e` is the system's account of a file operation that failed (it carries an error code such as EACCES). */

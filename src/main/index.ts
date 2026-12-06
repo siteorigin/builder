@@ -1130,6 +1130,8 @@ function registerIpc() {
   });
   // The picture kept of a project's first page, decoded while it opens (#1766): asked for with the click on its card.
   handle('projects:keptPicture', (dir: unknown) => controller.keptPicture(dir));
+  // The same picture on the newest project's card on Welcome, read as it is: asked for once the list is up.
+  handle('projects:recentPicture', (dir: unknown) => controller.recentPicture(dir), { anytime: true });
   // The unpacking dialog's Cancel, or the downloading dialog's, which names the download it shows (#3413).
   handle('projects:cancelOpen', (download?: unknown) => {
     if (download === undefined) controller.cancelUnpacking();
@@ -1196,6 +1198,7 @@ function registerIpc() {
   handle('project:feed', () => controller.editorFeed(), { anytime: true });
   handle('project:resync', () => controller.resyncEditor());
   handle('project:reloadFromDisk', () => controller.reloadFromDisk());
+  handle('project:retrySave', (opening: unknown) => controller.retrySave(opening));
   handle('project:apply', (batch, opts) => controller.apply(batch, opts));
   handle('project:saveWhileAsking', (batch, opts) => controller.saveWhileAsking(batch, opts));
   handle('project:keepPage', (opening: unknown, frame: unknown) => controller.keepPage(opening, frame));
@@ -1514,6 +1517,9 @@ function registerIpc() {
   handle('project:hostingCancel', (id: unknown) => controller.hostingCancel(id));
   // A web server's Node.js app that didn't answer as the release published (#3340): restarted, and checked again.
   handle('project:hostingRestartApp', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason(), warnings: [] } : controller.hostingRestartApp(request)));
+  // A target's earlier deployments (#3880), and one put back live in place of what it serves: checked, and recorded.
+  handle('project:hostingDeployments', (bindingId: unknown) => controller.hostingDeployments(bindingId));
+  handle('project:hostingRollback', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason(), warnings: [] } : controller.hostingRollback(request)));
   // What the target serves now (#2656), after an upload whose outcome was unknown: recorded when it is that publish.
   handle('project:hostingCheckLive', (bindingId: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingCheckLive(bindingId)));
   // Where the project published to from the folder it was in before (#2654), and the author's yes to keep publishing there.

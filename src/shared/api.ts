@@ -10,7 +10,7 @@ import type { ReviewCaptureProgress, ReviewDeleteResult, ReviewEditionManifest, 
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ComponentCategory, ElementRef, OwnerRef, ProjectState, ValuePlace } from './types';
 import type { ImageEdit } from './image-edit';
-import type { AdoptPublishingRequest, AdoptPublishingResult, DnsManager, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingAddDomainRequest, HostingDomainDnsResult, HostingDomainRequest, HostingDomainResult, HostingDomainsResult, HostingEnvResult, HostingRemoveDomainRequest, HostingRemoveDomainResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingRestartAppRequest, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, HostingRemoveEnvRequest, HostingRemoveEnvResult, WebServerBindingRequest, WebServerBindingResult, WebServerBrowseRequest, WebServerBrowseResult, HostingSignInRequest, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind, HostingVisitorAccessResult } from './hosting';
+import type { AdoptPublishingRequest, AdoptPublishingResult, DnsManager, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingAddDomainRequest, HostingDomainDnsResult, HostingDomainRequest, HostingDomainResult, HostingDomainsResult, HostingEnvResult, HostingRemoveDomainRequest, HostingRemoveDomainResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingRestartAppRequest, HostingRollbackRequest, HostingDeploymentsResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, HostingRemoveEnvRequest, HostingRemoveEnvResult, WebServerBindingRequest, WebServerBindingResult, WebServerBrowseRequest, WebServerBrowseResult, HostingSignInRequest, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind, HostingVisitorAccessResult } from './hosting';
 import type { GitPublicationAuthor, GitPublicationAuthorResult, GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemoteResult, GitSetPublicationAuthorResult } from './git-publish';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { ComponentLineage } from './component-lineage';
@@ -598,7 +598,7 @@ export interface ProjectSnapshot {
 /**
  * A save that did not reach the disk. `failed`: nothing of it was written, so the project is as it was before it and
  * the next save that succeeds clears this. `unfinished`: part of it may have been written, so nothing more is saved
- * until the project is closed and reopened, which finishes it.
+ * until Retry in Project health (#3840), or closing and reopening the project, finishes it.
  */
 export interface SaveFailure {
   kind: 'failed' | 'unfinished';
@@ -606,7 +606,17 @@ export interface SaveFailure {
   label?: string;
   /** What went wrong, in the system's words. */
   message: string;
+  /** For an unfinished save: why the last Retry of it did not finish it, in plain words, until one does. */
+  retryError?: string;
 }
+
+/**
+ * What became of Retry on a save that did not finish (#3840). `finished`: the journal of the save that stopped was
+ * finished, so what it saved is in the project now (or held in Project health, where a file changed outside the app
+ * meanwhile); otherwise there was none to finish (or it could not be read and was set aside), and an edit it held is made
+ * again. `notes`: what finishing it found to tell, as reopening the project tells of it.
+ */
+export type RetrySaveResult = { ok: true; finished: boolean; notes: string[] } | { ok: false; message: string };
 
 export interface LocalWorkspaceState {
   pageId?: string;
@@ -2590,6 +2600,12 @@ export interface BuilderApi {
      */
     keptPicture(dir: string): Promise<{ token: string; type: string; bytes: Uint8Array } | null>;
     /**
+     * The same picture, for the newest project's card on Welcome: the site's first screen as it was last left on this
+     * computer. Null when none is kept (never opened here, let go to make room, or the folder is gone). Asking begins
+     * no check of it.
+     */
+    recentPicture(dir: string): Promise<{ token: string; type: string; bytes: Uint8Array } | null>;
+    /**
      * Call off a project ZIP file being unpacked: the open then answers { ok: false } and nothing is left behind. With
      * the `id` of a download of a project's files from a cloud drive (Downloading), call off that open instead, if it
      * is still downloading: it answers { ok: false }, and what was downloaded stays on this computer.
@@ -2627,6 +2643,11 @@ export interface BuilderApi {
      * an edit refused because its file changed on disk can be checked against what is there.
      */
     reloadFromDisk(): Promise<{ ok: boolean; message?: string }>;
+    /**
+     * Finish a save that did not finish (snapshot.saveFailure `unfinished`) as reopening the project would, without
+     * closing it, so saving goes on (#3840). `opening` is the snapshot's workspaceKey: any other refuses it.
+     */
+    retrySave(opening: string): Promise<RetrySaveResult>;
     /**
      * `opening` is the snapshot's workspaceKey of the project the change was made in: any other refuses it. `steps` saves
      * each operation as a History step of its own, in one save, with one key per operation that joins its step to the
@@ -3057,6 +3078,17 @@ export interface BuilderApi {
      * publish is recorded as the target's receipt when the host serves it, so publishing again never repeats it blindly.
      */
     hostingCheckLive(bindingId: string): Promise<HostingCheckLiveResult>;
+    /**
+     * The project's target's recent deployments that a rollback can put back live (#3880), newest first, and what it
+     * serves now, as its host says: for a target whose host keeps them (its capabilities' `rollback`).
+     */
+    hostingDeployments(bindingId: string): Promise<HostingDeploymentsResult>;
+    /**
+     * Put one of the target's earlier deployments back live (#3880), in place of publishing: nothing is built or sent.
+     * Only while the target serves what its history said as it was chosen. Answered as a publish is, its receipt the
+     * rollback's and its home page checked; its stages and calling it off are a publish's, by `id`.
+     */
+    hostingRollback(request: HostingRollbackRequest): Promise<HostingPublishResult>;
     /**
      * The variables the open project's endpoints read, and whether each is set on its full site's target (`bindingId`)
      * and in its .env (#2522). Never a value.
