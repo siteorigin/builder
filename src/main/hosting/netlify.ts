@@ -23,8 +23,8 @@
  * short of that is `outcome-unknown`.
  */
 import { Resolver } from 'node:dns/promises';
-import { hostingDomainName, netlifySiteName, type HostingAccount, type HostingDomain, type HostingSite, type HostingVisitorAccess } from '@shared/hosting';
-import { HostingError, HostingUnreachable, UnconfirmedAddressError, withDeployment, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
+import { HOSTING_HISTORY_MAX, hostingDomainName, netlifySiteName, type HostingAccount, type HostingDeployment, type HostingDomain, type HostingSite, type HostingVisitorAccess } from '@shared/hosting';
+import { HostingError, HostingUnreachable, rollbackConfirmed, UnconfirmedAddressError, withDeployment, type AdapterLiveDeployment, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
 import { firstServing, hostName, httpsProbe, type HttpsProbe } from './production-address';
 import { netlifySignInAddress } from './host-sign-in';
 import { DeployListError } from './publish';
@@ -214,8 +214,15 @@ const MESSAGES = {
   noEnv: 'Netlify’s list of the site’s variables could not be read. Try again in a few minutes.',
   domainLimited: 'Netlify is limiting requests just now. Wait a few minutes, then try again.',
   noDomains: 'Netlify’s answer about the site’s domains could not be read. Try again in a few minutes.',
-  domainLocked: 'Netlify is setting up the site’s certificate and cannot change its domains until that is done. Try again in a few minutes.'
+  domainLocked: 'Netlify is setting up the site’s certificate and cannot change its domains until that is done. Try again in a few minutes.',
+  noHistory: 'Netlify’s list of the site’s deploys could not be read. Try again in a few minutes.',
+  deployGone: 'Netlify no longer has that deploy. Refresh the list of deploys, then choose another.',
+  rollbackUnsure: 'Netlify was asked to publish the earlier deploy, but its answer did not arrive, so it may be live. Check what’s live before doing anything else.',
+  rollbackElsewhere: 'Netlify took the earlier deploy, but the site now serves another. Check what’s live before doing anything else.'
 };
+
+/** A Netlify deploy's ID, as it goes in an address. */
+const DEPLOY_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** What a refused or failed request tells the author, as a definite HostingError. */
 function failure(e: unknown, notFound = MESSAGES.siteGone): HostingError {
@@ -529,9 +536,74 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
     return { id: v.id as string, name: v.name as string, accountId, kind: 'site', url: httpsUrl(v.ssl_url) ?? httpsUrl(v.url) };
   };
 
+  /**
+   * The deploy the site serves (#2656): a rollback in Netlify's dashboard publishes an earlier one, and this names it.
+   */
+  async function liveOf(token: string, target: EnvTarget, signal?: AbortSignal): Promise<AdapterLiveDeployment | null> {
+    if (target.kind !== 'site') throw new HostingError('not-found', MESSAGES.siteGone);
+    try {
+      const site = await api(token, `/sites/${encodeURIComponent(target.siteId)}`, signal);
+      if (!isRecord(site)) throw new HostingError('failed', 'Netlify’s answer about the site could not be read. Try again in a few minutes.');
+      const live = isRecord(site.published_deploy) ? site.published_deploy : null;
+      if (!live) return null;
+      if (!str(live.id)) throw new HostingError('failed', 'Netlify’s answer about the site could not be read. Try again in a few minutes.');
+      const at = [live.published_at, live.updated_at, live.created_at].find((v) => typeof v === 'string' && !Number.isNaN(Date.parse(v))) as string | undefined;
+      return { deployId: live.id as string, deployedAt: at ? new Date(at).toISOString() : null, url: httpsUrl(site.ssl_url) ?? httpsUrl(site.url) };
+    } catch (e) {
+      throw failure(e);
+    }
+  }
+
+  /**
+   * The site's recent deploys a rollback can put back live (#3880), newest first: production deploys that finished and
+   * were published once. Never a draft, a deploy preview or a branch deploy, which were never the live site.
+   */
+  async function listDeployments(token: string, target: EnvTarget, signal?: AbortSignal): Promise<{ deployments: HostingDeployment[]; live: AdapterLiveDeployment | null }> {
+    const live = await liveOf(token, target, signal);
+    let list: unknown;
+    try {
+      list = await api(token, `/sites/${encodeURIComponent(target.siteId)}/deploys?page=1&per_page=${HOSTING_HISTORY_MAX}`, signal);
+    } catch (e) {
+      throw failure(e);
+    }
+    if (!Array.isArray(list)) throw new HostingError('failed', MESSAGES.noHistory);
+    const time = (v: unknown) => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null);
+    const deployments = list.flatMap((d): HostingDeployment[] => {
+      if (!isRecord(d) || typeof d.id !== 'string' || !DEPLOY_ID_RE.test(d.id)) return [];
+      if (d.state !== 'ready' || d.draft === true || d.skipped === true) return [];
+      if (d.context !== undefined && d.context !== null && d.context !== 'production') return [];
+      // Published once: a ready production deploy Netlify never put live (one locked out, say) is not offered.
+      if (!time(d.published_at)) return [];
+      if (str(d.site_id) && d.site_id !== target.siteId) return [];
+      return [{ deployId: d.id, createdAt: time(d.created_at) ?? time(d.published_at), url: httpsUrl(d.deploy_ssl_url) }];
+    });
+    const at = (d: HostingDeployment) => (d.createdAt ? Date.parse(d.createdAt) : -Infinity);
+    return { deployments: deployments.sort((a, b) => at(b) - at(a)).slice(0, HOSTING_HISTORY_MAX), live };
+  }
+
+  /**
+   * Publish the site's earlier deploy `deployId` again (#3880), as Netlify's own Publish deploy does: one request, then
+   * what the site serves says whether it took. A request whose answer did not come, or a server error, may have been
+   * done, so it is asked too; a refusal is Netlify's definite answer.
+   */
+  async function rollbackDeployment(token: string, target: EnvTarget, deployId: string, signal: AbortSignal): Promise<AdapterLiveDeployment> {
+    if (target.kind !== 'site') throw new HostingError('not-found', MESSAGES.siteGone);
+    if (!DEPLOY_ID_RE.test(deployId)) throw new HostingError('invalid', MESSAGES.deployGone);
+    if (signal.aborted) throw new HostingError('cancelled', 'Stopped before Netlify was asked.');
+    let unsure = false;
+    try {
+      await call(token, `/sites/${encodeURIComponent(target.siteId)}/deploys/${encodeURIComponent(deployId)}/restore`, { method: 'POST', signal, timeoutMs: requestMs, attempts: 1 });
+    } catch (e) {
+      if (e instanceof NetlifyHttpError && e.status === 404) throw new HostingError('failed', MESSAGES.deployGone);
+      if (e instanceof NetlifyHttpError && e.status !== 408 && e.status < 500) throw failure(e);
+      unsure = true;
+    }
+    return rollbackConfirmed(() => liveOf(token, target, signal), deployId, signal, sleep, pollMs, unsure ? MESSAGES.rollbackUnsure : MESSAGES.rollbackElsewhere);
+  }
+
   return {
     id: 'netlify',
-    capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: true } } },
+    capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: true, rollback: true } } },
     // Signing in through the browser via the sign-in Worker (netlify-oauth.ts, #2633), only where it is switched on.
     // A Netlify sign-in's token does not expire and cannot be revoked by the app, so there is no renew or revoke.
     ...createNetlifyOAuth(options.oauth ?? NETLIFY_OAUTH, { fetch: (input, init) => doFetch(String(input), init ?? {}) }),
@@ -691,21 +763,9 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       }
     },
 
-    async liveDeployment(token, target, signal) {
-      if (target.kind !== 'site') throw new HostingError('not-found', MESSAGES.siteGone);
-      try {
-        const site = await api(token, `/sites/${encodeURIComponent(target.siteId)}`, signal);
-        if (!isRecord(site)) throw new HostingError('failed', 'Netlify’s answer about the site could not be read. Try again in a few minutes.');
-        // The deploy the site serves: a rollback in Netlify's dashboard publishes an earlier one, and this names it.
-        const live = isRecord(site.published_deploy) ? site.published_deploy : null;
-        if (!live) return null;
-        if (!str(live.id)) throw new HostingError('failed', 'Netlify’s answer about the site could not be read. Try again in a few minutes.');
-        const at = [live.published_at, live.updated_at, live.created_at].find((v) => typeof v === 'string' && !Number.isNaN(Date.parse(v))) as string | undefined;
-        return { deployId: live.id as string, deployedAt: at ? new Date(at).toISOString() : null, url: httpsUrl(site.ssl_url) ?? httpsUrl(site.url) };
-      } catch (e) {
-        throw failure(e);
-      }
-    },
+    liveDeployment: liveOf,
+    listDeployments,
+    rollbackDeployment,
 
     async checkTarget(token, target, signal) {
       let site: unknown;

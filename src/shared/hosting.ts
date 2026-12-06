@@ -192,7 +192,11 @@ export const hostingKindNoun = (kind: HostingTargetKind): string => (kind === 'a
  * adapter for lists none.
  */
 export interface HostingCapabilities {
-  targets: Partial<Record<HostingTargetKind, { modes: HostingPublishMode[]; env: boolean; domains: boolean }>>;
+  /**
+   * `rollback`: the host keeps the target's earlier deployments, and the app can list them and put one back live in
+   * place of what it serves (#3880).
+   */
+  targets: Partial<Record<HostingTargetKind, { modes: HostingPublishMode[]; env: boolean; domains: boolean; rollback?: true }>>;
 }
 
 /** Whether `caps` lets a target of `kind` take `mode`. */
@@ -486,8 +490,11 @@ export const anotherAccountSignInNote = (provider: HostingProviderId): string =>
 export interface HostingReceipt {
   /** The address the deployment is served at. */
   url: string;
-  /** The project revision the website was built from. */
-  revision: number;
+  /**
+   * The project revision the website was built from: null for a deployment put back live by a rollback (#3880), whose
+   * build the project no longer knows.
+   */
+  revision: number | null;
   /** When the provider confirmed it (ISO 8601). */
   publishedAt: string;
   /** The provider's own name for the deployment. */
@@ -801,12 +808,14 @@ export interface HostingLiveDeployment {
 export type HostingBindings = Record<HostingPublishMode, HostingBinding | null>;
 
 /** The stages of a publish run, in order. */
-export type HostingStage = 'prepare' | 'tools' | 'build' | 'verify' | 'upload' | 'restart' | 'smoke' | 'finalize';
+export type HostingStage = 'prepare' | 'tools' | 'build' | 'verify' | 'upload' | 'restart' | 'rollback' | 'smoke' | 'finalize';
 /**
- * `tools`: a host's build tools being added to the project before its first build for that host (#3820). `restart`: a web server's Node.js app asked to restart again, with nothing built or sent (#3340). `smoke`: a full
- * site, live at the host, being checked there (#2524).
+ * `tools`: a host's build tools being added to the project before its first build for that host (#3820). `restart`: a
+ * web server's Node.js app asked to restart again, with nothing built or sent (#3340). `rollback`: the host asked to
+ * put an earlier deployment back live, with nothing built or sent (#3880). `smoke`: a full site, live at the host,
+ * being checked there (#2524).
  */
-export const HOSTING_STAGES: readonly HostingStage[] = ['prepare', 'tools', 'build', 'verify', 'upload', 'restart', 'smoke', 'finalize'];
+export const HOSTING_STAGES: readonly HostingStage[] = ['prepare', 'tools', 'build', 'verify', 'upload', 'restart', 'rollback', 'smoke', 'finalize'];
 
 /** A `hosting:progress` event: a stage of the publish run asked for with `id`; the browser check and the upload count. */
 export interface HostingProgress {
@@ -1166,6 +1175,37 @@ export type HostingPublishResult =
  */
 export interface HostingRestartAppRequest {
   bindingId: string;
+  id?: string;
+}
+
+/** The most deployments a target's history lists (#3880): the host's newest, which a rollback can choose from. */
+export const HOSTING_HISTORY_MAX = 20;
+
+/**
+ * One of a target's earlier deployments, as its host keeps it (#3880): its ID (the same name a receipt keeps), when it
+ * was made (ISO 8601, when the host says), and the address it alone is served at (when it has one).
+ */
+export interface HostingDeployment {
+  deployId: string;
+  createdAt: string | null;
+  url: string | null;
+}
+
+/**
+ * A target's recent deployments, newest first (#3880): those a rollback can put back live, with what the target serves
+ * now (which may be one of them, or none).
+ */
+export type HostingDeploymentsResult = { ok: true; deployments: HostingDeployment[]; live: HostingLiveDeployment | null; bindingId: string } | HostingFailure;
+
+/**
+ * Put one of the target's earlier deployments back live (#3880): the target the author confirmed (its binding's ID), the
+ * deployment chosen from its history, and what the history said was live as it was chosen, so a rollback over a target
+ * that has changed since is refused, never sent. `id` names the run, as a publish's does.
+ */
+export interface HostingRollbackRequest {
+  bindingId: string;
+  deployId: string;
+  expectedLive: string | null;
   id?: string;
 }
 

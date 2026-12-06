@@ -23,9 +23,9 @@
  * The token and the project's upload token go only in the Authorization header. What Cloudflare says of a failure is
  * shown to the author only with both taken out, and no request or reply is logged.
  */
-import { HOSTING_CANCELLED, PAGES_NAME_RE, pagesProjectName, type HostingAccount, type HostingSite, type HostingTargetKind } from '@shared/hosting';
+import { HOSTING_CANCELLED, HOSTING_HISTORY_MAX, PAGES_NAME_RE, pagesProjectName, type HostingAccount, type HostingDeployment, type HostingSite, type HostingTargetKind } from '@shared/hosting';
 import { redactSecrets } from '../sources/redact';
-import { HostingError, signInGrant, UnconfirmedAddressError, withDeployment, type AdapterLiveDeployment, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
+import { HostingError, rollbackConfirmed, signInGrant, UnconfirmedAddressError, withDeployment, type AdapterLiveDeployment, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
 import { byLength, hostName, httpsProbe } from './production-address';
 import { DeployListError } from './publish';
 import {
@@ -80,6 +80,10 @@ const RULE_FILES = new Set(['_headers', '_redirects']);
 /** What Cloudflare would run as server code, or route to it: no static website has them. */
 const SERVER_FILE_RE = /^(_worker\.js|_worker\.bundle|_routes\.json)(\/|$)/;
 const MAY_BE_LIVE = 'Publishing stopped after Cloudflare was sent the deployment, so it may be live.';
+/** Rollback (#3880): a Pages project that is no longer there, a deployment that is gone, and a Worker, which has none. */
+const PROJECT_GONE = 'Cloudflare has no such Pages project in this account. It may have been deleted: choose or create another.';
+const DEPLOYMENT_GONE = 'Cloudflare no longer has that deployment. Refresh the list of deployments, then choose another.';
+const NO_WORKER_ROLLBACK = 'Rolling back a Cloudflare Worker isn’t offered: each of its versions carries the secrets it had then.';
 /** Password protected (#2619): a website that must go up with its password check, built without one. */
 const NO_GATE = 'Password protected is on, but the website was built without its password check for Cloudflare Pages, so nothing was published. Publish again.';
 /** Password protected (#2619): a project that would serve its files without the check once the account's requests run out. */
@@ -617,17 +621,77 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     return { deployId: d.id, deployedAt: at ? new Date(at).toISOString() : null, url: siteUrl(project.subdomain) };
   }
 
+  /**
+   * A Pages project's recent production deployments a rollback can put back live (#3880), newest first: those that
+   * finished deploying and weren't skipped. A Worker's are not offered: its versions carry its secrets.
+   */
+  async function listDeployments(token: string, target: EnvTarget, signal?: AbortSignal): Promise<{ deployments: HostingDeployment[]; live: AdapterLiveDeployment | null }> {
+    if (target.kind !== 'pages') throw new HostingError('unsupported-target', NO_WORKER_ROLLBACK);
+    const live = await liveDeployment(token, target, signal);
+    let raw: unknown;
+    try {
+      raw = (await retried<unknown>(`${projectPath(target.accountId, target.siteId)}/deployments?env=production&page=1&per_page=${HOSTING_HISTORY_MAX}`, { auth: token, signal })).result;
+    } catch (e) {
+      throw hostingErrorOf(e, 'read Cloudflare Pages deployments', PROJECT_GONE);
+    }
+    if (!Array.isArray(raw)) throw new HostingError('failed', 'Cloudflare’s list of the project’s deployments could not be read. Try again.');
+    const deployments = raw.flatMap((v): HostingDeployment[] => {
+      const d = deploymentOf(v);
+      if (!d || !isObject(v) || d.skipped || (d.environment !== null && d.environment !== 'production') || d.stage?.name !== 'deploy' || d.stage.status !== 'success') return [];
+      const at = typeof v.created_on === 'string' && !Number.isNaN(Date.parse(v.created_on)) ? new Date(v.created_on).toISOString() : null;
+      let url: string | null = null;
+      try {
+        url = typeof v.url === 'string' ? siteUrl(new URL(v.url).hostname) : null;
+      } catch {
+        url = null;
+      }
+      return [{ deployId: d.id, createdAt: at, url }];
+    });
+    const time = (d: HostingDeployment) => (d.createdAt ? Date.parse(d.createdAt) : -Infinity);
+    return { deployments: deployments.sort((a, b) => time(b) - time(a)).slice(0, HOSTING_HISTORY_MAX), live };
+  }
+
+  /**
+   * Put a Pages project's earlier production deployment back live (#3880), as Cloudflare's own Rollback does: the
+   * project's canonical deployment becomes that one, by its own ID. One request, then what the project serves says
+   * whether it took; one whose answer did not come, or a server error, may have been done.
+   */
+  async function rollbackDeployment(token: string, target: EnvTarget, deployId: string, signal: AbortSignal): Promise<AdapterLiveDeployment> {
+    if (target.kind !== 'pages') throw new HostingError('unsupported-target', NO_WORKER_ROLLBACK);
+    if (!/^[A-Za-z0-9-]{1,64}$/.test(deployId)) throw new HostingError('invalid', DEPLOYMENT_GONE);
+    const path = `${projectPath(target.accountId, target.siteId)}/deployments/${deployId}/rollback`;
+    if (signal.aborted) throw new HostingError('cancelled', HOSTING_CANCELLED);
+    let unsure = false;
+    try {
+      await call<unknown>(path, { auth: token, method: 'POST', signal, timeoutMs: REQUEST_MS });
+    } catch (e) {
+      if (e instanceof CloudflareRefused && e.status === 404) throw new HostingError('failed', DEPLOYMENT_GONE);
+      if (!(e instanceof CloudflareUnreachable || e instanceof Stopped || (e instanceof CloudflareRefused && e.status >= 500))) throw hostingErrorOf(e, 'roll back Cloudflare Pages projects', PROJECT_GONE);
+      unsure = true;
+    }
+    return rollbackConfirmed(
+      () => liveDeployment(token, target, signal),
+      deployId,
+      signal,
+      sleep,
+      POLL_MS,
+      unsure ? 'Cloudflare was asked to roll back to the earlier deployment, but its answer did not arrive, so it may be live. Check what’s live before doing anything else.' : 'Cloudflare took the rollback, but the project now serves another deployment. Check what’s live before doing anything else.'
+    );
+  }
+
   return {
     id: 'cloudflare',
     // Static sites in Pages projects by Direct Upload, which sends no Functions, so a Pages project takes a static site
     // alone; full sites in Workers with static assets, whose endpoints' variables are the Worker's secrets.
     // Custom domains on both: a Pages project's attached to it (cloudflare-domains.ts, #2646); a Worker's as Workers
     // custom domains (cloudflare-worker-domains.ts, #2647).
-    capabilities: { targets: { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: true } } },
+    capabilities: { targets: { pages: { modes: ['static'], env: false, domains: true, rollback: true }, worker: { modes: ['full'], env: true, domains: true } } },
     verifyToken,
     listSites,
     createSite,
     liveDeployment,
+    listDeployments,
+    rollbackDeployment,
     deployFiles,
     deployServer: workers.deployServer,
     readProductionUrl,

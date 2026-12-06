@@ -52,6 +52,7 @@ import type {
   FormerPublishingResult,
   HostingCancelResult,
   HostingCheckLiveResult,
+  HostingDeploymentsResult,
   HostingConnectResult,
   DnsManager,
   HostingDomainDnsResult,
@@ -8218,6 +8219,14 @@ export class Controller {
 
   hostingRestartApp(request: unknown): Promise<HostingPublishResult> {
     return this.hosting.hostingRestartApp(request);
+  }
+
+  hostingDeployments(bindingId: unknown): Promise<HostingDeploymentsResult> {
+    return this.hosting.hostingDeployments(bindingId);
+  }
+
+  hostingRollback(request: unknown): Promise<HostingPublishResult> {
+    return this.hosting.hostingRollback(request);
   }
 
   // -------------------------------------------------------------------------

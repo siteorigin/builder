@@ -125,8 +125,8 @@ export function receiptOk(r: unknown): r is HostingReceipt {
   return (
     isRecord(r) &&
     publicHttpsUrl(r.url) &&
-    Number.isSafeInteger(r.revision) &&
-    (r.revision as number) >= 0 &&
+    // None for a deployment a rollback put back live (#3880).
+    (r.revision === null || (Number.isSafeInteger(r.revision) && (r.revision as number) >= 0)) &&
     isTime(r.publishedAt) &&
     opaqueOk(r.deployId) &&
     (r.envDeployId === undefined || opaqueOk(r.envDeployId)) &&

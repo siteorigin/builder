@@ -13,7 +13,7 @@
  * went live); anything else it throws is read as `outcome-unknown`, since the deployment may have gone live.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { HOSTING_PROVIDER_LABELS, type HostingPermissionNeed, type HostingSignInFeature, type HostingAccount, type HostingCapabilities, type HostingDomain, type HostingDomainDns, type HostingErrorCode, type HostingReplacedDns, type HostingReplacedDnsRecord, type HostingLiveDeployment, type HostingProviderId, type HostingSite, type HostingTargetKind, type HostingVisitorAccess, type HostingWwwRedirect } from '@shared/hosting';
+import { HOSTING_PROVIDER_LABELS, type HostingPermissionNeed, type HostingSignInFeature, type HostingAccount, type HostingCapabilities, type HostingDomain, type HostingDeployment, type HostingDomainDns, type HostingErrorCode, type HostingReplacedDns, type HostingReplacedDnsRecord, type HostingLiveDeployment, type HostingProviderId, type HostingSite, type HostingTargetKind, type HostingVisitorAccess, type HostingWwwRedirect } from '@shared/hosting';
 import type { BuildOutcome } from '../runtime/manager';
 import type { HostingAuth, HostingRenewal } from './credentials';
 
@@ -175,6 +175,21 @@ export interface HostingProviderAdapter {
    * still serves that deployment, wholly, is nothing sent.
    */
   liveDeployment(token: string, target: EnvTarget, signal?: AbortSignal): Promise<AdapterLiveDeployment | null>;
+  /**
+   * The target's recent deployments that a rollback can put back live (#3880), newest first and at most
+   * HOSTING_HISTORY_MAX: only ones that went to production and finished, each by the same name liveDeployment gives
+   * one. `live` is what the target serves now, as liveDeployment says it. Throws as liveDeployment does. A target kind
+   * claims `rollback` only with this and rollbackDeployment both.
+   */
+  listDeployments?(token: string, target: EnvTarget, signal?: AbortSignal): Promise<{ deployments: HostingDeployment[]; live: AdapterLiveDeployment | null }>;
+  /**
+   * Put the target's earlier deployment `deployId` back live in place of what it serves (#3880), and resolve once the
+   * host says the target serves it: as liveDeployment then names it. One request asks for it, never sent again. A
+   * HostingError is the host's definite answer (nothing changed), except `outcome-unknown`, when it may have been put
+   * back: the request went but its answer did not come, or the target serves something else after it. `signal` stops
+   * it: before the request is sent, with `cancelled`; after, with `outcome-unknown`.
+   */
+  rollbackDeployment?(token: string, target: EnvTarget, deployId: string, signal: AbortSignal): Promise<AdapterLiveDeployment>;
   /** Deploy a static site's files to the site, and wait until the provider confirms the deployment went live. */
   deployFiles(token: string, request: DeployRequest): Promise<DeployOutcome>;
   /** Deploy a full site's build to the target, as deployFiles does a static site's: the same errors, cancelling and progress. */
@@ -474,6 +489,35 @@ export class UnconfirmedAddressError extends HostingError {
 export function withDeployment(e: unknown, deployId: string): unknown {
   if (e instanceof HostingError && e.code === 'outcome-unknown' && e.deployId === undefined) e.deployId = deployId;
   return e;
+}
+
+/** How many times a rollback asks what the target serves once its request is sent (#3880). */
+export const ROLLBACK_CONFIRM_TRIES = 5;
+
+/**
+ * What the target serves once a rollback's request was sent (#3880), asked a few times `pollMs` apart (`read`) until it
+ * is `deployId`, which is returned as the host names it. Otherwise it throws `outcome-unknown` naming `deployId`, with
+ * `unknown` as its message: the host may have put it back, or may yet.
+ */
+export async function rollbackConfirmed(read: () => Promise<AdapterLiveDeployment | null>, deployId: string, signal: AbortSignal, sleep: (ms: number, signal: AbortSignal) => Promise<void>, pollMs: number, unknown: string): Promise<AdapterLiveDeployment> {
+  for (let i = 0; i < ROLLBACK_CONFIRM_TRIES && !signal.aborted; i++) {
+    if (i > 0) {
+      try {
+        await sleep(pollMs, signal);
+      } catch {
+        break;
+      }
+    }
+    try {
+      const live = await read();
+      if (live?.deployId === deployId) return live;
+    } catch {
+      // Asked again: a read that failed says nothing of whether it went live.
+    }
+  }
+  const e = new HostingError('outcome-unknown', unknown);
+  e.deployId = deployId;
+  throw e;
 }
 
 /**
