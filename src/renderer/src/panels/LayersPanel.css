@@ -11,7 +11,7 @@
      Type: text is 12px or larger, row text on whole-pixel lines (secondary lines 12/16, names 13px); the one exception is a
      chip (a short semibold word or number in a filled chip), at the badge's 11px (primitives.css). */
   .layers-tree { --layers-drop: var(--accent); --layers-pad: 8px; --layers-indent: 12px; --layers-indent-deep: 7px; --layers-cap: 3; }
-  .layers-tree :is(.layer-row, .layers-children, .layers-sublabel) { --inset: calc(var(--layers-pad) + min(var(--depth, 0), var(--layers-cap)) * var(--layers-indent) + max(0, var(--depth, 0) - var(--layers-cap)) * var(--layers-indent-deep)); }
+  .layers-tree :is(.layer-row, .layers-sublabel) { --inset: calc(var(--layers-pad) + min(var(--depth, 0), var(--layers-cap)) * var(--layers-indent) + max(0, var(--depth, 0) - var(--layers-cap)) * var(--layers-indent-deep)); }
   .layers-tree .layer-row { --drop-inset: calc(var(--layers-pad) + min(var(--drop-depth, 0), var(--layers-cap)) * var(--layers-indent) + max(0, var(--drop-depth, 0) - var(--layers-cap)) * var(--layers-indent-deep)); gap: 6px; padding-left: var(--inset); }
   /* Opaque selection fills (the tint over the panel), so the branch guides stop at the selected row. */
   .layers-tree .layer-row.selected { font-weight: 600; background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--panel); }
@@ -84,7 +84,7 @@
   /* A row with a size tag already wears the closed eye: an open one beside it on hover would contradict it (hiding at
      every size is in its menu). Rows selected together share one menu, which has no visibility command: no eye
      that would change one of them alone. */
-  .layers-tree .layer-row:has(.layer-sizes) .layer-eye:not(.on, .layer-hider), .layers-tree:has(.layer-row.member) .layer-row.selected .layer-eye:not(.on, .layer-hider) { display: none; }
+  .layers-tree .layer-row:has(.layer-sizes) .layer-eye:not(.on, .layer-hider), .layers-tree [data-group] .layer-row.selected .layer-eye:not(.on, .layer-hider) { display: none; }
   .layers-tree .layer-row .layer-eye[aria-pressed='true'] { background: transparent; color: var(--text-2); box-shadow: none; }
   .layers-tree .layer-row:hover .layer-eye[aria-pressed='true'] { background: var(--active); box-shadow: inset 0 0 0 1px var(--border-control); }
   .layers-tree .layer-row.selected .layer-eye { color: inherit; }
@@ -103,12 +103,18 @@
   @media (forced-colors: active) { .layers-tree .layer-row.is-custom .layer-kind::after { forced-color-adjust: none; background: CanvasText; box-shadow: none; } }
   /* The options button whose menu is open stays marked while the menu covers the rows around it. */
   .layers-tree .layer-row.selected .actions .icon-btn[aria-expanded='true'] { background: var(--raised); color: inherit; box-shadow: inset 0 0 0 1px currentColor; }
-  .layers-children { position: relative; display: flex; flex-direction: column; gap: 1px; }
-  /* Guides are decorative (--border); only the branch that directly holds the selection is drawn darker, so a deep
+  /* Each open branch draws a straight guide down what it holds, at its own row's chevron. The tree is drawn as flat rows
+     (only those near the view are in the page, #3889), so each row carries a piece of every guide it sits beside
+     (--g: the branch's depth), down through the gap below it; the branch's last row ends it 6px short.
+     Guides are decorative (--border); only the branch that directly holds the selection is drawn darker, so a deep
      selection has one line to follow back to its parent rather than five of equal weight. */
-  .layers-children::before { content: ''; position: absolute; left: calc(var(--inset) + 4px); top: 0; bottom: 6px; width: 1px; background: var(--border); pointer-events: none; }
-  .layers-children.on-path:not(:has(.layers-children.on-path))::before { background: color-mix(in srgb, var(--text-3) 70%, transparent); }
-  :where(:root[data-appearance='dark']) { .layers-children.on-path:not(:has(.layers-children.on-path))::before { background: color-mix(in srgb, var(--text-3) 50%, transparent); } }
+  .layers-tree .layers-sublabel { position: relative; }
+  .layers-tree .layer-guide { position: absolute; top: 0; bottom: -1px; left: calc(var(--layers-pad) + min(var(--g), var(--layers-cap)) * var(--layers-indent) + max(0, var(--g) - var(--layers-cap)) * var(--layers-indent-deep) + 4px); width: 1px; background: var(--border); pointer-events: none; }
+  .layers-tree .layer-guide.end { bottom: 6px; }
+  .layers-tree .layer-guide.on-path { background: color-mix(in srgb, var(--text-3) 70%, transparent); }
+  :where(:root[data-appearance='dark']) { .layers-tree .layer-guide.on-path { background: color-mix(in srgb, var(--text-3) 50%, transparent); } }
+  /* Selected rows and drop targets are opaque: the guides stop at them. */
+  .layers-tree .layer-row:is(.selected, .drop-inside) > .layer-guide { display: none; }
   /* A heading inside a branch ("Parts", "Hidden by Grid") starts at the chevron column of the rows it heads, as the
      panel's own group labels do, so it never reads as one of them. */
   .layers-sublabel { padding: 6px 8px 2px calc(var(--inset) + 2px); font-size: 12px; line-height: 16px; font-weight: 600; color: var(--text-3); }
@@ -120,7 +126,10 @@
      takes the selection's fill and colour. */
   .layers-tree .layer-slot .layer-name { color: var(--text-2); }
   .layers-tree .layer-slot .layer-kind { color: var(--text-3); }
-  .layers-tree .layers-children > :not(.layers-sublabel) + .layer-slot { margin-top: 8px; }
+  .layers-tree .layer-slot.spaced { margin-top: 8px; }
+  .layers-tree .layer-slot.spaced > .layer-guide { top: -8px; }
+  /* A spaced slot selected or taking a drop still carries its guides across the space above it. */
+  .layers-tree .layer-slot.spaced:is(.selected, .drop-inside) > .layer-guide { display: block; bottom: 100%; }
   .layers-tree .layer-slot-empty { flex: none; padding-right: 6px; font-size: 12px; font-style: italic; color: var(--text-3); }
   .layers-tree .layer-slot.selected :is(.layer-name, .layer-kind, .layer-slot-empty) { color: inherit; }
   /* A truncated row reached by keys shows its full name and place in a card beside the sidebar, level with the row

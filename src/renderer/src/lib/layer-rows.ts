@@ -1,0 +1,238 @@
+/*
+ * Layers' tree as one flat list of rows (#3889), in the order the panel shows them: each open branch's sub-labels,
+ * parts, slots and children follow its row. The panel draws only the rows in and near its view, so everything a row
+ * needs to be placed (its depth, its place among its siblings, the guides it carries) is worked out here, for every
+ * row, from the project and the branches open.
+ */
+import type { ElementRef, GraphNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
+import { childLists, displayName } from '@engine/tree';
+import { layerSlots } from './layer-drop';
+import { hiddenAncestor, layerLabel, nodesHolding, rowVisibility, type Size } from '@shared/layers';
+
+interface RowBase {
+  /** Unique in the panel, and the same while the row is the same one. */
+  key: string;
+  /** 0 for a section's top-level layers. */
+  depth: number;
+  /** The keys of the layers this row sits inside, outermost first (one array for every row of a branch). */
+  anc: readonly string[];
+  /** Its guides (one per enclosing branch, levels 0 to depth - 1) from this level on end at this row. */
+  ends: number;
+}
+
+/** A row that is a tree item: one of a branch's set of items, with its place in that set. */
+interface ItemBase extends RowBase {
+  owner: OwnerRef;
+  tree: NodeTree;
+  setsize: number;
+  posinset: number;
+}
+
+export interface LayerItem extends ItemBase {
+  kind: 'layer';
+  id: string;
+  /** Names of the layers above it, for its full-path tooltip. */
+  path: string[];
+  parentId?: string;
+  /** In a component with more than one slot, the slot holding it. */
+  inSlot?: string;
+  expandable: boolean;
+  open: boolean;
+}
+
+export interface PartItem extends ItemBase {
+  kind: 'part';
+  /** The placement the part is of, and its name. */
+  id: string;
+  pid: string;
+  name: string;
+  /** The names down to the placement, itself included. */
+  path: string[];
+}
+
+export interface SlotItem extends ItemBase {
+  kind: 'slot';
+  /** The placement the slot is of, and its name. */
+  id: string;
+  name: string;
+  slot: string;
+  label: string;
+  ids: string[];
+  dimmed: boolean;
+  /** A little apart from the row before it in the same branch (not a sub-label). */
+  spaced: boolean;
+  /** Its height class: the space above makes a spaced slot taller than another. */
+  size: 'slot' | 'slot-spaced';
+}
+
+export interface LabelRow extends RowBase {
+  kind: 'label';
+  label: string;
+  /** "Hidden by …": an eye, and its own tooltip. */
+  hiddenTip?: string;
+}
+
+export type ItemRow = LayerItem | PartItem | SlotItem;
+export type LayerRowItem = ItemRow | LabelRow;
+
+export const isItem = (r: LayerRowItem): r is ItemRow => r.kind !== 'label';
+
+/** The key of a layer's row, which is also what its open branch is remembered by. */
+export const layerKey = (owner: OwnerRef, id: string) => `${owner.kind}:${owner.id}:${id}`;
+export const partKey = (owner: OwnerRef, id: string, pid: string) => `${layerKey(owner, id)}:part:${pid}`;
+export const slotKey = (owner: OwnerRef, id: string, slot: string) => `${layerKey(owner, id)}:slot:${slot}`;
+
+/**
+ * The layer rows holding the selection (or the slot picked for Insert), open whatever was opened by hand: a part's
+ * placement, and every container around the layer selected.
+ */
+export function holdingKeys(state: ProjectState, owners: ReadonlyArray<{ owner: OwnerRef; tree: NodeTree }>, sel: ElementRef | null, slotTarget: { owner: OwnerRef; parentId: string } | null): string[] {
+  const out: string[] = [];
+  for (const { owner, tree } of owners) {
+    const anchor = sel && sel.owner.kind === owner.kind && sel.owner.id === owner.id ? (sel.instancePath[0] ?? sel.nodeId) : null;
+    if (anchor && tree.nodes[anchor]) {
+      if (sel!.instancePath.length) out.push(layerKey(owner, anchor));
+      for (const id of nodesHolding(tree, anchor)) out.push(layerKey(owner, id));
+    }
+    const slotAt = slotTarget && slotTarget.owner.kind === owner.kind && slotTarget.owner.id === owner.id ? slotTarget.parentId : null;
+    if (slotAt && tree.nodes[slotAt]) {
+      out.push(layerKey(owner, slotAt));
+      for (const id of nodesHolding(tree, slotAt)) out.push(layerKey(owner, id));
+    }
+  }
+  return [...new Set(out)].sort();
+}
+
+/** Arrays of names, kept the same while they say the same, so a row given one again is left as it is. */
+export type PathCache = Map<string, string[]>;
+
+export interface FlattenInput {
+  state: ProjectState;
+  owner: OwnerRef;
+  tree: NodeTree;
+  ids: string[];
+  /** Names above the list, for the full-path tooltip. */
+  path: string[];
+  /** Whether a layer's branch is open (by hand, or because it holds the selection). */
+  isOpen: (key: string) => boolean;
+  size: Size;
+  /** Paths made by the last flattening, reused; and the ones made now, for the next. */
+  paths?: { last: PathCache; next: PathCache };
+}
+
+/** A section's rows (a page's content, the shared header…), every open branch's included. */
+export function flattenLayers({ state, owner, tree, ids, path, isOpen, size, paths }: FlattenInput): LayerRowItem[] {
+  const out: LayerRowItem[] = [];
+  const intern = (p: string[]): string[] => {
+    if (!paths) return p;
+    const k = p.join('\u0000');
+    const known = paths.next.get(k) ?? paths.last.get(k) ?? p;
+    paths.next.set(k, known);
+    return known;
+  };
+  const ownerDef = owner.kind === 'component' ? state.components[owner.id] : undefined;
+  const defRoot = owner.kind === 'component' ? ownerDef?.tree?.rootIds[0] : undefined;
+  const anc0: string[] = [];
+
+  /** The rows of one layer, and of its branch while open, at the end of `into`. */
+  const layer = (id: string, depth: number, at: string[], anc: readonly string[], into: LayerRowItem[], parentId?: string, inSlot?: string): LayerItem | null => {
+    const n = tree.nodes[id];
+    if (!n) return null;
+    const key = layerKey(owner, id);
+    const def = n.kind === 'instance' ? state.components[n.definitionId] : undefined;
+    const parts = def ? Object.entries(def.parts).filter(([pid, p]) => pid !== 'root' && !!p) : [];
+    // Slot content, per slot in the definition's order, each slot the component shows listed even while empty (an
+    // element has one unnamed list).
+    const slotLists: Array<{ slot?: string; label?: string; ids: string[]; shown?: boolean }> = n.kind === 'instance' ? layerSlots(state, n) : childLists(n);
+    const childCount = slotLists.reduce((c, l) => c + l.ids.length, 0);
+    // An empty slot is a row of its own, except in a shared header or footer, where it opens nothing.
+    const expandable = parts.length > 0 || childCount > 0 || (owner.kind !== 'shell' && slotLists.some((l) => l.shown));
+    const open = expandable && isOpen(key);
+    const row: LayerItem = { kind: 'layer', key, depth, anc, ends: 0, owner, tree, setsize: 0, posinset: 0, id, path: at, parentId, inSlot, expandable, open };
+    into.push(row);
+    if (open) branch(n, row, into);
+    return row;
+  };
+
+  /** What an open layer holds, as the rows after it: in the order the panel has always shown them. */
+  const branch = (n: GraphNode, row: LayerItem, into: LayerRowItem[]) => {
+    const { id, depth, path: at } = row;
+    const d = depth + 1;
+    const anc = [...row.anc, row.key];
+    const name = id === defRoot ? (ownerDef?.name ?? displayName(state, n)) : layerLabel(state, n, ownerDef).label;
+    const childPath = intern([...at, name]);
+    const vis = rowVisibility(state, tree, n, size);
+    const hidden = vis.hiddenHere;
+    const def = n.kind === 'instance' ? state.components[n.definitionId] : undefined;
+    const parts = def ? Object.entries(def.parts).filter(([pid, p]) => pid !== 'root' && !!p) : [];
+    const slotLists: Array<{ slot?: string; label?: string; ids: string[]; shown?: boolean }> = n.kind === 'instance' ? layerSlots(state, n) : childLists(n);
+    // The branch's own items (not what their branches hold): they are one set, numbered in order.
+    const items: ItemRow[] = [];
+    // The kind of the last row put straight into this branch, for the space a slot row keeps above it.
+    let last: 'label' | 'row' | null = null;
+    // Keyed by what it heads, not its text: two slots can each say "Hidden by Wrapper".
+    const label = (what: string, text: string, hiddenTip?: string) => {
+      into.push({ kind: 'label', key: `${row.key}:label:${what}`, depth: d, anc, ends: 0, label: text, ...(hiddenTip ? { hiddenTip } : {}) });
+      last = 'label';
+    };
+    // Everything in this branch is hidden here because this layer is: said once, at its top.
+    if (hidden && !vis.hiddenBy) label('hidden', `Hidden by ${name}`, vis.own.hiddenAt.length === 3 ? `Hidden at every size by ${name}` : `Hidden on ${size} by ${name}`);
+    if (parts.length) label('parts', 'Parts');
+    for (const [pid] of parts) {
+      const item: PartItem = { kind: 'part', key: partKey(row.owner, id, pid), depth: d, anc, ends: 0, owner: row.owner, tree, setsize: 0, posinset: 0, id, pid, name, path: childPath };
+      into.push(item);
+      items.push(item);
+      last = 'row';
+    }
+    for (const [li, l] of slotLists.entries()) {
+      const list = l.slot ?? String(li);
+      // Each slot the component shows heads its content, empty or not: a row to pick for Insert and to drop layers onto
+      // (not in a shared header or footer, which Insert does not fill). A slot its design no longer shows still heads
+      // what it holds, which is never seen.
+      if (n.kind === 'instance' && l.slot && l.label) {
+        if (l.shown && row.owner.kind !== 'shell') {
+          const item: SlotItem = { kind: 'slot', key: slotKey(row.owner, id, l.slot), depth: d, anc, ends: 0, owner: row.owner, tree, setsize: 0, posinset: 0, id, name, slot: l.slot, label: l.label, ids: l.ids, dimmed: hidden || !!vis.hiddenBy, spaced: last === 'row', size: last === 'row' ? 'slot-spaced' : 'slot' };
+          into.push(item);
+          items.push(item);
+          last = 'row';
+        } else label(`slot:${list}`, l.shown ? (l.ids.length ? l.label : `${l.label} · Empty`) : `${l.label} · Not in the design`);
+      } else if ((parts.length > 0 || slotLists.length > 1) && l.label) label(`slot:${list}`, l.label);
+      // Slot content hidden by a part of this component (a wrapper with no row of its own here), asked of the layers
+      // above its first layer, so a first layer that also hides itself still finds the part.
+      const first = !hidden && l.ids[0] ? tree.nodes[l.ids[0]] : undefined;
+      const by = first ? hiddenAncestor(state, tree, first.id, size) : undefined;
+      if (by?.part && by.id === id) label(`hidden:${list}`, `Hidden by ${by.name}`, `Hidden on ${size} by ${by.name}`);
+      const childAt = l.slot && l.label && n.kind === 'instance' ? intern([...childPath, l.label]) : childPath;
+      for (const cid of l.ids) {
+        const child = layer(cid, d, childAt, anc, into, id, n.kind === 'instance' && slotLists.length > 1 ? l.label : undefined);
+        if (child) {
+          items.push(child);
+          last = 'row';
+        }
+      }
+    }
+    items.forEach((it, i) => ((it.setsize = items.length), (it.posinset = i + 1)));
+  };
+
+  const top: LayerItem[] = [];
+  for (const id of ids) {
+    const row = layer(id, 0, path, anc0, out);
+    if (row) top.push(row);
+  }
+  top.forEach((it, i) => ((it.setsize = top.length), (it.posinset = i + 1)));
+  // Where each row's guides end: a branch's guide stops at the last row inside it.
+  for (let i = 0; i < out.length; i++) out[i].ends = Math.min(out[i].depth, out[i + 1]?.depth ?? 0);
+  return out;
+}
+
+/** The row's parent row (its layer's row, for a part or a slot too), or null at the top of its section. */
+export const parentKeyOf = (r: LayerRowItem): string | null => r.anc[r.anc.length - 1] ?? null;
+
+/** Every key a closing branch hides: the rows after it that are deeper than it. */
+export function insideKeys(rows: readonly LayerRowItem[], key: string): string[] {
+  const at = rows.findIndex((r) => r.key === key);
+  if (at < 0) return [];
+  const out: string[] = [];
+  for (let i = at + 1; i < rows.length && rows[i].depth > rows[at].depth; i++) out.push(rows[i].key);
+  return out;
+}

@@ -1910,12 +1910,35 @@ interface LayersRows {
   focused: string | null;
 }
 
+/**
+ * Every row of Layers in order, read by scrolling through the tree: only the rows near its view are drawn (#3889). Each
+ * is placed by where it sits in the tree's content, which the rows not drawn hold too; the view is put back after.
+ * Source text: run in the page, it gives the rows' elements in order, with whatever was drawn last.
+ */
+const LAYERS_EVERY_ROW = `
+  const box = document.querySelector('.layers-tree');
+  const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  const seen = new Map();
+  const was = box.scrollTop;
+  for (let top = 0; ; top += Math.max(40, box.clientHeight / 2)) {
+    box.scrollTop = top;
+    await frame();
+    const at = box.getBoundingClientRect().top - box.scrollTop;
+    for (const r of box.querySelectorAll('[role="treeitem"]')) seen.set(r.dataset.row, { r, y: r.getBoundingClientRect().top - at });
+    if (top >= box.scrollHeight - box.clientHeight) break;
+  }
+  box.scrollTop = was;
+  await frame();
+  const tree = [...seen.values()].sort((a, b) => a.y - b.y).map((x) => x.r);
+`;
+
 /** Read in the editor's page. Source text, not a function: the scripts' compiler wraps a named function in a helper the
  *  page does not have (see WATCH_FRAMES). */
-const LAYERS_ROWS = (owner: string) => `(() => {
+const LAYERS_ROWS = (owner: string) => `(async () => {
   const owner = ${JSON.stringify(owner)};
-  const tree = [...document.querySelectorAll('.layers-tree [role="treeitem"]')];
-  const out = { all: tree.length, closed: 0, rows: [], selected: [], within: [], hidden: [], hiddenBy: [], focused: null };
+  const focused = document.activeElement?.closest('.layers-tree [role="treeitem"]')?.dataset.node ?? null;
+  ${LAYERS_EVERY_ROW}
+  const out = { all: tree.length, closed: 0, rows: [], selected: [], within: [], hidden: [], hiddenBy: [], focused };
   for (const r of tree) {
     if (r.getAttribute('aria-expanded') === 'false') out.closed++;
     if (r.getAttribute('data-owner') !== owner) continue;
@@ -1926,8 +1949,21 @@ const LAYERS_ROWS = (owner: string) => `(() => {
     if (r.classList.contains('is-hidden')) out.hidden.push(id);
     if (r.querySelector('.layer-hider')) out.hiddenBy.push(id);
   }
-  out.focused = document.activeElement?.closest('.layers-tree [role="treeitem"]')?.dataset.node ?? null;
   return out;
+})()`;
+
+/** Scroll Layers until a layer's row is drawn, and leave it in the middle of the view. Source text, as LAYERS_ROWS. */
+const LAYERS_SHOW_ROW = (nodeId: string) => `(async () => {
+  const box = document.querySelector('.layers-tree');
+  const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  const find = () => box.querySelector('[role="treeitem"][data-node=' + ${JSON.stringify(JSON.stringify(nodeId))} + ']');
+  for (let top = 0; !find() && top <= box.scrollHeight; top += Math.max(40, box.clientHeight / 2)) {
+    box.scrollTop = top;
+    await frame();
+  }
+  find()?.scrollIntoView({ block: 'center' });
+  await frame();
+  return !!find();
 })()`;
 
 async function layersRows(win: Page, pageId: string): Promise<LayersRows> {
@@ -1999,16 +2035,28 @@ async function showSidebar(win: Page, label: string) {
   await win.locator('#editor-sidebar').waitFor({ state: 'visible', timeout: 15_000 });
 }
 
-/** Every branch of Layers opened, as a person opens them one by one, and the rows they show drawn. */
+/** Every branch of Layers opened, as a person opens them one by one, and the rows they show drawn. Only the rows near
+ *  the view are drawn (#3889): each round scrolls through the tree, opening the closed ones it passes. */
 async function openEveryBranch(win: Page) {
-  type Toggle = { click(): void };
-  type Doc = { document: { querySelectorAll(s: string): Iterable<{ querySelector(s: string): Toggle | null }> } };
   for (let round = 0; round < 20; round++) {
-    const closed = await win.evaluate(() => {
-      const rows = [...(globalThis as unknown as Doc).document.querySelectorAll('.layers-tree [role="treeitem"][aria-expanded="false"]')];
-      for (const r of rows) r.querySelector('.tree-toggle')?.click();
-      return rows.length;
-    });
+    const closed = (await win.evaluate(`(async () => {
+      const box = document.querySelector('.layers-tree');
+      const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      let opened = 0;
+      for (let top = 0; ; top += Math.max(40, box.clientHeight / 2)) {
+        box.scrollTop = top;
+        await frame();
+        for (const r of box.querySelectorAll('[role="treeitem"][aria-expanded="false"]')) {
+          r.querySelector('.tree-toggle')?.click();
+          opened++;
+        }
+        await frame();
+        if (top >= box.scrollHeight - box.clientHeight) break;
+      }
+      box.scrollTop = 0;
+      await frame();
+      return opened;
+    })()`)) as number;
     if (!closed) return;
     await sleep(300);
   }
@@ -2040,6 +2088,13 @@ export const layers: Scenario = {
       await showSidebar(win, 'Pages');
       await win.locator(`.side-panel-view:not([hidden]) [data-page="${page.pageId}"]`).first().click();
       await showSidebar(win, 'Layers');
+      // The tree may keep the last page's scroll offset, past this page's first rows (only the rows near the view are
+      // drawn, #3889): back to its top until this page's rows are there.
+      await win.waitForFunction(
+        `(() => { const box = document.querySelector('.layers-tree'); if (!box) return false; box.scrollTop = 0; return !!box.querySelector('[role="treeitem"][data-owner=${JSON.stringify(`page:${page.pageId}`)}]'); })()`,
+        undefined,
+        { timeout: 30_000 }
+      );
       await row(page.order[0]).waitFor({ timeout: 30_000 });
       await openEveryBranch(win);
       await row(page.order[0]).locator('.layer-name').click();
@@ -2081,8 +2136,11 @@ export const layers: Scenario = {
         const input = t.first('layers.input', (r) => r.proc === 'renderer' && r.attrs?.kind === kind, from);
         return !!input && !!t.first('renderer.selectionCommit', (r) => r.proc === 'renderer' && r.attrs?.selected === true, input.t) && !!t.first('layers.painted', (r) => r.proc === 'renderer' && r.attrs?.kind === kind, input.t);
       };
+      /** Put a row in Layers' view: it may not be drawn (only the rows near the view are, #3889). */
+      const showRow = async (nodeId: string) => expect((await win.evaluate(LAYERS_SHOW_ROW(nodeId))) === true, `Layers has no row for ${nodeId}`);
       /** Select a row by a click, untimed, as the way back for a sample done again. */
       const clickRow = async (nodeId: string) => {
+        await showRow(nodeId);
         await row(nodeId).locator('.layer-name').click();
         await row(nodeId).and(win.locator('[aria-selected="true"]')).waitFor({ timeout: 15_000 });
         await sleep(LAYERS_SETTLE_MS);
@@ -2093,6 +2151,7 @@ export const layers: Scenario = {
         const from = selected;
         const name = row(target).locator('.layer-name');
         const ready = async () => {
+          await showRow(target);
           await name.scrollIntoViewIfNeeded();
           await name.hover();
           await sleep(150);
@@ -2141,6 +2200,7 @@ export const layers: Scenario = {
         const hiding = i % 2 === 0;
         // The row pointed at first (untimed), which shows its eye.
         const ready = async () => {
+          await showRow(page.hides);
           await row(page.hides).locator('.layer-name').scrollIntoViewIfNeeded();
           await row(page.hides).locator('.layer-name').hover();
           await sleep(150);
