@@ -19,7 +19,7 @@ import { WEB_SERVER_APP_SETUP_NEEDED, WEB_SERVER_STARTUP_FILE, webServerAppAddre
 import { answersUnavailable, holdingServerOf, isPasswordHost, passwordProtected, passwordPublishStop, sitePassword, type PasswordHost } from '@shared/site-visibility';
 import { ProjectSession } from '../project/session';
 import { opaqueOk, readRemoteState, writeRemoteState, type RemoteState } from '../remote/binding';
-import { createHostingCredentialStore, HostingCredentialError, HOSTING_CREDENTIALS_FILE, type HostingAuth, type HostingConnectionInfo, type HostingCredentialStore } from '../hosting/credentials';
+import { createHostingCredentialStore, HostingCredentialError, HOSTING_CREDENTIALS_FILE, renewable, type HostingAuth, type HostingConnectionInfo, type HostingCredentialStore } from '../hosting/credentials';
 import { dnsManagerOf } from '../hosting/dns-manager';
 import { DEPLOY_BINDING_ID_RE, DEPLOY_STATE_FILE, publicHttpsUrl, publishesWith, readDeployBinding, readDeployBindings, readDeployBindingsToReplace, readFormerDeployBindings, writeDeployBindings, type DeployOwner } from '../hosting/binding';
 import type { HandoverHost } from '../handover';
@@ -63,6 +63,7 @@ import {
   NETLIFY_AUTHORIZED_APPS_URL,
   NETLIFY_SIGNIN_NOTICE,
   NETLIFY_TOKEN_URL,
+  VERCEL_TOKENS_URL,
   HOSTING_CANCELLED,
   HOSTING_CHANGED_SINCE_CHECKS,
   HOSTING_CONNECTION_ID_RE,
@@ -579,7 +580,7 @@ export class HostingPublishing {
     const busy: HostingFailure = { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then connect again.' };
     if (this.hostingRun?.provider === provider) return busy;
     const token = auth.kind === 'token' ? auth.token : auth.accessToken;
-    const own = auth.kind === 'cloudflare-oauth' ? [auth.accessToken, auth.refreshToken] : [token];
+    const own = renewable(auth) ? [auth.accessToken, auth.refreshToken] : [token];
     // Kept out of what the host's answer carries: this connection's secrets, and every one saved before them.
     let secrets = own;
     try {
@@ -668,7 +669,7 @@ export class HostingPublishing {
     const asked = HostingPublishing.signInAsked(request);
     if (!asked) return { ok: false, code: 'invalid', message: 'That is not a sign-in the app can ask for.' };
     const label = HOSTING_PROVIDER_LABELS[provider];
-    const fallbackUrl = provider === 'cloudflare' ? CLOUDFLARE_TOKEN_TEMPLATE_URL : provider === 'netlify' ? NETLIFY_TOKEN_URL : undefined;
+    const fallbackUrl = provider === 'cloudflare' ? CLOUDFLARE_TOKEN_TEMPLATE_URL : provider === 'netlify' ? NETLIFY_TOKEN_URL : provider === 'vercel' ? VERCEL_TOKENS_URL : undefined;
     const fallback = (message: string): HostingSignInResult => ({ ok: false, code: 'unavailable', message, ...(fallbackUrl ? { fallbackUrl } : {}) });
     const signIn = adapter.signIn;
     if (!signIn) return fallback(`Signing in to ${label} through the browser isn’t available yet. Connect with an API token instead.`);
@@ -756,7 +757,7 @@ export class HostingPublishing {
         return result;
       } finally {
         // A sign-in that was not kept is ended at the host (#2637), once nothing can keep it any more: never waited on.
-        if (!result.ok && auth.kind === 'cloudflare-oauth') void this.hostingDiscard(provider, auth, kept, () => attempt.saving);
+        if (!result.ok && renewable(auth)) void this.hostingDiscard(provider, auth, kept, () => attempt.saving);
       }
     } catch (e) {
       if (signal.aborted || (e instanceof LoopbackError && e.reason === 'cancelled')) return cancelled;
@@ -791,7 +792,7 @@ export class HostingPublishing {
    */
   private async hostingDiscard(provider: HostingProviderId, auth: HostingAuth, kept: Promise<unknown>, saved: () => boolean): Promise<void> {
     await kept.catch(() => undefined);
-    if (auth.kind !== 'cloudflare-oauth') return;
+    if (!renewable(auth)) return;
     // Never written (refused, called off or failed before it was saved): nothing holds it, whatever the file says now.
     if (saved()) {
       const held = await this.hostingCredentials.values().catch(() => null);

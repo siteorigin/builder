@@ -22,14 +22,20 @@ export const HOSTING_CREDENTIALS_FILE = 'hosting-credentials.json';
 
 /**
  * How a connection was made, and its secrets: a pasted API token; a Netlify sign-in, whose token does not expire; or a
- * Cloudflare sign-in, whose access token expires (`expiresAt`, milliseconds since the epoch) and is renewed with its
- * refresh token.
+ * Cloudflare or Vercel sign-in, whose access token expires (`expiresAt`, milliseconds since the epoch) and is renewed
+ * with its refresh token.
  */
 export type HostingAuth =
   | { kind: 'token'; token: string }
   | { kind: 'netlify-oauth'; accessToken: string }
   /** `grantedScopes`: what Cloudflare said the sign-in allows (#2637), as its latest token answer said it: sorted, each once. */
-  | { kind: 'cloudflare-oauth'; accessToken: string; refreshToken: string; expiresAt: number; grantedScopes: string[] };
+  | { kind: 'cloudflare-oauth'; accessToken: string; refreshToken: string; expiresAt: number; grantedScopes: string[] }
+  /** A Vercel sign-in (#3886): what it may do is set on the app at Vercel, not in scopes, so none are kept. */
+  | { kind: 'vercel-oauth'; accessToken: string; refreshToken: string; expiresAt: number };
+
+/** A sign-in whose access token expires and is renewed with its refresh token, one renewal at a time. */
+export type RenewableAuth = Extract<HostingAuth, { kind: 'cloudflare-oauth' | 'vercel-oauth' }>;
+export const renewable = (auth: HostingAuth): auth is RenewableAuth => auth.kind === 'cloudflare-oauth' || auth.kind === 'vercel-oauth';
 
 /** A connection as the main process lists it: never a secret. */
 export interface HostingConnectionInfo {
@@ -142,6 +148,8 @@ function authOk(provider: HostingProviderId, a: unknown): a is HostingAuth {
       return provider === 'netlify' && keysAre(a, ['kind', 'accessToken']) && hostingTokenOk(a.accessToken);
     case 'cloudflare-oauth':
       return provider === 'cloudflare' && keysAre(a, ['kind', 'accessToken', 'refreshToken', 'expiresAt', 'grantedScopes']) && hostingTokenOk(a.accessToken) && hostingTokenOk(a.refreshToken) && expiryOk(a.expiresAt) && idsOk(a.grantedScopes);
+    case 'vercel-oauth':
+      return provider === 'vercel' && keysAre(a, ['kind', 'accessToken', 'refreshToken', 'expiresAt']) && hostingTokenOk(a.accessToken) && hostingTokenOk(a.refreshToken) && expiryOk(a.expiresAt);
     default:
       return false;
   }
@@ -158,7 +166,7 @@ const storedOk = (v: unknown): v is Stored =>
 const secretsOf = (auth: HostingAuth): string[] => (auth.kind === 'token' ? [auth.token] : auth.kind === 'netlify-oauth' ? [auth.accessToken] : [auth.accessToken, auth.refreshToken]);
 /** The token calls to the host are made with. */
 const tokenOf = (auth: HostingAuth): string => (auth.kind === 'token' ? auth.token : auth.accessToken);
-const expiryOf = (auth: HostingAuth): number => (auth.kind === 'cloudflare-oauth' ? auth.expiresAt : Infinity);
+const expiryOf = (auth: HostingAuth): number => (renewable(auth) ? auth.expiresAt : Infinity);
 const methodOf = (auth: HostingAuth): HostingConnectionMethod => (auth.kind === 'token' ? 'token' : 'oauth');
 const info = (c: Stored): HostingConnectionInfo => ({
   id: c.id,
@@ -174,7 +182,9 @@ const plainAuth = (a: HostingAuth): HostingAuth =>
     ? { kind: 'token', token: a.token }
     : a.kind === 'netlify-oauth'
       ? { kind: 'netlify-oauth', accessToken: a.accessToken }
-      : { kind: 'cloudflare-oauth', accessToken: a.accessToken, refreshToken: a.refreshToken, expiresAt: a.expiresAt, grantedScopes: [...a.grantedScopes] };
+      : a.kind === 'vercel-oauth'
+        ? { kind: 'vercel-oauth', accessToken: a.accessToken, refreshToken: a.refreshToken, expiresAt: a.expiresAt }
+        : { kind: 'cloudflare-oauth', accessToken: a.accessToken, refreshToken: a.refreshToken, expiresAt: a.expiresAt, grantedScopes: [...a.grantedScopes] };
 const sameAuth = (a: HostingAuth, b: HostingAuth) => JSON.stringify(plainAuth(a)) === JSON.stringify(plainAuth(b));
 
 export function createHostingCredentialStore(file: () => string, opts: { renew?: HostingRenew; now?: () => number; renewTimeoutMs?: number } = {}): HostingCredentialStore {
@@ -262,10 +272,10 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
    * What a renewal given up on brings once it answers, kept in the queue (so no other write can clear it unwritten), as
    * the connection's pending sign-in: a rotation, or a removal when the host refused it.
    */
-  const lateRenewal = (c: CloudflareStored, late: Promise<HostingRenewal>) => {
+  const lateRenewal = (c: RenewableStored, late: Promise<HostingRenewal>) => {
     const doubt = { refreshToken: c.auth.refreshToken, since: now() };
     inDoubt.set(c.id, doubt);
-    const settleLate = (to: CloudflareAuth | null | undefined) => {
+    const settleLate = (to: RenewableAuth | null | undefined) => {
       const kept = locked(async () => {
         if (to !== undefined) pending.set(c.id, { from: c.auth, to });
         await load();
@@ -280,7 +290,7 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
   };
 
   /** Renew `c`'s access token, inside the queue, the file just read as `all`. */
-  const renewIn = async (all: CredentialFile, c: CloudflareStored): Promise<Flight> => {
+  const renewIn = async (all: CredentialFile, c: RenewableStored): Promise<Flight> => {
     const label = HOSTING_PROVIDER_LABELS[c.provider];
     const transient: HostingFailure = { ok: false, code: 'failed', message: `${label} could not renew the app’s sign-in just now. Try again in a few minutes.` };
     if (!opts.renew) return transient;
@@ -327,7 +337,7 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
       return { ok: false, code: 'failed', message: `The renewed sign-in to ${label} could not be saved. Try again.` };
     }
     if (tooShort) return { ok: false, code: 'failed', message: `${label} renewed the app’s sign-in for too short a time. Try again in a few minutes.` };
-    return { ok: true, token: next.accessToken, expiresAt: next.expiresAt, method: 'oauth', renewed: true, provider: c.provider, scopes: [...next.grantedScopes] };
+    return { ok: true, token: next.accessToken, expiresAt: next.expiresAt, method: 'oauth', renewed: true, provider: c.provider, ...(next.kind === 'cloudflare-oauth' ? { scopes: [...next.grantedScopes] } : {}) };
   };
   const mark = (f: HostingFailure, provider: HostingProviderId): Flight => ({ ...f, provider });
 
@@ -341,10 +351,10 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
       if (!c) return NOT_CONNECTED;
       // Another provider's connection is none of this caller's: never renewed, nor removed, for it.
       if (provider && c.provider !== provider) return { ...NOT_CONNECTED, provider: c.provider, mismatch: true };
-      if (c.auth.kind !== 'cloudflare-oauth' || c.auth.expiresAt - now() >= minValidMs) return { ok: true, token: tokenOf(c.auth), expiresAt: expiryOf(c.auth), method: methodOf(c.auth), provider: c.provider, ...(c.auth.kind === 'cloudflare-oauth' ? { scopes: [...c.auth.grantedScopes] } : {}) };
+      if (!renewable(c.auth) || c.auth.expiresAt - now() >= minValidMs) return { ok: true, token: tokenOf(c.auth), expiresAt: expiryOf(c.auth), method: methodOf(c.auth), provider: c.provider, ...(c.auth.kind === 'cloudflare-oauth' ? { scopes: [...c.auth.grantedScopes] } : {}) };
       const doubt = inDoubt.get(id);
       if (doubt && doubt.refreshToken === c.auth.refreshToken && now() - doubt.since < HOSTING_IN_DOUBT_MS) return mark({ ok: false, code: 'failed', message: `${HOSTING_PROVIDER_LABELS[c.provider]} has not finished renewing the app’s sign-in. Try again in a few minutes.` }, c.provider);
-      const renewed = await renewIn(all, c as CloudflareStored);
+      const renewed = await renewIn(all, c as RenewableStored);
       return renewed.ok ? renewed : mark(renewed, c.provider);
     });
 
@@ -381,7 +391,7 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
           if (doubt && doubt.refreshToken === replaced.auth.refreshToken && now() - doubt.since < HOSTING_IN_DOUBT_MS) throw new HostingCredentialError('Cloudflare has not finished renewing the sign-in this one would replace. Try again in a few minutes.');
         }
         const same =
-          (kept.kind === 'cloudflare-oauth' ? ofProvider.find((c) => c.auth.kind === 'cloudflare-oauth' && c.auth.refreshToken === kept.refreshToken) : undefined) ??
+          (renewable(kept) ? ofProvider.find((c) => renewable(c.auth) && c.auth.refreshToken === kept.refreshToken) : undefined) ??
           ofProvider.find((c) => tokenOf(c.auth) === tokenOf(kept)) ??
           (o.replace !== undefined ? ofProvider.find((c) => c.id === o.replace) : undefined) ??
           // A Netlify sign-in to the same grant (#2633): the same user, by their ID and never their name, which two
@@ -391,7 +401,7 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
         const entry: Stored = { id: same?.id ?? `hc_${randomBytes(12).toString('hex')}`, provider, accountName, auth: kept, ...(grant !== undefined ? { grant } : {}), ...(accounts !== undefined ? { accounts } : {}) };
         all.connections = [...all.connections.filter((c) => c !== same), entry];
         // What the replaced connection held, when it was another grant than this one: for the caller to revoke.
-        const superseded = same && same.auth.kind === 'cloudflare-oauth' && kept.kind === 'cloudflare-oauth' && same.auth.refreshToken !== kept.refreshToken ? plainAuth(same.auth) : undefined;
+        const superseded = same && renewable(same.auth) && renewable(kept) && same.auth.refreshToken !== kept.refreshToken ? plainAuth(same.auth) : undefined;
         return { result: { ...info(entry), ...(superseded ? { superseded } : {}) }, changed: true };
       });
     },
@@ -433,16 +443,16 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
   };
 }
 
-type CloudflareAuth = Extract<HostingAuth, { kind: 'cloudflare-oauth' }>;
-type CloudflareStored = Stored & { auth: CloudflareAuth };
+type RenewableStored = Stored & { auth: RenewableAuth };
 /** What an access is in the store: which provider's connection it came from, and whether it was renewed for it. */
 type Flight = (HostingFailure & { provider?: HostingProviderId; mismatch?: boolean }) | { ok: true; token: string; expiresAt: number; method: HostingConnectionMethod; renewed?: boolean; provider: HostingProviderId; scopes?: string[] };
 const NOT_CONNECTED: HostingFailure = { ok: false, code: 'not-connected', message: 'Connect to the host first.' };
 
 /** `c`'s sign-in as `r` renews it, or null when `r` is not a renewal: a host that does not rotate the refresh token keeps it. */
-function renewedAuth(c: CloudflareStored, r: unknown): CloudflareAuth | null {
+function renewedAuth(c: RenewableStored, r: unknown): RenewableAuth | null {
   const v = r as Partial<HostingRenewal> | null;
   if (!v || !hostingTokenOk(v.accessToken) || (v.refreshToken !== undefined && !hostingTokenOk(v.refreshToken)) || !expiryOk(v.expiresAt)) return null;
+  if (c.auth.kind === 'vercel-oauth') return { kind: 'vercel-oauth', accessToken: v.accessToken, refreshToken: v.refreshToken ?? c.auth.refreshToken, expiresAt: v.expiresAt };
   // What the renewal says it allows, in place of what was kept (#2637); unsaid, the sign-in allows what it did.
   const grantedScopes = Array.isArray(v.grantedScopes) ? idsOf(v.grantedScopes) : [...c.auth.grantedScopes];
   return { kind: 'cloudflare-oauth', accessToken: v.accessToken, refreshToken: v.refreshToken ?? c.auth.refreshToken, expiresAt: v.expiresAt, grantedScopes };
