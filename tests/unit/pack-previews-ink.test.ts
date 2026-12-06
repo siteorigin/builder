@@ -10,7 +10,9 @@ describe('inkBoundsSource', () => {
     const source = inkBoundsSource();
     expect(source.startsWith('(function inkBounds() {')).toBe(true);
     expect(source.endsWith('\n})()')).toBe(true);
-    expect(source).toBe(`(${String(inkBounds)})()`);
+    // Its text is part of each thumbnail's cache key, the same from a checkout with any line endings.
+    expect(source).toBe(`(${String(inkBounds).replace(/\r\n/g, '\n')})()`);
+    expect(source).not.toContain('\r');
   });
 
   it('is the measure the bridge bundles', () => {

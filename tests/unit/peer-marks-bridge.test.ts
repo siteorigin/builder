@@ -8,7 +8,6 @@ import { existsSync } from 'node:fs';
 import { chromium, type Browser, type Frame, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bridge } from './bridge-script';
-// Imported, not read from disk, so a change to the bridge alone still selects this test on a pull request.
 
 const browserInstalled = existsSync(chromium.executablePath());
 

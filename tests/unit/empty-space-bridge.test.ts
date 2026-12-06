@@ -7,7 +7,6 @@
 import { existsSync } from 'node:fs';
 import { chromium, type Browser, type Frame, type Page } from 'playwright';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-// Imported, not read from disk, so a change to the bridge alone still selects this test on a pull request.
 import { emptyAreaOf } from '../../src/renderer/src/lib/payload';
 import { bridge } from './bridge-script';
 

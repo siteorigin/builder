@@ -12,7 +12,7 @@ import { bridge as source } from './bridge-script';
 // The wait, shortened so the test of its end is quick; the real one is long enough for a hot update to land. The
 // bundle writes the declaration its own way (`var SCROLL_WAIT_MS = 3e3;`).
 const WAIT_MS = 600;
-const bridge = source.replace(/\b(const|let|var) SCROLL_WAIT_MS = [^;\n]+;/, `$1 SCROLL_WAIT_MS = ${WAIT_MS};`);
+const bridge = source.replace(/\b(const|let|var) SCROLL_WAIT_MS = \d[\d_]*(?:e\d+)?;/, `$1 SCROLL_WAIT_MS = ${WAIT_MS};`);
 const browserInstalled = existsSync(chromium.executablePath());
 
 const SECTIONS = ['hero', 'about', 'team', 'contact'];
