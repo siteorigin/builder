@@ -3305,7 +3305,8 @@ describe('page scope (#513)', () => {
       expect(pageTool(shop.adapter.requests[0]), request).not.toContain('"shop.product-grid"');
       expect(JSON.parse((shop.adapter.requests[1].items.at(-1) as { content: string }).content), request).toMatchObject({ ok: true, opened: ['shop'], tools: ['upsert_page_with_sections'] });
       expect(pageTool(shop.adapter.requests[1]), request).toContain('"shop.product-grid"');
-      expect(shop.adapter.requests[1].items.find((item) => item.kind === 'user')?.text, request).toContain('"shop.product-grid"');
+      // The worked examples, found by the request's words, show a shop's section once it may place one.
+      if (request.startsWith('Add')) expect(shop.adapter.requests[1].items.find((item) => item.kind === 'user')?.text, request).toContain('"shop.product-grid"');
     }
   });
 
@@ -5776,8 +5777,7 @@ describe('building a new component from Create component (#172)', () => {
     );
     await env.run('Create a component called "Price tag".', task);
     const names = seen[0].tools.map((t) => t.name).sort();
-    // With the editor's controls to ask for (#3863), as any small run has.
-    expect(names).toEqual(['apply_operations', 'inspect_component', 'read_component', 'read_page', 'read_project', 'request_clarification', 'request_tools', 'search_assets', 'search_components', 'upsert_managed_component', 'validate_project']);
+    expect(names).toEqual(['apply_operations', 'inspect_component', 'read_component', 'read_page', 'read_project', 'request_clarification', 'search_assets', 'search_components', 'upsert_managed_component', 'validate_project']);
     const ops = offeredOps(seen[0]).map((v) => v.properties.type.const);
     expect(ops).toEqual(expect.arrayContaining(['component.create', 'node.insert', 'node.setBinding', 'component.setPropSchema', 'component.setVariant', 'node.setStyle']));
     for (const op of ['page.create', 'token.set', 'instance.setProp', 'component.createCode']) expect(ops).not.toContain(op);

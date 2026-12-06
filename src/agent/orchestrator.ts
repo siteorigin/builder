@@ -946,6 +946,8 @@ export class Orchestrator extends ConversationStore {
     const groupPossible = (g: ToolGroup): boolean => {
       // A guest's request is offered only the domains it could be given (#3863): never the host's editor, files or library.
       if (run.delegation && !DOMAIN_GROUPS.has(g)) return false;
+      // A new component from Create component has what building one takes, the same on every "continue" of it.
+      if (componentTask && DOMAIN_GROUPS.has(g)) return false;
       switch (g) {
         case 'open_page':
         case 'editor_views':
@@ -1308,7 +1310,7 @@ export class Orchestrator extends ConversationStore {
       }) }), open), session.state);
     /**
      * The groups this step could be given and has not been (#2342): those whose tools the run would have with every group
-     * it may be given open, and does not have now. import_posts is open_in_editor's import and source views.
+     * it may be given open, and does not have now, or has with other parameters (SCHEMA_GROUPS, #3863).
      */
     const groupMenu = (actual: RunTools): ToolGroup[] => {
       const closed = TOOL_GROUPS.filter((g) => groupPossible(g) && !groupOpen(g));
