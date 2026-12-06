@@ -270,6 +270,41 @@ describe('layouts and settings of the generators', () => {
     expect(source.posts.map((p) => [p.title, p.draft, words(p.body)])).toEqual([['Fenced', true, 'Body'], ['Blank', true, 'Body']]);
   });
 
+  it('reads Eleventy’s JavaScript front matter without running it, and names what it can’t read (#3657)', async () => {
+    const source = await readMarkdownFolder(
+      folder({
+        'fifthpost.md': '---js\nconst title = "This is a fifth post";\nconst date = "2023-01-23";\nconst draft = true;\n---\nBody',
+        'object.md': "---js\n{\n  title: 'Object', // said\n  date: \"2024-02-03\",\n  tags: ['a', `b`],\n}\n---\nBody",
+        'computed.md': '---js\nconst title = "Computed";\nconst date = new Date(Date.now());\n---\nBody',
+        'published.md': '---js\nconst title = "Published";\nconst date = "2023-01-24";\nconst draft = false;\n---\nBody',
+        'scheduled.md': '---js\nconst date = "2023-01-25";\nconst publishDate = lookup();\n---\nBody',
+        '2024-01-01-later.md': '---js\nconst date = new Date("2099-01-01".trim());\n---\nBody',
+        '2020-01-01-broken.md': '---js\n{ title: "Broken",\n---\nBody',
+        'masked.md': '---js\nconst date = lookup();\nconst published_at = "2020-01-01";\n---\nBody',
+        'published-at.md': '---js\nconst date = "2020-01-02";\nconst draft = false;\nconst published = true;\nconst published_at = lookup();\n---\nBody'
+      }),
+      {}
+    );
+    const byFile = Object.fromEntries(source.posts.map((p) => [p.from, p]));
+    expect([byFile['fifthpost.md'].title, byFile['fifthpost.md'].date, byFile['fifthpost.md'].draft, words(byFile['fifthpost.md'].body)]).toEqual(['This is a fifth post', '2023-01-23', true, 'Body']);
+    expect([byFile['object.md'].title, byFile['object.md'].date, byFile['object.md'].draft, byFile['object.md'].tags.map((t) => t.label), words(byFile['object.md'].body)]).toEqual(['Object', '2024-02-03', false, ['a', 'b'], 'Body']);
+    const computed = byFile['computed.md'];
+    expect(byFile['fifthpost.md'].draftReason).toBeUndefined();
+    expect([byFile['published.md'].title, byFile['published.md'].date, byFile['published.md'].draft]).toEqual(['Published', '2023-01-24', false]);
+    expect([computed.title, computed.date, computed.draft, computed.draftReason, words(computed.body)]).toEqual(['Computed', null, true, 'its date setting is JavaScript the import can’t read', 'Body']);
+    expect(computed.notes).toContain('Some of its settings could not be read (its date is set by JavaScript the import can’t read; it runs JavaScript that could change its settings).');
+    // A publication day worked out when it runs may be still to come: held, its date kept.
+    expect([byFile['scheduled.md'].date, byFile['scheduled.md'].draft, byFile['scheduled.md'].draftReason]).toEqual(['2023-01-25', true, 'its publishdate setting is JavaScript the import can’t read']);
+    // So may a date, whatever the file's name says.
+    expect([byFile['2024-01-01-later.md'].draft, byFile['2024-01-01-later.md'].draftReason]).toEqual([true, 'its date setting is JavaScript the import can’t read']);
+    expect([byFile['masked.md'].draft, byFile['masked.md'].draftReason]).toEqual([true, 'its date setting is JavaScript the import can’t read']);
+    expect([byFile['published-at.md'].draft, byFile['published-at.md'].draftReason]).toEqual([true, 'its published_at setting is JavaScript the import can’t read']);
+    // JavaScript that can't be read at all: named, its text kept, the post held.
+    const broken = byFile['2020-01-01-broken.md'];
+    expect([broken.title, broken.date, broken.draft, broken.draftReason, words(broken.body)]).toEqual(['broken', '2020-01-01', true, 'its draft setting is JavaScript the import can’t read', 'Body']);
+    expect(broken.notes).toContain('Some of its settings could not be read (its settings are JavaScript the import can’t read).');
+  });
+
   it('reads a list under a comment, an .htm address as a file, and a link by a post’s old address', async () => {
     const source = await readMarkdownFolder(
       folder({ 'a.md': post('A', 'permalink: /archive/index.htm\naliases: # former\n  # first\n  - /legacy/special.html\n'), 'special.md': post('Special'), 'z.md': post('Z', '', '[old](/legacy/special.html)') }),
