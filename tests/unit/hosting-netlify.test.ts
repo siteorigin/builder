@@ -736,6 +736,122 @@ describe('Netlify: what a site serves (#2656)', () => {
   });
 });
 
+describe('Netlify: earlier deploys and rolling back to one (#3880)', () => {
+  const target = { accountId: 'acc_books', kind: 'site' as const, siteId: 'site_1' };
+  const deploy = (id: string, extra: Record<string, unknown> = {}) => ({ id, site_id: 'site_1', state: 'ready', context: 'production', created_at: `2026-11-${id.slice(-2)}T10:00:00Z`, published_at: `2026-11-${id.slice(-2)}T10:00:05Z`, deploy_ssl_url: `https://${id}--bookshop.netlify.app`, ...extra });
+  /** A site serving `live`, whose restore puts the deploy asked for live, unless `restore` answers otherwise. */
+  function history(net: ReturnType<typeof fakeNetlify>, list: unknown[], opts: { restore?: (id: string) => Reply | undefined; follows?: boolean } = {}) {
+    const state = { live: 'dpl_12' as string | null, restored: [] as string[] };
+    net.intercept = (r) => {
+      if (r.method === 'GET' && r.path === '/sites/site_1') return { status: 200, json: { id: 'site_1', name: 'bookshop', ssl_url: 'https://books.example', published_deploy: state.live ? { id: state.live, published_at: '2026-11-12T10:00:05Z' } : null } };
+      if (r.method === 'GET' && r.path.startsWith('/sites/site_1/deploys?')) return { status: 200, json: list };
+      const m = /^\/sites\/site_1\/deploys\/([^/]+)\/restore$/.exec(r.path);
+      if (r.method === 'POST' && m) {
+        state.restored.push(m[1]);
+        const custom = opts.restore?.(m[1]);
+        if (opts.follows !== false) state.live = m[1];
+        return custom ?? { status: 201, json: deploy(m[1]) };
+      }
+      return undefined;
+    };
+    return state;
+  }
+
+  it('lists the ready production deploys published once, newest first, with what the site serves', async () => {
+    const net = fakeNetlify();
+    const { a } = adapter(net);
+    history(net, [
+      deploy('dpl_10'),
+      deploy('dpl_12'),
+      deploy('dpl_11', { deploy_ssl_url: 'http://not-https.example' }),
+      deploy('dpl_09', { context: 'deploy-preview' }),
+      deploy('dpl_08', { state: 'error', published_at: null }),
+      deploy('dpl_07', { draft: true }),
+      deploy('dpl_06', { published_at: null }),
+      deploy('dpl_05', { site_id: 'site_other' }),
+      deploy('bad id/with slash'),
+      'not a deploy'
+    ]);
+    const got = await a.listDeployments!(TOKEN, target);
+    expect(got.live).toMatchObject({ deployId: 'dpl_12', url: 'https://books.example/' });
+    expect(got.deployments).toEqual([
+      { deployId: 'dpl_12', createdAt: '2026-11-12T10:00:00.000Z', url: 'https://dpl_12--bookshop.netlify.app/' },
+      { deployId: 'dpl_11', createdAt: '2026-11-11T10:00:00.000Z', url: null },
+      { deployId: 'dpl_10', createdAt: '2026-11-10T10:00:00.000Z', url: 'https://dpl_10--bookshop.netlify.app/' }
+    ]);
+    expect(net.requests.map((r) => `${r.method} ${r.path}`)).toContain('GET /sites/site_1/deploys?page=1&per_page=20');
+    expect(a.capabilities.targets.site).toMatchObject({ rollback: true });
+  });
+
+  it('says a list it cannot read, a refused token or a site gone, without the token', async () => {
+    const net = fakeNetlify();
+    const { a } = adapter(net);
+    history(net, { not: 'a list' } as unknown as unknown[]);
+    expect(await failing(a.listDeployments!(TOKEN, target))).toMatchObject({ code: 'failed' });
+    net.intercept = () => ({ status: 401, json: { message: `bad ${TOKEN}` } });
+    expect(await failing(a.listDeployments!(TOKEN, target))).toMatchObject({ code: 'auth-rejected' });
+    net.intercept = null;
+    expect(await failing(a.listDeployments!(TOKEN, { ...target, siteId: 'site_gone' }))).toMatchObject({ code: 'not-found' });
+  });
+
+  it('restores the deploy chosen with one request, and returns it once the site serves it', async () => {
+    const net = fakeNetlify();
+    const { a } = adapter(net);
+    const state = history(net, [deploy('dpl_12'), deploy('dpl_10')]);
+    const live = await a.rollbackDeployment!(TOKEN, target, 'dpl_10', new AbortController().signal);
+    expect(live).toMatchObject({ deployId: 'dpl_10', url: 'https://books.example/' });
+    expect(state.restored).toEqual(['dpl_10']);
+    expect(net.requests.filter((r) => r.method === 'POST').map((r) => r.path)).toEqual(['/sites/site_1/deploys/dpl_10/restore']);
+  });
+
+  it('says a refusal as Netlify’s definite answer, a deploy gone as one to choose again, and never sends it twice', async () => {
+    const net = fakeNetlify();
+    const { a } = adapter(net);
+    const state = history(net, [], { restore: () => ({ status: 422, json: { message: 'Deploy cannot be restored' } }), follows: false });
+    expect(await failing(a.rollbackDeployment!(TOKEN, target, 'dpl_10', new AbortController().signal))).toMatchObject({ code: 'failed' });
+    history(net, [], { restore: () => ({ status: 404, json: {} }), follows: false });
+    const gone = await failing(a.rollbackDeployment!(TOKEN, target, 'dpl_10', new AbortController().signal));
+    expect(gone.code).toBe('failed');
+    expect(gone.message).toMatch(/no longer has that deploy/);
+    history(net, [], { restore: () => ({ status: 403, json: { message: `nope ${TOKEN}` } }), follows: false });
+    expect(await failing(a.rollbackDeployment!(TOKEN, target, 'dpl_10', new AbortController().signal))).toMatchObject({ code: 'auth-rejected' });
+    expect(state.restored).toEqual(['dpl_10']);
+  });
+
+  it('asks what the site serves after a restore whose answer did not come: put back is put back, otherwise its outcome is unknown', async () => {
+    const net = fakeNetlify();
+    const { a } = adapter(net);
+    // Taken, though its answer was lost on the way.
+    let state = history(net, [], { restore: () => 'lost' });
+    expect(await a.rollbackDeployment!(TOKEN, target, 'dpl_10', new AbortController().signal)).toMatchObject({ deployId: 'dpl_10' });
+    expect(state.restored).toEqual(['dpl_10']);
+    // Lost, and the site still serves the deploy before: it may yet go live, so it is unknown, naming the deploy.
+    state = history(net, [], { restore: () => 'lost', follows: false });
+    const unknown = await failing(a.rollbackDeployment!(TOKEN, target, 'dpl_10', new AbortController().signal));
+    expect(unknown).toMatchObject({ code: 'outcome-unknown', deployId: 'dpl_10' });
+    expect(state.restored).toEqual(['dpl_10']);
+    // A server error may have been done too.
+    history(net, [], { restore: () => ({ status: 502, json: {} }), follows: false });
+    expect(await failing(a.rollbackDeployment!(TOKEN, target, 'dpl_10', new AbortController().signal))).toMatchObject({ code: 'outcome-unknown' });
+    // Taken, but the site serves another after it.
+    history(net, [], { follows: false });
+    expect((await failing(a.rollbackDeployment!(TOKEN, target, 'dpl_10', new AbortController().signal))).message).toMatch(/now serves another/);
+  });
+
+  it('sends nothing once called off before it asks, and leaves it unknown when called off after', async () => {
+    const net = fakeNetlify();
+    const { a } = adapter(net);
+    const state = history(net, []);
+    const stop = new AbortController();
+    stop.abort();
+    expect(await failing(a.rollbackDeployment!(TOKEN, target, 'dpl_10', stop.signal))).toMatchObject({ code: 'cancelled' });
+    expect(state.restored).toEqual([]);
+    const later = new AbortController();
+    history(net, [], { restore: () => (later.abort(), 'hang') });
+    expect(await failing(a.rollbackDeployment!(TOKEN, target, 'dpl_10', later.signal))).toMatchObject({ code: 'outcome-unknown', deployId: 'dpl_10' });
+  });
+});
+
 describe('Netlify: checking the target before a publish builds (#2652)', () => {
   const target = { accountId: 'acc_books', kind: 'site' as const, siteId: 'site_1' };
   const signal = () => new AbortController().signal;
@@ -1260,7 +1376,7 @@ describe('Netlify: form detection for Netlify Forms (#2991)', () => {
 
 describe('Netlify: full sites', () => {
   it('says it takes a full site and the site’s variables', () => {
-    expect(adapter(fakeNetlify()).a.capabilities).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: true } } });
+    expect(adapter(fakeNetlify()).a.capabilities).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: true, rollback: true } } });
   });
 
   it('sends the files and the function with its routes, uploads only the files and functions Netlify needs, and waits until it is live', async () => {

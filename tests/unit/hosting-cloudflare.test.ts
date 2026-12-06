@@ -341,7 +341,7 @@ describe('Cloudflare Pages projects', () => {
   it('takes a static site in a Pages project alone, and a full site with its variables in a Worker alone', async () => {
     const { cf, adapter } = setup();
     // Direct Upload sends no Functions: a Pages project takes a static site, and has no variables to set.
-    expect(adapter.capabilities).toEqual({ targets: { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: true } } });
+    expect(adapter.capabilities).toEqual({ targets: { pages: { modes: ['static'], env: false, domains: true, rollback: true }, worker: { modes: ['full'], env: true, domains: true } } });
     expect(typeof adapter.deployServer).toBe('function');
     expect(typeof adapter.listEnv).toBe('function');
     expect(typeof adapter.setEnv).toBe('function');
@@ -808,6 +808,102 @@ describe('what a Cloudflare Pages project serves (#2656)', () => {
     cf.stages = [{ name: 'deploy', status: 'active' }];
     const e = await deploy(adapter, website()).run.catch((err: unknown) => err);
     expect(e).toMatchObject({ code: 'outcome-unknown', deployId: cf.deployments.at(-1)!.id });
+  });
+});
+
+describe('earlier deployments of a Pages project, and rolling back to one (#3880)', () => {
+  const target = { accountId: ACCOUNT, kind: 'pages' as const, siteId: 'bookshop' };
+  const base = `/accounts/${ACCOUNT}/pages/projects/bookshop`;
+  const row = (id: string, extra: Record<string, unknown> = {}) => ({ id, url: `https://${id.slice(0, 8)}.bookshop-4xk.pages.dev`, environment: 'production', is_skipped: false, created_on: `2026-11-${id.slice(-2)}T10:00:00Z`, latest_stage: { name: 'deploy', status: 'success' }, ...extra });
+  const ids = { a: 'aaaaaaaa-0000-4000-8000-000000000010', b: 'bbbbbbbb-0000-4000-8000-000000000011', c: 'cccccccc-0000-4000-8000-000000000012' };
+  /** A project serving `c`, listing `list`, whose rollback puts the deployment asked for live unless `rollback` answers. */
+  function history(cf: ReturnType<typeof setup>['cf'], list: unknown, opts: { rollback?: (id: string) => Response | undefined; follows?: boolean } = {}) {
+    cf.canonical.set('bookshop', ids.c);
+    const asked: string[] = [];
+    cf.hook = (r) => {
+      if (r.method === 'GET' && r.path.startsWith(`${base}/deployments?`)) return envelope(list);
+      const m = r.path.startsWith(`${base}/deployments/`) ? /\/deployments\/([^/]+)\/rollback$/.exec(r.path) : null;
+      if (r.method === 'POST' && m) {
+        asked.push(m[1]);
+        if (opts.follows !== false) cf.canonical.set('bookshop', m[1]);
+        return opts.rollback?.(m[1]) ?? envelope(row(m[1]));
+      }
+      return undefined;
+    };
+    return asked;
+  }
+
+  it('lists the production deployments that finished, newest first, with what the project serves', async () => {
+    const { cf, adapter } = setup();
+    history(cf, [row(ids.a), row(ids.c), row(ids.b, { url: 'not an address' }), row('dddddddd-0000-4000-8000-000000000013', { environment: 'preview' }), row('eeeeeeee-0000-4000-8000-000000000014', { is_skipped: true }), row('ffffffff-0000-4000-8000-000000000015', { latest_stage: { name: 'deploy', status: 'failure' } }), row('99999999-0000-4000-8000-000000000016', { latest_stage: { name: 'build', status: 'success' } }), { id: 'bad id!' }]);
+    const got = await adapter.listDeployments!(TOKEN, target);
+    expect(got.live).toMatchObject({ deployId: ids.c, url: 'https://bookshop-4xk.pages.dev/' });
+    expect(got.deployments).toEqual([
+      { deployId: ids.c, createdAt: '2026-11-12T10:00:00.000Z', url: 'https://cccccccc.bookshop-4xk.pages.dev/' },
+      { deployId: ids.b, createdAt: '2026-11-11T10:00:00.000Z', url: null },
+      { deployId: ids.a, createdAt: '2026-11-10T10:00:00.000Z', url: 'https://aaaaaaaa.bookshop-4xk.pages.dev/' }
+    ]);
+    expect(cf.requests.some((r) => r.path === `${base}/deployments?env=production&page=1&per_page=20`)).toBe(true);
+    expect(adapter.capabilities.targets.pages).toMatchObject({ rollback: true });
+    expect(adapter.capabilities.targets.worker?.rollback).toBeUndefined();
+  });
+
+  it('offers none for a Worker, and says a list it cannot read or a project gone', async () => {
+    const { cf, adapter } = setup();
+    expect(await failure(adapter.listDeployments!(TOKEN, { ...target, kind: 'worker' }))).toMatchObject({ code: 'unsupported-target' });
+    expect(await failure(adapter.rollbackDeployment!(TOKEN, { ...target, kind: 'worker' }, ids.a, new AbortController().signal))).toMatchObject({ code: 'unsupported-target' });
+    history(cf, { not: 'a list' });
+    expect(await failure(adapter.listDeployments!(TOKEN, target))).toMatchObject({ code: 'failed' });
+    cf.hook = null;
+    expect(await failure(adapter.listDeployments!(TOKEN, { ...target, siteId: 'gone' }))).toMatchObject({ code: 'not-found' });
+  });
+
+  it('rolls back with one request, and returns the deployment once the project serves it', async () => {
+    const { cf, adapter } = setup();
+    const asked = history(cf, []);
+    expect(await adapter.rollbackDeployment!(TOKEN, target, ids.a, new AbortController().signal)).toMatchObject({ deployId: ids.a, url: 'https://bookshop-4xk.pages.dev/' });
+    expect(asked).toEqual([ids.a]);
+    expect(cf.requests.filter((r) => r.method === 'POST').map((r) => r.path)).toEqual([`${base}/deployments/${ids.a}/rollback`]);
+  });
+
+  it('says a refusal as Cloudflare’s definite answer and a deployment gone as one to choose again, sending it once', async () => {
+    const { cf, adapter } = setup();
+    const asked = history(cf, [], { rollback: () => refusal(400, 8000068, 'Deployment cannot be rolled back'), follows: false });
+    expect(await failure(adapter.rollbackDeployment!(TOKEN, target, ids.a, new AbortController().signal))).toMatchObject({ code: 'failed' });
+    expect(asked).toEqual([ids.a]);
+    history(cf, [], { rollback: () => refusal(404, 8000009, 'Deployment not found'), follows: false });
+    expect((await failure(adapter.rollbackDeployment!(TOKEN, target, ids.a, new AbortController().signal))).message).toMatch(/no longer has that deployment/);
+    history(cf, [], { rollback: () => refusal(403, 10000, 'Authentication error'), follows: false });
+    expect((await failure(adapter.rollbackDeployment!(TOKEN, target, ids.a, new AbortController().signal))).code).toMatch(/auth-rejected|permission-required/);
+  });
+
+  it('asks what the project serves after a rollback whose answer did not come, and leaves it unknown when it is not that', async () => {
+    const { cf, adapter } = setup();
+    // Taken, its answer a server error: it is what the project serves, so it went.
+    history(cf, [], { rollback: () => refusal(502, 10013, 'Bad gateway') });
+    expect(await adapter.rollbackDeployment!(TOKEN, target, ids.a, new AbortController().signal)).toMatchObject({ deployId: ids.a });
+    // Not served after it: unknown, naming the deployment.
+    history(cf, [], { rollback: () => refusal(502, 10013, 'Bad gateway'), follows: false });
+    const unknown = await failure(adapter.rollbackDeployment!(TOKEN, target, ids.a, new AbortController().signal));
+    expect(unknown.code).toBe('outcome-unknown');
+    expect(JSON.parse(unknown.serialized).deployId).toBe(ids.a);
+    // Taken, but the project serves another after it.
+    history(cf, [], { follows: false });
+    expect((await failure(adapter.rollbackDeployment!(TOKEN, target, ids.a, new AbortController().signal))).message).toMatch(/now serves another/);
+  });
+
+  it('sends nothing once called off before it asks, and leaves it unknown when called off after', async () => {
+    const { cf, adapter } = setup();
+    const asked = history(cf, []);
+    const stop = new AbortController();
+    stop.abort();
+    expect(await failure(adapter.rollbackDeployment!(TOKEN, target, ids.a, stop.signal))).toMatchObject({ code: 'cancelled' });
+    expect(asked).toEqual([]);
+    const later = new AbortController();
+    history(cf, [], { rollback: () => (later.abort(), undefined), follows: false });
+    const after = await failure(adapter.rollbackDeployment!(TOKEN, target, ids.a, later.signal));
+    expect(after.code).toBe('outcome-unknown');
+    expect(JSON.parse(after.serialized).deployId).toBe(ids.a);
   });
 });
 
