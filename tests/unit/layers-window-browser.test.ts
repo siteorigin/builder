@@ -68,6 +68,8 @@ function longPage() {
   const pageId = 'pg_long';
   const owner = { kind: 'page' as const, id: pageId };
   s = applyOperations(s, [{ type: 'page.create', pageId, title: 'Long', route: '/long/' } as EditOperation]).state;
+  // Without the shared header and footer, the page's sections are the whole tree.
+  s.pages[pageId] = { ...s.pages[pageId], showHeader: false, showFooter: false };
   const ops: EditOperation[] = [];
   for (let i = 0; i < SECTIONS; i++) ops.push({ type: 'node.insert', owner, parentId: null, index: i, primitive: 'stack' });
   s = applyOperations(s, ops).state;

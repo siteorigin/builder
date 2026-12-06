@@ -103,7 +103,8 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
     const box = own.current?.parentElement;
     if (!box || !box.isConnected || !box.clientHeight) return null;
     const { blocks, keep, at } = now.current;
-    const boxTop = box.getBoundingClientRect().top - box.clientTop + box.scrollTop;
+    // Where the scroller's content starts, on screen: a group's top in that content is its distance from there.
+    const boxTop = box.getBoundingClientRect().top + box.clientTop - box.scrollTop;
     const from = box.scrollTop - OVERSCAN;
     const to = box.scrollTop + box.clientHeight + OVERSCAN;
     const out = new Map<string, Ranges>();
