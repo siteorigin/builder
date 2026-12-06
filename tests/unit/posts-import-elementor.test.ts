@@ -271,9 +271,10 @@ describe('importing Elementor layouts from a WordPress export (#2491)', () => {
     const visit = pageAt(after, '/visit/');
     const shown = sections(after, '/home-bakery/');
     expect(JSON.stringify(shown)).not.toContain('Copy Elementor keeps');
-    expect(shown.map((x) => x.componentId)).toEqual(['intro.page', 'hero.split', 'features.grid', 'faq.list', 'testimonials.grid', 'tabs.showcase', 'media.video', 'media.gallery', 'features.alternating', 'cta.banner', 'content.text']);
-    const [, hero, features, faq, testimonials, tabs, video, picture, boxes, cta, embed] = shown;
-    expect(hero.props).toMatchObject({ heading: 'Fresh from the oven', headingLevel: 'h2', lead: 'Every morning.', primaryLabel: 'Visit us', primaryLink: { type: 'page', target: visit.id }, image: { assetId: expect.stringMatching(/^a_el/), alt: 'The oven' } });
+    // It opens with its hero, so it has no title section above it, and the hero's heading is the page's (#3653).
+    expect(shown.map((x) => x.componentId)).toEqual(['hero.split', 'features.grid', 'faq.list', 'testimonials.grid', 'tabs.showcase', 'media.video', 'media.gallery', 'features.alternating', 'cta.banner', 'content.text']);
+    const [hero, features, faq, testimonials, tabs, video, picture, boxes, cta, embed] = shown;
+    expect(hero.props).toMatchObject({ heading: 'Fresh from the oven', headingLevel: 'h1', lead: 'Every morning.', primaryLabel: 'Visit us', primaryLink: { type: 'page', target: visit.id }, image: { assetId: expect.stringMatching(/^a_el/), alt: 'The oven' } });
     expect(features.props).toMatchObject({
       heading: '',
       items: [

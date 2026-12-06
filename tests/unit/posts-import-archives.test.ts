@@ -136,6 +136,72 @@ describe('page bundles', () => {
     expect(source.posts.map((p) => p.title)).toEqual(['Index', 'Wood ash']);
   });
 
+  describe('translations (#3656)', () => {
+    const gallery = {
+      'Image Gallery/index.md': post('Image Gallery', 'slug: image-gallery\n'),
+      'Image Gallery/index.ja.md': post('写真ギャラリー', 'slug: image-gallery\n'),
+      'Image Gallery/index.zh-hant-tw.md': post('圖片庫', 'slug: image-gallery\n'),
+      'Image Gallery/photo.jpg': 'jpg'
+    };
+
+    it('leaves out a page bundle’s translations when its posts folder is chosen, and keeps the address for the original', async () => {
+      const state = site();
+      const source = await readMarkdownFolder(folder(gallery), {});
+      expect(source.posts.map((p) => p.from)).toEqual(['Image Gallery/index.md']);
+      expect(source.skipped.filter((s) => /translation/.test(s))).toEqual([
+        'Image Gallery/index.ja.md: it is a translation of Image Gallery/index.md, and an import brings each post in one language.',
+        'Image Gallery/index.zh-hant-tw.md: it is a translation of Image Gallery/index.md, and an import brings each post in one language.'
+      ]);
+      const { plan } = await bring(state, folder(gallery));
+      expect(plan.posts.map((p) => [p.title, p.slug])).toEqual([['Image Gallery', 'image-gallery']]);
+    });
+
+    it('names a page bundle’s translations when the whole site is chosen', async () => {
+      const source = await readMarkdownFolder(folder({ 'hugo.toml': '', ...Object.fromEntries(Object.entries(gallery).map(([k, v]) => [`content/post/${k}`, v])) }), {});
+      expect(source.posts.map((p) => p.from)).toEqual(['content/post/Image Gallery/index.md']);
+      expect(source.skipped.filter((s) => /translation/.test(s))).toEqual([
+        'content/post/Image Gallery/index.ja.md: it is a translation of content/post/Image Gallery/index.md, and an import brings each post in one language.',
+        'content/post/Image Gallery/index.zh-hant-tw.md: it is a translation of content/post/Image Gallery/index.md, and an import brings each post in one language.'
+      ]);
+    });
+
+    it('leaves out a loose translation beside its post, in a folder or a site', async () => {
+      const loose = {
+        'winter.md': post('Winter'),
+        'winter.fr.md': post('Hiver'),
+        'Spring.md': post('Spring'),
+        'spring.de.md': post('Frühling'),
+        'summer.en-us.md': post('Summer'),
+        'autumn.md': post('Autumn'),
+        'autumn.sl-rozaj.md': post('Jesen'),
+        ...Object.fromEntries(['notes', 'notes.old', 'notes.new', 'notes.v2', 'notes.fr-v2'].map((n) => [`${n}.md`, post(n)]))
+      };
+      const source = await readMarkdownFolder(folder(loose), {});
+      // A name with a language in it but no post of that name beside it is a post, and so is one whose suffix is a word or
+      // no language at all.
+      const posts = ['Spring.md', 'autumn.md', 'notes.fr-v2.md', 'notes.md', 'notes.new.md', 'notes.old.md', 'notes.v2.md', 'summer.en-us.md', 'winter.md'];
+      expect(source.posts.map((p) => p.from)).toEqual(posts);
+      // Hugo reads a file's name in lowercase, so `spring.de.md` is `Spring.md`'s.
+      expect(source.skipped).toEqual([
+        'autumn.sl-rozaj.md: it is a translation of autumn.md, and an import brings each post in one language.',
+        'spring.de.md: it is a translation of Spring.md, and an import brings each post in one language.',
+        'winter.fr.md: it is a translation of winter.md, and an import brings each post in one language.'
+      ]);
+      const inSite = await readMarkdownFolder(folder({ 'hugo.toml': '', ...Object.fromEntries(Object.entries(loose).map(([k, v]) => [`content/posts/${k}`, v])) }), {});
+      expect(inSite.posts.map((p) => p.from)).toEqual(posts.map((f) => `content/posts/${f}`));
+      expect(inSite.skipped).toEqual(source.skipped.map((s) => `content/posts/${s.replace(' of ', ' of content/posts/')}`));
+    });
+
+    it('takes a site’s translated home page for no post of its own', async () => {
+      const source = await readMarkdownFolder(folder({ 'index.md': post('Home'), 'index.ja.md': post('ホーム'), 'content/post/real.md': post('Real') }), {});
+      expect(source.posts.map((p) => p.from)).toEqual(['content/post/real.md']);
+      expect(source.skipped).toEqual([]);
+      // A word after the name is no translation: the folder's posts are its own.
+      const own = await readMarkdownFolder(folder({ 'index.md': post('Home'), 'index.new.md': post('New'), 'content/post/real.md': post('Real') }), {});
+      expect(own.posts.map((p) => p.from)).toEqual(['index.md', 'index.new.md']);
+    });
+  });
+
   it('leaves an old site’s posts folder inside an archive to that site', async () => {
     const source = await readMarkdownFolder(folder({ 'mine.md': post('Mine'), 'src/content/blog/old.md': post('Old'), 'content/posts/older.md': post('Older') }), {});
     expect(source.posts.map((p) => p.title)).toEqual(['Mine']);
