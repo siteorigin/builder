@@ -299,8 +299,11 @@ export async function credentialProtection(dir: string): Promise<CredentialProte
       if (p) found.push(p);
     }
     const lost = found.flatMap((p) => (p.lost ? [p.lost] : []));
-    if (lost.length > 1) problem = [`Your saved credentials are locked. ${keyAdvice(lost)}`, ...found.filter((p) => !p.lost).map((p) => p.text)].join(' ');
-    else problem = found[0]?.text ?? null;
+    // One message for everything found: the files the key didn't unlock together, then anything else.
+    const texts = found.filter((p) => !p.lost).map((p) => p.text);
+    if (lost.length > 1) texts.unshift(`Your saved credentials are locked. ${keyAdvice(lost)}`);
+    else if (lost.length) texts.unshift(found.find((p) => p.lost)!.text);
+    problem = texts.join(' ') || null;
     if (!problem && on && !stray) problem = 'SiteOrigin Builder couldn’t check for temporary copies of your saved credentials.';
     if (!problem && on && stray?.length) problem = `A temporary copy of your saved credentials could not be removed. Quit SiteOrigin Builder and delete ${basename(stray[0]!)} from the app’s data folder.`;
     return { on, available: !!keys, problem };

@@ -995,7 +995,7 @@ export function SettingsModal() {
     firstVisit && !localDown
       ? `New chats start with ${defaultName ?? 'this model'} ${setUpWord(defaultModel.provider)}. ${defaultModel.provider === 'local' ? 'Set it up' : 'Add one'} ${where}, choose the free SiteOrigin AI here, or set up another provider.`
       : keysLocked && defaultModel.provider !== 'local' && !defaultStatus?.configured
-        ? `New chats start with ${defaultName ?? 'this model'} once your saved keys can be read. See the locked-keys message above.`
+        ? `New chats start with ${defaultName ?? 'this model'} once your saved keys can be read. The locked-keys message is under ${nameOf(defaultModel.provider)} below.`
         : defaultModel.provider === 'local' && !defaultModel.id && firstLocal
         ? `New chats start with the local server’s first model, now ${localModelName(firstLocal)}. Any chat can switch in its own model menu.`
         : 'New chats start with this model. Any chat can switch in its own model menu.';
@@ -1003,7 +1003,7 @@ export function SettingsModal() {
   // about it stops a chat starting. Choosing one here starts new chats with it, as the composer's menu does.
   const routingOn = settings.ai.routing === 'automatic';
   const routedHint = 'New chats route automatically. Choose a model here to start them with it instead, which turns automatic routing off.';
-  const defaultError = !defaultBroken || routingOn ? null : localDown ?? keyTrouble ?? (firstVisit ? null : `${nameOf(defaultModel.provider)} isn’t set up, so new chats can’t start. Choose another model, or set ${nameOf(defaultModel.provider)} up below.`);
+  const defaultError = !defaultBroken || routingOn ? null : localDown ?? keyTrouble ?? (keysLocked && defaultModel.provider !== 'local' ? `${providerName}’s saved key can’t be read, so new chats can’t start. Choose another model, or see the locked-keys message under ${providerName} below.` : firstVisit ? null : `${nameOf(defaultModel.provider)} isn’t set up, so new chats can’t start. Choose another model, or set ${nameOf(defaultModel.provider)} up below.`);
   const chooseDefault = (key: string) => {
     const row = pickerRows.find((r) => optionKey(r) === key);
     const patch = row && routingOn ? { ...row.patch, ai: { ...row.patch.ai, routing: 'fixed' as const } } : row?.patch;

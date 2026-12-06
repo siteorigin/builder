@@ -185,7 +185,7 @@ describe.skipIf(!browserInstalled)('encrypting saved credentials, from Settings 
     await page.getByText(locked.keysProblem).waitFor();
     expect(await page.getByRole('button', { name: /^Get an OpenAI key/ }).count()).toBe(0);
     // The default model hint points to the locked keys, not at a key to add (#3998).
-    await page.getByText(/once your saved keys can be read/).waitFor();
+    await page.locator('#settings-default-model').getByText(/saved key can’t be read, so new chats can’t start/).waitFor();
     expect(await page.getByText(/Add one (above|below)/).count()).toBe(0);
     await page.locator('#settings-api-key').fill('sk-proj-notARealKey');
     await page.getByText('A new key can’t be saved until your saved keys can be read.').waitFor();

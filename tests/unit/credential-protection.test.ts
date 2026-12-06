@@ -531,8 +531,7 @@ describe('encrypted credentials that are locked', () => {
     expect(await credentialProtection(env.userData)).toMatchObject({ on: true, available: true, problem: expect.stringMatching(/locked/) });
     // One message names every locked file, so they are all removed in one go (#3998).
     const problem = (await credentialProtection(env.userData)).problem ?? '';
-    for (const f of ['api-keys.json', 'remote-credentials.json']) expect(problem).toContain(f);
-    expect(problem.match(/\.json/g)!.length).toBeGreaterThanOrEqual(5);
+    for (const f of ['api-keys.json', 'remote-credentials.json', 'source-secrets.json']) expect(problem).toContain(f);
 
     keys.locked = false;
     expect(await readAll()).toEqual(ALL);
