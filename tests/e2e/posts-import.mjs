@@ -74,7 +74,7 @@ await chooseImport(/WordPress export/, { dialog: 'open', paths: [join(wp, 'expor
 // The export's page comes with its posts (#1847): the starter's About page has its old address, so it goes beside it.
 await modal.getByRole('heading', { name: 'Import 3 posts and 1 page' }).waitFor({ timeout: 30000 });
 const summary = await modal.locator('.import-summary').innerText();
-for (const fact of [/Posts\s+2 published · 1 draft/, /Pictures\s+3 found · 1 missing/, /Into\s+Posts, a new collection at \/blog\//, /From\s+export\.xml \(https:\/\/riverside\.example\)/, /Old addresses\s+5 keep working · 1 can’t/, /Categories: News, Workshops · Tag: Bread/, /Pages\s+1 published/]) assert.match(summary, fact, summary);
+for (const fact of [/Posts\s+2 published · 1 draft/, /Pictures\s+3 found\s·\s1 missing/, /Into\s+Posts, a new collection at \/blog\//, /From\s+export\.xml \(https:\/\/riverside\.example\)/, /Old addresses\s+5 keep working · 1 can’t/, /Categories: News, Workshops · Tag: Bread/, /Pages\s+1 published/]) assert.match(summary, fact, summary);
 assert.doesNotMatch(summary, /only posts are imported/, summary);
 assert.match(await modal.getByTestId('post-import-page-row').innerText(), /About us[^]*\/about-2\/[^]*Its old address \(\/about\/\) can’t keep working, because it is the address of the page “[^”]+”\./);
 assert.equal(await modal.getByTestId('post-import-row').count(), 3);
