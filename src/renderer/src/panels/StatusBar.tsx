@@ -121,7 +121,7 @@ function useHealthAnnouncement(quietConflicts: () => boolean, quietSamples?: (co
     if (e === pe && w === pw && c === pc) {
       if (recovering.current) return null;
       // The status bar's review appearing or clearing, with nothing else changed.
-      if (r !== pr && !sampleNews) return review ? 'Review before publishing' : counts ? null : 'No problems';
+      if (r !== pr && !sampleNews) return review ? 'Review before publishing' : counts ? `${counts} in this project` : 'No problems';
       return sampleNews || null;
     }
     if (c !== pc && Number(e) - Number(c) === Number(pe) - Number(pc) && w === pw && quietConflicts()) return null;

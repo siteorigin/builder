@@ -83,6 +83,10 @@ describe('review before publishing (#3763)', () => {
     expect(reviewBeforePublishing(other, blank, true)).toBe(false);
     expect(reviewBeforePublishing({ ...other, code: 'PAGE_EMPTY', severity: 'info' }, blank, true)).toBe(false);
     expect(statusTallies([other], { state: blank })).toEqual({ warnings: 1, review: false });
+    // A sample contact detail alone is to review, never "No problems".
+    const contact: Diagnostic = { severity: 'warning', code: 'SAMPLE_CONTACT', message: 'Sample email address', site: 'sample:email' };
+    expect(statusTallies([contact], { state: blank })).toEqual({ warnings: 0, review: true });
+    expect(statusTallies([contact], { state: blank, unexported: null })).toEqual({ warnings: 1, review: false });
     // Sample images switched off leave empty placeholder boxes on the preview: those are warnings still.
     expect(bar(createStarterState('business', 'Test Studio', false)).warnings).toContain('IMAGE_UNFILLED');
   });
