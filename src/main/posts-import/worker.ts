@@ -1,9 +1,10 @@
 /**
- * Import reader (Electron utility process): reads a WordPress export or a folder of Markdown posts for the import, so
+ * Import reader (Electron utility process): reads a WordPress export or database dump, or a folder of Markdown posts, for the import, so
  * the editor's main process never parses a file from elsewhere. Started for each read by client.ts.
  */
 import { throttledProgress, type ReadReply, type ReadRequest } from './client';
 import { readWordPress } from './wxr';
+import { readWordPressDump } from './wordpress-dump';
 import { readMarkdownFolder } from './folder';
 import type { SourcePost } from './source';
 
@@ -17,7 +18,12 @@ port.on('message', async ({ data: m }) => {
     // How far it has got, sent from inside the work itself (a parse included): a reader that stops, stops saying so,
     // and is ended (#3691).
     const progress = throttledProgress((p) => port.postMessage({ id: m.id, progress: p }));
-    const source = m.kind === 'wordpress' ? await readWordPress(m.path, m.pages, emit, m.known, !!m.withPages, m.postTypes, progress, m.keeping, m.zip) : await readMarkdownFolder(m.path, m.pages, emit, progress, m.known);
+    const source =
+      m.kind !== 'wordpress'
+        ? await readMarkdownFolder(m.path, m.pages, emit, progress, m.known)
+        : m.dump
+          ? await readWordPressDump(m.path, m.pages, emit, m.known, !!m.withPages, m.postTypes, progress, m.keeping)
+          : await readWordPress(m.path, m.pages, emit, m.known, !!m.withPages, m.postTypes, progress, m.keeping, m.zip);
     port.postMessage({ id: m.id, ok: true, source });
     // Read once the answer is sent, so the copy sending it made is in the peak.
     if (m.stats) port.postMessage({ id: m.id, stats: { ms: performance.now() - start, peakRss: process.resourceUsage().maxRSS * 1024 } });

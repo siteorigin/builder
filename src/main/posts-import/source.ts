@@ -279,6 +279,8 @@ export interface ParsedSource {
   folder?: string;
   /** The old site's address, when the export says. */
   site?: string;
+  /** A WordPress site read from a database dump rather than an export (#3701). */
+  dump?: true;
   /** The old site as its posts' IDs belong to it (its address with its installation's path), when the export says. */
   siteKey?: string;
   /** A WordPress export's categories' slugs by their IDs, which a link to a category's archive by its query names (`/?cat=3`). */
@@ -312,7 +314,7 @@ export const MAX_IMPORT_PAGES = 200;
  * `source` again brings (null: a source whose posts can't be known again), or with `here`, beyond as many again of
  * those already in the project.
  */
-export function overLimit(n: number, [one, many]: [string, string], max: number, source: 'export' | 'folder' | null, here = false): string {
+export function overLimit(n: number, [one, many]: [string, string], max: number, source: 'export' | 'dump' | 'folder' | null, here = false): string {
   const what = `${n.toLocaleString('en')} more ${n === 1 ? one : many}`;
   const most = max.toLocaleString('en');
   if (here) return `${what} already in the project: an import updates at most ${most}.`;

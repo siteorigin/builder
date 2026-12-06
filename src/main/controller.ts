@@ -1045,8 +1045,8 @@ export class Controller {
     return this.posts.reviewContentImport(opening, target, source, requestId);
   }
 
-  reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null, path: string, requestId?: string, zip?: ZipExport): Promise<PostImportReviewResult> {
-    return this.posts.reviewPostImport(kind, opening, collectionId, path, requestId, zip);
+  reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null, path: string, requestId?: string, zip?: ZipExport, dump = false): Promise<PostImportReviewResult> {
+    return this.posts.reviewPostImport(kind, opening, collectionId, path, requestId, zip, dump);
   }
 
   refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome = false, replaceStarter: string[] = [], customFields?: string[]): Promise<PostImportReviewResult> {

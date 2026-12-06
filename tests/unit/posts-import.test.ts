@@ -1300,7 +1300,7 @@ describe('missing pictures on a local staging site (#2783)', () => {
   const local = (host: string, offSite = false) =>
     offSite
       ? `it is on this computer or the local network (${host}), which is never downloaded from, and only pictures in the chosen folder are imported: add it in Assets`
-      : `it is not in the chosen folder, and its old address (${host}) is on this computer or the local network, which is never downloaded from: copy it beside the export at the path its address names (a WordPress site’s uploads folder can go there whole), or add it in Assets`;
+      : `it is not in the chosen folder, and its old address (${host}) is on this computer or the local network, which is never downloaded from: copy it into the chosen folder at the path its address names (a WordPress site’s uploads folder can go there whole), or add it in Assets`;
 
   it('leaves a loopback picture out with why instead of offering it, and says when the pictures offered are a page’s', async () => {
     const plan = await planOf([entry(1, 'post', 'Kiln', 'http://127.0.0.1:49512/media/kiln-band.png'), entry(2, 'post', 'Shed', 'http://localhost/wp-content/uploads/shed.jpg'), entry(3, 'page', 'Visit', 'https://cdn.example/shop.jpg')]);
@@ -2552,14 +2552,16 @@ describe('the import reader process: what it asks and how it stops', () => {
     const spawn = (): ReaderHandle => ({ postMessage: (m: ReadRequest) => void sent.push(m), on: () => undefined, kill: () => (killed++, true) }) as unknown as ReaderHandle;
     const reader = createSourceReader(spawn, { idleMs: 5000 });
     const pagesMap = { pg_1: { id: 'pg_1', route: '/about/' } };
-    const reads = [reader.read('wordpress', '/x/a.xml', pagesMap), reader.read('markdown', '/x/posts', {})];
-    expect(sent.map((m) => [m.kind, m.path, m.pages])).toEqual([
-      ['wordpress', '/x/a.xml', pagesMap],
-      ['markdown', '/x/posts', {}]
+    // A WordPress database dump is asked for as one, for the reader to read with its own reader (#3701).
+    const reads = [reader.read('wordpress', '/x/a.xml', pagesMap), reader.read('markdown', '/x/posts', {}), reader.read('wordpress', '/x/site.sql.gz', {}, undefined, false, undefined, { dump: true })];
+    expect(sent.map((m) => [m.kind, m.path, m.pages, m.dump])).toEqual([
+      ['wordpress', '/x/a.xml', pagesMap, undefined],
+      ['markdown', '/x/posts', {}, undefined],
+      ['wordpress', '/x/site.sql.gz', {}, true]
     ]);
     reader.stop();
     for (const r of reads) await expect(r).rejects.toThrow('The import was stopped.');
-    expect(killed).toBe(2);
+    expect(killed).toBe(3);
   });
 });
 

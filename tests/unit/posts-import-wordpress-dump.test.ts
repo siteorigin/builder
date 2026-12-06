@@ -644,6 +644,42 @@ describe('what a dump keeps private (#3700)', () => {
     await expect(readDumpSite(() => chunks(reads.shift()!)())).rejects.toThrow('it changed while it was being read.');
     const dir = mkdtempSync(join(scratch, 'not-'));
     writeFileSync(join(dir, 'other.sql'), 'CREATE TABLE `orders` (`id` int);\nINSERT INTO `orders` VALUES (1);\n');
-    await expect(readWordPressDump(join(dir, 'other.sql'), pages)).rejects.toThrow(/^other\.sql is not a WordPress database that can be read: /);
+    await expect(readWordPressDump(join(dir, 'other.sql'), pages)).rejects.toThrow('other.sql is a database dump, but not of a WordPress site: it has no WordPress posts and options tables.');
+  });
+
+  it('says plainly when a dump file is no WordPress site’s, or more than one’s, and reads a site alone whatever its prefix (#3701)', async () => {
+    const dir = mkdtempSync(join(scratch, 'sites-'));
+    const file = (name: string, bytes: Buffer) => {
+      writeFileSync(join(dir, name), bytes);
+      return join(dir, name);
+    };
+    const two = file('two.sql', Buffer.concat([dumpOf(SITES[0], 'wp_'), dumpOf(SITES[0], 'blog_')]));
+    await expect(readWordPressDump(two, pages)).rejects.toThrow('two.sql holds more than one WordPress site (“wp_” and “blog_”). Import reads one site at a time: make a dump of the one site’s tables, then import that.');
+    const three = file('three.sql.gz', gzipSync(Buffer.concat([dumpOf(SITES[0], 'a_1_'), dumpOf(SITES[0], 'b_2_'), dumpOf(SITES[0], 'c_3_')])));
+    await expect(readWordPressDump(three, pages)).rejects.toThrow('three.sql.gz holds more than one WordPress site (“a_1_”, “b_2_”, “c_3_”). Import reads one site at a time');
+    // A network's main site is read, its sites passed over; a numbered prefix that is no site of its network, or is in
+    // another database, is a site of its own, whichever comes first.
+    const network = file('network.sql', Buffer.concat([dumpOf(SITES[0], 'wp_'), dumpOf(SITES[0], 'wp_2_')]));
+    expect((await readWordPressDump(network, pages, undefined, undefined, true, ['post'])).posts.map((p) => p.title)).toEqual(['Winter workshop & tasting', 'Spring menu', 'Café notes', 'Draft idea']);
+    // Its main site's tables named with their database and its sites' without are still one network.
+    const qualified = file('qualified.sql', Buffer.concat([Buffer.from(dumpOf(SITES[0], 'wp_').toString('utf8').replaceAll('`wp_', '`live`.`wp_')), dumpOf(SITES[0], 'wp_2_')]));
+    expect((await readWordPressDump(qualified, pages, undefined, undefined, true, ['post'])).posts).toHaveLength(4);
+    const beside = file('beside.sql', Buffer.concat([dumpOf(SITES[0], 'client_2024_'), dumpOf(SITES[0], 'wp_')]));
+    await expect(readWordPressDump(beside, pages)).rejects.toThrow('beside.sql holds more than one WordPress site (“wp_” and “client_2024_”).');
+    const databases = file('databases.sql', Buffer.concat([Buffer.from('USE `live`;\n'), dumpOf(SITES[0], 'wp_'), Buffer.from('USE `partner`;\n'), dumpOf(SITES[0], 'wp_2_')]));
+    await expect(readWordPressDump(databases, pages)).rejects.toThrow('databases.sql holds more than one WordPress site (“live.wp_” and “partner.wp_2_”).');
+    // A site alone whose prefix looks like a network site's is read as the site it is, its progress only ever moving on.
+    const read: number[] = [];
+    const lone = file('lone.sql', dumpOf(SITES[0], 'client_2024_'));
+    const source = await readWordPressDump(lone, pages, undefined, undefined, true, ['post'], (p) => p.phase === 'file' && read.push(p.done));
+    expect(source).toMatchObject({ kind: 'wordpress', dump: true, siteKey: 'https://riverside.example' });
+    expect(source.posts.map((p) => p.title)).toEqual(['Winter workshop & tasting', 'Spring menu', 'Café notes', 'Draft idea']);
+    expect(read.every((n, i) => !i || n >= read[i - 1])).toBe(true);
+    expect(read.at(-1)).toBe(readFileSync(lone).length * 3);
+    // Tables of WordPress's shape without its options, or a site with no posts at all.
+    const noOptions = mysqldump('wp_', database(SITES[0]).filter((t) => t.name !== 'options'));
+    await expect(readWordPressDump(file('no-options.sql', Buffer.from(noOptions)), pages)).rejects.toThrow('no-options.sql is a database dump, but not of a WordPress site: it has no WordPress posts and options tables.');
+    const noPosts = mysqldump('wp_', database(SITES[0]).map((t) => (t.name === 'posts' ? { ...t, rows: [] } : t)));
+    await expect(readWordPressDump(file('no-posts.sql', Buffer.from(noPosts)), pages)).rejects.toThrow('no-posts.sql is not a WordPress database that can be read: its WordPress site holds no posts or pages.');
   });
 });

@@ -28,7 +28,7 @@ const { syncSource } = await import('../../src/main/sources/sync');
 const { createAgentSources } = await import('../../src/main/sources/agent');
 const { Orchestrator } = await import('@agent/orchestrator');
 const { executeTool, toolsForRun, asksToRemoveSource } = await import('@agent/tools');
-const { asksToImportPosts, asksToOpenInEditor } = await import('@agent/editor-nav');
+const { asksAboutImportingPosts, asksToImportPosts, asksToOpenInEditor } = await import('@agent/editor-nav');
 const { findForbiddenShapes, toStrictSchema } = await import('@agent/strict-schema');
 const { sourceFingerprint } = await import('@shared/sources');
 import type { SyncHandle } from '../../src/main/sources/client';
@@ -610,7 +610,7 @@ describe('what a model is offered', () => {
     const host = (delegated = false) => ({ state: () => p.s.state, revision: () => p.s.revision, delegated: () => delegated }) as unknown as Parameters<typeof executeTool>[2];
     const open = (args: unknown, delegated = false) => executeTool('open_in_editor', JSON.stringify(args), host(delegated), 'call_open');
     const posts = await open({ view: 'import' });
-    expect(posts).toMatchObject({ ok: true, openEditor: { kind: 'import' }, content: { note: expect.stringMatching(/Import is open for Posts: the author drops or chooses a WordPress export or a folder of Markdown posts/) } });
+    expect(posts).toMatchObject({ ok: true, openEditor: { kind: 'import' }, content: { note: expect.stringMatching(/Import is open for Posts: the author drops or chooses a WordPress export or database dump, or a folder of Markdown posts/) } });
     expect((posts as { openEditor?: unknown }).openEditor).toEqual({ kind: 'import' });
     // Team holds records: Import opens for it, where a spreadsheet or JSON file goes.
     const records = await open({ view: 'import', collection: 'Team' });
@@ -655,6 +655,10 @@ describe('what a model is offered', () => {
     expect(asksToImportPosts('Import this spreadsheet of courses into Courses')).toBe(true);
     expect(asksToImportPosts('Import the CSV of our team')).toBe(true);
     expect(asksToImportPosts('Import a font for the headings')).toBe(false);
+    // A WordPress site's database dump, by name or by its file (#3701).
+    expect(asksToImportPosts('Import my WordPress database dump')).toBe(true);
+    expect(asksToImportPosts('Import backup.sql.gz from my host')).toBe(true);
+    expect(asksAboutImportingPosts('What happens if I re-import the database dump?')).toBe(true);
     expect(asksToImportPosts('Import this JSON file into Courses')).toBe(true);
     expect(asksToImportPosts('Open Import')).toBe(true);
     expect(asksToOpenInEditor('Open Import')).toBe(true);

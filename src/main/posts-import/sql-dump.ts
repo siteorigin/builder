@@ -639,12 +639,37 @@ export class DumpReader {
     if (prefix === null) return;
     const schema = this.schemaOf(ref);
     if (NUMBERED_PREFIX.test(prefix)) {
-      if (!this.site && this.numbered.length < 100 && !this.numbered.some((n) => n.prefix === prefix && n.schema === schema)) this.numbered.push({ prefix, schema });
+      // Once the site is found, one of its network's sites is passed over; any other numbered prefix is a site of its own.
+      if (this.site) {
+        if (!this.inNetwork({ prefix, schema })) this.moreThanOne({ prefix, schema });
+        return;
+      }
+      if (this.numbered.length < 100 && !this.numbered.some((n) => n.prefix === prefix && n.schema === schema)) this.numbered.push({ prefix, schema });
       return;
     }
-    if (!this.site) return this.settle(schema, prefix);
+    if (!this.site) {
+      this.settle(schema, prefix);
+      // Numbered prefixes seen before it that are not its network's sites (`client_2024_` beside `wp_`, or a numbered
+      // prefix in another database) are sites of their own (#3701).
+      const other = this.numbered.find((n) => !this.inNetwork(n));
+      if (other) this.moreThanOne(other);
+      return;
+    }
     if (this.site.prefix === prefix && this.site.schema === schema) return;
-    const both = [{ prefix: this.site.prefix, schema: this.site.schema }, { prefix, schema }];
+    this.moreThanOne({ prefix, schema });
+  }
+
+  /** Whether `other` is one of the found site's network's sites: its prefix with a site's number, in its database. */
+  private inNetwork(other: DumpSite): boolean {
+    const site = this.site!;
+    const rest = other.prefix.toLowerCase().startsWith(site.prefix.toLowerCase()) ? other.prefix.slice(site.prefix.length) : '';
+    // Tables a dump names without their database are in the one it was made from, whichever that is.
+    return /^\d+_$/.test(rest) && (!site.schemaKnown || site.schema === null || other.schema === null || site.schema === other.schema);
+  }
+
+  /** The dump holds the found site and `other`, a site of its own: which to read must be given. */
+  private moreThanOne(other: DumpSite): never {
+    const both = [{ prefix: this.site!.prefix, schema: this.site!.schema }, other];
     throw new DumpPrefixError(`it holds more than one WordPress site (${both.map((site) => quoteName(siteName(site))).join(' and ')}), so which to read must be given.`, both);
   }
 
