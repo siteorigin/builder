@@ -7,7 +7,7 @@
 import { HOSTING_PROVIDER_LABELS, type HostingProviderId } from '@shared/hosting';
 import { NETWORK_CODES } from './availability';
 import { declaredVersion } from './packages';
-import { PUBLIC_NPM_REGISTRY as PUBLIC_REGISTRY } from './manager';
+import { PUBLIC_NPM_REGISTRY as PUBLIC_REGISTRY } from '@shared/starter-packages';
 
 /** The packages each host's build of a site with a server needs: Cloudflare's adapter has Wrangler as its peer. */
 const HOST_TOOLS: Partial<Record<HostingProviderId, readonly string[]>> = {

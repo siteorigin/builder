@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { existsSync, promises as fs, mkdirSync } from 'node:fs';
 import { basename, dirname, join, sep } from 'node:path';
 import { tmpdir } from 'node:os';
+import { PUBLIC_NPM_REGISTRY } from '@shared/starter-packages';
 import { fileURLToPath } from 'node:url';
 import type { WebsiteTools } from '@shared/api';
 import { SERVER_HOST_VARIABLE, type ServerHost } from '@shared/deploy-target';
@@ -605,8 +606,10 @@ export function npmModule<T>(name: string): T {
   return createRequire(join(npmDir(), 'package.json'))(name) as T;
 }
 
-/** The public npm registry, where the app's starter's packages come from. */
-export const PUBLIC_NPM_REGISTRY = 'https://registry.npmjs.org/';
+/** npm settings of the author's that reach the network or settle peers, never a registry or a credential. */
+const NETWORK_SETTINGS = new Set(['proxy', 'https-proxy', 'http-proxy', 'noproxy', 'no-proxy', 'cafile', 'ca', 'ca[]', 'strict-ssl', 'local-address', 'maxsockets', 'fetch-retries', 'fetch-timeout', 'legacy-peer-deps', 'strict-peer-deps']);
+/** The lines of `.npmrc` texts that set NETWORK_SETTINGS, later texts winning. */
+const networkSettings = (...texts: Array<string | null | undefined>) => texts.flatMap((t) => (t ?? '').split(/\r?\n/).filter((l) => NETWORK_SETTINGS.has(l.split('=')[0].trim().toLowerCase()))).join('\n');
 
 /** A project's package files, with its own npm settings (`.npmrc`) when it has them. */
 export type ProjectPackageFiles = PackageFiles & { '.npmrc'?: string | null };
@@ -629,9 +632,11 @@ export async function resolvePackageFiles(files: ProjectPackageFiles, command: '
     }
     let settings: string[] = [];
     if (opts.publicRegistry) {
-      const none = join(dir, '.siteorigin-no-npmrc');
-      await fs.writeFile(none, '');
-      settings = [`--userconfig=${none}`, `--globalconfig=${none}`, `--registry=${PUBLIC_NPM_REGISTRY}`];
+      // Two files: npm refuses one loaded as both. The user's keeps only the author's network settings.
+      const [user, global] = [join(dir, '.siteorigin-user-npmrc'), join(dir, '.siteorigin-global-npmrc')];
+      await fs.writeFile(user, networkSettings(await fs.readFile(join(process.env.HOME ?? app.getPath('home'), '.npmrc'), 'utf8').catch(() => null), files['.npmrc']));
+      await fs.writeFile(global, '');
+      settings = [`--userconfig=${user}`, `--globalconfig=${global}`, `--registry=${PUBLIC_NPM_REGISTRY}`];
     }
     const cache = await seedCache();
     // An install asks the registry what is there now (`zod@latest` is the latest), where a removal needs nothing new.

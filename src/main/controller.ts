@@ -4182,8 +4182,8 @@ export class Controller {
         const halted = stopped();
         if (halted) return halted;
         try {
-          // Worked out from the public registry alone, whatever any npm settings say: the lock is trusted unreviewed.
-          files = await resolvePackageFiles({ 'package.json': before['package.json'], 'package-lock.json': before['package-lock.json'] ?? '' }, 'install', ['--save-dev', '--save-exact'], specs, abort.signal, { publicRegistry: true });
+          // Worked out from the public registry alone, whatever any npm settings say (but the network ones): the lock is trusted unreviewed.
+          files = await resolvePackageFiles({ 'package.json': before['package.json'], 'package-lock.json': before['package-lock.json'] ?? '', '.npmrc': npmrc }, 'install', ['--save-dev', '--save-exact'], specs, abort.signal, { publicRegistry: true });
         } catch (e) {
           return stopped() ?? (abort.signal.aborted ? readOnlyReason() : hostToolsFailure(provider, e));
         }

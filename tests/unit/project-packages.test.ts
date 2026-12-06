@@ -3,7 +3,7 @@
  * version, the website's own tools never), how npm's refusals are told, what the Packages list shows, and that npm
  * works a change out in a private copy of the package files, never in the project.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -194,15 +194,25 @@ describe('working a change out away from the project (#1480)', () => {
   });
 
   it('reads no npm settings at all for a host’s build tools, which are worked out from the public registry (#3820)', async () => {
-    npm.write = () => undefined;
-    await resolvePackageFiles(files(), 'install', ['--save-dev', '--save-exact'], ['@sveltejs/adapter-cloudflare@9.0.1', 'wrangler@4.168.0'], undefined, { publicRegistry: true });
+    // The settings npm is given, as npm finds them: read as it runs.
+    const given: Record<string, string> = {};
+    npm.write = (cwd) => {
+      for (const f of readdirSync(cwd)) if (f.startsWith('.siteorigin-')) given[f] = readFileSync(join(cwd, f), 'utf8');
+    };
+    const npmrc = 'registry=https://registry.example.com/\n@sveltejs:registry=https://npm.example.com/\n//npm.example.com/:_authToken=secret\nhttps-proxy=http://proxy.example.com:8080\ncafile=/etc/ca.pem\nlegacy-peer-deps=true\nreplace-registry-host=always\n';
+    await resolvePackageFiles({ ...files(), '.npmrc': npmrc }, 'install', ['--save-dev', '--save-exact'], ['@sveltejs/adapter-cloudflare@9.0.1', 'wrangler@4.168.0'], undefined, { publicRegistry: true });
     const run = npm.runs[0];
-    // The project's .npmrc is left behind, and this computer's user and global settings are replaced by an empty file.
+    // The project's .npmrc is left behind; this computer's user and global settings are replaced by two files of the
+    // app's (npm refuses one file loaded as both), which keep only the network and peer settings, never a registry or a credential.
     expect(run.found['.npmrc']).toBeNull();
     const args = run.args.slice(1);
-    const none = args.find((a) => a.startsWith('--userconfig='))!.slice('--userconfig='.length);
-    expect(none.startsWith(run.cwd)).toBe(true);
-    expect(args).toContain(`--globalconfig=${none}`);
+    const user = args.find((a) => a.startsWith('--userconfig='))!.slice('--userconfig='.length);
+    const global = args.find((a) => a.startsWith('--globalconfig='))!.slice('--globalconfig='.length);
+    expect(user.startsWith(run.cwd) && global.startsWith(run.cwd)).toBe(true);
+    expect(user).not.toBe(global);
+    expect(given['.siteorigin-global-npmrc']).toBe('');
+    expect(given['.siteorigin-user-npmrc'].split('\n').slice(-3)).toEqual(['https-proxy=http://proxy.example.com:8080', 'cafile=/etc/ca.pem', 'legacy-peer-deps=true']);
+    expect(given['.siteorigin-user-npmrc']).not.toMatch(/registry|_authToken|secret/);
     expect(args).toContain('--registry=https://registry.npmjs.org/');
     expect(args.indexOf('--registry=https://registry.npmjs.org/')).toBeLessThan(args.indexOf('--'));
     expect(args.slice(-3)).toEqual(['--', '@sveltejs/adapter-cloudflare@9.0.1', 'wrangler@4.168.0']);

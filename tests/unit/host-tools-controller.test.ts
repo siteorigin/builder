@@ -205,8 +205,8 @@ describe('adding a host’s build tools before its first build (#3820)', () => {
     expect(await c.ensureHostTools(s, 'cloudflare', { onSetup: () => setups++ })).toBeNull();
     expect(setups).toBe(1);
     expect(npm.runs).toHaveLength(1);
-    // From the public registry alone: no npm settings, the project's .npmrc included, are given to npm.
-    expect(npm.runs[0]).toEqual({ command: 'install', options: ['--save-dev', '--save-exact'], spec: [`@sveltejs/adapter-cloudflare@${pinned['@sveltejs/adapter-cloudflare']}`, `wrangler@${pinned.wrangler}`], files: { 'package.json': before.pkg, 'package-lock.json': before.lock }, publicRegistry: true });
+    // From the public registry alone (resolvePackageFiles keeps only the network settings of the project's .npmrc).
+    expect(npm.runs[0]).toEqual({ command: 'install', options: ['--save-dev', '--save-exact'], spec: [`@sveltejs/adapter-cloudflare@${pinned['@sveltejs/adapter-cloudflare']}`, `wrangler@${pinned.wrangler}`], files: { 'package.json': before.pkg, 'package-lock.json': before.lock, '.npmrc': null }, publicRegistry: true });
     const expected = addAll({ 'package.json': before.pkg, 'package-lock.json': before.lock }, npm.runs[0].spec);
     expect(read('package.json')).toBe(expected['package.json']);
     expect(read('package-lock.json')).toBe(expected['package-lock.json']);
