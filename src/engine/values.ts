@@ -1,4 +1,5 @@
 import type { AudioValue, ChoiceOption, Collection, ComponentDefinition, ImageValue, LinkCount, LinkRel, LinkValue, ListItem, ProjectState, PropSchema, RichBlock, RichListType, RichSpan, RichText, ScalarPropSchema, VideoValue } from '@shared/types';
+import { isLinkedFileKind } from '@shared/document-files';
 import { MAX_FILE_URL } from '@shared/video';
 import { canonicalRels } from '@shared/link-rel';
 import { eventText, linkEventProblem, readCount, withCount } from '@shared/link-count';
@@ -34,8 +35,6 @@ export interface LinkScope {
    * article's length. An entry's rich text field is not.
    */
   article?: boolean;
-  /** Whether a link may download a library document: a table cell's can, where text elsewhere cannot yet. */
-  documents?: boolean;
   /** The link as it is stored, while an edit changes it: a count sent back as it was is read for what it can say. */
   was?: unknown;
 }
@@ -171,7 +170,7 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
       if (!/^[A-Za-z][\w-]*$/.test(target.replace(/^#/, ''))) fail(`${label}: "${target}" is not a valid anchor.`);
       break;
     case 'document':
-      if (own(state.assets.assets, target)?.kind !== 'document') fail(`${label}: document "${target.slice(0, 60)}" is not in the library.`);
+      if (!isLinkedFileKind(own(state.assets.assets, target)?.kind)) fail(`${label}: document "${target.slice(0, 60)}" is not in the library.`);
       // A download goes nowhere else: it has no section and opens no tab of its own.
       return withCount({ type, target }, count);
     case 'collection': {
@@ -361,7 +360,7 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
   const writtenLink = (target: string, newTab: boolean, rel: LinkRel[]): LinkValue | null => {
     const t = target.trim();
     // A download as a link field writes it (#1924): text cannot keep one, and it never stays behind as plain text.
-    if (t.startsWith(DOCUMENT_LINK_PREFIX)) return scope.documents ? normalizeLink(t, state, label) : fail(`${label}: a link in text cannot go to a document yet. Use a button for the download.`);
+    if (t.startsWith(DOCUMENT_LINK_PREFIX)) return normalizeLink(t, state, label);
     // An entry by its ID, refused where entry links are not kept, so it never stays behind as plain text.
     if (t.startsWith(ENTRY_LINK_PREFIX)) return normalizeLink({ type: 'entry', ...entryTarget(t.slice(ENTRY_LINK_PREFIX.length)), newTab }, state, label, scope);
     // Or by its address (a path of this site, never a //host one), while no page has it.
@@ -393,8 +392,6 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
       // Every edit of the words sends their links back as they are: a count a hand edit left is read, never refused.
       const given = typeof s.link === 'object' && Object.hasOwn(s.link, 'count') ? { ...s.link, count: readCount(s.link.count) } : s.link;
       const l = normalizeLink(given, state, label, scope);
-      // Text is edited on the page, where a link is only its address: a download could not survive that edit.
-      if (l.type === 'document' && !scope.documents) fail(`${label}: a link in text cannot go to a document yet. Use a button for the download.`);
       if (l.type !== 'none') out.link = l;
     }
     return out;
@@ -484,10 +481,9 @@ export function tableCell(state: ProjectState): CellReader {
   return (raw, what) => {
     if (raw === undefined || raw === null || raw === '') return [];
     let blocks: RichText;
-    // A cell's link may download a library document ([Menu](document:<asset ID>)).
-    const scope: LinkScope = { documents: true };
-    if (typeof raw === 'string' || typeof raw === 'number') blocks = normalizeRichText(asPlainLine(String(raw).replace(/\s*\n\s*/g, ' ')), state, what, undefined, scope);
-    else if (Array.isArray(raw)) blocks = normalizeRichText([{ type: 'p', spans: raw }], state, what, undefined, scope);
+    // A cell's link may download a library document ([Menu](document:<asset ID>)), as any text's may.
+    if (typeof raw === 'string' || typeof raw === 'number') blocks = normalizeRichText(asPlainLine(String(raw).replace(/\s*\n\s*/g, ' ')), state, what);
+    else if (Array.isArray(raw)) blocks = normalizeRichText([{ type: 'p', spans: raw }], state, what);
     else return fail(`${what}: expected text, or spans such as [{ text: "Book", link: "/visit/" }].`);
     const spans = cleanSpans(blocks.flatMap((b) => spanRuns(b).flat()).map((sp) => ({ ...sp, text: sp.text.replace(/\n/g, ' ') })));
     const chars = spans.reduce((n, sp) => n + sp.text.length, 0);

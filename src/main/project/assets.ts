@@ -1173,14 +1173,32 @@ export async function importPackageImage(
  * The same picture already in the library is that record, given its file back when it left the project folder.
  */
 export async function importImageBytes(projectDir: string, fileName: string, bytes: Buffer, existing: AssetRecord[], fence: WriteFence = unfenced, wanted: () => void = () => undefined): Promise<{ record: AssetRecord; existing: boolean; restored?: true }> {
+  if (!pictureMime(extname(fileName).toLowerCase())) throw refusal(fileName, 'was not imported')('it is not a picture the library takes.');
+  return importFileBytes(projectDir, fileName, bytes, existing, fence, wanted);
+}
+
+/** The kind of library file a name's extension says it is, for a file held in memory: never a font. */
+export function libraryFileKind(fileName: string): Exclude<AssetKind, 'font'> | null {
+  const ext = extname(fileName).toLowerCase();
+  if (pictureMime(ext)) return 'image';
+  const kind = MIME[ext] ? kindOfMime(MIME[ext]) : null;
+  return kind === 'document' || kind === 'video' || kind === 'audio' ? kind : null;
+}
+
+/**
+ * Import a file held in memory as importAsset imports the file `fileName`: a picture as importImageBytes says, and a
+ * document, video or recording (an imported post's, #3876) checked to be what its name says, copied as it is. Written
+ * only while `fence` allows and over no other file's; `createdAt` dates a new record.
+ */
+export async function importFileBytes(projectDir: string, fileName: string, bytes: Buffer, existing: AssetRecord[], fence: WriteFence = unfenced, wanted: () => void = () => undefined, createdAt?: string): Promise<{ record: AssetRecord; existing: boolean; restored?: true }> {
   const refuse = refusal(fileName, 'was not imported');
   const ext = extname(fileName).toLowerCase();
-  const mime = pictureMime(ext);
-  if (!mime) throw refuse('it is not a picture the library takes.');
+  if (!libraryFileKind(fileName)) throw refuse('it is not a kind of file the library takes.');
+  const mime = MIME[ext];
   if (bytes.length > MAX_BYTES) throw new Error(`${fileName} is larger than 25 MB.`);
   const p = await prepareBytes(fileName, bytes, mime, ext, refuse);
   const dup = sameFile(existing, p);
-  if (!dup) return storePrepared(projectDir, fileName, p, existing, fence, { keepOthers: { wanted } }, refuse);
+  if (!dup) return storePrepared(projectDir, fileName, p, existing, fence, { keepOthers: { wanted }, ...(createdAt ? { createdAt } : {}) }, refuse);
   if (await isFile(safeJoin(projectDir, dup.file))) return { record: dup, existing: true };
   const { written } = await restoreAssetFiles(projectDir, dup, p.buf, fence);
   if (!written.includes(dup.file)) throw refuse(`${NOT_WRITTEN}.`);

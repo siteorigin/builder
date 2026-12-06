@@ -31,7 +31,7 @@ import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailabl
 import { written } from './project/save-error';
 import { couldNotRead, DOC_DIR, MANIFEST_FILE, NOT_JSON, ProjectFormatError, readState, stateToDocs, type DamagedFile } from './project/documents';
 import { startFreshSite } from '@engine/fresh-site';
-import { AUDIO_EXTENSIONS, DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, fontName, importAssetBatch, importImageBytes, importPackageImage, makePendingCopies, MEDIA_PARALLEL, isAssetOfKind, inspectLibraryImage, isOpaquePicture, libraryWebCopyPlan, locateAssetFile, measuredWebCopyPlan, originalNameOf, pictureMime, releaseMediaWorkers, restoreAssetFiles, restoreEditSource, reviewAudioFile, reviewImportFile, storeImageEdit, storeLibraryWebCopy } from './project/assets';
+import { AUDIO_EXTENSIONS, DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, fontName, importAssetBatch, importFileBytes, importImageBytes, importPackageImage, libraryFileKind, makePendingCopies, MEDIA_PARALLEL, isAssetOfKind, inspectLibraryImage, isOpaquePicture, libraryWebCopyPlan, locateAssetFile, measuredWebCopyPlan, originalNameOf, pictureMime, releaseMediaWorkers, restoreAssetFiles, restoreEditSource, reviewAudioFile, reviewImportFile, storeImageEdit, storeLibraryWebCopy } from './project/assets';
 import { editSourceOf, sameEdit, settleEdit, type ImageEdit } from '@shared/image-edit';
 import { postReader, stopPostReads } from './posts-import/process';
 import { ReadStopped } from './posts-import/client';
@@ -84,7 +84,7 @@ import { staticExportEndpoints } from './project/agent-endpoints';
 import type { AgentFontLibrary, AgentImages, AgentLibrary, AuthorSave } from '@agent/orchestrator';
 import { downloadRemoteImage, remoteImageAddressProblem } from './remote-image';
 import { redirectRecords } from '@shared/redirects';
-import { checkPlan, knownPosts, planOperations, planPostImport, postImportTargetProblem, readerPages, selectPlan, widgetPictures, type PostImportPlan } from './posts-import/plan';
+import { checkPlan, fileLinks, knownPosts, pageFileLinks, planOperations, planPostImport, postImportTargetProblem, readerPages, selectPlan, widgetPictures, type PostImportPlan } from './posts-import/plan';
 import { collectionSheet, recordImportTargetProblem } from '@engine/record-import';
 import { MAX_RECORD_FILE_BYTES, RecordFileError, readRecordTable, type RecordFormat } from '@shared/record-table';
 import { identifyImport, type ImportKind } from './import-kind';
@@ -6899,13 +6899,18 @@ export class Controller {
         const refused = new Map<string, { note: NonNullable<PostImportResult['notes']>[number]; keys: Set<string> }>();
         const added: AssetRecord[] = [];
         const notes: NonNullable<PostImportResult['notes']> = [];
-        // The posts and pages each picture is shown in, so a picture that can't be added says where it is missing.
+        // The posts and pages each picture is shown in, so a picture that can't be added says where it is missing, and
+        // those that link to each file (#3876).
         const shownIn = (keys: Set<string>): PostImportDestination[] => {
           const is = (key: string | undefined) => key !== undefined && keys.has(key);
           return [
-            ...plan.posts.filter((p) => is(p.featured) || is(p.socialImage) || p.body.some((b) => isImageBlock(b) && is(b.assetId))).map(postDestination),
-            ...plan.pages.filter((p) => !p.existing && (is(p.socialImage) || p.sections.some((x) => x.some((b) => isImageBlock(b) && is(b.assetId))) || widgetPictures(p).some(is))).map(pageDestination)
+            ...plan.posts.filter((p) => is(p.featured) || is(p.socialImage) || p.body.some((b) => isImageBlock(b) && is(b.assetId)) || fileLinks(p.body).some(is)).map(postDestination),
+            ...plan.pages.filter((p) => (!p.existing && (is(p.socialImage) || p.sections.some((x) => x.some((b) => isImageBlock(b) && is(b.assetId))) || widgetPictures(p).some(is))) || pageFileLinks(p).some(is)).map(pageDestination)
           ];
+        };
+        // A file is written only while the project is still open (importFileBytes asks right before writing).
+        const stillOpen = () => {
+          if (!open()) throw new Error('the project was closed.');
         };
         // The import's pictures, opened when the first is read and closed once the last is (#3692); the review's own
         // downloads (#2131) are read from their folder.
@@ -6935,7 +6940,9 @@ export class Controller {
             const shown = basename(m.path);
             try {
               const mime = pictureMime(ext);
-              if (!mime) throw new Error(`${shown} was not imported: it is not a picture the library takes.`);
+              // A file a post links to (#3876) is a document, video or recording; a picture is an image.
+              const kind = libraryFileKind(shown);
+              if (m.file ? !kind || kind === 'image' : !mime) throw new Error(`${shown} was not imported: ${m.file ? 'it is not a kind of file the library takes' : 'it is not a picture the library takes'}.`);
               // Read from the very file the review found where the import's pictures are, or in its own downloads.
               const got = await readerOf(m)
                 .then((r) => r.read(m.path!, m.stamp, MAX_PICTURE_BYTES))
@@ -6945,7 +6952,12 @@ export class Controller {
               // The project began closing while it was read: nothing more of it is taken in.
               if (!open()) return closed;
               const name = shown.slice(0, -ext.length).replace(/[-_]+/g, ' ').trim() || 'Image';
-              const { record, existing } = await importPackageImage(s.dir, { name, mime, ext, bytes: got.bytes }, known, this.writeFence(s), createdAt);
+              // A file, and an SVG drawing, as the library adds one: checked to be what its name says, an SVG rebuilt
+              // without what no site image may hold.
+              const { record, existing } =
+                m.file || mime === 'image/svg+xml'
+                  ? await importFileBytes(s.dir, got.name, got.bytes, known, this.writeFence(s), stillOpen, createdAt)
+                  : await importPackageImage(s.dir, { name, mime: mime!, ext, bytes: got.bytes }, known, this.writeFence(s), createdAt);
               if (!existing) {
                 // As the source spells it: a post can name loaf.jpg and find Loaf.JPG where names ignore case.
                 record.originalName = originalNameOf(got.name);
@@ -6964,7 +6976,7 @@ export class Controller {
               const said = /^.*? was not imported(?::| because)\s*/.exec(message);
               const reason = said ? message.slice(said[0].length) : message;
               // Where it goes is filled in once every reference naming the file is known.
-              const note = { file, posts: [] as string[], reason };
+              const note = { file, posts: [] as string[], reason, ...(m.file ? { linked: true as const } : {}) };
               refused.set(at, { note, keys: new Set([m.key]) });
               notes.push(note);
             }
@@ -6977,14 +6989,15 @@ export class Controller {
         const pictureIssues = new Map<string, PostImportDestination>();
         const byKey = new Map<string, PostImportDestination>([...plan.posts.map((p) => [p.key, postDestination(p)] as const), ...plan.pages.map((p) => [p.key, pageDestination(p)] as const)]);
         for (const m of plan.missing) {
-          const at = m.key === undefined ? undefined : byKey.get(m.key);
+          const at = m.key === undefined || m.file ? undefined : byKey.get(m.key);
           if (at) pictureIssues.set(`${at.kind}:${at.id}`, at);
         }
-        // One pass over the plan for each file, however many references name it.
+        // One pass over the plan for each file, however many references name it. A linked file that could not be added
+        // leaves its links going to the old site, which shows nothing missing.
         for (const { note, keys } of refused.values()) {
           const shown = shownIn(keys);
           note.posts = shown.map((d) => d.title);
-          for (const at of shown) pictureIssues.set(`${at.kind}:${at.id}`, at);
+          if (!('linked' in note)) for (const at of shown) pictureIssues.set(`${at.kind}:${at.id}`, at);
         }
         if (!open()) return closed;
         if (this.aiBusy()) return busy;

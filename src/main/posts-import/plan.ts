@@ -24,6 +24,7 @@ import { linkNotes, type LinkNotes } from './notes';
 import { customFieldSchema, customFieldValue, offerCustomFields, type CustomFieldOffer } from './custom-fields';
 import { fieldValue } from '@engine/collections';
 import { parentFirstOrder } from '@shared/page-tree';
+import { linkedFileFormat } from './file-formats';
 import { PAGE_LINK_PREFIX, POST_LINK_PREFIX, importedPageId, type KnownPosts, type ParsedSource, type SourceMedia, type SourcePage, type SourcePost, type SourceSeo, type SourceTerm, type SourceWidget } from './source';
 import { redirectRecords, redirectSourceProblem, redirectTargetKey } from '@shared/redirects';
 import { RSS_HREF } from '@shared/rss-files';
@@ -265,7 +266,8 @@ export interface PostImportPlan {
   media: SourceMedia[];
   /** Pictures the posts show that were not found, with why, by post (and its key), and where each may be downloaded from (#2131). */
   /** One row for each place a picture goes; rows of one picture share `picture`. */
-  missing: Array<{ post: string; key?: string; picture: string; ref: string; problem: string; notFound?: true; download?: string; downloadFailed?: true }>;
+  /** The pictures left out, and the files a post or page links to that are not imported (`file`, #3876), where each goes. */
+  missing: Array<{ post: string; key?: string; picture: string; ref: string; problem: string; notFound?: true; download?: string; downloadFailed?: true; file?: true }>;
   skipped: string[];
   /**
    * The old site's addresses the posts still link to, as they wrote them, each with how many posts link to it, most
@@ -563,9 +565,11 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts): PostI
     if (p.featured) used.add(p.featured);
     if (p.socialImage) used.add(p.socialImage);
     for (const b of p.body) if (isImageBlock(b)) used.add(b.assetId);
+    for (const k of fileLinks(p.body)) used.add(k);
   }
-  // The new pages' pictures come in whichever way the posts go.
+  // The new pages' pictures come in whichever way the posts go, and the files every page's text links to.
   for (const k of pagePictures(pages)) used.add(k);
+  for (const p of pages) for (const k of pageFileLinks(p)) used.add(k);
   const pageKeys = new Set(pages.map((p) => p.key));
   let { taxonomies, newTerms, newTermIds } = plan;
   if (taxonomies && plan.posts.some((p) => !keys.has(p.key))) {
@@ -752,6 +756,18 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   const picturesIn = source.pictures.place;
   const used = new Set<string>();
   const missing: PostImportPlan['missing'] = [];
+  /**
+   * A file (#3876) post or page `item` links to: imported with it, or named in `missing` once for each that links to it
+   * when it can't be, its link keeping its old address.
+   */
+  const filesNamed = new Set<string>();
+  const fileUsed = (item: { title: string; key: string }, key: string) => {
+    used.add(key);
+    const m = media.get(key);
+    if (m?.path || filesNamed.has(`${item.key}\n${key}`)) return;
+    filesNamed.add(`${item.key}\n${key}`);
+    missing.push(missingRow(item, key, m));
+  };
   const entryIds = new Map<string, string>();
   const ids = new Set<string>();
   for (const p of source.posts) {
@@ -1097,8 +1113,9 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     const seo = p.seo && !(was && p.unread) ? plannedSeo(p.seo, notes) : undefined;
     const { blocks: body, cut } = texts[i];
     notes.push(...texts[i].notes);
-    // Only the pictures the entry shows are imported.
+    // Only the pictures the entry shows are imported, and the files it links to (#3876).
     for (const b of body) if (isImageBlock(b)) used.add(b.assetId);
+    for (const k of fileLinks(body)) fileUsed(p, k);
     // Text that had to be cut is never published unread: the author checks it first.
     const draft = was ? updatedDraft(p, i) : p.draft || cut;
     const draftReason = p.draftReason ?? (cut && !p.draft ? 'its text was longer than a post holds, so it was cut' : undefined);
@@ -1468,6 +1485,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     alias(at, page.route, { page }, (o) => (o.kind === 'redirect' && o.pageId === page.pageId) || sentTo(o, page.route), isDroppedAddress(state, at, { pageId: page.pageId }));
   });
   for (const k of pagePictures(pages)) used.add(k);
+  for (const p of pages) for (const k of pageFileLinks(p)) fileUsed(p, k);
   // The old addresses kept working for a post, by the website's route: the new posts' own, then any an earlier import
   // kept (or the author did) for an entry with a page of its own.
   const postAddresses: PostImportPlan['postAddresses'] = {};
@@ -1920,7 +1938,11 @@ export function checkPlan(state: ProjectState, plan: PostImportPlan, opts: { spe
   if (plan.problems.length) return;
   const stand = new Map(plan.media.map((m) => [m.key, m.key]));
   const s = { ...state, assets: { ...state.assets, assets: { ...state.assets.assets } } };
-  for (const m of plan.media) s.assets.assets[m.key] = { id: m.key, name: m.key, file: `static/assets/${m.key}.png`, mime: 'image/png', bytes: 1, hash: m.key, kind: 'image', createdAt: '' } as AssetRecord;
+  for (const m of plan.media) {
+    // A file a post links to stands in for a library file of its kind (#3876), as a picture does for an image.
+    const f = m.file ? (linkedFileFormat(m.path ?? m.ref) ?? { ext: 'pdf', mime: 'application/pdf', kind: 'document' as const }) : null;
+    s.assets.assets[m.key] = { id: m.key, name: m.key, file: `static/assets/${m.key}.${f ? f.ext : 'png'}`, mime: f ? f.mime : 'image/png', bytes: 1, hash: m.key, kind: f ? f.kind : 'image', createdAt: '' } as AssetRecord;
+  }
   try {
     const ops = planOperations(plan, stand);
     // Each operation as the session checks it, then the batch as the engine applies it.
@@ -1959,7 +1981,7 @@ type ImageBlock = Extract<RichBlock, { type: 'image' }>;
 
 /** The row for the picture `id` that post or page `item` goes without, `m` what was read of it. */
 function missingRow(item: { title: string; key: string }, id: string, m: SourceMedia | undefined): PostImportPlan['missing'][number] {
-  return { post: item.title, key: item.key, picture: m?.picture ?? id, ref: m?.ref ?? id, problem: m?.problem ?? 'it was not found', ...(m?.notFound ? { notFound: true as const } : {}), ...(m?.download ? { download: m.download } : {}), ...(m?.downloadFailed ? { downloadFailed: true as const } : {}) };
+  return { post: item.title, key: item.key, picture: m?.picture ?? id, ref: m?.ref ?? id, problem: m?.problem ?? 'it was not found', ...(m?.notFound ? { notFound: true as const } : {}), ...(m?.download ? { download: m.download } : {}), ...(m?.downloadFailed ? { downloadFailed: true as const } : {}), ...(m?.file ? { file: true as const } : {}) };
 }
 
 /**
@@ -2321,6 +2343,21 @@ export function widgetPictures(p: PlannedPage): string[] {
   const out: string[] = [];
   for (const w of p.widgets ?? []) mapPropValues(w.props, { image: (img) => (out.push(img.assetId), img) });
   return out;
+}
+
+/**
+ * The files (#3876) `value` links to, a text or a section's props, as media keys: a `document` link names one until the
+ * import adds it to the library (planOperations).
+ */
+export function fileLinks(value: unknown): string[] {
+  const out: string[] = [];
+  mapPropValues(value, { link: (l) => (l.type === 'document' && out.push(l.target), l) });
+  return out;
+}
+
+/** The files page `p`'s text links to, and a new page's Page Builder sections. */
+export function pageFileLinks(p: PlannedPage): string[] {
+  return [...fileLinks(p.sections), ...(p.existing ? [] : (p.widgets ?? []).flatMap((w) => fileLinks(w.props)))];
 }
 
 /**
@@ -2769,6 +2806,19 @@ function fitBlock(b: RichBlock): RichBlock[] {
  */
 export function planOperations(plan: PostImportPlan, assetIds: Map<string, string>, assets: AssetRecord[] = [], { addToNavigation = false }: { addToNavigation?: boolean } = {}): EditOperation[] {
   const ops: EditOperation[] = assets.map((asset) => ({ type: 'asset.add', asset }) as EditOperation);
+  // A link to a file (#3876) downloads it from the library; one the import could not add goes where it went before, to
+  // the old site, or is its words alone when it had no address there.
+  const byKey = new Map(plan.media.map((m) => [m.key, m]));
+  const fileLink = (l: LinkValue): LinkValue => {
+    if (l.type !== 'document') return l;
+    const id = assetIds.get(l.target);
+    if (id) return { type: 'document', target: id };
+    const old = byKey.get(l.target)?.fallback;
+    return old ? { type: 'url', target: old, ...(l.newTab ? { newTab: true } : {}) } : { type: 'none', target: '' };
+  };
+  // Every text is rebuilt only when the import has a file to link to.
+  const anyFile = plan.media.some((m) => m.file);
+  const files = <T>(v: T): T => (anyFile ? (mapPropValues(v, { link: fileLink }) as T) : v);
   const c = plan.collection;
   // The custom fields the author chose that a post brings a value for (#3879), beside the collection's own.
   const added = (plan.customFields?.offers ?? []).filter((o) => o.chosen && !o.existing && plan.posts.some((p) => p.values && Object.hasOwn(p.values, o.name)));
@@ -2802,7 +2852,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
     if (p.existing!.introNodeId) ops.push({ type: 'instance.setProp', owner: { kind: 'page', id: p.pageId }, nodeId: p.existing!.introNodeId, prop: 'heading', value: p.title } as EditOperation);
   }
   const body = (p: PlannedPost): RichText =>
-    p.body.flatMap((b): RichBlock[] => {
+    files(p.body).flatMap((b): RichBlock[] => {
       if (!isImageBlock(b)) return [b];
       const id = assetIds.get(b.assetId);
       return id ? [{ ...b, assetId: id }] : [];
@@ -2871,7 +2921,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
     const widgetsAt = (at: number) => {
       for (const w of p.widgets ?? []) {
         if (w.at !== at) continue;
-        const props = mapPropValues(w.props, { image: (img) => ({ assetId: assetIds.get(img.assetId) ?? null, alt: assetIds.has(img.assetId) ? img.alt : '' }) });
+        const props = mapPropValues(w.props, { image: (img) => ({ assetId: assetIds.get(img.assetId) ?? null, alt: assetIds.has(img.assetId) ? img.alt : '' }), link: fileLink });
         ops.push({ type: 'node.insert', newNodeId: importedWidgetNodeId(w.blocks ? filled.gb++ : filled.so++, !!w.blocks), owner, componentId: w.componentId, props, ...(w.variants ? { variants: w.variants } : {}) } as EditOperation);
       }
     };
@@ -2880,7 +2930,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
       widgetsAt(at);
       if (!isGallerySection(body)) {
         carried = null;
-        ops.push({ type: 'node.insert', newNodeId: importedTextNodeId(texts++), owner, componentId: PAGE_TEXT_SECTION, props: textSectionProps(plan, body) } as EditOperation);
+        ops.push({ type: 'node.insert', newNodeId: importedTextNodeId(texts++), owner, componentId: PAGE_TEXT_SECTION, props: textSectionProps(plan, files(body)) } as EditOperation);
         continue;
       }
       // A gallery whose pictures could not all be added to the library shows the rest, and none with fewer left than it
@@ -2913,7 +2963,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
       let after: string | null = have.length ? null : g > 0 ? galleries[g - 1][galleries[g - 1].length - 1] : null;
       bodies.forEach((body, i) => {
         if (i < have.length) {
-          const props = textSectionProps(plan, body);
+          const props = textSectionProps(plan, files(body));
           ops.push({ type: 'instance.setProp', owner, nodeId: have[i], prop: 'body', value: props.body } as EditOperation);
           // Its heading the source's section heading, or none again where the source has none there now (#2773).
           if (Object.hasOwn(plan.pageText, 'heading')) ops.push({ type: 'instance.setProp', owner, nodeId: have[i], prop: 'heading', value: props.heading } as EditOperation);
@@ -2924,7 +2974,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
         // After the text placed before it here, else the run of galleries before, else before the first run (or where
         // the import's text ended, on a page with none).
         const index = after !== null ? order.indexOf(after) + 1 : runs ? order.indexOf(galleries[0][0]) : Math.min(textIndex, order.length);
-        ops.push({ type: 'node.insert', newNodeId: nodeId, owner, index, componentId: PAGE_TEXT_SECTION, props: textSectionProps(plan, body) } as EditOperation);
+        ops.push({ type: 'node.insert', newNodeId: nodeId, owner, index, componentId: PAGE_TEXT_SECTION, props: textSectionProps(plan, files(body)) } as EditOperation);
         order.splice(index, 0, nodeId);
         after = nodeId;
       });

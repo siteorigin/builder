@@ -200,6 +200,11 @@ export function readShortcodes(html: string, report: HtmlReport, gallery?: Galle
   return text.replace(/\[(\/?)([a-z][a-z0-9_-]{0,40})\b((?:[^\]["']|"[^"\][]{0,12000}"|'[^'\][]{0,12000}'){0,12000})\]/gi, (whole, slash: string, name: string, attrs: string) => {
     const n = name.toLowerCase();
     if (n === 'gallery' && gallery && !slash) return galleryFigures(attrs, gallery, report, budget);
+    // An [audio] or [video] player becomes a link to each file it plays (#3876), which the import brings with the post.
+    if ((n === 'audio' || n === 'video') && !slash) {
+      const files = playerSources([...shortcodeAttrs(attrs)].filter(([k]) => k === 'src' || PLAYER_FORMATS.has(k)).map(([, v]) => v));
+      if (files.length) return `<p>${files.map((f) => `<a href="${escapeAttr(f)}">${escapeHtml(fileLabel(f))}</a>`).join(' ')}</p>`;
+    }
     if (!isShortcode(n)) return whole;
     note(n);
     return '';
@@ -223,6 +228,36 @@ function shortcodeAttrs(attrs: string): Map<string, string> {
   }
   return out;
 }
+
+/** The attributes of WordPress's [audio] and [video] shortcodes that name a file of the format they are named for. */
+const PLAYER_FORMATS = new Set(['mp3', 'm4a', 'ogg', 'oga', 'wav', 'wma', 'flac', 'mp4', 'm4v', 'webm', 'ogv', 'wmv', 'flv', 'mov']);
+
+/**
+ * The files a player plays, each once, in order: WordPress adds `?_=1` to a player's own address so two players of one
+ * file on a page differ, which names no other file.
+ */
+function playerSources(srcs: string[]): string[] {
+  const out: string[] = [];
+  for (const raw of srcs) {
+    const src = raw.trim().replace(/[?&]_=\d+$/, '');
+    if (src && !out.includes(src)) out.push(src);
+  }
+  return out;
+}
+
+/** What a link to a player's file says: the file's name, as its address spells it. */
+function fileLabel(src: string): string {
+  const last = src.split(/[?#]/)[0].split('/').filter(Boolean).pop() ?? '';
+  let name = last;
+  try {
+    name = decodeURIComponent(last);
+  } catch {
+    name = last;
+  }
+  return name.trim().slice(0, 200) || 'Download';
+}
+
+const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 const attachmentIds = (list: string | null) => (list ?? '').split(',').map((id) => id.trim()).filter((id) => /^\d{1,20}$/.test(id));
 
@@ -306,13 +341,26 @@ interface PostScan {
   block: boolean;
 }
 
-/** Read markup into a tree, closing what is left open. Counts what is dropped on the way. `post`: the post's own text. */
-function parseHtml(html: string, report: HtmlReport, scan?: PostScan, post = false): HNode[] {
+/**
+ * Read markup into a tree, closing what is left open. Counts what is dropped on the way. `post`: the post's own text.
+ * With `players` (a WordPress post's, #3876), an audio or video player is a link to each file it plays instead.
+ */
+function parseHtml(html: string, report: HtmlReport, scan?: PostScan, post = false, players = false): HNode[] {
   const root: HElement = { tag: '#root', attrs: {}, children: [] };
   const stack: HElement[] = [root];
   const budget = scan ?? { nodes: 0 };
   /** Inside a dropped element: its name and how deeply the same name is nested in it. */
   let dropping: { tag: string; depth: number } | null = null;
+  /** A player being read: what stands in for it, and the addresses of the files it names (its own, its sources'). */
+  let player: { el: HElement; srcs: string[] } | null = null;
+  /** The player read, as its links; one that names no file is dropped, as every other player is. */
+  const endPlayer = () => {
+    if (!player) return;
+    const files = playerSources(player.srcs);
+    if (!files.length) noteEmbed(report, '');
+    player.el.children = files.flatMap((f, k): HNode[] => [...(k ? [' '] : []), { tag: 'a', attrs: { href: f }, children: [fileLabel(f)] }]);
+    player = null;
+  };
   const top = () => stack[stack.length - 1];
   const add = (n: HNode) => {
     const kids = top().children;
@@ -417,7 +465,10 @@ function parseHtml(html: string, report: HtmlReport, scan?: PostScan, post = fal
 
     if (closing) {
       if (dropping) {
-        if (tag === dropping.tag && --dropping.depth === 0) dropping = null;
+        if (tag === dropping.tag && --dropping.depth === 0) {
+          dropping = null;
+          endPlayer();
+        }
         continue;
       }
       if (tag === 'br') add({ tag: 'br', attrs: {}, children: [] });
@@ -430,6 +481,8 @@ function parseHtml(html: string, report: HtmlReport, scan?: PostScan, post = fal
     }
     if (dropping) {
       if (tag === dropping.tag && !VOID.has(tag) && !selfClosing) dropping.depth++;
+      // A player's sources, and the link it offers a browser that plays none of them.
+      else if (player && (tag === 'source' || tag === 'a') && (attrs.src ?? attrs.href)) player.srcs.push((attrs.src ?? attrs.href)!);
       continue;
     }
     if (!closing && !dropping && !RAW.has(tag) && Object.keys(attrs).some((a) => a.startsWith('on'))) report.scripts++;
@@ -447,6 +500,14 @@ function parseHtml(html: string, report: HtmlReport, scan?: PostScan, post = fal
       continue;
     }
     if (DROP.has(tag)) {
+      if (players && (tag === 'audio' || tag === 'video')) {
+        const el: HElement = { tag: 'span', attrs: {}, children: [] };
+        add(el);
+        player = { el, srcs: attrs.src ? [attrs.src] : [] };
+        if (selfClosing) endPlayer();
+        else dropping = { tag, depth: 1 };
+        continue;
+      }
       dropCount(tag, attrs);
       if (!VOID.has(tag) && !selfClosing) dropping = { tag, depth: 1 };
       continue;
@@ -465,6 +526,8 @@ function parseHtml(html: string, report: HtmlReport, scan?: PostScan, post = fal
     add(el);
     if (!VOID.has(tag) && !selfClosing && stack.length < MAX_DEPTH) stack.push(el);
   }
+  // A player the markup left open still names its files.
+  endPlayer();
   return root.children;
 }
 
@@ -787,7 +850,7 @@ export function htmlToRichText(html: string, opts: ReadHtmlOptions, report: Html
   if (opts.shortcodes) text = outsideCode(text, (t) => readShortcodes(t, report, opts.gallery));
   if (opts.autop) text = autop(text);
   const scan: PostScan | undefined = opts.wordpress ? { nodes: 0, ids: new Set(), numbered: new Set(), block: false } : undefined;
-  const parsed = parseHtml(text, report, scan, true);
+  const parsed = parseHtml(text, report, scan, true, !!opts.wordpress);
   const places = opts.wordpress && scan ? postPlaces(parsed, opts.wordpress.footnotes, report, scan, opts) : undefined;
   const tree = convert(parsed, opts, report, false, places);
   const { blocks, droppedLinks } = blocksFromDom(tree, {}, { link: opts.link });
@@ -832,7 +895,7 @@ function postPlaces(tree: HNode[], footnotes: Footnote[], report: HtmlReport, sc
   const shown = footnotes.length > 0 && (scan.block || footnotes.some((f) => scan.numbered.has(f.id)));
   // Notes the post doesn't show are never read: nothing of theirs reaches it. Each is an item of the post's text.
   if (shown && (scan.nodes += footnotes.length) > MAX_NODES) throw new Error('it is too long to read.');
-  const notes = shown ? footnotes.map((f) => parseHtml(opts.shortcodes ? readShortcodes(f.content, report) : f.content, report, scan)) : null;
+  const notes = shown ? footnotes.map((f) => parseHtml(opts.shortcodes ? readShortcodes(f.content, report) : f.content, report, scan, false, true)) : null;
   // At the post's end, where WordPress puts its footnotes block: nothing after them, so no list there can join theirs
   // (entries keep lists side by side as one) and no block moves past them.
   if (shown) tree.push({ tag: FOOTNOTES, attrs: {}, children: [] });

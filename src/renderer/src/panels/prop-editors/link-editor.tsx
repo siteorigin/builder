@@ -19,7 +19,7 @@ import { siteFeedGap } from '@generator/rss';
 import { linkIndexes, linkTerms } from '../../lib/link-indexes';
 import { linkableEntries } from '../../lib/linkable-entries';
 import { isShellPart, type ShellPart } from '@shared/page-shell';
-import { isLibraryDocument, documentDetails } from '../../lib/documents';
+import { isLibraryDocument, isLinkedFile, documentDetails } from '../../lib/documents';
 import { CountsLinks } from './shared';
 import { DocumentPicker, SectionPicker } from './media-editors';
 
@@ -97,7 +97,7 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
   const termOptions = termGroups.map((g) => ({ ...g, terms: g.terms.filter((t) => t.route || t === linkedTerm) })).filter((g) => g.terms.length > 0);
   // Likewise the document it last went to.
   const lastDocument = useRef<string | null>(null);
-  const linkedDocument = v.type === 'document' && Object.hasOwn(state.assets.assets, v.target) && isLibraryDocument(state.assets.assets[v.target]) ? state.assets.assets[v.target] : undefined;
+  const linkedDocument = v.type === 'document' && Object.hasOwn(state.assets.assets, v.target) && isLinkedFile(state.assets.assets[v.target]) ? state.assets.assets[v.target] : undefined;
   if (linkedDocument) lastDocument.current = v.target;
   // The entries a link can go to (each with a page of its own), listed only while an entry is being chosen, and the
   // one it last went to. Whether there is any decides whether Entry is offered.
@@ -634,7 +634,7 @@ function savedDestination(v: LinkValue, state: ProjectState, sectionGone: boolea
     const found = findEntry(state, v.target);
     return found && hasDetailPages(found.collection.settings) ? `goes to ${found.entry.title}` : 'goes nowhere';
   }
-  if (v.type === 'document') return Object.hasOwn(state.assets.assets, v.target) && isLibraryDocument(state.assets.assets[v.target]) ? `downloads ${state.assets.assets[v.target].name}` : 'goes nowhere';
+  if (v.type === 'document') return Object.hasOwn(state.assets.assets, v.target) && isLinkedFile(state.assets.assets[v.target]) ? `downloads ${state.assets.assets[v.target].name}` : 'goes nowhere';
   if (v.type === 'feed') return siteFeedGap(state) ? 'goes nowhere' : 'goes to the RSS feed';
   if (v.type === 'storefront') return hasStorefront(state.site) ? `goes to ${storefrontPath(v.target) ?? v.target}` : 'goes nowhere';
   if (v.type === 'email') return `emails ${v.target}`;

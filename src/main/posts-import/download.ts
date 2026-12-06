@@ -2,9 +2,10 @@
  * Pictures a WordPress export names on the old site that the chosen folder lacks, downloaded only when the author asks
  * in the review (#2131): never by the reader, and never for an import the author did not ask it for. Each is fetched
  * with the checks an external source's pictures have (sources/fetch-image.ts): over HTTPS at every hop, never from this
- * computer or the local network, at most MAX_PICTURE_BYTES, and only a JPEG, PNG, WebP, GIF or AVIF picture whose
- * bytes are whole. Each is kept in a private folder of the review's own under the reviews' folder (review-store.ts),
- * which the import reads it from, and which goes with the review.
+ * computer or the local network, at most MAX_PICTURE_BYTES, and only a JPEG, PNG, WebP, GIF, AVIF or SVG picture whose
+ * bytes are whole, or a file a post links to (#3876) of the type its address names (file-formats.ts). Each is kept in
+ * a private folder of the review's own under the reviews' folder (review-store.ts), which the import reads it from,
+ * and which goes with the review.
  */
 import { promises as fs } from 'node:fs';
 import { extname, join } from 'node:path';
@@ -15,6 +16,7 @@ import type { ImageFetcher } from '../sources/run';
 import { imageProblem } from '../project/media';
 import { MAX_PICTURE_BYTES, type SourceMedia } from './source';
 import { safeSegments } from './files';
+import { linkedFileFormat, looksLikeWebPage, mimeFits } from './file-formats';
 
 /** The most pictures one download fetches, and the most bytes all of them may hold: what is past either waits for the next. */
 export const MAX_DOWNLOADS = 1000;
@@ -27,8 +29,8 @@ export const DOWNLOAD_STALLS = 8;
 /** The longest one download runs: the pictures not asked for by then wait for the next. */
 export const DOWNLOAD_DEADLINE_MS = 15 * 60_000;
 
-/** The pictures an import takes, by the type the server says. */
-const EXTENSIONS: Readonly<Record<string, string>> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif', 'image/avif': '.avif' };
+/** The pictures an import takes, by the type the server says: an SVG drawing is stored as the library rebuilds it. */
+const EXTENSIONS: Readonly<Record<string, string>> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif', 'image/avif': '.avif', 'image/svg+xml': '.svg' };
 
 /** What came of downloading one address: its file in the review's folder, or why there is none. */
 export type DownloadOutcome = { path: string } | { problem: string };
@@ -97,7 +99,7 @@ function failure(url: string, e: unknown, timedOut: boolean): { problem: string;
   return { problem: detail && !/sync/.test(detail) ? detail : `${host} did not send it`, stalled: false };
 }
 
-/** A file name for a picture downloaded from `url`, as its address names it, with the extension its type has. */
+/** A file name for a picture (or file) downloaded from `url`, as its address names it, with the extension its type has. */
 export function fileName(url: string, ext: string): string {
   let last = '';
   try {
@@ -191,11 +193,22 @@ export async function downloadPictures(store: DownloadStore, urls: readonly stri
     }
     stalls = 0;
     const mime = got.mime.split(';')[0].trim().toLowerCase();
-    const ext = Object.hasOwn(EXTENSIONS, mime) ? EXTENSIONS[mime] : undefined;
-    if (!ext) return void store.outcomes.set(url, { problem: 'it is not a JPEG, PNG, WebP, GIF or AVIF picture' });
     const buf = Buffer.from(got.bytes.buffer, got.bytes.byteOffset, got.bytes.byteLength);
-    const bad = imageProblem(buf, mime);
-    if (bad) return void store.outcomes.set(url, { problem: bad === 'incomplete' ? 'it arrived incomplete' : bad === 'empty' ? 'it arrived empty' : 'it is damaged, or not the picture its type says' });
+    // A file a post links to (#3876) is the kind its address names, which the server's type must fit: its bytes are
+    // checked as the library checks that kind when the import adds it. A web page in its place is never kept.
+    const format = linkedFileFormat(url);
+    let ext: string | undefined;
+    if (format) {
+      if (!mimeFits(format, mime)) return void store.outcomes.set(url, { problem: `it is not ${/^[aeiou]/i.test(format.label) ? 'an' : 'a'} ${format.label}: ${hostOf(url)} sent ${mime || 'a file of no stated type'}` });
+      if (!buf.length) return void store.outcomes.set(url, { problem: 'it arrived empty' });
+      if (looksLikeWebPage(buf)) return void store.outcomes.set(url, { problem: `${hostOf(url)} sent a web page instead of the file` });
+      ext = `.${format.ext}`;
+    } else {
+      ext = Object.hasOwn(EXTENSIONS, mime) ? EXTENSIONS[mime] : undefined;
+      if (!ext) return void store.outcomes.set(url, { problem: 'it is not a JPEG, PNG, WebP, GIF, AVIF or SVG picture' });
+      const bad = mime === 'image/svg+xml' ? (buf.length ? null : 'empty') : imageProblem(buf, mime);
+      if (bad) return void store.outcomes.set(url, { problem: bad === 'incomplete' ? 'it arrived incomplete' : bad === 'empty' ? 'it arrived empty' : 'it is damaged, or not the picture its type says' });
+    }
     if (opts.signal.aborted) return;
     const folder = join(store.dir, String(++store.files));
     try {

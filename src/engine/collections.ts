@@ -4,6 +4,7 @@
  * pointed elsewhere when an entry goes; pictures and links in entries pointing at things that exist.
  */
 import { redirectTargetKey, splitRedirectTarget } from '@shared/redirects';
+import { isLinkedFileKind } from '@shared/document-files';
 import type { ArchiveSort, Collection, CollectionBrowse, CollectionDoc, CollectionFieldSchema, CollectionFieldValue, CollectionPages, CollectionTaxonomy, EntryDoc, EntryImport, EntrySeo, GalleryItem, GraphNode, LinkValue, ListFieldCellSchema, ListFieldSchema, ListItem, NodeTree, ProjectState, ReferenceFieldSchema, RichText, ScalarPropSchema, SiteRedirect } from '@shared/types';
 import { COLLECTION_FIELD_TYPES, COLLECTION_KINDS, LIST_FIELD_CELL_TYPES, MAX_GALLERY_PHOTOS, MAX_LIST_FIELD_ROWS, RSS_CONTENTS, SCHEMA_VERSION, conditionRef, isEntryBinding, isImportedFile } from '@shared/types';
 import type { Op } from '@shared/ops';
@@ -2081,7 +2082,7 @@ function linkProblems(state: ProjectState, value: unknown, what: string, owner: 
     if (l.type === 'page' && !Object.hasOwn(state.pages, l.target)) gone.add('a page that no longer exists');
     if (l.type === 'entry' && !findEntry(state, l.target)) gone.add('an entry that no longer exists');
     if (l.type === 'collection' && !own(state.collections, l.target)) gone.add('a collection that no longer exists');
-    if (l.type === 'document' && own(state.assets.assets, l.target)?.kind !== 'document') gone.add('a document that is no longer in Assets');
+    if (l.type === 'document' && !isLinkedFileKind(own(state.assets.assets, l.target)?.kind)) gone.add('a document that is no longer in Assets');
   }
   return [...gone].map((g) => ({ severity: 'error' as const, code: 'LINK_BROKEN', message: `${what} goes to ${g}.`, owner, site: `${site}|${g}` }));
 }

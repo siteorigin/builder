@@ -448,11 +448,18 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
   // Every post and page is already here, and the posts are skipped: importing would do nothing.
   const nothing = !blocked && !n && !updates && !pageUpdates && !newPages.length;
   // A few missing pictures are listed open, since each is a loss to check; many fold behind their count.
-  const missing = chosen.missing;
+  const missing = chosen.missing.filter((m) => !m.file);
+  // The files the posts link to that are not imported (#3876): their links go to the old site's addresses.
+  const filesLeft = chosen.missing.filter((m) => m.file);
   // The rows are the places a picture goes; every total counts each picture once (#3647).
   const lostCount = chosen.missingCount;
-  // Missing pictures the old site may still have, offered to download only when the author asks (#2131).
+  const fileLostCount = chosen.missingFileCount ?? 0;
+  // Missing pictures the old site may still have, offered to download only when the author asks (#2131), and files.
   const offered = chosen.downloads?.offered ?? 0;
+  const offeredFiles = chosen.downloads?.files ?? 0;
+  /** What `k` of those offered are: pictures, files, or both. */
+  const offeredWhat = (k: number) => (!offeredFiles ? plural(k, 'picture', 'pictures') : offeredFiles === offered ? plural(k, 'file', 'files') : `${k.toLocaleString()} pictures and files`);
+  const dlNoun: [string, string] = offeredFiles || filesLeft.length ? ['file', 'files'] : ['picture', 'pictures'];
   const hosts = chosen.downloads?.hosts ?? [];
   const downloaded = chosen.downloads?.downloaded ?? 0;
   const downloadFailed = chosen.downloads?.failed ?? 0;
@@ -461,6 +468,15 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
       {missing.map((m, i) => (
         <li key={i}>
           <b>{m.post}</b> · {m.ref.split('/').pop() || m.ref}: {m.problem}.<span className="import-review-ref">{m.ref}</span>
+        </li>
+      ))}
+    </ul>
+  );
+  const fileList = (
+    <ul className="import-names single">
+      {filesLeft.map((m, i) => (
+        <li key={i}>
+          <b>{m.post}</b> · {m.ref.split(/[?#]/)[0].split('/').pop() || m.ref}: {m.problem}.<span className="import-review-ref">{m.ref}</span>
         </li>
       ))}
     </ul>
@@ -566,7 +582,9 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
 
   if (done) {
     const undo = done.entryId && done.revision !== undefined ? undoAction({ entryId: done.entryId, revision: done.revision, workspaceKey: opening }) : undefined;
-    const notes = done.notes ?? [];
+    const notes = (done.notes ?? []).filter((note) => !note.linked);
+    // The files the posts link to that did not come through (#3876), as the review left them out or the library refused them.
+    const linkedLost = [...filesLeft.map((m) => ({ file: m.ref.split(/[?#]/)[0].split('/').pop() || m.ref, posts: [m.post], reason: m.problem })), ...(done.notes ?? []).filter((note) => note.linked)];
     // Said of posts, or of posts and pages, as the import brought them.
     const withPagesDone = (done.importedPages ?? newPages.length) + (done.updatedPages ?? pageUpdates) > 0;
     // Only updated, nothing new: it is an update, undone as one.
@@ -702,6 +720,27 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
                   </div>
                   <p className="import-review-what">
                     <span>{note.reason.charAt(0).toUpperCase() + note.reason.slice(1)}</span>
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {linkedLost.length > 0 && (
+          <section className="import-review-group" aria-labelledby="post-import-files-lost" data-testid="post-import-files-lost">
+            <ReviewHeading id="post-import-files-lost">
+              <TriangleAlert className="import-review-warn" aria-hidden="true" /> {plural(linkedLost.length, 'linked file', 'linked files')} not imported
+            </ReviewHeading>
+            <p className="import-result-steps">{linkedLost.length === 1 ? 'Its links still go to the old site. To keep the file on the new site, add it to Assets and link to it there.' : 'Their links still go to the old site. To keep a file on the new site, add it to Assets and link to it there.'}</p>
+            <ul className="import-review post-import-checks">
+              {linkedLost.map((note, i) => (
+                <li key={i} className="import-review-row post-import-row">
+                  <div className="import-review-name">
+                    <b>{note.file}</b>
+                    {note.posts.length > 0 && <span className="muted">In {note.posts.map((t) => `“${t}”`).join(', ')}</span>}
+                  </div>
+                  <p className="import-review-what">
+                    <span>{note.reason.charAt(0).toUpperCase() + note.reason.slice(1)}.</span>
                   </p>
                 </li>
               ))}
@@ -1098,24 +1137,34 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
   );
   // The pictures the posts show that are not there: listed, and the ones the old site may still have offered to download.
   const downloads = (offered > 0 || downloadFailed > 0 || downloaded > 0) && !blocked && !nothing;
+  // The files the posts link to that the import doesn't bring: their links go where they went before (#3876).
+  const filesSection = filesLeft.length > 0 && (
+    <section className="import-review-group post-import-files" aria-labelledby="post-import-files" data-testid="post-import-files">
+      <ReviewHeading id="post-import-files">
+        <TriangleAlert className="import-review-warn" aria-hidden="true" /> {plural(fileLostCount || filesLeft.length, 'linked file', 'linked files')} {blocked ? 'would not be' : 'will not be'} imported
+      </ReviewHeading>
+      <p className="import-result-steps">{filesLeft.length === 1 ? 'Its link keeps the old site’s address.' : 'Their links keep the old site’s addresses.'}</p>
+      {filesLeft.length <= 3 ? fileList : <ReviewDisclosure className="post-import-files-all" summary={`Show the ${plural(fileLostCount || filesLeft.length, 'file', 'files')}`}>{fileList}</ReviewDisclosure>}
+    </section>
+  );
   const picturesSection = (missing.length > 0 || downloads) && (
     <section className="import-review-group post-import-missing" aria-labelledby="post-import-missing" data-testid={downloads ? 'post-import-download' : undefined}>
       <ReviewHeading id="post-import-missing">
-        {missing.length > 0 ? <TriangleAlert className="import-review-warn" aria-hidden="true" /> : <Download aria-hidden="true" />} {missing.length > 0 ? missingLabel : 'Pictures from the old site'}
+        {missing.length > 0 ? <TriangleAlert className="import-review-warn" aria-hidden="true" /> : <Download aria-hidden="true" />} {missing.length > 0 ? missingLabel : offeredFiles ? 'Files from the old site' : 'Pictures from the old site'}
       </ReviewHeading>
       {(downloaded > 0 || downloadFailed > 0) && (
         <p className="post-import-download-result" ref={(el) => void (downloadedRef.current = el)} tabIndex={-1} data-testid="post-import-download-result">
-          {[downloaded ? `${plural(downloaded, 'picture was', 'pictures were')} downloaded, and ${downloaded === 1 ? 'is' : 'are'} added to Assets when you ${!n && !newPages.length ? 'update' : 'import'}.` : '', downloadFailed ? `${plural(downloadFailed, 'picture', 'pictures')} could not be downloaded: ${downloadFailed === 1 ? 'it is' : 'they are'} listed below, with why.` : ''].filter(Boolean).join(' ')}
+          {[downloaded ? `${plural(downloaded, `${dlNoun[0]} was`, `${dlNoun[1]} were`)} downloaded, and ${downloaded === 1 ? 'is' : 'are'} added to Assets when you ${!n && !newPages.length ? 'update' : 'import'}.` : '', downloadFailed ? `${plural(downloadFailed, dlNoun[0], dlNoun[1])} could not be downloaded: ${downloadFailed === 1 ? 'it is' : 'they are'} listed below, with why.` : ''].filter(Boolean).join(' ')}
         </p>
       )}
       {missing.length > 0 && (missing.length <= 3 ? missingList : <ReviewDisclosure className="post-import-missing-all" summary={lostCount === 1 ? 'Show where the picture goes' : `Show the ${plural(lostCount, 'picture', 'pictures')}`}>{missingList}</ReviewDisclosure>)}
       {downloads && offered > 0 && (
         <div className="post-import-download-apply">
           <button className="btn btn-sm" ref={downloadRef} data-testid="post-import-download-apply" onClick={() => void reread({ download: existing })} disabled={busy || reading || choiceChanged}>
-            <Download aria-hidden="true" /> {downloading ? 'Downloading…' : `Download ${plural(offered, 'picture', 'pictures')}`}
+            <Download aria-hidden="true" /> {downloading ? 'Downloading…' : `Download ${offeredWhat(offered)}`}
           </button>
           <span className="post-import-download-what">
-            {offered === lostCount ? (offered === 1 ? 'It may still be' : 'They may still be') : `${plural(offered, 'of them', 'of them')} may still be`} on {hosts.join(', ')}. Downloading asks {hosts.length === 1 ? 'that site' : 'those sites'} for {offered === 1 ? 'this picture' : 'these pictures'} only, over a secure connection, and adds {offered === 1 ? 'it' : 'them'} to Assets when you {!n && !newPages.length ? 'update' : 'import'}.
+            {offered === lostCount + fileLostCount ? (offered === 1 ? 'It may still be' : 'They may still be') : `${plural(offered, 'of them', 'of them')} may still be`} on {hosts.join(', ')}. Downloading asks {hosts.length === 1 ? 'that site' : 'those sites'} for {offered === 1 ? `this ${offeredFiles ? 'file' : 'picture'}` : `these ${offeredFiles ? (offeredFiles === offered ? 'files' : 'pictures and files') : 'pictures'}`} only, over a secure connection, and adds {offered === 1 ? 'it' : 'them'} to Assets when you {!n && !newPages.length ? 'update' : 'import'}.
           </span>
         </div>
       )}
@@ -1273,10 +1322,24 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
                   {offered > 0 && !blocked && (
                     <>
                       {' · '}
-                      {jump('post-import-missing', `${offered === lostCount ? (offered === 1 ? 'it' : 'all') : offered.toLocaleString()} may be downloaded from ${hosts.join(', ')}`, `${plural(offered, 'picture', 'pictures')} may be downloaded from ${hosts.join(', ')}: go to Download`)}
+                      {jump('post-import-missing', `${offered === lostCount + fileLostCount ? (offered === 1 ? 'it' : 'all') : offered.toLocaleString()} may be downloaded from ${hosts.join(', ')}`, `${offeredWhat(offered)} may be downloaded from ${hosts.join(', ')}: go to Download`)}
                     </>
                   )}
                 </>
+              )}
+            </>
+          ],
+          // The files the posts link to (#3876): a PDF menu, a recording.
+          (!!chosen.files || filesLeft.length > 0) && [
+            'Linked files',
+            <>
+              {chosen.files ? `${chosen.files.toLocaleString()} found` : 'None found'}
+              {filesLeft.length > 0 && (
+                <span className="import-summary-loss">
+                  {'\u00a0· '}
+                  {jump('post-import-files', `${(fileLostCount || filesLeft.length).toLocaleString()} not imported`, `${plural(fileLostCount || filesLeft.length, 'linked file', 'linked files')} not imported: go to the list`)}
+                  {!missing.length && offered > 0 && !blocked && <>{' · '}{jump('post-import-missing', `${offered.toLocaleString()} may be downloaded from ${hosts.join(', ')}`, `${offeredWhat(offered)} may be downloaded from ${hosts.join(', ')}: go to Download`)}</>}
+                </span>
               )}
             </>
           ],
@@ -1336,6 +1399,7 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
         </section>
       )}
       {picturesSection}
+      {filesSection}
       {chosen.oldSiteLinks.length > 0 && <OldSiteLinks links={chosen.oldSiteLinks} site={preview.site} />}
       {skippedLong && (
         <ReviewDisclosure className="import-review-group" summary="What is not imported, item by item">

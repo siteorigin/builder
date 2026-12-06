@@ -5,11 +5,20 @@ import { bringsSeo, selectPlan, type PostImportPlan } from './plan';
 import { pictureFile } from './source';
 
 /** The same file shown under two references (`photo.jpg`, `./photo.jpg`) is one picture. */
-const pictures = (plan: PostImportPlan) => new Set(plan.media.map(pictureFile)).size;
+const pictures = (plan: PostImportPlan) => new Set(plan.media.filter((m) => !m.file).map(pictureFile)).size;
+/** The files the posts and pages link to that the import brings (#3876), each once. */
+const files = (plan: PostImportPlan) => new Set(plan.media.flatMap((m) => (m.file && m.path ? [pictureFile(m)] : []))).size;
 /** How many pictures `rows` are of: one that several places show is one picture. */
 const distinct = (rows: PostImportPlan['missing']) => new Set(rows.map((m) => m.picture)).size;
 /** The places the missing pictures go, and how many pictures they are. */
-const missing = (plan: PostImportPlan) => ({ missing: plan.missing.map(({ post, ref, problem, notFound }) => ({ post, ref, problem, ...(notFound ? { notFound } : {}) })), missingCount: distinct(plan.missing) });
+const missing = (plan: PostImportPlan) => {
+  const fileCount = distinct(plan.missing.filter((m) => m.file));
+  return {
+    missing: plan.missing.map(({ post, ref, problem, notFound, file }) => ({ post, ref, problem, ...(notFound ? { notFound } : {}), ...(file ? { file } : {}) })),
+    missingCount: distinct(plan.missing.filter((m) => !m.file)),
+    ...(fileCount ? { missingFileCount: fileCount } : {})
+  };
+};
 
 /** The addresses `plan`'s missing pictures may be downloaded from (#2131), each once. */
 export function offeredDownloads(plan: PostImportPlan): string[] {
@@ -33,7 +42,9 @@ function downloads(plan: PostImportPlan): PostImportDownloads | undefined {
   const onPages = offering.some((m) => m.key !== undefined && pageKeys.has(m.key));
   const onPosts = offering.some((m) => m.key === undefined || !pageKeys.has(m.key));
   const from = onPages ? (onPosts ? 'both' : 'pages') : 'posts';
-  return offered.length || downloaded || failed ? { offered: offered.length, hosts, from, downloaded, failed } : undefined;
+  // Of those offered, the files the posts link to (#3876), for the review to say what it downloads.
+  const files = new Set(offering.flatMap((m) => (m.file ? [m.download!] : []))).size;
+  return offered.length || downloaded || failed ? { offered: offered.length, hosts, from, downloaded, failed, ...(files ? { files } : {}) } : undefined;
 }
 /** How many old addresses `posts` keep working. */
 const addresses = (posts: PostImportPlan['posts']) => posts.reduce((n, p) => n + (p.redirectFrom ? 1 : 0) + (p.addressRedirects?.length ?? 0), 0);
@@ -115,6 +126,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     pageAddresses: pageAddresses(plan),
     existing,
     pictures: pictures(skip),
+    ...(files(skip) ? { files: files(skip) } : {}),
     ...missing(skip),
     ...(downloads(skip) ? { downloads: downloads(skip) } : {}),
     newTerms: newTerms(skip),
@@ -131,7 +143,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     oldSiteLinks: skip.oldSiteLinks,
     problems: skip.problems,
     ...(update
-      ? { update: { posts: update.posts.filter((p) => p.existing).length, pages: update.pages.filter((p) => p.existing).length, addresses: updatedAddresses(update.posts.filter((p) => p.existing)), pictures: pictures(update), ...missing(update), ...(downloads(update) ? { downloads: downloads(update) } : {}), newTerms: newTerms(update), oldSiteLinks: update.oldSiteLinks, archiveRedirects: archiveRedirects(update), problems: update.problems } }
+      ? { update: { posts: update.posts.filter((p) => p.existing).length, pages: update.pages.filter((p) => p.existing).length, addresses: updatedAddresses(update.posts.filter((p) => p.existing)), pictures: pictures(update), ...(files(update) ? { files: files(update) } : {}), ...missing(update), ...(downloads(update) ? { downloads: downloads(update) } : {}), newTerms: newTerms(update), oldSiteLinks: update.oldSiteLinks, archiveRedirects: archiveRedirects(update), problems: update.problems } }
       : {})
   };
 }
