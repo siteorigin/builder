@@ -6,7 +6,8 @@
 // Electron fuses flipped and its app.asar hash embedded, and starts that way (#3871); the rest drives a copy with Node's
 // inspector allowed, which Playwright attaches through (packaged-app.mjs). A photo imported into the project gets its
 // responsive copies, which only the packaged image library's native code can make: the starter's own copies ship
-// ready-made (#3833), so they alone would not show it loads.
+// ready-made (#3833), so they alone would not show it loads. It ships the starter's tools installed, with this computer's
+// native bindings, and no npm cache (#3827).
 // Written for macOS, Windows and Linux. The macOS and Windows release workflows run it against the app they are about
 // to publish, and a failure stops that OS's release (#3877); the local stabilization run takes it on macOS. APP_BIN
 // overrides the executable.
@@ -19,6 +20,7 @@ import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { chooseMenu, copiesMade, desktopCursor, desktopIntents, withTimeout } from './harness.mjs';
 import { assertHardened, inspectableCopy, startShipped } from './packaged-app.mjs';
+import starterToolchain from '../../build/starter-toolchain.cjs';
 
 /** The preview may be framed by the packaged editor's origin only, never by a loopback dev server. */
 const PACKAGED_FRAME_POLICY = 'frame-ancestors app://editor';
@@ -129,7 +131,7 @@ try {
     [/^isomorphic-git \d/, 'MIT', 'shipped with the app', /the 'isomorphic-git' authors[\s\S]*Permission is hereby granted/],
     [/^sharp \d/, 'Apache-2.0', 'shipped with the app', /Apache License/],
     [/^npm \d/, 'Artistic-2.0', 'npm, which sets projects up', /The Artistic License 2\.0/],
-    [/^@sveltejs\/kit \d/, 'MIT', 'the website starter, cached for setting projects up offline', /Copyright \(c\) 2020 \[these people\]/],
+    [/^@sveltejs\/kit \d/, 'MIT', "the website starter's tools, shipped with the app", /Copyright \(c\) 2020 \[these people\]/],
     [/^Font: Inter \(Inter Variable\)$/, 'OFL-1.1', null, /The Inter Project Authors[\s\S]*SIL OPEN FONT LICENSE Version 1\.1[\s\S]*PERMISSION & CONDITIONS/]
   ];
   for (const [heading, licence, part, text] of listed) {
@@ -140,6 +142,53 @@ try {
     if (part) assert.ok((header.find((l) => l.startsWith('Included in: ')) ?? '').slice('Included in: '.length).split('; ').includes(part), `${heading} is listed as ${part}`);
     assert.match(e.slice(e.indexOf('\n\n')), text, `${heading} carries its licence text`);
   }
+  // The starter's tools ship installed (#3827), in place of the npm cache of their tarballs the app used to carry: exactly
+  // what the starter's lock installs on this computer, each native binding loading in the app itself (on a signed Mac,
+  // with the app's signature on it) and listed in the notices with its licence.
+  const toolchainDir = join(resources, starterToolchain.TOOLCHAIN_DIR);
+  assert.ok(!existsSync(join(resources, 'npm-cache')), 'the app ships no npm cache');
+  const starterLock = readFileSync(join('templates', 'sveltekit-brochure', 'files', 'package-lock.json'), 'utf8');
+  assert.equal(readFileSync(join(toolchainDir, 'package-lock.json'), 'utf8'), starterLock, "the starter's tools are installed from the starter's own lock");
+  const [appPlatform, appArch] = await app.evaluate(() => [process.platform, process.arch]);
+  assert.deepEqual(starterToolchain.treeProblems(toolchainDir, JSON.parse(starterLock), appPlatform, [appArch]), [], `the starter's tools are what its lock installs on ${appPlatform}-${appArch}`);
+  const natives = starterToolchain.nativesFor(JSON.parse(starterLock), appPlatform, [appArch]);
+  assert.ok(natives.some((l) => l.includes('rolldown')) && natives.some((l) => l.includes('lightningcss')), `the starter's lock binds Rolldown and Lightning CSS natively on ${appPlatform}-${appArch}`);
+  const nativeFiles = [];
+  const findNative = (at) => {
+    for (const e of readdirSync(at, { withFileTypes: true })) {
+      if (e.isDirectory() && e.name !== 'node_modules') findNative(join(at, e.name));
+      else if (e.isFile() && e.name.endsWith('.node')) nativeFiles.push(join(at, e.name));
+    }
+  };
+  for (const location of natives) {
+    const at = join(toolchainDir, ...location.split('/'));
+    findNative(at);
+    const { name, version } = JSON.parse(readFileSync(join(at, 'package.json'), 'utf8'));
+    const notice = entries.get(`${name} ${version}`);
+    assert.ok(notice, `the notices have an entry for ${name} ${version}`);
+    assert.ok(notice.includes("Included in: the website starter's tools, shipped with the app"), `${name} is listed among the starter's tools`);
+    assert.match(notice, /\n--- [^\n]+ ---\n/, `${name} carries a licence text`);
+    if (name.startsWith('@rolldown/binding-')) assert.match(notice, /\n--- rolldown\/LICENSE ---\n/, `${name} carries Rolldown's licence`);
+  }
+  const loaded = await app.evaluate((_electron, files) => {
+    return files.map((file) => {
+      try {
+        const mod = { exports: {} };
+        process.dlopen(mod, file);
+        return Object.getOwnPropertyNames(mod.exports).length ? null : `${file} exports nothing`;
+      } catch (e) {
+        return `${file}: ${e instanceof Error ? e.message : String(e)}`;
+      }
+    });
+  }, nativeFiles);
+  assert.deepEqual(loaded.filter(Boolean), [], "every native binding of the starter's tools loads in the app");
+  // Its JavaScript loads as well: the tools' entry points, imported from inside the tree the way a project's code
+  // resolves them, in a Node of their own.
+  const probe = `const vite = await import('vite'); const { compile } = await import('svelte/compiler'); const kit = await import('@sveltejs/kit/vite');
+console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { generate: 'client' }).js.code.includes('Hi'), typeof kit.sveltekit]));`;
+  const imported = execFileSync(process.execPath, ['--input-type=module', '-e', probe], { cwd: toolchainDir, encoding: 'utf8' }).trim().split('\n').pop();
+  assert.deepEqual(JSON.parse(imported), ['function', true, 'function'], "the starter's Vite, Svelte compiler and SvelteKit load from the tree");
+  console.log('starter toolchain', `${natives.length} native bindings loaded:`, natives.map((l) => l.replace(/^node_modules\//, '')).join(', '));
   // The development fixtures stay out of every installer (#2336), and the app starts with its own theme alone.
   assert.ok(existsSync(join(resources, 'resources', 'packs', 'foundation', 'pack.json')), 'the app ships Foundation');
   assert.ok(!existsSync(join(resources, 'resources', 'packs-dev')), 'the app ships no development fixtures');

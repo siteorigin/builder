@@ -222,7 +222,7 @@ flowchart LR
 
 - **One edit pipeline.** Every change is an `EditOperation`, checked against the same schemas and scope rules before anything is written.
 - **Real preview.** The project's own Vite and SvelteKit dev server runs in an isolated utility process on loopback, so the canvas shows the actual site.
-- **Bundled runtime.** The packaged app ships its own Node and npm and an offline copy of the starter's packages, so a new project needs no network on Windows and Linux. On macOS the first project downloads the build tools' native parts once.
+- **Bundled runtime.** The packaged app ships its own Node and npm, and the website starter's tools ready installed, their native parts signed with the app on macOS. New projects are not set up from that copy yet, so for now the first project downloads its tools once.
 
 ## Roadmap
 

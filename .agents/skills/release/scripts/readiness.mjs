@@ -87,8 +87,8 @@ const OSES = ["macos", "linux", "windows"];
 // publish path (the publish actions, the version gate, the R2 checks) runs only
 // in a tag run: a dry run can't prove it, so it is reported, not dry-run.
 const RELEASE_ONLY = [
-  { re: /^build\/entitlements|^build\/strip-mac-cache\.cjs$|^scripts\/release\/verify-macos\.sh$/, oses: ["macos"] },
-  // The starter's manifest and lockfile: packaging installs them into the npm cache it ships.
+  { re: /^build\/entitlements|^scripts\/release\/verify-macos\.sh$/, oses: ["macos"] },
+  // The starter's manifest and lockfile: packaging installs them as the toolchain it ships (build/starter-toolchain.cjs).
   { re: /^build\/|^electron-builder\.yml$|^scripts\/build-packs\.ts$|^scripts\/packs\/|^templates\/sveltekit-brochure\/files\/package(-lock)?\.json$/, oses: OSES },
   { re: /^scripts\/release\/(feed|generate-update-metadata|validate-update-metadata)\.ts$/, oses: OSES },
   // The packaged smoke test and the harness helpers it uses: only the macOS and

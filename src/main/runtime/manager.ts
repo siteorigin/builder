@@ -197,7 +197,11 @@ export function npmCliPath(): string {
   return join(npmDir(), 'bin', 'npm-cli.js');
 }
 
-/** The npm cache installs use, in the app's data folder; packaged builds seed it from the cache shipped with the app. */
+/**
+ * The npm cache installs use, in the app's data folder, seeded from an npm cache shipped with a packaged app when there is
+ * one. Packaged apps now ship the starter's tools installed instead (build/starter-toolchain.cjs) and no cache, until
+ * projects are set up from those (#3828).
+ */
 const userCache = () => join(app.getPath('userData'), 'npm-cache');
 const bundledCache = () => (app.isPackaged ? join(process.resourcesPath, 'npm-cache') : null);
 
