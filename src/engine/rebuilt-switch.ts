@@ -60,8 +60,9 @@ const refusalOf = (e: unknown, fallback: string) => (e instanceof Error ? e.mess
  * The placements of `fromId` the author can switch to `toId`, in the order the project lists its pages, layouts and
  * designs: on pages, in collection layouts, and inside designs of the author's own (shown wherever those are placed).
  * Those inside the theme's own designs belong to the theme and are not listed, as Edit everywhere leaves them too; one
- * in the shared header or footer is listed with why it stays. Each is tried on its own copy of the project, so a
- * refusal the swap's plan can't see (a lock, a slot that takes only the original) is said before anything is sent.
+ * in the shared header or footer is listed with why it stays. A refusal the swap's plan can't see (a lock, a slot that
+ * takes only the original) is said before anything is sent: every row is tried on one copy of the project together,
+ * and only when that is refused is each tried on its own, so a large site is tried once, not once per placement.
  * Empty when switchProblem has a problem.
  */
 export function switchRows(state: ProjectState, fromId: string, toId: string): SwitchRow[] {
@@ -72,17 +73,21 @@ export function switchRows(state: ProjectState, fromId: string, toId: string): S
   for (const { owner, node, label } of instancesOf(state, fromId)) {
     if (owner.kind === 'component' && defOf(state, owner.id)?.owner !== 'project') continue;
     const plan = planSwap(state, owner, getTree(state, owner), node, to);
-    let refusal = plan.problems[0] ?? null;
-    if (!refusal) {
-      try {
-        applyOperations(state, [switchOperation({ owner, nodeId: node.id, plan }, toId)]);
-      } catch (e) {
-        refusal = refusalOf(e, `It can’t be switched to “${to.name}”.`);
-      }
-    }
-    rows.push({ key: placementKey(owner, node.id), owner, nodeId: node.id, where: owner.kind === 'component' ? `Inside ${label}` : label, name: node.name ?? from.name, plan, refusal });
+    rows.push({ key: placementKey(owner, node.id), owner, nodeId: node.id, where: owner.kind === 'component' ? `Inside ${label}` : label, name: node.name ?? from.name, plan, refusal: plan.problems[0] ?? null });
   }
+  const tried = rows.filter((r) => !r.refusal);
+  if (tried.length && tryOps(state, tried.map((r) => switchOperation(r, toId)))) for (const r of tried) r.refusal = tryOps(state, [switchOperation(r, toId)]) ?? null;
   return rows;
+}
+
+/** Why the project refuses `operations` on a copy of it, or undefined when it takes them. */
+function tryOps(state: ProjectState, operations: EditOperation[]): string | undefined {
+  try {
+    applyOperations(state, operations);
+    return undefined;
+  } catch (e) {
+    return refusalOf(e, operations.length > 1 ? 'These placements can’t be switched together.' : 'It can’t be switched.');
+  }
 }
 
 /**
@@ -91,11 +96,8 @@ export function switchRows(state: ProjectState, fromId: string, toId: string): S
  */
 export function switchBatch(state: ProjectState, rows: readonly SwitchRow[], toId: string): { operations: EditOperation[]; refusal: string | null } {
   const operations = rows.filter((r) => !r.refusal).map((r) => switchOperation(r, toId));
-  if (!operations.length) return { operations, refusal: null };
-  try {
-    applyOperations(state, operations);
-    return { operations, refusal: null };
-  } catch (e) {
-    return { operations, refusal: refusalOf(e, 'These placements can’t be switched together.') };
-  }
+  return { operations, refusal: operations.length ? (tryOps(state, operations) ?? null) : null };
 }
+
+/** What switching a row loses, as a key: a choice stands only while what it would drop and leave behind stays the same. */
+export const lossesOf = (row: Pick<SwitchRow, 'plan'>) => JSON.stringify([row.plan.dropped, row.plan.restyled]);

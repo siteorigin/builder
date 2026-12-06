@@ -24,6 +24,7 @@ import { getState, commitOps, toast, undoAction, useStore, setState, type Pendin
 import { Tooltip } from '../../components/Tooltip';
 import { openSection, FieldHome, Field, InfoTip, DraftInput } from '../../components/ui';
 import { contentMode } from '../../lib/content-mode';
+import { contentModeOn } from '@shared/content-mode';
 import { isGridChild } from '../../lib/grid-child';
 import { countsLinks } from '@shared/link-count';
 import { type ListItemNote, type ListFill, groupFields, CountsLinks, FieldGroups, FEED_QUERY_PICKS, FeedQueryField, type FeedQueryPick, PropField, credentialProp } from '../PropEditors';
@@ -319,8 +320,10 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
   const swapDesign = () => setState({ modal: { kind: 'swap-component', owner, nodeId: node.id, definitionId: def.id } });
   // A theme component with a design of the author's own made from it (#3479) switches to it here first, and anywhere
   // else they choose; Make it my own asked from here remembers this placement for that switch.
-  const startedHere = swappable ? { owner, nodeId: node.id } : undefined;
-  const ownVersions = swappable ? switchVersions(state, def) : [];
+  const placedHere = !shell && !selection.instancePath.length && !selection.partId && (owner.kind === 'page' || owner.kind === 'template' || owner.kind === 'archive');
+  const startedHere = placedHere ? { owner, nodeId: node.id } : undefined;
+  // Not where Content mode protects the site's design, which a switch changes.
+  const ownVersions = placedHere && !readOnly && !contentModeOn(state) ? switchVersions(state, def) : [];
   // A section holding content of its own (not a copy of its design, which Make unique makes) becomes a component
   // with that content. Not while other layers are selected with it: the menu's other commands act on them all.
   const create = plan?.several ? null : createComponentTarget({ state, readOnly, workspaceKey }, selection);

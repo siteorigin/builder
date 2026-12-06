@@ -10,6 +10,8 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
+import { applyOperations } from '@engine/apply';
 import { listThemes } from '@catalogue/index';
 import { pageOwner, placed, rebuiltProject } from './fixtures/rebuilt-switch';
 
@@ -125,6 +127,7 @@ describe.skipIf(!browserInstalled)('Switch placements in the editor (#3479)', { 
     await write({ conversation: { id: 'c1', title: 'Chat', messages: [request, card] }, testCard: card });
     await page.locator('[data-switch-rebuilt]').click();
     await dialog().waitFor();
+    expect(await stored<{ to?: string }>('modal')).toMatchObject({ kind: 'switch-placements', from: cta, to: mine, start: { owner: home, nodeId: homeNode } });
     expect(await row(home, homeNode).locator('input').isChecked()).toBe(true);
     expect(await row(about, aboutNode).locator('input').isChecked()).toBe(false);
     expect(await row(home, homeNode).textContent()).toContain('Drops Eyebrow');
@@ -155,6 +158,7 @@ describe.skipIf(!browserInstalled)('Switch placements in the editor (#3479)', { 
     await expect.poll(() => stored<unknown>('modal')).toBeNull();
     const calls = await applied();
     expect(calls).toHaveLength(1);
+    expect(calls[0][0].expectedRevision).toBe(1);
     expect(calls[0][0].operations).toEqual([
       { type: 'instance.swapComponent', owner: home, nodeId: homeNode, definitionId: mine, allowDrops: true },
       { type: 'instance.swapComponent', owner: about, nodeId: aboutNode, definitionId: mine }
@@ -193,5 +197,69 @@ describe.skipIf(!browserInstalled)('Switch placements in the editor (#3479)', { 
     await expect.poll(() => row(home, homeNode).count()).toBe(0);
     expect(await confirm().isDisabled()).toBe(true);
     expect(await page.getByRole('status').allTextContents()).toContain('1 placement you chose changed while this was open, so it was let go of. Choose again.');
+  });
+
+  /** Open the dialog for the call to action, with `start` chosen. */
+  const open = (start?: { owner: { kind: string; id: string }; nodeId: string }, to = mine) =>
+    page.evaluate(([f, t, st]) => (globalThis as unknown as { openSwitch: (f: string, t: string, s: unknown) => void }).openSwitch(f as string, t as string, st ?? undefined), [cta, to, start ?? null] as const);
+  const replace = (st: ProjectState, revision: number) =>
+    page.evaluate(
+      ([next, rev]) => {
+        const store = (globalThis as unknown as Store).store;
+        store.setState({ snapshot: { ...(store.getState().snapshot as object), state: next, revision: rev } });
+      },
+      [st, revision] as const
+    );
+
+  it('lists the settings a switch leaves behind before it is made', async () => {
+    const leveled = structuredClone(state);
+    placed(leveled, about, cta).props.headingLevel = 'h3';
+    await load(leveled);
+    await open({ owner: about, nodeId: aboutNode });
+    await dialog().waitFor();
+    expect(await row(about, aboutNode).textContent()).toContain('Keeps all its content, and leaves behind 1 setting');
+    expect(await dialog().locator('[data-switch-left] .swap-field').allTextContents()).toEqual(['About: Heading level (Heading 3)']);
+  });
+
+  it('lets go of a choice whose losses changed, and never chooses it again by itself', async () => {
+    await load();
+    await open({ owner: home, nodeId: homeNode });
+    await dialog().waitFor();
+    expect(await row(home, homeNode).locator('input').isChecked()).toBe(true);
+    // Another window empties its eyebrow and fills its second button: it would now lose other fields.
+    const changed = structuredClone(state);
+    Object.assign(placed(changed, home, cta).props, { eyebrow: '', secondaryLabel: 'Call us' });
+    await replace(changed, 2);
+    await expect.poll(() => dialog().locator('[data-switch-lapsed]').count()).toBe(1);
+    expect(await row(home, homeNode).locator('input').isChecked()).toBe(false);
+    expect(await confirm().isDisabled()).toBe(true);
+    // An Undo puts it back as it was: it stays unchosen until the author chooses it again.
+    await replace(state, 3);
+    await expect.poll(() => row(home, homeNode).textContent()).toContain('Drops Eyebrow');
+    expect(await row(home, homeNode).locator('input').isChecked()).toBe(false);
+    await row(home, homeNode).locator('input').check();
+    expect(await dialog().locator('[data-switch-lapsed]').count()).toBe(0);
+    expect(await confirm().isDisabled()).toBe(false);
+  });
+
+  it('holds the switch while Content mode protects the site’s design', async () => {
+    await load({ ...state, manifest: { ...state.manifest, editingMode: 'content' } } as ProjectState);
+    await open({ owner: home, nodeId: homeNode });
+    await dialog().waitFor();
+    expect(await dialog().locator('[data-switch-held]').textContent()).toContain('Content mode');
+    expect(await confirm().isDisabled()).toBe(true);
+  });
+
+  it('goes on with another design of the author’s when the one chosen is removed', async () => {
+    const r = applyOperations(state, [{ type: 'component.upsert', name: 'Second call to action', insertAs: 'section', rebuiltFrom: cta, properties: { heading: { type: 'string', label: 'Heading', default: 'Hi' } }, nodes: [{ kind: 'element', id: 'root', tag: 'section', children: ['h'] }, { kind: 'text', id: 'h', tag: 'h2', text: { $prop: 'heading' } }] } as unknown as EditOperation]);
+    await load(r.state);
+    await open({ owner: home, nodeId: homeNode });
+    await dialog().waitFor();
+    expect(await dialog().locator('[data-switch-design]').inputValue()).toBe(mine);
+    const without = structuredClone(r.state);
+    delete without.components[mine];
+    await replace(without, 2);
+    await page.getByRole('dialog', { name: 'Switch to Second call to action' }).waitFor();
+    expect(await dialog().locator('input:checked').count()).toBe(0);
   });
 });

@@ -85,12 +85,13 @@ export function comparable(state: ProjectState, from: string, definitionId: stri
 
 /**
  * Show the theme component `from` in Components with the design made from it (`definitionId`) beside it, from the
- * request's card. False when either is no longer in the project or its theme.
+ * request's card, with the placement the request was asked from (`start`), which its Switch placements chooses first.
+ * False when either is no longer in the project or its theme.
  */
-export function openComparison(from: string, definitionId: string): boolean {
+export function openComparison(from: string, definitionId: string, start?: PlacementRef): boolean {
   const snap = getState().snapshot;
   if (!snap || !comparable(snap.state, from, definitionId)) return false;
-  setState({ leftTab: 'components', componentPreview: { opening: snap.workspaceKey, id: from, compare: definitionId } });
+  setState({ leftTab: 'components', componentPreview: { opening: snap.workspaceKey, id: from, compare: definitionId, ...(start ? { start } : {}) } });
   return true;
 }
 

@@ -4,6 +4,7 @@ import { type ChatMessage } from '@shared/api';
 import { api, getState, setState, toast, useStore } from '../../store';
 import { comparable, openComparison } from '../../lib/theme-rebuild';
 import { SWITCH_LABEL, openSwitch, placementRef } from '../../lib/switch-placements';
+import { instancesOf } from '@engine/tree';
 import { turnRecipient } from '../../lib/chatRecipient';
 import { type TurnModel } from '@shared/turn-model';
 import { storedGeneratedFiles } from '@shared/chat-downloads';
@@ -66,14 +67,16 @@ export function ResultCard({
   // Make it my own (#3478): the design the turn kept, shown beside the original while both are still here.
   const rebuilt = !reverted && r.rebuilt && typeof r.rebuilt.from === 'string' && typeof r.rebuilt.definitionId === 'string' ? r.rebuilt : null;
   const canCompare = useStore((s) => !!rebuilt && !!s.snapshot && comparable(s.snapshot.state, rebuilt.from, rebuilt.definitionId));
-  // Its placements switch to the design from here (#3479), the one it was asked from first: read from the request.
-  const switchFrom = () => {
-    if (!rebuilt) return;
+  // Its placements switch to the design from here (#3479), while the original is placed anywhere, the one the request
+  // was asked from first: read from the request, and carried into the comparison too.
+  const canSwitch = useStore((s) => canCompare && !!rebuilt && !!s.snapshot && instancesOf(s.snapshot.state, rebuilt.from).length > 0);
+  const startOf = () => {
     const conv = getState().conversation;
     const request = conv?.messages[conv.messages.findIndex((x) => x.id === m.id) - 1];
-    const asked = request?.context?.task === 'rebuild' && request.context.rebuild?.definitionId === rebuilt.from ? request.context.rebuild : undefined;
-    openSwitch(rebuilt.from, rebuilt.definitionId, placementRef(asked?.placement));
+    const asked = rebuilt && request?.context?.task === 'rebuild' && request.context.rebuild?.definitionId === rebuilt.from ? request.context.rebuild : undefined;
+    return placementRef(asked?.placement);
   };
+  const switchFrom = () => rebuilt && openSwitch(rebuilt.from, rebuilt.definitionId, startOf());
   const resultText = summaryOf({ ...r, summary: summaryNow(turn) });
   // Only the conversation's latest turn is ever continued, so only it is told how. Its Undo turn going once later
   // changes came after it is said too, beside the way to review it (issue 164).
@@ -311,11 +314,11 @@ export function ResultCard({
         <div className="result-foot">
           {edition && <SaveReviewSheet editionId={edition} />}
           {canCompare && rebuilt && (
-            <button className="btn btn-sm" data-compare-rebuilt onClick={() => void (openComparison(rebuilt.from, rebuilt.definitionId) || toast('The design or the theme component it was made from is no longer here to compare.', 'info'))}>
+            <button className="btn btn-sm" data-compare-rebuilt onClick={() => void (openComparison(rebuilt.from, rebuilt.definitionId, startOf()) || toast('The design or the theme component it was made from is no longer here to compare.', 'info'))}>
               <Columns2 /> Compare with the original
             </button>
           )}
-          {canCompare && rebuilt && (
+          {canSwitch && rebuilt && (
             <button className="btn btn-sm" data-switch-rebuilt onClick={switchFrom}>
               <ArrowRightLeft /> {SWITCH_LABEL}
             </button>

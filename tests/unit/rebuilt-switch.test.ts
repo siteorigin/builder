@@ -67,6 +67,21 @@ describe('switching placements to a rebuilt design (#3479)', () => {
     expect(inside.refusal).toBeNull();
     const after = applyOperations(shelf.state, switchBatch(shelf.state, [inside], mine).operations).state;
     expect(placed(after, inside.owner, mine).id).toBe(inside.nodeId);
+    // A design of the theme's own that places it keeps it: the theme's, not the author's, to change.
+    const themed = structuredClone(shelf.state);
+    themed.components['foundation.cta.wrapped'] = { ...structuredClone(themed.components[cta]), id: 'foundation.cta.wrapped', componentId: 'cta.wrapped', kind: 'managed', tree: { rootIds: ['w'], nodes: { w: { id: 'w', kind: 'instance', definitionId: cta, props: {} } } } };
+    expect(themed.components['foundation.cta.wrapped'].owner).not.toBe('project');
+    expect(switchRows(themed, cta, mine).map((r) => r.where)).toEqual(['Home', 'About', 'Inside Shelf']);
+  });
+
+  it('names the settings a switch leaves behind, apart from the content it drops', () => {
+    const { state, cta, mine } = project();
+    const level = state.components[cta].properties.headingLevel as { default?: string; options?: Array<{ value: string }> };
+    const other = level.options!.map((o) => o.value).find((v) => v !== level.default)!;
+    placed(state, page(state, 'About'), cta).props.headingLevel = other;
+    const about = switchRows(state, cta, mine).find((r) => r.where === 'About')!;
+    expect(about.plan.dropped).toEqual([]);
+    expect(about.plan.restyled.join('\n')).toMatch(/Heading level/);
   });
 
   it('says why a placement can’t switch, and switches none of a batch the project refuses', () => {

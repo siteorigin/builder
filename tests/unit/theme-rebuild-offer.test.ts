@@ -17,7 +17,7 @@ let lib: {
   sendRebuild: (def: { id: string; name: string }, change: string, placement?: { owner: { kind: string; id: string }; nodeId: string }) => boolean;
   rebuildChangeOf: (text: string, name: string) => string;
   openRebuild: (def: { id: string }, change?: string, placement?: { owner: { kind: string; id: string }; nodeId: string }) => void;
-  openComparison: (from: string, definitionId: string) => boolean;
+  openComparison: (from: string, definitionId: string, start?: { owner: { kind: string; id: string }; nodeId: string }) => boolean;
 };
 let store: { getState: () => Record<string, unknown>; setState: (p: Record<string, unknown>) => void };
 
@@ -158,6 +158,10 @@ describe('Make it my own in the editor (#3478)', () => {
     store.setState({ snapshot: { state: { ...state, components: { ...state.components, [made.id]: made } }, revision: 1, workspaceKey: 'w1', readOnly: null } as unknown as ProjectSnapshot, leftTab: 'pages', componentPreview: null });
     expect(lib.openComparison(hero.id, made.id)).toBe(true);
     expect(store.getState()).toMatchObject({ leftTab: 'components', componentPreview: { opening: 'w1', id: hero.id, compare: made.id } });
+    // With the placement its request was asked from, which the preview's Switch placements chooses first (#3479).
+    const start = { owner: { kind: 'page', id: state.site.homePageId }, nodeId: 'n_start' };
+    expect(lib.openComparison(hero.id, made.id, start)).toBe(true);
+    expect(store.getState().componentPreview).toEqual({ opening: 'w1', id: hero.id, compare: made.id, start });
     // The design gone, or the original no longer in the theme: nothing opens.
     store.setState({ leftTab: 'pages', componentPreview: null });
     expect(lib.openComparison(hero.id, 'proj.gone')).toBe(false);

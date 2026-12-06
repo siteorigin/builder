@@ -416,7 +416,8 @@ export interface State {
    * variant options chosen. Let go of as another card opens, the tab closes or the project changes (lib/component-open).
    */
   /** `compare`: a design of the author's own made from it (#3478), shown beside it. */
-  componentPreview: { opening: string; id: string; variants?: Record<string, string>; compare?: string } | null;
+  /** `start`: the placement Make it my own was asked from, which Switch placements chooses first (#3479). */
+  componentPreview: { opening: string; id: string; variants?: Record<string, string>; compare?: string; start?: { owner: OwnerRef; nodeId: string } } | null;
   viewport: number;
   /**
    * The palette the canvas previews on a site with a dark one: the one this computer's setting would show a visitor

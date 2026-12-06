@@ -33,7 +33,8 @@ import { componentRequest, componentRequestContext, newComponentPlace, startBlan
 import { previewSubject } from '../lib/component-open';
 import { REBUILD_CHANGE_MAX, rebuildSaid, sendRebuild } from '../lib/theme-rebuild';
 import { switchReach, switchVersions } from '../lib/switch-placements';
-import { placementKey, switchBatch, switchProblem, switchRows } from '@engine/rebuilt-switch';
+import { lossesOf, placementKey, switchBatch, switchProblem, switchRows, type SwitchRow } from '@engine/rebuilt-switch';
+import { contentModeOn } from '@shared/content-mode';
 import { NEW_HOME, planPageRemoval, reviewPageRemoval, withoutCards, type PageReplacement } from '../lib/page-removal';
 import { SECTION_NODE, sectionOptions } from '../lib/sections';
 import { HistoryNote, historyLock, SavedVersionsPanel } from './SavedVersions';
@@ -1451,28 +1452,53 @@ export function SwitchPlacementsModal({ from, to, start, openedIn }: { from: str
   const problem = st ? switchProblem(st, from, target) : null;
   const rows = useMemo(() => (st && !problem ? switchRows(st, from, target) : []), [st, from, target, problem]);
   const [opened] = useState(() => original?.name);
-  // The one the author started from, while it can still switch, is chosen as the dialog opens; nothing else is.
-  const [chosen, setChosen] = useState<ReadonlySet<string>>(() => {
+  // Each choice with what it would lose when it was made. The one the author started from, while it can still switch,
+  // is chosen as the dialog opens; nothing else is.
+  const [chosen, setChosen] = useState<ReadonlyMap<string, string>>(() => {
     const first = start ? rows.find((r) => r.key === placementKey(start.owner, start.nodeId) && !r.refusal) : undefined;
-    return new Set(first ? [first.key] : []);
+    return new Map(first ? [[first.key, lossesOf(first)]] : []);
   });
+  const [lapsed, setLapsed] = useState(0);
   const [busy, setBusy] = useState(false);
   const id = useId();
   const close = useCloseOwn();
   const hold = useProjectBlock('switch placements');
+  // Content mode protects the site's design, and a switch changes it: the project would refuse it.
+  const designHeld = st && contentModeOn(st) ? 'Content mode protects the site’s design: unlock design editing to switch placements.' : null;
   const usable = rows.filter((r) => !r.refusal);
-  // What is chosen and can still switch: one an Undo or the AI has changed since is let go of, and said so.
-  const picked = usable.filter((r) => chosen.has(r.key));
-  const lapsed = [...chosen].filter((k) => !usable.some((r) => r.key === k)).length;
+  // A choice stands while its placement can still switch and would lose what it showed when it was chosen.
+  const picked = usable.filter((r) => chosen.get(r.key) === lossesOf(r));
+  // One an Undo, the AI or another window has changed since is let go of for good, and said so: it is never switched
+  // unseen, even if a later change puts it back as it was.
+  const fallen = [...chosen.keys()].filter((k) => !picked.some((r) => r.key === k));
+  const fallenKey = fallen.join('\n');
+  useEffect(() => {
+    if (!fallen.length || busy) return;
+    setChosen((c) => new Map([...c].filter(([k]) => !fallen.includes(k))));
+    setLapsed(fallen.length);
+  }, [fallenKey, busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The design picked gone while another of the author's is still here: the dialog goes on with that one, choosing again.
+  useEffect(() => {
+    if (busy || design || !versions.length) return;
+    setTarget(versions[0].id);
+    setChosen(new Map());
+  }, [design, versions, busy]);
   // Tried together on a copy of the project once per choice, so a clash between them is said before anything is sent.
   const pickedKeys = picked.map((r) => r.key).join('\n');
   const batch = useMemo(() => (st ? switchBatch(st, picked, target) : { operations: [], refusal: null }), [st, pickedKeys, target]); // eslint-disable-line react-hooks/exhaustive-deps
   const drops = picked.filter((r) => r.plan.dropped.length);
   const dropCount = drops.reduce((n, r) => n + r.plan.dropped.length, 0);
   const everywhere = usable.length > 0 && picked.length === usable.length;
-  const ready = !!st && !problem && picked.length > 0 && !batch.refusal && !hold && !busy;
-  const toggle = (key: string, on: boolean) => setChosen((c) => (on ? new Set([...c, key]) : new Set([...c].filter((k) => k !== key))));
-  const chooseAll = () => setChosen(new Set(usable.map((r) => r.key)));
+  const left = picked.filter((r) => r.plan.restyled.length);
+  const ready = !!st && !problem && picked.length > 0 && !batch.refusal && !hold && !designHeld && !busy;
+  const toggle = (row: SwitchRow, on: boolean) => {
+    setLapsed(0);
+    setChosen((c) => (on ? new Map([...c, [row.key, lossesOf(row)]]) : new Map([...c].filter(([k]) => k !== row.key))));
+  };
+  const chooseAll = () => {
+    setLapsed(0);
+    setChosen(new Map(usable.map((r) => [r.key, lossesOf(r)])));
+  };
   const switchThem = async () => {
     if (!ready || !design) return;
     setBusy(true);
@@ -1487,7 +1513,8 @@ export function SwitchPlacementsModal({ from, to, start, openedIn }: { from: str
   };
   const reachAll = st && usable.length ? switchReach(st, usable) : '';
   const confirm = busy ? 'Switching…' : dropCount ? `Switch and drop ${plural(dropCount, 'field')}` : picked.length > 1 ? `Switch ${picked.length} placements` : 'Switch placement';
-  const said = busy ? `Switching to ${design?.name}` : batch.refusal ?? (lapsed ? `${plural(lapsed, 'placement')} you chose changed while this was open, so ${lapsed === 1 ? 'it was' : 'they were'} let go of. Choose again.` : undefined);
+  const lapseNote = lapsed ? `${plural(lapsed, 'placement')} you chose changed while this was open, so ${lapsed === 1 ? 'it was' : 'they were'} let go of. Choose again.` : null;
+  const said = busy ? `Switching to ${design?.name}` : (batch.refusal ?? lapseNote ?? undefined);
   const live = !!st && !!original && !!design && !problem;
   return (
     <Modal
@@ -1521,7 +1548,7 @@ export function SwitchPlacementsModal({ from, to, start, openedIn }: { from: str
           </p>
           {versions.length > 1 && (
             <Field label="Your design">
-              <select className="select" data-switch-design value={target} disabled={busy} onChange={(e) => (setTarget(e.target.value), setChosen(new Set()))}>
+              <select className="select" data-switch-design value={target} disabled={busy} onChange={(e) => (setTarget(e.target.value), setChosen(new Map()), setLapsed(0))}>
                 {versions.map((v) => (
                   <option key={v.id} value={v.id}>
                     {v.name}
@@ -1542,11 +1569,13 @@ export function SwitchPlacementsModal({ from, to, start, openedIn }: { from: str
               </div>
               <ul className="switch-rows" aria-label={`Placements of ${original.name}`}>
                 {rows.map((r) => {
-                  const fit = r.refusal ? r.refusal : r.plan.dropped.length ? `Drops ${listAll(r.plan.dropped.map((d) => d.label))}` : r.plan.kept.length || holdsOf(r.plan) ? 'Keeps all its content' : NOTHING_TO_CARRY;
+                  const leaves = r.plan.restyled.length ? `leaves behind ${plural(r.plan.restyled.length, 'setting')}` : '';
+                  const kept = r.plan.dropped.length ? `Drops ${listAll(r.plan.dropped.map((d) => d.label))}` : r.plan.kept.length || holdsOf(r.plan) ? 'Keeps all its content' : NOTHING_TO_CARRY;
+                  const fit = r.refusal ?? (leaves ? `${kept}, and ${leaves}` : kept);
                   return (
                     <li key={r.key} className="switch-row" data-switch-row={r.key} data-fit={r.refusal ? 'unfit' : r.plan.dropped.length ? 'lose' : 'keep'}>
                       <label>
-                        <input type="checkbox" checked={chosen.has(r.key) && !r.refusal} disabled={busy || !!r.refusal} aria-describedby={`${id}-${r.key}`} onChange={(e) => toggle(r.key, e.target.checked)} />
+                        <input type="checkbox" checked={picked.includes(r)} disabled={busy || !!r.refusal} aria-describedby={`${id}-${r.key}`} onChange={(e) => toggle(r, e.target.checked)} />
                         <span className="switch-row-text">
                           <span className="switch-row-where">{r.where}</span>
                           {r.name !== original.name && <span className="switch-row-name">{r.name}</span>}
@@ -1587,10 +1616,46 @@ export function SwitchPlacementsModal({ from, to, start, openedIn }: { from: str
                         }
                       ]
                     : []),
+                  ...(left.length
+                    ? [
+                        {
+                          kind: 'note' as const,
+                          icon: <Info />,
+                          text: (
+                            <>
+                              Leaves behind what {design.name} has no place for
+                              <ul className="swap-fields" data-kind="keep" data-switch-left>
+                                {left.flatMap((r) =>
+                                  r.plan.restyled.map((x, i) => (
+                                    <li key={`${r.key}:${i}`}>
+                                      <span className="swap-field">
+                                        {r.where}: {restyleText(x)}
+                                      </span>
+                                    </li>
+                                  ))
+                                )}
+                              </ul>
+                            </>
+                          )
+                        }
+                      ]
+                    : []),
                   { kind: 'keep', icon: <ShieldCheck />, text: `${original.name} stays installed, and placements you don’t choose keep showing it.` },
                   { kind: 'note', icon: <Undo2 />, text: 'One Undo switches them all back.' }
                 ]}
               />
+              {lapseNote && (
+                <div className="scope-note info" data-switch-lapsed>
+                  <Info aria-hidden="true" />
+                  <span>{lapseNote}</span>
+                </div>
+              )}
+              {designHeld && (
+                <div className="scope-note info" data-switch-held>
+                  <Info aria-hidden="true" />
+                  <span>{designHeld}</span>
+                </div>
+              )}
               {batch.refusal && (
                 <div className="scope-note info" data-switch-refused>
                   <Info aria-hidden="true" />

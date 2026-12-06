@@ -208,7 +208,7 @@ export function ComponentPreviewPane({ url, viewport, scheme, bottom = 0 }: { ur
             {switchable && (
               <span className="cmp-preview-act">
                 <Tooltip label="Show your design in place of this one, where you choose">
-                  <button type="button" className="btn btn-sm" data-preview-switch onClick={() => openSwitch(def.id, compare?.id ?? versions[0].id)}>
+                  <button type="button" className="btn btn-sm" data-preview-switch onClick={() => openSwitch(def.id, compare?.id ?? versions[0].id, shown.start)}>
                     <ArrowRightLeft aria-hidden="true" />
                     {SWITCH_LABEL}
                   </button>
