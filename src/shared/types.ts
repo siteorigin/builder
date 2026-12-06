@@ -1249,14 +1249,20 @@ export type DarkColorValue = string | { token: string };
 export type MotionSpeed = 'brisk' | 'standard' | 'leisurely';
 export const MOTION_SPEEDS: readonly MotionSpeed[] = ['brisk', 'standard', 'leisurely'];
 
+/** How one page gives way to the next as a visitor moves around the site: at once (`none`), or a short cross-fade. */
+export type PageTransition = 'none' | 'cross-fade';
+export const PAGE_TRANSITIONS: readonly PageTransition[] = ['none', 'cross-fade'];
+
 /**
  * The site's own motion style (TokensDoc `motion`, read through shared/motion.ts): the entrance the top-level sections
- * of its pages and collection layouts take when neither they nor their design choose one (`none`: no entrance), and
- * how quickly entrances play.
+ * of its pages and collection layouts take when neither they nor their design choose one (`none`: no entrance), how
+ * quickly entrances play, and how one page gives way to the next (absent: at once, as `none`; only `cross-fade` is
+ * stored).
  */
 export interface SiteMotion {
   entrance: AppearPreset | 'none';
   speed: MotionSpeed;
+  pageTransition?: PageTransition;
 }
 
 export interface TokensDoc {
