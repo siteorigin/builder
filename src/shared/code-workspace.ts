@@ -27,6 +27,13 @@ export type CodeLanguage = (typeof CODE_FILE_LANGUAGES)[keyof typeof CODE_FILE_L
 /** The largest file the workspace opens, in bytes as stored: a larger one is listed, to open in the developer's own editor. */
 export const MAX_CODE_FILE_BYTES = 512 * 1024;
 
+/**
+ * The longest source a code component may hold, in characters: what the code check reads, and what a component's
+ * created, updated or packaged source may be. A bundled theme's own sections must fit with room to spare, since copying
+ * one into the project holds the copy to it (Foundation's header is about 61,000 characters).
+ */
+export const MAX_COMPONENT_SOURCE = 80_000;
+
 /** The most files one listing holds: a project with more is listed in part, and says so. */
 export const MAX_CODE_FILES = 2000;
 

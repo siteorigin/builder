@@ -8,6 +8,7 @@ import { sha256Hex } from './sha256';
 import { APPEAR_PRESETS, COMPONENT_CATEGORIES, DIVIDER_SHAPES, LINK_RELS, MOTION_SPEEDS, OVERLAY_MODES, PAGE_TRANSITIONS, SLOT_PRIMITIVES, STYLE_SCOPES, STYLE_STATES, isImportedFile, type AppearPreset, type MotionSpeed, type PageTransition } from './types';
 import { CONTAINER_SCOPE_HELP } from './styles';
 import { HOVER_PRESETS, HOVER_PRESET_WORDS } from './hover-presets';
+import { MAX_COMPONENT_SOURCE } from './code-workspace';
 import { TEXT_LIMITS, tooLongMessage } from './text-limits';
 import { LINK_EVENT_MAX } from './link-count';
 import { QUERY_OPERATORS } from './collection-query';
@@ -1417,7 +1418,7 @@ export const OPERATION_SCHEMAS = {
     type: z.literal('component.createCode'),
     name: z.string().min(1).max(60),
     description: z.string().max(300).optional(),
-    source: z.string().max(60000),
+    source: z.string().max(MAX_COMPONENT_SOURCE),
     properties: z
       .record(z.string(), z.unknown())
       .optional()
@@ -1426,7 +1427,7 @@ export const OPERATION_SCHEMAS = {
   'component.updateSource': z.object({
     type: z.literal('component.updateSource'),
     definitionId: z.string(),
-    source: z.string().max(60000),
+    source: z.string().max(MAX_COMPONENT_SOURCE),
     expectedHash: z.string().optional(),
     properties: z.record(z.string(), z.unknown()).optional().describe('Replaces the whole property schema.'),
     renames: z

@@ -28,6 +28,7 @@ import { themeTokenVars, tokenReadProblems } from '@catalogue/token-reads';
 import { COPYRIGHT_PROP, copyrightYearParts } from '@shared/site-name';
 import { itemHeadingNames } from '@shared/item-heading';
 import { motionWarnings, type MotionWarningCode } from './motion-codecheck';
+import { MAX_COMPONENT_SOURCE } from '@shared/code-workspace';
 
 export interface CodeProblem {
   severity: 'error' | 'warning';
@@ -585,7 +586,7 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
   const strict = !!opts.strict;
   const problems: CodeProblem[] = [];
   const sinks = noSinks();
-  if (source.length > 60_000) return { problems: [{ severity: 'error', message: 'This component is too large. Split it into smaller components.' }], sinks };
+  if (source.length > MAX_COMPONENT_SOURCE) return { problems: [{ severity: 'error', message: 'This component is too large. Split it into smaller components.' }], sinks };
   const { compile, parse } = svelteCompiler();
   // Both outputs must compile: pages are prerendered on the server and hydrated in the browser.
   for (const generate of ['client', 'server'] as const) {
