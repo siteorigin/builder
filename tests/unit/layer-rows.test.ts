@@ -1,0 +1,138 @@
+/**
+ * Layers' tree as flat rows (#3889): every open branch's parts, slots, labels and children follow its row, each with its
+ * depth, its place among its siblings and where its guides end, so the panel can draw only the rows near its view.
+ */
+import { describe, expect, it } from 'vitest';
+import type { EditOperation } from '@shared/ops';
+import type { ElementRef, InstanceNode, ProjectState } from '@shared/types';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
+import { flattenLayers, holdingKeys, insideKeys, isItem, layerKey, parentKeyOf, partKey, slotKey, type LayerRowItem } from '../../src/renderer/src/lib/layer-rows';
+import { contentSection, installThemeDesigns } from './fixtures/inspector-workflows-designs';
+
+/** A page of `sections` stacks, each holding a stack of two paragraphs: Stack > Stack > Text, Text. */
+function stacks(sections: number) {
+  let s: ProjectState = createStarterState('business', 'Test Studio', false);
+  const pageId = 'pg_rows';
+  const owner = { kind: 'page' as const, id: pageId };
+  const run = (ops: EditOperation[]) => (s = applyOperations(s, ops).state);
+  run([{ type: 'page.create', pageId, title: 'Rows', route: '/rows/' } as EditOperation]);
+  for (let i = 0; i < sections; i++) {
+    run([{ type: 'node.insert', owner, parentId: null, index: i, primitive: 'stack' }]);
+    const outer = s.pages[pageId].rootIds[i];
+    run([{ type: 'node.insert', owner, parentId: outer, index: 0, primitive: 'stack' }]);
+    const inner = (s.pages[pageId].nodes[outer] as { children: string[] }).children[0];
+    run([
+      { type: 'node.insert', owner, parentId: inner, index: 0, primitive: 'paragraph', text: `First ${i}` },
+      { type: 'node.insert', owner, parentId: inner, index: 1, primitive: 'paragraph', text: `Second ${i}` }
+    ]);
+  }
+  return { get s() { return s; }, owner, pageId, run };
+}
+
+const flat = (s: ProjectState, pageId: string, open: (key: string) => boolean) =>
+  flattenLayers({ state: s, owner: { kind: 'page', id: pageId }, tree: s.pages[pageId], ids: s.pages[pageId].rootIds, path: [], isOpen: open, size: 'desktop' });
+const shape = (rows: LayerRowItem[]) => rows.map((r) => [r.kind, r.depth, isItem(r) ? `${r.posinset}/${r.setsize}` : '-', r.ends]);
+
+describe('Layers rows (#3889)', () => {
+  it('lists only the top level while every branch is closed', () => {
+    const t = stacks(3);
+    const rows = flat(t.s, t.pageId, () => false);
+    expect(shape(rows)).toEqual([
+      ['layer', 0, '1/3', 0],
+      ['layer', 0, '2/3', 0],
+      ['layer', 0, '3/3', 0]
+    ]);
+    expect(rows.every((r) => r.kind === 'layer' && r.expandable && !r.open)).toBe(true);
+  });
+
+  it('follows each open row with what it holds, numbered among its siblings, its guides ending at the branch’s last row', () => {
+    const t = stacks(2);
+    const rows = flat(t.s, t.pageId, () => true);
+    expect(shape(rows)).toEqual([
+      ['layer', 0, '1/2', 0],
+      ['layer', 1, '1/1', 1],
+      ['layer', 2, '1/2', 2],
+      // The last row of both branches: the inner stack's guide and the outer one's end here.
+      ['layer', 2, '2/2', 0],
+      ['layer', 0, '2/2', 0],
+      ['layer', 1, '1/1', 1],
+      ['layer', 2, '1/2', 2],
+      ['layer', 2, '2/2', 0]
+    ]);
+    const [outer, inner, first] = rows as Array<Extract<LayerRowItem, { kind: 'layer' }>>;
+    expect(first.anc).toEqual([outer.key, inner.key]);
+    expect(first.parentId).toBe(inner.id);
+    expect(parentKeyOf(first)).toBe(inner.key);
+    expect(parentKeyOf(outer)).toBeNull();
+    // Every row of one branch shares its list of the rows above it.
+    expect(rows[3].anc).toBe(first.anc);
+    expect(first.path).toEqual(['Stack', 'Stack']);
+  });
+
+  it('keeps a closed branch’s rows out, and names the rows a closing branch hides', () => {
+    const t = stacks(2);
+    const top = t.s.pages[t.pageId].rootIds;
+    const rows = flat(t.s, t.pageId, (k) => k !== layerKey(t.owner, top[1]));
+    expect(rows.map((r) => r.depth)).toEqual([0, 1, 2, 2, 0]);
+    expect(insideKeys(rows, layerKey(t.owner, top[0]))).toEqual(rows.slice(1, 4).map((r) => r.key));
+    expect(insideKeys(rows, layerKey(t.owner, top[1]))).toEqual([]);
+  });
+
+  it('opens every row holding the selection, and the placement whose part is selected', () => {
+    const t = stacks(2);
+    const top = t.s.pages[t.pageId].rootIds;
+    const outer = top[1];
+    const inner = (t.s.pages[t.pageId].nodes[outer] as { children: string[] }).children[0];
+    const para = (t.s.pages[t.pageId].nodes[inner] as { children: string[] }).children[1];
+    const lists = [{ owner: t.owner, tree: t.s.pages[t.pageId] }];
+    const at = (nodeId: string): ElementRef => ({ owner: t.owner, instancePath: [], nodeId });
+    expect(holdingKeys(t.s, lists, at(para), null)).toEqual([layerKey(t.owner, outer), layerKey(t.owner, inner)].sort());
+    // The section itself selected holds nothing open; a slot picked for Insert opens its holder and the rows around it.
+    expect(holdingKeys(t.s, lists, at(outer), null)).toEqual([]);
+    expect(holdingKeys(t.s, lists, null, { owner: t.owner, parentId: inner })).toEqual([layerKey(t.owner, outer), layerKey(t.owner, inner)].sort());
+    // Another owner's selection opens nothing here.
+    expect(holdingKeys(t.s, lists, { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: para }, null)).toEqual([]);
+    const holding = new Set(holdingKeys(t.s, lists, at(para), null));
+    const rows = flat(t.s, t.pageId, (k) => holding.has(k));
+    expect(rows.some((r) => r.kind === 'layer' && r.id === para)).toBe(true);
+  });
+
+  it('lists a placed section’s parts under their label, then its slot as a row heading what it holds', () => {
+    let s: ProjectState = createStarterState('business', 'Test Studio', false);
+    const [section] = installThemeDesigns(s, contentSection());
+    const pageId = s.site.homePageId;
+    const owner = { kind: 'page' as const, id: pageId };
+    s = applyOperations(s, [{ type: 'node.insert', owner, parentId: null, index: 0, definitionId: section.id }]).state;
+    const placed = s.pages[pageId].rootIds[0];
+    s = applyOperations(s, [{ type: 'node.insert', owner, parentId: placed, slot: 'content', primitive: 'paragraph', text: 'Hello' }]).state;
+    const para = (s.pages[pageId].nodes[placed] as InstanceNode).slots!.content[0];
+    const rows = flat(s, pageId, (k) => k === layerKey(owner, placed));
+    const branch = rows.slice(1, rows.findIndex((r, i) => i > 0 && r.depth === 0));
+    expect(branch.map((r) => [r.kind, r.key, r.depth, isItem(r) ? `${r.posinset}/${r.setsize}` : '-'])).toEqual([
+      ['label', `${layerKey(owner, placed)}:label:Parts`, 1, '-'],
+      ['part', partKey(owner, placed, 'container'), 1, '1/3'],
+      ['slot', slotKey(owner, placed, 'content'), 1, '2/3'],
+      ['layer', layerKey(owner, para), 1, '3/3']
+    ]);
+    const slot = branch[2] as Extract<LayerRowItem, { kind: 'slot' }>;
+    // A part row comes before it: the slot row keeps its space above.
+    expect(slot).toMatchObject({ label: 'Content', ids: [para], spaced: true, dimmed: false });
+    expect((branch[3] as Extract<LayerRowItem, { kind: 'layer' }>).path).toEqual(['Section', 'Content']);
+    expect((branch[1] as Extract<LayerRowItem, { kind: 'part' }>).path).toEqual(['Section']);
+  });
+
+  it('keeps the same path arrays from one flattening to the next while they say the same', () => {
+    const t = stacks(1);
+    const last = new Map<string, string[]>();
+    const run = () => {
+      const next = new Map<string, string[]>();
+      const rows = flattenLayers({ state: t.s, owner: t.owner, tree: t.s.pages[t.pageId], ids: t.s.pages[t.pageId].rootIds, path: [], isOpen: () => true, size: 'desktop', paths: { last, next } });
+      for (const [k, v] of next) last.set(k, v);
+      return rows;
+    };
+    const a = run() as Array<Extract<LayerRowItem, { kind: 'layer' }>>;
+    const b = run() as Array<Extract<LayerRowItem, { kind: 'layer' }>>;
+    expect(b[2].path).toBe(a[2].path);
+  });
+});

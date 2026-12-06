@@ -1500,8 +1500,8 @@ function LayerRowBody({ rowKey, ends, dark, setsize, posinset, open, parentKey, 
   // A design's slot outlet holds its fallback, shown while a placement leaves the slot empty.
   const canHold = n?.kind === 'element' || !!intoSlot || (n?.kind === 'slot' && owner.kind === 'component');
   const isDefRoot = owner.kind === 'component' && state.components[owner.id]?.tree?.rootIds[0] === id;
-  const rowKey = refKey(ref);
-  const own = useStore((s) => isSelectedRow(s.selection, s.definitionMode, rowKey, owner, id, isDefRoot));
+  const selKey = refKey(ref);
+  const own = useStore((s) => isSelectedRow(s.selection, s.definitionMode, selKey, owner, id, isDefRoot));
   // One of several selected together: shown as selected too, while the selection itself stays the one row marked primary.
   const member = !!picked && picked.owner.kind === owner.kind && picked.owner.id === owner.id && picked.ids.includes(id);
   const selected = own || member;
