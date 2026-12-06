@@ -423,6 +423,8 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await show(onServer(connected(LIVE)));
     await expect.poll(() => button('Install the missing endpoints').count()).toBe(1);
     expect(await button('Replace token').count()).toBe(1);
+    // The list says which routes are not there.
+    expect((await page.locator('.shopify-endpoints').getByRole('listitem').allInnerTexts()).map((t) => /not there$/.test(t.trim()))).toEqual([false, true, true]);
     await answer('project.shopifyInstallEndpoints', { ok: true, files: FILES.slice(1) });
     await button('Install the missing endpoints').click();
     await expect.poll(() => calls('project.shopifyInstallEndpoints')).toEqual([[{ connectionId: 'shop-live1' }, 'w1']]);
@@ -460,7 +462,7 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await show(onServer(connected(LIVE)));
     await expect.poll(() => button('Save token').count()).toBe(1);
     // The private token is found where the public one is, and starts as Headless issues it.
-    expect(await page.getByText(/Signs the endpoints in as a server \(Shopify admin > Sales channels > Headless > your storefront > Storefront API > Manage > Credentials\)/).count()).toBe(1);
+    expect(await page.getByText(`Optional. Find it in ${TOKENS_PATH}.`, { exact: true }).count()).toBe(1);
     expect(await page.getByLabel('Private access token').getAttribute('placeholder')).toBe('shpat_…');
     await page.getByLabel('Private access token').fill('shpss_refused');
     await answer('project.shopifySetPrivateToken', { ok: false, message: REFUSED.message, check: REFUSED });
@@ -469,4 +471,35 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     expect(await page.getByText(/Check the public token/).count()).toBe(1);
     expect(await calls('project.shopifySetPrivateToken')).toEqual([[{ connectionId: 'shop-live1', privateToken: 'shpss_refused' }, 'w1']]);
   });
+  it('sets out the endpoints before installing: what they do, the routes as a list, the token, then the action (#3603)', async () => {
+    await page.evaluate('window.developer()');
+    await answer('project.shopifyStatus', endpoints({ installed: [], missing: FILES, domain: null, declared: false }));
+    await mount(onServer(connected(LIVE)));
+    await expect.poll(() => button('Install endpoints').count()).toBe(1);
+    const section = page.locator('.shopify-endpoints');
+    // Listed as the installed state lists them, with nothing said of files that were never installed.
+    expect((await section.getByRole('listitem').allInnerTexts()).map((t) => t.trim())).toEqual(['GET /api/shopify/products', 'GET /api/shopify/product', 'POST /api/shopify/cart']);
+    expect(await section.getByText(`Optional. Find it in ${TOKENS_PATH}.`, { exact: true }).count()).toBe(1);
+    expect(await section.getByText(/\.env|never shown/).count()).toBe(0);
+    // The list, the field and the button in that order, each set well apart from what is above it.
+    const box = async (selector: string) => (await section.locator(selector).boundingBox())!;
+    const [list, field, actions] = [await box('.shopify-files'), await box('.field'), await box('.shopify-actions')];
+    const about = await box('.shopify-endpoints-about > p');
+    // The explanation leads, with its list close under it.
+    expect(list.y).toBeGreaterThanOrEqual(about.y + about.height);
+    expect(list.y - (about.y + about.height)).toBeLessThan(10);
+    expect(field.y - (list.y + list.height)).toBeGreaterThanOrEqual(10);
+    expect(actions.y - (field.y + field.height)).toBeGreaterThanOrEqual(10);
+    // A demo store's installed endpoints have no token and nothing to do: no empty row under them.
+    await answer('project.shopifyStatus', endpoints({ domain: DEMO.shopDomain }));
+    await show(onServer(connected(DEMO)));
+    await expect.poll(() => section.getByRole('listitem').count()).toBe(3);
+    await expect.poll(() => section.locator('.field').count()).toBe(0);
+    expect(await section.locator('.shopify-actions').count()).toBe(0);
+    // One with a repair to make keeps its button.
+    await answer('project.shopifyStatus', endpoints({ installed: [FILES[0]], missing: FILES.slice(1), domain: DEMO.shopDomain }));
+    await show(onServer(connected({ ...DEMO, connectionId: 'shop-demo2' })));
+    await expect.poll(() => button('Install the missing endpoints').count()).toBe(1);
+  });
+
 });
