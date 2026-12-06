@@ -178,7 +178,9 @@ describe('the application menu (#810)', () => {
       expect(a.viewClick.mock.calls, p).toEqual([['open-in-browser']]);
       const covered = menu(p, 'View', false, a, { view: { sidebar: true, rightPanel: false, ai: false, mode: 'other' } })!;
       expect(byId(covered, 'view-open-in-browser').enabled, p).toBe(false);
-      expect(byId(menu(p, 'View', false, a)!, 'view-open-in-browser').enabled, p).toBe(false);
+      const guest = menu(p, 'View', false, a, { guestRole: 'editor', view: { sidebar: false, rightPanel: false, ai: false, mode: 'edit' } })!;
+      expect(byId(guest, 'view-open-in-browser').enabled, p).toBe(false);
+      expect(byId(menu(p, 'View', false, a, { view: null })!, 'view-open-in-browser').enabled, p).toBe(false);
     }
   });
 

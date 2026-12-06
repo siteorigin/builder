@@ -359,3 +359,23 @@ describe('Preview of a page, which is no isolated component (#2206)', () => {
     }
   }, 20000);
 });
+
+describe.skipIf(!browserInstalled)('the bridge in a page opened on its own (Open in browser, #3775)', () => {
+  it('leaves edit mode off, so the page works as visitors use it', async () => {
+    const browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
+    try {
+      const page = await browser.newPage();
+      await page.route('http://site.test/**', (route) => {
+        const path = new URL(route.request().url()).pathname;
+        if (path === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
+        return route.fulfill({ contentType: 'text/html', body: '<!doctype html><body><a id="go" href="/next">Next</a><script type="module" src="/bridge.js"></script></body>' });
+      });
+      await page.goto('http://site.test/');
+      await page.waitForFunction(() => document.head.querySelector('style') !== null);
+      expect(await page.evaluate(() => document.documentElement.hasAttribute('data-so-editing'))).toBe(false);
+      await Promise.all([page.waitForURL('http://site.test/next'), page.click('#go')]);
+    } finally {
+      await browser.close();
+    }
+  });
+});

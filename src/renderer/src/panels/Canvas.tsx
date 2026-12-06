@@ -16,7 +16,7 @@ import { openInsertSearch } from '../lib/insert-focus';
 import { editLabel } from '../lib/edit-label';
 import type { ElementRef, OwnerRef } from '@shared/types';
 import { isContainerScope, refKey, sameRef } from '@shared/types';
-import { openPreviewInBrowser, setPreviewAddress } from '../lib/open-in-browser';
+import { canOpenInBrowser, openPreviewInBrowser, setPreviewAddress } from '../lib/open-in-browser';
 import { aiActivity, api, errorText, getOverlay, getState, markDraft, openRunThread, questionShownInChat, saveLocal, setOverlay, setState, setViewport, stepHistory, toast, useOverlay, useStore, type Rect } from '../store';
 import { appliedSteps, errorComponent, revertStep, stillNewest } from '../lib/preview-error';
 import { newSessionId, postToFrame, type BridgeMessage, type FrameView } from '../lib/bridge';
@@ -3138,7 +3138,7 @@ export function Canvas() {
             </output>
               </>
             )}
-            {!studioView && (
+            {!studioView && canOpenInBrowser(getState()) && (
               <Tooltip label="Open in browser">
                 <button className="pill-step" aria-label="Open in browser" onClick={openPreviewInBrowser}>
                   <ExternalLink />

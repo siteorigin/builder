@@ -7152,6 +7152,12 @@ const previewAtStart = previewState();
 // An isolated component preview opened on its own, with no editor frame around it: the editor photographs it for
 // the thumbnails in Insert (src/main/thumb-capture.ts). It shows as visitors see it, and offers one call that waits
 // for its fonts and images, then measures it.
+// Opened on its own with no editor around it (Open in browser, #3775), a page is the site as visitors use it: no edit
+// mode that holds back its links and forms.
+if (parentWin === window && !previewAtStart && !window.__siteoriginLiveViewer) {
+  mode = 'preview';
+  document.documentElement.toggleAttribute('data-so-editing', false);
+}
 if (parentWin === window && previewAtStart) {
   mode = 'preview';
   document.documentElement.toggleAttribute('data-so-editing', false);
