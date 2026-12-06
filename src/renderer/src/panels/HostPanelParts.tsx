@@ -4,7 +4,7 @@
  * the token form (numbered steps: make an account when there is none yet, make a token, paste it into the field with
  * Test and connect beside it), or the sites to publish to, as rows with Use beside each.
  */
-import { cloneElement, isValidElement, useLayoutEffect, useState, type FormEvent, type ReactElement, type ReactNode } from 'react';
+import { cloneElement, createContext, isValidElement, useContext, useLayoutEffect, useState, type FormEvent, type ReactElement, type ReactNode } from 'react';
 import { CircleAlert, CircleCheck, ExternalLink, TriangleAlert } from 'lucide-react';
 import type { HostingConnectionMethod, HostingProviderId } from '@shared/hosting';
 import { HostMark } from '../components/HostMark';
@@ -39,11 +39,19 @@ export const replaceIntro = (host: string, token: string, account?: string): str
 export const refusedStatus = (host: string, method: HostingConnectionMethod | null | undefined, account?: string): string => `${host} refused the saved ${method === 'oauth' ? 'sign-in' : 'token'}${account ? ` for ${account}` : ''}`;
 
 /**
+ * The ID a connected head's line takes, given by what holds the destination (the Publish dialog): the destination select
+ * above is described by it, so whom it is connected as is read with the select, which no longer says it (#4003).
+ */
+export const HostStateId = createContext<string | undefined>(undefined);
+
+/**
  * A destination's head once it is connected: one line, as whom (and how), with Disconnect. The destination select above
  * already shows its mark and name, so they are not drawn again: the name is kept for readers of the region alone. Not
- * before it is connected: the select says that it isn't.
+ * before it is connected: the steps to connect it say that it isn't. This line is the one place a chosen destination's
+ * connection is said: the select's button shows no state of its own (#4003).
  */
 export function HostHead({ title, titleId, status, statusTestId, detail, connected, refused, children }: { /** Unused: the select above draws the mark. */ mark?: ReactNode; title: string; titleId?: string; status: string; statusTestId?: string; /** On its own line under the status: how the account was connected, say. */ detail?: ReactNode; connected: boolean; /** The host refuses the saved token (#3073): the status says so, never as connected. */ refused?: boolean; /** Disconnect, when connected. */ children?: ReactNode }) {
+  const stateId = useContext(HostStateId);
   if (!connected)
     return (
       <span className="sr-only" id={titleId}>
@@ -58,7 +66,9 @@ export function HostHead({ title, titleId, status, statusTestId, detail, connect
         </strong>
         <span className={`host-panel-state ${refused ? 'is-refused' : 'is-connected'}`}>
           {refused ? <CircleAlert aria-hidden /> : <CircleCheck aria-hidden />}
-          <span data-testid={statusTestId}>{status}</span>
+          <span id={stateId} data-testid={statusTestId}>
+            {status}
+          </span>
         </span>
         {detail && <span className="host-panel-detail">{detail}</span>}
       </span>
