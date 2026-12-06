@@ -3,7 +3,7 @@
  * can't take with why, and the import reader reads its database and pictures out of the ZIP file in place, with the
  * description's keys, salts and passwords never coming out of it, nor the database's private rows.
  */
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -12,9 +12,10 @@ import { identifyImport } from '../../src/main/import-kind';
 import { readDuplicator } from '../../src/main/posts-import/duplicator-read';
 import { readDescription } from '../../src/main/posts-import/duplicator';
 import { zipEntries } from '../../src/main/zip';
-import { openPictures } from '../../src/main/posts-import/pictures';
+import { openImportZip, openPictures } from '../../src/main/posts-import/pictures';
+import { wordpressStart } from '../../src/main/wordpress-start';
 import type { WordPressBackup } from '../../src/main/posts-import/source';
-import { backupFiles, databaseDump, description, duplicatorZip, HASH, perTableDump, SECRETS, secretsIn, SITE, type DuplicatorFixture } from './duplicator-fixture';
+import { backupFiles, databaseDump, description, dupArchive, duplicatorDaf, duplicatorZip, HASH, perTableDump, SECRETS, secretsIn, SITE, type DafOptions, type DuplicatorFixture } from './duplicator-fixture';
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'posts-import-duplicator-')));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -93,15 +94,25 @@ describe('telling a Duplicator backup by its files', () => {
     writeFileSync(leftover, await zipEntries([...backupFiles({ layout: 'hashed' }), { name: 'dup-installer/dup_descriptors_0000_20250101000000/archive.txt', data: Buffer.from(description()) }]));
     expect((await identifyImport(leftover)).kind).toBe('wordpress');
     expect((await read(leftover)).source.posts).toHaveLength(2);
-    // Duplicator's own archive format, whatever it is called.
-    for (const file of ['site.daf', 'site.zip']) {
-      writeFileSync(join(scratch, file), '<A><V>5.0.0</V><X>\u0000\u0000</X><P></P></A><D><MT>1764583200</MT><P>16877</P><RL>11</RL><RP>wp-content/</RP></D>');
-      expect(await identifyImport(join(scratch, file))).toEqual({
-        kind: 'other',
-        looks: `“${file}” is a Duplicator backup in Duplicator’s own archive format (.daf).`,
-        instead: 'Import can’t read that format yet. In Duplicator’s settings, choose ZipArchive as the archive engine, make the backup again, then import its ZIP file.'
-      });
+    // Duplicator's own archive format (#3707), whatever it is called, is taken by its header: a password refused there.
+    for (const file of ['site.daf', 'site.zip', 'site.bin']) {
+      writeFileSync(join(scratch, file), duplicatorDaf({ layout: 'foldered', perTable: true }));
+      expect(await identifyImport(join(scratch, file)), file).toEqual({ kind: 'wordpress', backup: { format: 'duplicator', stamp: expect.stringMatching(/^\d+:\d+:\d+:\d+$/) } });
     }
+    const locked = join(scratch, 'locked.daf');
+    writeFileSync(locked, duplicatorDaf({}, { passwordHash: '$6$rounds=50000$abcdefgh$hash' }));
+    expect(await identifyImport(locked)).toEqual({
+      kind: 'other',
+      looks: '“locked.daf” is a Duplicator backup protected by a password.',
+      instead: 'Import can’t open a password-protected backup yet. In Duplicator, make the backup again without archive encryption, then import its .daf file.'
+    });
+    // A password's hash alone says so, whatever its flags say.
+    const hashed = join(scratch, 'hashed.daf');
+    writeFileSync(hashed, Buffer.from(duplicatorDaf({}, { passwordHash: '$6$rounds=50000$abcdefgh$hash' }).toString('latin1').replace('<X>\u0003\u0000</X>', '<X>\u0001\u0000</X>'), 'latin1'));
+    expect(await identifyImport(hashed)).toMatchObject({ kind: 'other', looks: '“hashed.daf” is a Duplicator backup protected by a password.' });
+    const garbled = join(scratch, 'garbled.daf');
+    writeFileSync(garbled, '<A><V>5.0.0</V><X>\u0000</X><P></P></A>');
+    expect(await identifyImport(garbled)).toEqual({ kind: 'other', looks: '“garbled.daf” is a Duplicator backup that is damaged, so it can’t be read.', instead: 'Download or copy the backup again, then try again.' });
   });
 
   it('reads the description for its prefix, whether it is a network, and its database’s files, and nothing else', () => {
@@ -247,6 +258,110 @@ describe('reading a Duplicator backup', () => {
     // Made again in its place: neither its review nor its import reads it.
     writeFileSync(file, await duplicatorZip({ pictures: { ...PICTURES, 'wp-content/uploads/2026/03/loaf.jpg': SNOW } }));
     await expect(readDuplicator(file, pages, undefined, undefined, true, undefined, undefined, undefined, stamp)).rejects.toThrow(/changed after it was chosen\. Choose Import… again\.$/);
-    await expect(openPictures(source.pictures)).rejects.toThrow('the ZIP file changed after the review.');
+    await expect(openPictures(source.pictures)).rejects.toThrow('the backup changed after the review.');
+  });
+});
+
+describe('reading a Duplicator backup saved as a DupArchive (#3707)', () => {
+  /** The backup `f` describes, saved as a DupArchive written as `o` says, to a file of its own. */
+  function daf(f: DuplicatorFixture = {}, o: DafOptions = {}, name = 'riverside_7d1b8c0e4f2a6e3d_20261201100000_archive.daf'): string {
+    const file = join(scratch, `${++n}-${name}`);
+    writeFileSync(file, duplicatorDaf({ pictures: PICTURES, ...f }, o));
+    return file;
+  }
+
+  it('reads the site as from its ZIP file, in either version of the format, its files in many globs, deflated or stored', async () => {
+    for (const [f, o] of [
+      [{ layout: 'foldered', perTable: true }, {}],
+      [{ layout: 'foldered', perTable: true, prefix: 'bkr_' }, { globSize: 512 }],
+      [{ layout: 'hashed', gzip: true, phpBuilt: true }, { version: '4.0.0', globSize: 512 }],
+      [{ layout: 'oldest' }, { version: '4.0.0', compress: false }],
+      [{ layout: 'foldered' }, { compress: false, globSize: 700 }]
+    ] as Array<[DuplicatorFixture, DafOptions]>) {
+      const file = daf(f, o);
+      const { source, reports } = await read(file);
+      const what = JSON.stringify([f, o]);
+      expect(source.label, what).toBe(file.slice(file.lastIndexOf('/') + 1));
+      expect(source.site, what).toBe(SITE);
+      expect(source.posts.map((p) => p.title).sort(), what).toEqual(['Gone', 'Summer loaf']);
+      expect(source.pages?.map((p) => p.title), what).toEqual(['About us']);
+      expect(source.pictures, what).toEqual({ kind: 'zip', place: 'the backup', file, stamp: (await recognised(file)).stamp, prefix: '' });
+      expect(source.media.filter((m) => m.path).map((m) => m.path).sort(), what).toEqual(['wp-content/uploads/2026/03/loaf.jpg', 'wp-content/uploads/2026/03/snow.jpg']);
+      expect(source.media.find((m) => m.ref.endsWith('missing.jpg')), what).toMatchObject({ problem: 'it is not in the backup', notFound: true });
+      expect(secretsIn(JSON.stringify(source)), what).toEqual([]);
+      // How far it has got: its headers walked to the end, then its database read, only ever forward.
+      const file_ = reports.filter((r) => r.phase === 'file');
+      expect(file_.some((r) => r.total === undefined && r.done === statSync(file).size), what).toBe(true);
+      expect(file_.length, what).toBeGreaterThan(2);
+      for (let i = 1; i < file_.length; i++) expect(file_[i].done, what).toBeGreaterThanOrEqual(file_[i - 1].done);
+      expect(file_.at(-1), what).toMatchObject({ done: file_.at(-1)!.total });
+    }
+  });
+
+  it('refuses, as it reads it, one that holds no backup or can’t be taken, in the words for a .daf file', async () => {
+    const plain = join(scratch, 'plain.daf');
+    writeFileSync(plain, dupArchive([{ name: 'notes/readme.txt', data: Buffer.from('notes') }]));
+    expect((await identifyImport(plain)).kind).toBe('wordpress');
+    await expect(read(plain)).rejects.toThrow('“plain.daf” is an archive in Duplicator’s own format (.daf) that holds no backup of a WordPress site. Import takes the .daf file Duplicator saves for a backup of the whole site, as it saved it.');
+    await expect(read(daf({ noDump: true }))).rejects.toThrow(/is a Duplicator backup without the site’s database\. In Duplicator, make the backup again with its database, then import its \.daf file\.$/);
+    const last = perTableDump().at(-1)!.name.slice(0, -'.sql'.length);
+    await expect(read(daf({ layout: 'foldered', perTable: true, leaveOut: last }))).rejects.toThrow(/holds only part of the site’s database\. In Duplicator, make a full backup of the site, then import its \.daf file\.$/);
+    // Its description or database encrypted by their own flags, though the archive's header has no password.
+    for (const encrypted of [(p: string) => p.endsWith('.txt'), (p: string) => p.endsWith('.sql')])
+      await expect(read(daf({ layout: 'hashed' }, { fileFlags: (p) => (encrypted(p) ? 3 : undefined) }))).rejects.toThrow(/is a Duplicator backup protected by a password\. .* then import its \.daf file\.$/);
+    await expect(read(daf({ multisite: 1 }))).rejects.toThrow(/is a Duplicator backup of a WordPress multisite network\./);
+    const unique = (files: Array<{ name: string; data: Buffer }>) => [...new Map(files.map((f) => [f.name, f])).values()];
+    const two = join(scratch, 'two-backups.daf');
+    writeFileSync(two, dupArchive(unique([...backupFiles({ layout: 'hashed' }), ...backupFiles({ layout: 'foldered', perTable: true })])));
+    await expect(read(two)).rejects.toThrow('“two-backups.daf” holds more than one Duplicator backup. Import the .daf file Duplicator saved for the one backup, as it saved it.');
+    // Headers that stop being headers part way through.
+    const whole = duplicatorDaf({ pictures: PICTURES });
+    const cut = join(scratch, 'cut.daf');
+    writeFileSync(cut, whole.subarray(0, whole.length - 7));
+    await expect(read(cut)).rejects.toThrow(/^cut\.daf can’t be read: the backup is damaged or incomplete, so it was not opened\./);
+  });
+
+  it('checks the globs of what it reads: a damaged one in the database refuses it, one in a picture only that picture', async () => {
+    const flip = (globs: Array<{ stored: Buffer }>) => {
+      globs[0].stored = Buffer.from(globs[0].stored);
+      globs[0].stored[globs[0].stored.length >> 1] ^= 0xff;
+    };
+    const dump = daf({ layout: 'hashed' }, { damage: (p, globs) => p.endsWith('.sql') && flip(globs) });
+    await expect(read(dump)).rejects.toThrow(/can’t be read: "dup-installer\/dup-database__[^"]+\.sql" in the backup is damaged, so it could not be read\. Download or copy the backup again, then try again\.$/);
+    // A damaged picture is found by its header, and refused only when the import reads it.
+    const file = daf({}, { damage: (p, globs) => p.endsWith('snow.jpg') && flip(globs) });
+    const { source } = await read(file);
+    const reader = await openPictures(source.pictures);
+    const loaf = source.media.find((m) => m.path === 'wp-content/uploads/2026/03/loaf.jpg')!;
+    const snow = source.media.find((m) => m.path === 'wp-content/uploads/2026/03/snow.jpg')!;
+    try {
+      expect(await reader.read(loaf.path!, loaf.stamp, 1024 * 1024)).toEqual({ bytes: LOAF, name: 'loaf.jpg' });
+      await expect(reader.read(snow.path!, snow.stamp, 1024 * 1024)).rejects.toThrow('it is damaged in the backup.');
+      await expect(reader.read('wp-content/uploads/2026/03/gone.jpg', undefined, 1024 * 1024)).rejects.toThrow('it is no longer in the backup.');
+      // Found where the review found it, it is read only if it is still what the review found there.
+      const [offset, size, crc] = loaf.stamp!.split(':').map(Number);
+      await expect(reader.read(loaf.path!, `${offset}:${size}:${(crc + 1) >>> 0}`, 1024 * 1024)).rejects.toThrow('it changed after the review.');
+      await expect(reader.read(loaf.path!, `${offset + 1}:${size}:${crc}`, 1024 * 1024)).rejects.toThrow('it is no longer in the backup.');
+    } finally {
+      await reader.close();
+    }
+    // Made again in its place: neither its review nor its import reads it.
+    const { stamp } = await recognised(file);
+    writeFileSync(file, duplicatorDaf({ pictures: { ...PICTURES, 'wp-content/uploads/2026/03/loaf.jpg': SNOW } }));
+    await expect(readDuplicator(file, pages, undefined, undefined, true, undefined, undefined, undefined, stamp)).rejects.toThrow(/changed after it was chosen\. Choose Import… again\.$/);
+    await expect(openPictures(source.pictures)).rejects.toThrow('the backup changed after the review.');
+  });
+
+  it('is a backup only to the import reader: never read as a ZIP file, nor its start for a site’s name', async () => {
+    // A file of the site, stored as it is near the start of the archive, that looks like an export's start.
+    const file = join(scratch, 'named.daf');
+    writeFileSync(file, dupArchive([{ name: 'readme.html', data: Buffer.from('<rss><channel><title>Private marker</title>') }, ...backupFiles({ layout: 'oldest' })], { version: '4.0.0', compress: false }));
+    expect((await identifyImport(file)).kind).toBe('wordpress');
+    expect(await wordpressStart(file)).toEqual({ path: file, file: 'named.daf', siteName: null });
+    // Opened as a ZIP file (a ZIP file's export, or what a ZIP file holds), it is one that can't be read.
+    await expect(openImportZip(file)).rejects.toThrow(/^That ZIP file is damaged or incomplete/);
+    const { archive } = await openImportZip(file, { dupArchive: 'index' });
+    expect(archive.format).toBe('daf');
+    await archive.close();
   });
 });

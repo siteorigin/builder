@@ -80,10 +80,17 @@ export interface ZipSource {
 
 /** An indexed archive, open for reading its members until closed. */
 export interface ZipArchive {
+  /** A ZIP file, or a Duplicator backup saved as a DupArchive (`.daf`, #3707) read the same way (dup-archive.ts). */
+  readonly format: 'zip' | 'daf';
   /** Every member, in central directory order. */
   readonly members: readonly ZipMember[];
   /** The member at exactly this path (as `members` spells it), if there is one. */
   get(path: string): ZipMember | undefined;
+  /**
+   * Only a DupArchive opened to find members where a review found them (#3707), whose `members` is then empty: the file
+   * at `path` whose header starts at `offset` (ZipMember.offset), if that is where it is.
+   */
+  locate?(path: string, offset: number): Promise<ZipMember | undefined>;
   /**
    * Why a member cannot be read (it is a folder, a link, encrypted, or compressed in a way Builder cannot read), in
    * words for the author, or null when it can be.
@@ -410,6 +417,7 @@ export async function readZipArchive(source: ZipSource, opts: { signal?: AbortSi
   }
 
   const archive: ZipArchive = {
+    format: 'zip',
     members,
     get: (path) => byPath.get(path),
     unreadable,

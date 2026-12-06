@@ -8,7 +8,7 @@ import { basename, dirname } from 'node:path';
 import type { RichPages } from '@shared/richtext';
 import { XmlError, childElement, childElements, childText, parseXml, textOf, type XmlElement } from './xml';
 import { readContained } from './files';
-import { folderLookup, openImportZip, ZIP_CHANGED, ZIP_WORDING, zipLookup, zipUploadsPrefix, type PictureLookup } from './pictures';
+import { ArchiveChanged, folderLookup, openImportZip, ZIP_WORDING, zipLookup, zipUploadsPrefix, type PictureLookup } from './pictures';
 import { MAX_EXPORT_BYTES, type KnownPosts, type ParsedSource, type ReportProgress, type SourcePost, type ZipExport } from './source';
 import { ZipError } from '../unzip';
 import type { ZipArchive } from '../zip-members';
@@ -209,7 +209,7 @@ export async function readWordPress(
   // Opened once for the export and its pictures, and closed once they are read, however the read ends. A review read
   // again reads the same ZIP file only, never one put in its place.
   const { archive, stamp } = await openImportZip(file, zip.stamp === undefined ? {} : { stamp: zip.stamp }).catch((e: Error) => {
-    throw new Error(e.message === ZIP_CHANGED ? `${label} changed after it was read. Choose Import… again.` : e instanceof ZipError ? e.message : `${label} can’t be read: ${e.message}`);
+    throw new Error(e instanceof ArchiveChanged ? `${label} changed after it was read. Choose Import… again.` : e instanceof ZipError ? e.message : `${label} can’t be read: ${e.message}`);
   });
   try {
     const lookup = zipLookup(archive, { kind: 'zip', place: ZIP_WORDING.place, file, stamp, prefix: zipUploadsPrefix(archive, zip.member) });
