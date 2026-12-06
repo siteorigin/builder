@@ -606,12 +606,13 @@ export const EVAL_CASES: EvalCase[] = [
         calls(
           ['upsert_page_with_sections', page('home', 'Home', [{ componentId: 'hero.split', props: { heading: 'Gardens that grow with you', primaryLabel: 'See pricing', primaryLink: '/pricing/' } }, closing])],
           ['upsert_page_with_sections', page('services', 'Services', [intro('Services'), { componentId: 'features.grid', props: { heading: 'What we do', items: [{ icon: 'leaf', title: 'Garden care', description: 'Weekly visits.' }] } }, closing])],
-          ['upsert_page_with_sections', page('pricing', 'Pricing', [intro('Pricing'), { componentId: 'pricing.plans', props: { plans: [{ name: 'Tidy', price: '$90', features: 'One visit', actionLabel: 'Book', actionLink: '/contact/' }, { name: 'Care', price: '$290', features: 'Monthly visits', actionLabel: 'Book', actionLink: '/contact/' }] } }, closing])],
+          // No prices were given: the plans' are samples, named so Project health asks for the real ones (#3961).
+          ['upsert_page_with_sections', { ...page('pricing', 'Pricing', [intro('Pricing'), { componentId: 'pricing.plans', props: { plans: [{ name: 'Tidy', price: '$90', features: 'One visit', actionLabel: 'Book', actionLink: '/contact/' }, { name: 'Care', price: '$290', features: 'Monthly visits', actionLabel: 'Book', actionLink: '/contact/' }] } }, closing]), samplePrices: ['sections[1].props.plans[0].price', 'sections[1].props.plans[1].price'] }],
           ['upsert_page_with_sections', page('about', 'About', [intro('About us'), { componentId: 'team.grid', props: { heading: 'The team', people: [{ name: 'Ada', role: 'Founder', bio: 'Twenty years in gardens.' }] } }])],
           ['upsert_page_with_sections', page('contact', 'Contact', [intro('Contact'), { componentId: 'contact.details', props: { heading: 'Talk to us' } }])]
         )
       ],
-      finish('Built the five page site.')
+      finish('Built the five page site. The Pricing page’s prices are samples: replace them with your real ones.')
     ]
   },
   {

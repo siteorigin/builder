@@ -4167,6 +4167,11 @@ describe('a run limited to one page (#513)', () => {
     const constrainedSite = await firstRequest({ toolCalling: 'constrained-json', contextWindowTokens: 32_000 }, 'site');
     expect(constrainedSite.system).toContain('Build one page per upsert_page_with_sections call; from a short request, give it several sections');
     expect(envelopeInstructions(constrainedSite.tools)).toContain('Supplied copy: each block in order in a fitting section');
+    // A Pricing page gets its plans, with sample prices the call names and the reply says to replace (#3961).
+    for (const req of [site, constrainedSite]) {
+      expect(req.system).toContain('A Pricing page, or a request for prices or plans, gets a plans section (such as pricing.plans) with two or three plans.');
+      expect(req.system).toContain('when they gave none, write sample prices that fit the business, name each in samplePrices, and say in your reply that they are sample prices to replace with real ones.');
+    }
   });
 
   /** A project session's apply, for one authority, without the rest of a run. */
