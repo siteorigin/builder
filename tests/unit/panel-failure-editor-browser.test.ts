@@ -141,7 +141,7 @@ describe.skipIf(!browserInstalled)('a panel of the real editor that fails while 
     // The sidebar still answers its rail: Layers opens, built and working, beside the failed Inspector.
     await p.getByRole('toolbar', { name: 'Panels' }).getByRole('button', { name: 'Layers', exact: true }).click();
     await expect.poll(() => p.evaluate("window.__store.getState().leftTab")).toBe('layers');
-    await expect.poll(() => p.locator('#editor-sidebar .side-panel-view:not([hidden])').evaluate((v: Element) => v.querySelectorAll('[role="tree"], [role="treeitem"], [role="tab"]').length)).toBeGreaterThan(0);
+    await expect.poll(() => p.locator('#editor-sidebar .side-panel-view:not([hidden])').locator('[role="tree"], [role="treeitem"], [role="tab"]').count()).toBeGreaterThan(0);
     expect(await p.locator('#editor-sidebar .panel-failure').count()).toBe(0);
     expect(await inspector.isVisible()).toBe(true);
 
