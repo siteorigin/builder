@@ -1416,10 +1416,13 @@ export class Orchestrator extends ConversationStore {
     const mentioned = !!ctx?.mentions?.length;
     // A grammar-constrained edit with the selection's own tools is not told how operations it does not have would do it.
     const selection = ctx ? describeSelection(readState(), ctx.selection, { operations: !(constrainedJson && current.focused && !ask), texts: partTexts }) : null;
-    const offerShop = !current.focused || groupOpen('shop') || !!session.state.site.shopify;
-    const examples = authority.kind === 'site' && !ask && !minimal ? retrieveExamples(session.state, userMsg.text, 3, current.focused, offerShop).map(exampleSection) : [];
+    /** The worked examples for the request, with shop sections once the run may place them: a small one asks for them (#3863). */
+    const examplesNow = () => (authority.kind === 'site' && !ask && !minimal ? retrieveExamples(session.state, userMsg.text, 3, current.focused, !current.focused || groupOpen('shop') || !!session.state.site.shopify).map(exampleSection) : []);
+    let examples = examplesNow();
     // A component request, with the tool that builds one whole, starts from a worked call or two of that tool.
-    const blueprints = !minimal && current.tools.some((t) => t.name === 'upsert_managed_component') && (componentTask || asksForComponent(requestText)) ? retrieveBlueprints(session.state, requestText).map(blueprintSection) : [];
+    // A small model asks for the components group itself (#3863): its blueprints come with the tool, on the step after.
+    const blueprintsNow = () => (!minimal && current.tools.some((t) => t.name === 'upsert_managed_component') && (componentTask || asksForComponent(requestText) || requested.has('components')) ? retrieveBlueprints(session.state, requestText).map(blueprintSection) : []);
+    let blueprints = blueprintsNow();
     /** How the context is written: a grammar-constrained local model reads every byte before its first token, so no indentation for it. */
     const indent = constrainedJson || minimal ? undefined : 1;
     /**
@@ -1561,6 +1564,8 @@ export class Orchestrator extends ConversationStore {
     const requestItem: Extract<CanonicalItem, { kind: 'user' }> = { kind: 'user', text: requestMessage() };
     /** Whether the request's context names what Undo and Redo would step: only once the run is offered them. */
     let historyShown = current.tools.some((t) => t.name === 'step_history');
+    /** How many groups the model had opened when the request's context was last written. */
+    let contextGroups = 0;
     items.push(requestItem);
 
     let mutated = false;
@@ -2860,10 +2865,17 @@ export class Orchestrator extends ConversationStore {
           return;
         }
         current = runTools();
-        // Undo and Redo opened part way through the run (#3863): the request's context names what each would step now.
-        if (!historyShown && current.tools.some((t) => t.name === 'step_history')) {
-          historyShown = true;
-          requestItem.text = requestMessage();
+        // A group the model opened part way through the run (#3863): the request's context names what Undo and Redo would
+        // step now, and carries the component tool's worked calls and shop sections' examples.
+        if (requested.size !== contextGroups) {
+          contextGroups = requested.size;
+          const historyNow = !historyShown && current.tools.some((t) => t.name === 'step_history');
+          const [nextExamples, nextBlueprints] = [examplesNow(), blueprintsNow()];
+          if (historyNow || JSON.stringify([nextExamples, nextBlueprints]) !== JSON.stringify([examples, blueprints])) {
+            historyShown = current.tools.some((t) => t.name === 'step_history');
+            [examples, blueprints] = [nextExamples, nextBlueprints];
+            requestItem.text = requestMessage();
+          }
         }
         // In the order the provider is sent them, the tools that stay as they are first (#2072): what is measured
         // against the window is what goes out, as a small model's tool list names a shared note beside its first use.

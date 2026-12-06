@@ -130,7 +130,9 @@ describe('orchestrator with constrained JSON', () => {
     const title = blueprint.nodes!.findIndex((n) => n.id === 'title');
     // The first call binds each card's title to a field the list does not have.
     const nodes = blueprint.nodes!.map((n, i) => (i === title ? { ...n, text: { $item: 'heading' } } : n));
+    // The model asks for the component tool first (#3863), whatever words the request used.
     server.script(
+      envelopeReply('request_tools', { groups: ['components'] }, 'Getting the component tool'),
       envelopeReply('upsert_managed_component', { ...blueprint, name: 'Studio cards', nodes, placeOnPage: { pageId: '/', index: 0 } }, 'Building the cards'),
       envelopeReply('upsert_managed_component', { name: 'Studio cards', repair: true, nodes: [blueprint.nodes![title]] }, 'Fixing the card title'),
       envelopeReply('finish', { message: 'Made Studio cards and put it first on the home page.' })
@@ -138,9 +140,10 @@ describe('orchestrator with constrained JSON', () => {
     const before = session.historyInfo().entries.length;
     const { runId, result } = await run('Create a component of service cards and put it on the home page');
     expect(result).toMatchObject({ status: 'completed', canUndo: true });
-    // The grammar holds the tool, with nothing it would have to send as encoded JSON, and the request carries a worked
-    // call of it to follow.
-    const first = server.requests.find((r) => r.method === 'POST')!.body;
+    // Once asked for, the grammar holds the tool, with nothing it would have to send as encoded JSON, and the request
+    // carries a worked call of it to follow.
+    const [asking, first] = server.requests.filter((r) => r.method === 'POST').map((r) => r.body);
+    expect(JSON.stringify(asking.response_format)).not.toContain('"upsert_managed_component"');
     expect(findForbiddenShapes(first.response_format.json_schema.schema)).toEqual([]);
     expect(JSON.stringify(first.response_format)).toContain('"upsert_managed_component"');
     expect(first.messages[0].content).toContain('- upsert_managed_component {');
@@ -163,7 +166,7 @@ describe('orchestrator with constrained JSON', () => {
     const { session, run } = await setup({}, {}, false);
     const home = session.state.site.homePageId;
     const blueprint = COMPONENT_BLUEPRINTS.find((b) => b.id === 'card-grid')!.args;
-    server.script(envelopeReply('upsert_managed_component', { ...blueprint, name: 'Studio cards', placeOnPage: { pageId: home } }), envelopeReply('finish', { message: 'Made Studio cards.' }));
+    server.script(envelopeReply('request_tools', { groups: ['components'] }), envelopeReply('upsert_managed_component', { ...blueprint, name: 'Studio cards', placeOnPage: { pageId: home } }), envelopeReply('finish', { message: 'Made Studio cards.' }));
     await run('Create a component of service cards on the home page');
     const def = Object.values(session.state.components).find((d) => d.name === 'Studio cards')!;
     const placed = session.state.pages[home].rootIds.at(-1)!;
@@ -176,6 +179,7 @@ describe('orchestrator with constrained JSON', () => {
     nodes.push({ kind: 'text', id: 'label', tag: 'p', text: { $item: 'label' }, when: { $item: 'label' } } as never);
     const properties = blueprint.properties!.map((p) => (p.name === 'cards' ? { ...p, fields } : p));
     server.script(
+      envelopeReply('request_tools', { groups: ['components'] }),
       envelopeReply('read_component', { definitionId: def.id, structure: true }, 'Reading the design'),
       envelopeReply('upsert_managed_component', { ...blueprint, definitionId: def.id, name: 'Studio cards', properties, nodes }, 'Adding a label'),
       envelopeReply('finish', { message: 'Added a label to each card.' })
@@ -199,10 +203,11 @@ describe('orchestrator with constrained JSON', () => {
   it('sends a component request to a model whose known window holds it as it is sent: tools as signatures, not schemas (#359)', async () => {
     const window = 12_288;
     const { run } = await setup({}, { context: { windowTokens: window, server: 'ollama' } }, false);
-    server.script(envelopeReply('finish', { message: 'Which content should each card hold?' }));
+    server.script(envelopeReply('request_tools', { groups: ['components'] }), envelopeReply('finish', { message: 'Which content should each card hold?' }));
     const { result } = await run('Create a component of service cards');
     expect(result?.status).toBe('no-changes');
-    const body = server.requests.find((r) => r.method === 'POST')!.body;
+    // Measured once the model has asked for it (#3863).
+    const body = server.requests.filter((r) => r.method === 'POST')[1].body;
     expect(JSON.stringify(body.response_format)).toContain('"upsert_managed_component"');
     // What the model reads, with its reply, fits the window; the schemas alone, counted as a native request's, would not.
     const tools = toolsForRun({ state: createStarterState('business', 'Test', false), selection: null, capabilities: { toolCalling: 'constrained-json', contextWindowTokens: window }, codeEnabled: false, definitionOps: true, componentRequest: true }).tools;
@@ -908,9 +913,10 @@ describe('what a constrained local run sends first (#364)', () => {
   const BUTTON_PARTS_BYTES = 50;
   /**
    * request_tools (#2342): the groups of tools a request may ask for in any language, in a small model's grammar, its
-   * signature and its brief, 608 bytes measured on the section run.
+   * signature and its brief, 608 bytes measured on the section run; and the domains a small model asks for itself
+   * (#3863), the preview, Undo and Redo and find and replace on that run, about 70 more.
    */
-  const REQUEST_TOOLS_BYTES = 620;
+  const REQUEST_TOOLS_BYTES = 690;
   /**
    * The selected Hero's Heading entrance (#3503): its value in the selection and its choices in the grammar, 100 bytes
    * measured on the section run.

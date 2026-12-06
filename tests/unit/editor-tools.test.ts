@@ -919,17 +919,20 @@ describe('Chat switches the preview controls (#1405)', () => {
     expect(result?.status).toBe('no-changes');
   });
 
-  it('is offered to a small model asked to open a page by part of its title, in a question or an edit request', async () => {
+  it('is reached by a small model asked to open a page by part of its title, in a question or an edit request (#3863)', async () => {
     const session = await sessionFor();
     await session.apply({ operations: [{ type: 'page.create', title: 'Team', route: '/team/' }] }, { label: 'Add Team', source: 'user' });
     await session.apply({ operations: [{ type: 'page.create', title: 'Sofia Rossi', route: '/team/sofia/' }] }, { label: 'Add Sofia', source: 'user' });
     const sofia = Object.values(session.state.pages).find((p) => p.route === '/team/sofia/')!;
     for (const mode of ['ask', 'edit'] as const) {
       const revision = session.revision;
-      const { adapter, run, editor } = runner(session, [() => [call('c1', 'set_preview', { page: '/team/sofia/' })], () => finish('Sofia Rossi is open.')]);
+      const { adapter, run, editor } = runner(session, [() => [call('t1', 'request_tools', { groups: ['preview'] })], () => [call('c1', 'set_preview', { page: '/team/sofia/' })], () => finish('Sofia Rossi is open.')]);
       (adapter as unknown as { capabilities: () => ModelCapabilities }).capabilities = () => ({ toolCalling: 'native', streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 12_288, maxOutputTokens: 4000 }) as ModelCapabilities;
       await run('Open Sofia’s profile; do not edit.', { mode });
-      expect(adapter.requests[0].tools.map((t) => t.name), mode).toContain('set_preview');
+      // The model asks for the preview itself, whatever words the request used: it comes on the next step.
+      expect(adapter.requests[0].tools.map((t) => t.name), mode).not.toContain('set_preview');
+      expect(JSON.stringify(adapter.requests[0].tools.find((t) => t.name === 'request_tools')?.parameters), mode).toContain('"preview"');
+      expect(adapter.requests[1].tools.map((t) => t.name), mode).toContain('set_preview');
       expect(editor.asked).toEqual([{ pageId: sofia.id }]);
       expect(session.revision).toBe(revision);
     }

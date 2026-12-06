@@ -3247,6 +3247,8 @@ describe('page scope (#513)', () => {
     const create = { type: 'component.createCode', name: 'Countdown', source: '<p>Soon</p>\n' };
     // How code draws a table (#3444) is only a large model's: a focused run has no room for it in its window.
     const drawsTables = (req: CanonicalModelRequest) => req.system.includes('Table.svelte') || JSON.stringify(req.tools).includes('Table.svelte');
+    // A small model asks for the component tools once it may make one (#3863): Svelte, named, is code whatever the language.
+    const asksForTools = !!capabilities && !/svelte/i.test(asks);
     for (const answer of ['yes', 'no'] as const) {
       const seen: Array<{ offered: boolean; runes: boolean; table: boolean; motion: boolean }> = [];
       // How code moves (#3512) comes with the code it may write, in brief for a small model.
@@ -3258,6 +3260,14 @@ describe('page scope (#513)', () => {
             note(req);
             return [call('w1', 'request_clarification', { question: 'A new component reaches beyond this page. Allow it?', widenScope: true })];
           },
+          ...(asksForTools && answer === 'yes'
+            ? [
+                (req: CanonicalModelRequest) => {
+                  expect(createsCode(req)).toBe(false);
+                  return [call('t1', 'request_tools', { groups: ['components'] })];
+                }
+              ]
+            : []),
           (req) => {
             note(req);
             return [call('c1', 'apply_operations', { expectedRevision: 0, operations: [create] })];
@@ -3283,18 +3293,20 @@ describe('page scope (#513)', () => {
 
 
   it('keeps Shopify sections available to a small model when the author asks for them', async () => {
-    const runWith = async (request: string) => {
-      const env = await setup([() => finish('Done.')], { capabilities: { contextWindowTokens: 27_500 } });
-      await env.run(request);
-      return env.adapter.requests[0];
-    };
     const pageTool = (request: CanonicalModelRequest) => JSON.stringify(request.tools.find((t) => t.name === 'upsert_page_with_sections')?.parameters);
-    const ordinary = await runWith('Add a section that welcomes visitors.');
-    expect(pageTool(ordinary)).toContain('"intro.page"');
-    expect(pageTool(ordinary)).not.toContain('"shop.product-grid"');
-    const shop = await runWith('Add a Shopify product grid for the shop.');
-    expect(pageTool(shop)).toContain('"shop.product-grid"');
-    expect(shop.items.find((item) => item.kind === 'user')?.text).toContain('"shop.product-grid"');
+    const ordinary = await setup([() => finish('Done.')], { capabilities: { contextWindowTokens: 27_500 } });
+    await ordinary.run('Add a section that welcomes visitors.');
+    expect(pageTool(ordinary.adapter.requests[0])).toContain('"intro.page"');
+    expect(pageTool(ordinary.adapter.requests[0])).not.toContain('"shop.product-grid"');
+    // The model asks for the shop (#3863), in whatever words the author used: its sections, and their worked examples, come next.
+    for (const request of ['Add a Shopify product grid for the shop.', 'Ajoute une grille de produits de la boutique.']) {
+      const shop = await setup([() => [call('t', 'request_tools', { groups: ['shop'] })], () => finish('Done.')], { capabilities: { contextWindowTokens: 27_500 } });
+      await shop.run(request);
+      expect(pageTool(shop.adapter.requests[0]), request).not.toContain('"shop.product-grid"');
+      expect(JSON.parse((shop.adapter.requests[1].items.at(-1) as { content: string }).content), request).toMatchObject({ ok: true, opened: ['shop'], tools: ['upsert_page_with_sections'] });
+      expect(pageTool(shop.adapter.requests[1]), request).toContain('"shop.product-grid"');
+      expect(shop.adapter.requests[1].items.find((item) => item.kind === 'user')?.text, request).toContain('"shop.product-grid"');
+    }
   });
 
   it('offers no single page when the request creates pages, names a new address, or reaches the navigation (#2905)', () => {
@@ -5764,7 +5776,8 @@ describe('building a new component from Create component (#172)', () => {
     );
     await env.run('Create a component called "Price tag".', task);
     const names = seen[0].tools.map((t) => t.name).sort();
-    expect(names).toEqual(['apply_operations', 'inspect_component', 'read_component', 'read_page', 'read_project', 'request_clarification', 'search_assets', 'search_components', 'upsert_managed_component', 'validate_project']);
+    // With the editor's controls to ask for (#3863), as any small run has.
+    expect(names).toEqual(['apply_operations', 'inspect_component', 'read_component', 'read_page', 'read_project', 'request_clarification', 'request_tools', 'search_assets', 'search_components', 'upsert_managed_component', 'validate_project']);
     const ops = offeredOps(seen[0]).map((v) => v.properties.type.const);
     expect(ops).toEqual(expect.arrayContaining(['component.create', 'node.insert', 'node.setBinding', 'component.setPropSchema', 'component.setVariant', 'node.setStyle']));
     for (const op of ['page.create', 'token.set', 'instance.setProp', 'component.createCode']) expect(ops).not.toContain(op);
@@ -5773,10 +5786,12 @@ describe('building a new component from Create component (#172)', () => {
     // request itself has left the history the model is shown.
     for (let i = 0; i < 7; i++) await env.run('continue');
     for (const req of seen.slice(1)) expect(req.tools.map((t) => t.name).sort()).toEqual(names);
-    // The same request typed straight into the chat keeps the small site tools, which build a component whole too.
+    // The same request typed straight into the chat keeps the small site tools, with the one that builds a component
+    // whole for the model to ask for (#3863).
     await env.run('Create a component called "Price tag".');
     expect(seen[8].tools.map((t) => t.name)).toContain('upsert_page_with_sections');
-    expect(seen[8].tools.map((t) => t.name)).toContain('upsert_managed_component');
+    expect(seen[8].tools.map((t) => t.name)).not.toContain('upsert_managed_component');
+    expect(JSON.stringify(seen[8].tools.find((t) => t.name === 'request_tools')?.parameters)).toContain('"components"');
     expect(seen[8].tools.map((t) => t.name)).not.toContain('apply_operations');
   });
 

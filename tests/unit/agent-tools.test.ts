@@ -1108,8 +1108,11 @@ describe('update_site_brand', () => {
       ['a small model', { contextWindowTokens: 64_000 } as Partial<ModelCapabilities>]
     ])('keeps the tools and instructions that stay as they are byte for byte while a run adds a collection, a component and a font, on %s (#2072)', async (_model, caps) => {
       const promo = { name: 'Promo band', properties: [{ type: 'string', name: 'heading', label: 'Heading', default: 'Visit' }], nodes: [{ kind: 'element', id: 'root', tag: 'section', children: ['h'] }, { kind: 'text', id: 'h', tag: 'h2', text: { $prop: 'heading' } }] };
+      // A small model asks for the collection and component tools first (#3863); what is measured starts once it has them.
+      const small = !!caps.contextWindowTokens;
       const { session, adapter, run } = await setup(
         [
+          ...(small ? [() => [call('t1', 'request_tools', { groups: ['collections', 'components'] })]] : []),
           () => [call('c1', 'define_collection', { action: 'create', collectionId: 'team', name: 'Team', kind: 'structured' })],
           () => [call('m1', 'upsert_managed_component', promo)],
           () => [call('b1', 'update_site_brand', { headingFont: 'Work Sans' })],
@@ -1122,8 +1125,8 @@ describe('update_site_brand', () => {
       );
       holder.session = session;
       await run('Add a Team collection and a promo band component, and use Work Sans for headings');
-      const requests = adapter.requests;
-      expect(requests).toHaveLength(4);
+      expect(adapter.requests).toHaveLength(small ? 5 : 4);
+      const requests = adapter.requests.slice(small ? 1 : 0);
       expect(lastResult(requests[3])).toMatchObject({ ok: true });
       const [first] = requests;
       // The page tool, which types each component and collection the site has, and the brand tool, which lists its
@@ -2321,8 +2324,9 @@ describe('selection tools', () => {
     // request_tools' menu (#2342), named alone on a small model's set: 93; and for the drawn underline among the
     // style properties (#3492): 2; for the site's motion style that the entrance field's "none" also turns off (#3499): 2;
     // for the selected hero's Heading entrance (#3503): 27; for parallax among them (#3494): 3; and for the motion style
-    // the site takes from its theme, told with its source (#3510): 11.
-    expect(estimateRequestTokens(adapter.requests[0].system, adapter.requests[0].tools, adapter.requests[0].items)).toBeLessThan(3000 + 70 + 100 + 5 + 2 + 30 + 3 + 12);
+    // the site takes from its theme, told with its source (#3510): 11; and for the domains a small model asks for itself
+    // in that menu (#3863), preview, Undo and Redo and find and replace: 6.
+    expect(estimateRequestTokens(adapter.requests[0].system, adapter.requests[0].tools, adapter.requests[0].items)).toBeLessThan(3000 + 70 + 100 + 5 + 2 + 30 + 3 + 12 + 6);
   });
 });
 
