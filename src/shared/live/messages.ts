@@ -16,6 +16,7 @@ import {
   MAX_VIEWPORT_WIDTH,
   MIN_VIEWPORT_WIDTH,
   PREVIEW_CHUNK_BYTES,
+  PREVIEW_RESPONSE_WINDOW,
   PROJECT_NAME_MAX,
   REQUEST_ID_RE,
   ROOM_ID_RE
@@ -174,8 +175,21 @@ const headers = (direction: 'request' | 'response') =>
     .array(z.tuple([z.string().refine((n) => isPreviewHeaderName(n, direction), { message: `Not a ${direction} header the preview passes on.` }), z.string().refine(isPreviewHeaderValue, { message: 'Not a valid header value.' })]))
     .max(MAX_PREVIEW_HEADERS);
 
-/** A guest's browser asking for a preview address; `target` is the path (and query) on the room's preview origin. */
-const previewRequest = msg('preview:request', { requestId, guestId, method: z.enum(PREVIEW_METHODS), target: z.string().refine(isPreviewTarget, { message: 'Not a path within the preview.' }), headers: headers('request') });
+/**
+ * A guest's browser asking for a preview address; `target` is the path (and query) on the room's preview origin.
+ * `credit` is what the host may spend on the body before the relay gives more (PREVIEW_RESPONSE_WINDOW).
+ */
+const previewCreditBytes = z.number().int().min(0).max(PREVIEW_RESPONSE_WINDOW);
+const previewRequest = msg('preview:request', {
+  requestId,
+  guestId,
+  method: z.enum(PREVIEW_METHODS),
+  target: z.string().refine(isPreviewTarget, { message: 'Not a path within the preview.' }),
+  headers: headers('request'),
+  credit: previewCreditBytes
+});
+/** More credit for a response's body, given back as the guest reads what the host sent. */
+const previewCredit = msg('preview:credit', { requestId, bytes: previewCreditBytes.min(1) });
 const previewResponseHead = msg('preview:response-head', {
   requestId,
   status: z.number().int().min(200).max(599),
@@ -378,6 +392,7 @@ const RELAY_TO_HOST = z.discriminatedUnion('type', [
   roomState,
   hostRoster,
   previewRequest,
+  previewCredit,
   previewAbort,
   // The relay names the guest a request came from; the host never takes a guest's word for it.
   msg('rpc:request', { guestId, requestId, method: liveMethod, args }),

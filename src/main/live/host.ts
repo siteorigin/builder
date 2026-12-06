@@ -764,6 +764,9 @@ export class LiveHostManager {
         if (conn.stage === 'host' && conn.proxy && run.phase === 'active' && this.current(run)) return conn.proxy.handle(frame);
         this.sendOn(conn, { type: 'preview:abort', requestId: frame.requestId, code: 'UNAVAILABLE' });
         return;
+      case 'preview:credit':
+        conn.proxy?.grant(frame);
+        return;
       case 'preview:abort':
         conn.proxy?.abort(frame.requestId);
         return;

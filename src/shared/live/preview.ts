@@ -1,4 +1,4 @@
-import { MAX_HEADER_NAME_LENGTH, MAX_HEADER_VALUE_LENGTH, MAX_PREVIEW_PATH_LENGTH, MAX_PREVIEW_RESPONSE_BYTES } from './limits';
+import { MAX_HEADER_NAME_LENGTH, MAX_HEADER_VALUE_LENGTH, MAX_PREVIEW_PATH_LENGTH, MAX_PREVIEW_RESPONSE_BYTES, PREVIEW_CHUNK_OVERHEAD_BYTES } from './limits';
 
 /**
  * The rules for the preview tunnel: which requests a guest's browser may send through the relay to the host's
@@ -109,6 +109,11 @@ export function isPreviewLocation(location: unknown): location is string {
 /** The number of bytes unpadded base64url text of this length holds. */
 export function base64UrlByteLength(text: string): number {
   return Math.floor((text.length * 3) / 4);
+}
+
+/** The credit a chunk of this many body bytes spends: its bytes and the overhead of holding it (limits.ts). */
+export function previewChunkCost(bytes: number): number {
+  return bytes + PREVIEW_CHUNK_OVERHEAD_BYTES;
 }
 
 export type PreviewStreamFrame =

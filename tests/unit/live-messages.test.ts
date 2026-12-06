@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { checkFrame, encodeFrame, FRAME_TYPES, frameLimit, normalizeDisplayName, parseFrame, utf8Length, type Direction, type Frame, type FrameOf, type Presence } from '@shared/live/messages';
 import { toBase64Url } from '@shared/live/crypto';
 import { canCall } from '@shared/live/roles';
-import { GUEST_FRAME_HEADROOM_BYTES, MAX_FRAME_BYTES, MAX_HOST_GRACE_MS, PREVIEW_CHUNK_BYTES } from '@shared/live/limits';
+import { GUEST_FRAME_HEADROOM_BYTES, MAX_FRAME_BYTES, MAX_HOST_GRACE_MS, PREVIEW_CHUNK_BYTES, PREVIEW_RESPONSE_WINDOW } from '@shared/live/limits';
 
 const T = Date.UTC(2026, 10, 25, 9, 0, 0);
 const HOUR = 3_600_000;
@@ -60,7 +60,9 @@ const VALID: { [D in Direction]: FrameOf<D>[] } = {
         { guestId: 'g_2', displayName: 'Ana 👩\u200d💻', status: 'admitted', role: 'collaborator', guestExpiresAt: T + HOUR, colorSlot: 3, connected: false }
       ]
     },
-    { type: 'preview:request', requestId, guestId, method: 'GET', target: '/about/?ref=nav', headers: [['accept', 'text/html'], ['if-none-match', 'W/"abc"']] },
+    { type: 'preview:request', requestId, guestId, method: 'GET', target: '/about/?ref=nav', headers: [['accept', 'text/html'], ['if-none-match', 'W/"abc"']], credit: 65_536 },
+    { type: 'preview:request', requestId, guestId, method: 'HEAD', target: '/', headers: [], credit: 0 },
+    { type: 'preview:credit', requestId, bytes: 262_656 },
     { type: 'preview:abort', requestId, code: 'CANCELLED' },
     { type: 'rpc:request', guestId, requestId, method: 'project.apply', args: [{ operations: [] }] },
     { type: 'presence:changed', participant: { kind: 'guest', guestId }, presence },
@@ -359,7 +361,7 @@ describe('refused frames', () => {
 });
 
 describe('preview frames', () => {
-  const request = (target: string, headers: Array<[string, string]> = []) => ({ type: 'preview:request', requestId, guestId, method: 'GET', target, headers });
+  const request = (target: string, headers: Array<[string, string]> = []) => ({ type: 'preview:request', requestId, guestId, method: 'GET', target, headers, credit: PREVIEW_RESPONSE_WINDOW });
   const head = (headers: Array<[string, string]>, status = 200) => ({ type: 'preview:response-head', requestId, status, headers });
   const chunk = (data: string) => ({ type: 'preview:response-chunk', requestId, seq: 0, data });
 
@@ -368,6 +370,17 @@ describe('preview frames', () => {
     expect(parseFrame('host-to-relay', json(chunk(toBase64Url(new Uint8Array(1)))))).toMatchObject({ ok: true });
     for (const data of [toBase64Url(new Uint8Array(PREVIEW_CHUNK_BYTES + 1)), '', 'AA==', 'A+/A', 'AB'])
       expect(parseFrame('host-to-relay', json(chunk(data))), data.slice(0, 8)).toMatchObject({ ok: false, error: { path: 'data' } });
+  });
+
+  it('give the host credit for a body within one response’s window, only from the relay', () => {
+    const { credit: _credit, ...creditless } = request('/');
+    expect(parseFrame('relay-to-host', json(creditless))).toMatchObject({ ok: false, error: { path: 'credit' } });
+    for (const credit of [-1, 1.5, PREVIEW_RESPONSE_WINDOW + 1, '1024', null]) expect(parseFrame('relay-to-host', json({ ...request('/'), credit })), String(credit)).toMatchObject({ ok: false, error: { path: 'credit' } });
+    const more = (bytes: unknown) => ({ type: 'preview:credit', requestId, bytes });
+    for (const bytes of [1, PREVIEW_RESPONSE_WINDOW]) expect(parseFrame('relay-to-host', json(more(bytes))), String(bytes)).toMatchObject({ ok: true });
+    for (const bytes of [0, -1, 1.5, PREVIEW_RESPONSE_WINDOW + 1, '1024']) expect(parseFrame('relay-to-host', json(more(bytes))), String(bytes)).toMatchObject({ ok: false, error: { path: 'bytes' } });
+    // The host never gives credit: only the relay knows what it can hold.
+    expect(parseFrame('host-to-relay', json(more(1024)))).toMatchObject({ ok: false, error: { code: 'UNKNOWN_TYPE' } });
   });
 
   it('ask only for paths within the preview', () => {
