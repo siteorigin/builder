@@ -25,7 +25,7 @@ import { getState, setState, toast, useStore } from '../store';
 import { copiedHere, copyComponent } from '../lib/clipboard';
 import { useMenu, type MenuItem } from '../components/ui';
 import { componentLibrary, type InstalledEntry, type LibraryEntry } from '../lib/component-library';
-import { badgeOf, cardCopy, componentsFilters, componentsView, definitionActionsOffered, editedNote, reachLine, type CardCopy, type ComponentsFilter, type ComponentsGroup } from '../lib/components-view';
+import { badgeOf, cardCopy, componentsFilters, componentsView, definitionActionsOffered, editedNote, reachLine, themeNote, type CardCopy, type ComponentsFilter, type ComponentsGroup } from '../lib/components-view';
 import { codeParents, overviewPlaces, showOverviewPlace, type OverviewPlace } from '../lib/component-overview';
 import { askAiAboutComponent, openComponentStudio } from '../lib/actions';
 import { editWithAiOffered, shellRole } from '../lib/remote-session';
@@ -292,6 +292,7 @@ export function ComponentsPanel() {
     const badge = badgeOf(entry);
     const reach = reachLine(entry);
     const edited = editedNote(entry, versions);
+    const theme = themeNote(entry, st);
     const on = entry.key === selected;
     // Edit with AI: a design of the project's own, the AI can change and Component Studio can show (code only in
     // Developer mode, as its source is edited there). The theme's own designs stay read-only, and a live session's guest
@@ -308,7 +309,7 @@ export function ComponentsPanel() {
             tabIndex={entry.key === tabStop ? 0 : -1}
             data-key={entry.key}
             data-source={entry.source}
-            aria-label={[entry.name, badge?.label, reach, edited].filter(Boolean).join(', ')}
+            aria-label={[entry.name, theme && `from ${theme}`, badge?.label, reach, edited].filter(Boolean).join(', ')}
             onClick={() => openCard(entry)}
           >
             <span className="insert-lib-pic">
@@ -317,6 +318,11 @@ export function ComponentsPanel() {
             <span className="cmp-txt">
               <strong>{entry.name}</strong>
               <small className="cmp-reach">{reach}</small>
+              {theme && (
+                <small className="cmp-theme" data-theme-source>
+                  {theme}
+                </small>
+              )}
               {edited && (
                 <small className="cmp-edited" data-edited>
                   {edited}
