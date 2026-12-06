@@ -195,6 +195,28 @@ describe('the licence text a package carries', () => {
     expect(tldts.missing).toBe(false);
   });
 
+  it('gives a Rolldown binding with no licence text the licence of the same Rolldown version it is built from', () => {
+    files({
+      't/node_modules/rolldown/package.json': pkg('rolldown', '1.2.19'),
+      't/node_modules/rolldown/LICENSE': 'MIT License\n\nCopyright (c) 2024-present VoidZero Inc.',
+      't/node_modules/@rolldown/binding-darwin-arm64/package.json': pkg('@rolldown/binding-darwin-arm64', '1.2.19'),
+      't/node_modules/@rolldown/binding-darwin-arm64/README.md': '# binding\n\nThe native part of Rolldown.',
+      // Another version, or another package with no licence text, takes nothing.
+      'u/node_modules/rolldown/package.json': pkg('rolldown', '1.3.0'),
+      'u/node_modules/rolldown/LICENSE': 'newer',
+      'u/node_modules/@rolldown/binding-darwin-arm64/package.json': pkg('@rolldown/binding-darwin-arm64', '1.2.19'),
+      'u/node_modules/other/package.json': pkg('other', '1.2.19')
+    });
+    const binding = notices.readPackage(join(root, 't/node_modules/@rolldown/binding-darwin-arm64'));
+    expect(binding.texts).toEqual([{ file: 'rolldown/LICENSE', text: 'MIT License\n\nCopyright (c) 2024-present VoidZero Inc.' }]);
+    expect(binding.missing).toBe(false);
+    for (const dir of ['u/node_modules/@rolldown/binding-darwin-arm64', 'u/node_modules/other']) {
+      const p = notices.readPackage(join(root, dir));
+      expect(p.texts, dir).toEqual([]);
+      expect(p.missing, dir).toBe(true);
+    }
+  });
+
   it('carries Lucide’s ISC licence with the Feather attribution it keeps', () => {
     const lucide = notices.readPackage(join(process.cwd(), 'node_modules', 'lucide-react'));
     expect(lucide.licence).toBe('ISC');
@@ -267,7 +289,7 @@ describe('the notices file', () => {
     expect(entries.map((e) => e.split('\n')[0])).toEqual(['locate-character 3.0.0', 'react 19.3.1', 'svelte 5.59.1', 'vite 8.3.8', 'Font: Fraunces (Fraunces Variable)', 'Font: Inter (Inter Variable)']);
     expect(entries[2]).toBe('svelte 5.59.1\nLicence: MIT\nIncluded in: compiled into the app; compiled into the editor; shipped with the app\n\n--- LICENSE.md ---\n\nCopyright (c) 2016 Svelte contributors\n\n');
     expect(entries[0]).toContain('The package carries no licence text; its declared licence is above.');
-    expect(entries[3]).toContain('Included in: the website starter, cached for setting projects up offline');
+    expect(entries[3]).toContain("Included in: the website starter's tools, shipped with the app");
     // One family with the same notice in two packs is listed once, with both packs.
     expect(entries[5]).toBe('Font: Inter (Inter Variable)\nLicence: OFL-1.1\nIncluded in theme packs: Atlas, Foundation\n\nCopyright 2020 The Inter Project Authors\nSIL OPEN FONT LICENSE Version 1.1\n');
     expect(missing).toEqual(['locate-character@3.0.0 (MIT)']);

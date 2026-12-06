@@ -6,7 +6,8 @@
 // Electron fuses flipped and its app.asar hash embedded, and starts that way (#3871); the rest drives a copy with Node's
 // inspector allowed, which Playwright attaches through (packaged-app.mjs). A photo imported into the project gets its
 // responsive copies, which only the packaged image library's native code can make: the starter's own copies ship
-// ready-made (#3833), so they alone would not show it loads.
+// ready-made (#3833), so they alone would not show it loads. It ships the starter's tools installed, with this computer's
+// native bindings, and no npm cache (#3827).
 // Written for macOS, Windows and Linux. The macOS and Windows release workflows run it against the app they are about
 // to publish, and a failure stops that OS's release (#3877); the local stabilization run takes it on macOS. APP_BIN
 // overrides the executable.
@@ -19,6 +20,7 @@ import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { chooseMenu, copiesMade, desktopCursor, desktopIntents, withTimeout } from './harness.mjs';
 import { assertHardened, inspectableCopy, startShipped } from './packaged-app.mjs';
+import starterToolchain from '../../build/starter-toolchain.cjs';
 
 /** The preview may be framed by the packaged editor's origin only, never by a loopback dev server. */
 const PACKAGED_FRAME_POLICY = 'frame-ancestors app://editor';
@@ -129,7 +131,7 @@ try {
     [/^isomorphic-git \d/, 'MIT', 'shipped with the app', /the 'isomorphic-git' authors[\s\S]*Permission is hereby granted/],
     [/^sharp \d/, 'Apache-2.0', 'shipped with the app', /Apache License/],
     [/^npm \d/, 'Artistic-2.0', 'npm, which sets projects up', /The Artistic License 2\.0/],
-    [/^@sveltejs\/kit \d/, 'MIT', 'the website starter, cached for setting projects up offline', /Copyright \(c\) 2020 \[these people\]/],
+    [/^@sveltejs\/kit \d/, 'MIT', "the website starter's tools, shipped with the app", /Copyright \(c\) 2020 \[these people\]/],
     [/^Font: Inter \(Inter Variable\)$/, 'OFL-1.1', null, /The Inter Project Authors[\s\S]*SIL OPEN FONT LICENSE Version 1\.1[\s\S]*PERMISSION & CONDITIONS/]
   ];
   for (const [heading, licence, part, text] of listed) {
@@ -140,6 +142,15 @@ try {
     if (part) assert.ok((header.find((l) => l.startsWith('Included in: ')) ?? '').slice('Included in: '.length).split('; ').includes(part), `${heading} is listed as ${part}`);
     assert.match(e.slice(e.indexOf('\n\n')), text, `${heading} carries its licence text`);
   }
+  // The starter's tools ship installed (#3827), with the native bindings the starter's lock puts on this computer, in
+  // place of the npm cache of their tarballs the app used to carry.
+  const toolchainDir = join(resources, starterToolchain.TOOLCHAIN_DIR);
+  assert.ok(existsSync(join(toolchainDir, 'node_modules', '@sveltejs', 'kit', 'package.json')), "the app ships the starter's tools installed");
+  assert.ok(!existsSync(join(resources, 'npm-cache')), 'the app ships no npm cache');
+  const [appPlatform, appArch] = await app.evaluate(() => [process.platform, process.arch]);
+  const natives = starterToolchain.nativesFor(JSON.parse(readFileSync(join(toolchainDir, 'package-lock.json'), 'utf8')), appPlatform, [appArch]);
+  assert.ok(natives.some((l) => l.includes('rolldown')) && natives.some((l) => l.includes('lightningcss')), `the starter's lock binds Rolldown and Lightning CSS natively on ${appPlatform}-${appArch}`);
+  for (const location of natives) assert.ok(starterToolchain.hasNativeFile(join(toolchainDir, ...location.split('/'))), `the starter's tools carry ${location}'s native file`);
   // The development fixtures stay out of every installer (#2336), and the app starts with its own theme alone.
   assert.ok(existsSync(join(resources, 'resources', 'packs', 'foundation', 'pack.json')), 'the app ships Foundation');
   assert.ok(!existsSync(join(resources, 'resources', 'packs-dev')), 'the app ships no development fixtures');

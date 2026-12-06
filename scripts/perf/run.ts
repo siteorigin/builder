@@ -344,8 +344,8 @@ async function main() {
     // it (welcomeReopens).
     const other = opts.chain.some((s) => s.name === 'switch' || s.name === 'welcomeReopens') ? join(dir, 'other') : null;
     const profile = join(dir, 'profile');
-    // The scenarios that make a project install its website tools from the profile's npm cache, as a packaged app does
-    // from the cache it ships: the fixtures' own, which every package the starter installs went through.
+    // The scenarios that make a project install its website tools from the profile's npm cache: the fixtures' own, which
+    // every package the starter installs went through.
     const creates = opts.chain.some((s) => s.name === 'create');
     const perScenario = new Map<string, Iteration[]>(opts.chain.map((s) => [s.name, []]));
     let fx: Awaited<ReturnType<typeof preparedFixture>> | null = null;

@@ -1,24 +1,24 @@
 // Runs after electron-builder lays out the app for each platform/arch.
 // 1. Copies the complete npm package (including its bundled node_modules, which packaging filters drop).
-// 2. Pre-downloads the website starter's exact locked dependencies for the target platform into an npm
-//    cache shipped with the app, so creating a project needs no network on first use.
+// 2. Installs the website starter's tools for the target platform and processor as a tree in the app
+//    (build/starter-toolchain.cjs), whose native bindings electron-builder signs with the app's identity on macOS.
+//    Nothing in the app reads it yet: setting a first project up from it is #3828.
 // 3. Writes THIRD_PARTY_NOTICES.txt beside LICENSE.txt: everything the bundles compile in, the node_modules in the
-//    archive, npm, the starter's cached packages and the theme packs' fonts (build/notices.cjs).
+//    archive, npm, the starter's tools and the theme packs' fonts (build/notices.cjs).
 // 4. Makes the copies of the shipped themes' sample photos (scripts/build-samples.ts), when the app is for this
 //    machine's platform and architecture, so a first project copies them and encodes nothing (#3833).
 // 5. macOS: adds the app icon's asset catalog (build/Assets.car), which macOS 26 draws with Liquid Glass. It is
 //    compiled by scripts/app-icon/build.mjs, so the build machines need no Xcode 26; electron-builder.yml names it.
 // 6. Flips the Electron fuses (build/fuses.cjs) and reads them back, before any signature: electron-builder's own
 //    `electronFuses` would flip them after this hook, breaking the ad-hoc signature below on a build with no identity.
-const { cpSync, mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } = require('node:fs');
+const { cpSync, rmSync, existsSync, writeFileSync } = require('node:fs');
 const { execFileSync } = require('node:child_process');
-const { dirname, join, relative, sep } = require('node:path');
-const { tmpdir } = require('node:os');
+const { basename, dirname, join } = require('node:path');
 const { listPackage, extractFile } = require('@electron/asar');
 const notices = require('./notices.cjs');
 const { fuseConfig, packagedProblems } = require('./fuses.cjs');
 const { copyNpm } = require('./copy-npm.cjs');
-const { findMachO, macOnlyPackages, stripMacOnly } = require('./strip-mac-cache.cjs');
+const { TOOLCHAIN_DIR, installToolchain } = require('./starter-toolchain.cjs');
 
 const ARCH = { 0: 'ia32', 1: 'x64', 2: 'armv7l', 3: 'arm64', 4: 'universal' };
 
@@ -32,42 +32,7 @@ exports.default = async function afterPack(context) {
 
   const arch = ARCH[context.arch] ?? 'x64';
   writeSamples(root, resources, context.electronPlatformName, arch);
-  const work = mkdtempSync(join(tmpdir(), 'so-deps-'));
-  const cache = join(resources, 'npm-cache');
-  rmSync(cache, { recursive: true, force: true });
-  for (const f of ['package.json', 'package-lock.json']) cpSync(join(root, 'templates/sveltekit-brochure/files', f), join(work, f));
-  const npmCli = join(root, 'node_modules', 'npm', 'bin', 'npm-cli.js');
-  const cpus = arch === 'universal' ? ['x64', 'arm64'] : [arch];
-  // The starter's packages are read for the notices before the next CPU's install replaces them. The Mac app leaves
-  // its macOS-only ones out of the cache (below), so they are not listed as shipped.
-  const starterLock = join(root, 'templates/sveltekit-brochure/files/package-lock.json');
-  const notShipped = new Set(
-    context.electronPlatformName === 'darwin' ? macOnlyPackages(JSON.parse(readFileSync(starterLock, 'utf8'))).map((p) => p.location) : []
-  );
-  const starter = [];
-  for (const cpu of cpus) {
-    rmSync(join(work, 'node_modules'), { recursive: true, force: true });
-    execFileSync(process.execPath, [npmCli, 'ci', '--ignore-scripts', '--no-audit', '--no-fund', '--loglevel=error', `--cache=${cache}`, `--os=${context.electronPlatformName}`, `--cpu=${cpu}`], {
-      cwd: work,
-      stdio: 'inherit'
-    });
-    // Every copy is kept: the notices merge the distinct texts of one package version.
-    for (const dir of notices.packagesUnder(join(work, 'node_modules'))) {
-      if (!notShipped.has(relative(work, dir).split(sep).join('/'))) starter.push(notices.readPackage(dir));
-    }
-  }
-  rmSync(work, { recursive: true, force: true });
-  if (!existsSync(cache)) throw new Error('Bundled dependency cache was not created.');
-  // The Mac app ships without the starter's macOS-only native packages, which Apple's notary rejects (strip-mac-cache.cjs).
-  if (context.electronPlatformName === 'darwin') {
-    const removed = stripMacOnly(cache, starterLock);
-    console.log(`Left out of the Mac npm cache, downloaded with the first project: ${removed.join(', ')}`);
-    // Anything native still in the cache (a package that ships Mac code without saying so in \`os\`) fails here
-    // rather than at Apple's notary.
-    const left = findMachO(cache);
-    if (left.length) throw new Error(`The Mac npm cache still holds native code Apple's notary will reject: ${left.map((f) => `${f.member} (${f.file})`).join(', ')}`);
-  }
-
+  const starter = writeToolchain(root, resources, context.electronPlatformName, arch, context.appOutDir);
   writeNotices(root, resources, starter);
 
   // macOS 26 takes the icon from this catalog (CFBundleIconName, electron-builder.yml) and the .icns from earlier
@@ -96,6 +61,29 @@ exports.default = async function afterPack(context) {
     execFileSync('codesign', ['--force', '--deep', '--sign', '-', app], { stdio: 'inherit' });
   }
 };
+
+/**
+ * The starter's tools installed in `resources/starter-toolchain` for the app's platform and processor, read for the
+ * notices. They replace the npm cache of their tarballs the app used to carry (#3827). A universal Mac app is packed
+ * as an Intel and an Apple silicon app first, each in a `<dir>-<arch>-temp` folder and each through this hook, then
+ * merged, which fails on files the two hold differently: those get no tree, and the merged app gets one for both.
+ */
+function writeToolchain(root, resources, platform, arch, appOutDir) {
+  const dest = join(resources, TOOLCHAIN_DIR);
+  if (platform === 'darwin' && /-(x64|arm64)-temp$/.test(basename(appOutDir))) {
+    rmSync(dest, { recursive: true, force: true });
+    return [];
+  }
+  const { packages, size } = installToolchain({
+    npmCli: join(root, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    starter: join(root, 'templates', 'sveltekit-brochure', 'files'),
+    dest,
+    platform,
+    arch
+  });
+  console.log(`Starter toolchain for ${platform}-${arch}: ${packages.length} packages, ${size.files} files, ${(size.bytes / 1048576).toFixed(1)} MB.`);
+  return packages.map((dir) => notices.readPackage(dir));
+}
 
 /**
  * The shipped themes' sample photos with their copies, in `resources/starter-samples`, which the packaged app reads
