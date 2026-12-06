@@ -215,6 +215,51 @@ describe.skipIf(!browserInstalled)('the link field on the canvas', () => {
     expect(await repoint('https://b.example/', 'r.selectNodeContents(a1);')).toEqual([['https://b.example/', null, null]]);
   });
 
+  it('keeps a counted link counted, under its name, when it is re-pointed to another web address, and never a link it became part of (#3614)', async () => {
+    const counted = () => frame.evaluate<Array<[string | null, string | null]>>(`[...document.querySelectorAll('[data-so-node="r"] a')].map((a) => [a.getAttribute('href'), a.getAttribute('data-siteorigin-event')])`);
+    const repoint = async (pair: string, to: string, at: number) => {
+      edits++;
+      await page.evaluate(`window.seen = []`);
+      await frame.evaluate(`document.querySelector('[data-so-node="r"]').innerHTML = ${JSON.stringify(pair)}`);
+      await page.evaluate(`document.querySelector('iframe').focus()`);
+      await toFrame('beginTextEdit', { desc: { ctx: 'page:p', node: 'r', items: '' }, editId: `e${edits}` });
+      await expect.poll(async () => (await messages()).some((m) => m.type === 'textEditStarted')).toBe(true);
+      await frame.evaluate(`(() => {
+        const t = document.querySelectorAll('[data-so-node="r"] a')[${at}].firstChild;
+        const r = document.createRange();
+        r.setStart(t, 2);
+        r.collapse(true);
+        getSelection().removeAllRanges();
+        getSelection().addRange(r);
+      })()`);
+      await page.keyboard.press(`${MOD}+k`);
+      await expect.poll(async () => (await field()).open).toBe(true);
+      await page.keyboard.type(to);
+      await page.keyboard.press('Enter');
+      const { check } = await nextCheck(0);
+      await toFrame('linkChecked', { check });
+      await expect.poll(async () => (await field()).open).toBe(false);
+      const out = await counted();
+      await page.keyboard.press('Escape');
+      return out;
+    };
+    // Two links to one address, counted under different names, are two links: only the one the caret is in moves.
+    const pair = '<p><a href="https://shop.example/" data-siteorigin-event="Paid">Paid</a><a href="https://shop.example/" data-siteorigin-event="">review</a> today</p>';
+    expect(await repoint(pair, 'https://reviews.example/', 1)).toEqual([
+      ['https://shop.example/', 'Paid'],
+      ['https://reviews.example/', '']
+    ]);
+    expect(await repoint(pair, 'https://paid.example/', 0)).toEqual([
+      ['https://paid.example/', 'Paid'],
+      ['https://shop.example/', '']
+    ]);
+    // A page of the site is never counted.
+    expect(await repoint(pair, '/about/', 0)).toEqual([
+      ['/about/', null],
+      ['https://shop.example/', '']
+    ]);
+  });
+
   it('re-points only the link the caret is in when its neighbour goes to the same address but says something else (#582)', async () => {
     const pair = '<p><a href="https://shop.example/" rel="sponsored"><strong>Paid</strong></a><a href="https://shop.example/" rel="ugc"><em>review</em></a> today</p>';
     edits++;

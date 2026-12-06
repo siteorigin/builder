@@ -66,7 +66,9 @@
  * (Integration.pageChanges), and the website's layout then tells it (PAGE_CHANGE_EVENT).
  *
  * Every one but Cloudflare's (and Google Ads' without a conversion label) also counts the forms the website sends (#3613): `formEvent` is its call for one, which
- * the published head's listener makes (generator/form-events.ts).
+ * the published head's listener makes (generator/form-events.ts). Every one but Cloudflare's and Google Ads' counts
+ * clicks on the links an author chose too (#3614): `event` is its call for one, which the published head's click
+ * listener makes (generator/link-events.ts). Google Ads records only its conversion, so it has none.
  *
  * tests/e2e/published-analytics.ts builds a site with each and counts what each service's own script reports.
  */
@@ -181,6 +183,13 @@ interface IntegrationBase {
    * for a sent form.
    */
   formEvent?(settings: Readonly<Record<string, string>>): { ready: string; send: string } | null;
+  /**
+   * How it records an event a visitor's action names, such as a click on a counted link (#3614): the source of a
+   * JavaScript function `(name, url) => …` the site's event script calls with the event's name and the address it is
+   * about, best effort (it may return a promise, and its service's script may not have loaded, or never will). None
+   * for a service without events (Cloudflare Web Analytics), or one that records only its own conversion (Google Ads).
+   */
+  event?(settings: Readonly<Record<string, string>>): string;
 }
 
 /**
@@ -597,7 +606,9 @@ export const INTEGRATIONS: readonly Integration[] = [
     tags: (s) => `<script src="${FATHOM_SCRIPT}" data-site="${s.siteId}" data-spa="auto" data-canonical="false" defer></script>`,
     origins: [new URL(FATHOM_SCRIPT).origin],
     // An event of Fathom's has a name and nothing else (bar a value in cents), so the form's name goes in it.
-    formEvent: () => ({ ready: 'window.fathom?.trackEvent', send: `(form) => window.fathom.trackEvent(${JSON.stringify(`${FORM_EVENT_NAME}: `)} + form)` })
+    formEvent: () => ({ ready: 'window.fathom?.trackEvent', send: `(form) => window.fathom.trackEvent(${JSON.stringify(`${FORM_EVENT_NAME}: `)} + form)` }),
+    // https://usefathom.com/docs/events/overview: only once its script has loaded, which keeps no queue before.
+    event: () => '(name) => window.fathom?.trackEvent?.(name)'
   },
   {
     id: 'plausible',
@@ -654,7 +665,10 @@ export const INTEGRATIONS: readonly Integration[] = [
       return own ? [script, collector] : [];
     },
     // Its callback runs once the event has been sent (or ignored, or failed): https://plausible.io/docs/custom-event-goals
-    formEvent: () => ({ ready: 'window.plausible', send: `(form) => new Promise((done) => window.plausible(${JSON.stringify(FORM_EVENT_NAME)}, { props: { form }, callback: () => done() }))` })
+    formEvent: () => ({ ready: 'window.plausible', send: `(form) => new Promise((done) => window.plausible(${JSON.stringify(FORM_EVENT_NAME)}, { props: { form }, callback: () => done() }))` }),
+    // https://plausible.io/docs/custom-event-goals: the queue its snippet sets up, which either script reads once it
+    // loads, so an event before then still counts. It shows once the site has a custom event goal of that name.
+    event: () => '(name, url) => (window.plausible = window.plausible || function () { (plausible.q = plausible.q || []).push(arguments); })(name, { props: { url } })'
   },
   {
     id: 'simpleAnalytics',
@@ -679,7 +693,10 @@ export const INTEGRATIONS: readonly Integration[] = [
     origins: [new URL(SIMPLE_ANALYTICS_SCRIPT).origin, SIMPLE_ANALYTICS_REPORTS],
     // Its event names are letters, digits and underscores (anything else it turns into an underscore), so it takes
     // Google Analytics' name; its callback runs once the event has been sent, or failed: https://docs.simpleanalytics.com/events
-    formEvent: () => ({ ready: 'window.sa_event', send: `(form) => new Promise((done) => window.sa_event(${JSON.stringify(GA_FORM_EVENT_NAME)}, { form }, () => done()))` })
+    formEvent: () => ({ ready: 'window.sa_event', send: `(form) => new Promise((done) => window.sa_event(${JSON.stringify(GA_FORM_EVENT_NAME)}, { form }, () => done()))` }),
+    // https://docs.simpleanalytics.com/events: only once its script has loaded. It turns the name's spaces and
+    // punctuation into underscores itself.
+    event: () => '(name, url) => window.sa_event?.(name, { url })'
   },
   {
     id: 'pirsch',
@@ -702,7 +719,9 @@ export const INTEGRATIONS: readonly Integration[] = [
     tags: (s) => `<script defer src="${PIRSCH_SCRIPT}" id="pianjs" data-code="${s.code}"></script>`,
     origins: [new URL(PIRSCH_SCRIPT).origin],
     // pirsch() returns the promise of its report, and its metadata values are text: https://docs.pirsch.io/advanced/events
-    formEvent: () => ({ ready: 'window.pirsch', send: `(form) => window.pirsch(${JSON.stringify(FORM_EVENT_NAME)}, { meta: { form } })` })
+    formEvent: () => ({ ready: 'window.pirsch', send: `(form) => window.pirsch(${JSON.stringify(FORM_EVENT_NAME)}, { meta: { form } })` }),
+    // https://docs.pirsch.io/advanced/events: only once its script has loaded.
+    event: () => '(name, url) => window.pirsch?.(name, { meta: { url } })'
   },
   {
     id: 'umami',
@@ -746,7 +765,9 @@ export const INTEGRATIONS: readonly Integration[] = [
       return own ? [script, collector] : [];
     },
     // umami.track returns the promise of its report: https://docs.umami.is/docs/tracker-functions
-    formEvent: () => ({ ready: 'window.umami?.track', send: `(form) => window.umami.track(${JSON.stringify(FORM_EVENT_NAME)}, { form })` })
+    formEvent: () => ({ ready: 'window.umami?.track', send: `(form) => window.umami.track(${JSON.stringify(FORM_EVENT_NAME)}, { form })` }),
+    // https://docs.umami.is/docs/tracker-functions: only once its script has loaded.
+    event: () => '(name, url) => window.umami?.track?.(name, { url })'
   },
   {
     id: 'rybbit',
@@ -785,7 +806,9 @@ export const INTEGRATIONS: readonly Integration[] = [
         ? ['/api/script.js', `/api/site/tracking-config/${s.siteId}`, '/api/track', '/api/identify', '/api/replay.js', `/api/session-replay/record/${s.siteId}`, `/api/site/${s.siteId}/feature-flags/evaluate`].map((path) => `${s.host}${path}`)
         : [],
     // rybbit.event queues until the site's tracking settings arrive, then sends: https://rybbit.com/docs/track-events
-    formEvent: () => ({ ready: 'window.rybbit?.event', send: `(form) => window.rybbit.event(${JSON.stringify(FORM_EVENT_NAME)}, { form })` })
+    formEvent: () => ({ ready: 'window.rybbit?.event', send: `(form) => window.rybbit.event(${JSON.stringify(FORM_EVENT_NAME)}, { form })` }),
+    // https://rybbit.com/docs/track-events: only once its script has loaded.
+    event: () => '(name, url) => window.rybbit?.event?.(name, { url })'
   },
   {
     id: 'cloudflare',
@@ -841,7 +864,9 @@ export const INTEGRATIONS: readonly Integration[] = [
     }),
     origins: [new URL(CLARITY_TAG).origin, ...CLARITY_REPORTS],
     // An event of Clarity's (its client API's clarity('event', name)) is a name alone, so the form's name goes in it.
-    formEvent: () => ({ ready: 'window.clarity', send: `(form) => window.clarity('event', ${JSON.stringify(`${FORM_EVENT_NAME}: `)} + form)` })
+    formEvent: () => ({ ready: 'window.clarity', send: `(form) => window.clarity('event', ${JSON.stringify(`${FORM_EVENT_NAME}: `)} + form)` }),
+    // A name alone, through the queue its tags set up, so an event before its tag has loaded still counts.
+    event: () => "(name) => window.clarity?.('event', name)"
   },
   {
     id: 'googleAnalytics',
@@ -871,7 +896,10 @@ export const INTEGRATIONS: readonly Integration[] = [
     formEvent: (s) => ({
       ready: 'window.gtag',
       send: `(form) => new Promise((done) => window.gtag('event', ${JSON.stringify(GA_FORM_EVENT_NAME)}, { form_id: form, send_to: ${JSON.stringify(s.measurementId)}, event_callback: () => done(), event_timeout: 1000 }))`
-    })
+    }),
+    // https://developers.google.com/tag-platform/gtagjs/reference: through the Google tag's queue, to this stream,
+    // under a name Google Analytics takes (googleEventName). The ID is G- and letters and digits alone.
+    event: (s) => `(name, url) => window.gtag?.('event', googleEventName(name), { send_to: '${s.measurementId}', link_url: url })`
   },
   {
     id: 'googleAds',
@@ -1019,7 +1047,9 @@ export const INTEGRATIONS: readonly Integration[] = [
     // posthog.capture takes an event's name and properties (https://posthog.com/docs/product-analytics/capture-events),
     // queued by its snippet until its code has loaded, and sent with its next batch or as the page goes: it returns no
     // promise of the report.
-    formEvent: () => ({ ready: 'window.posthog?.capture', send: `(form) => { window.posthog.capture(${JSON.stringify(FORM_EVENT_NAME)}, { form }); }` })
+    formEvent: () => ({ ready: 'window.posthog?.capture', send: `(form) => { window.posthog.capture(${JSON.stringify(FORM_EVENT_NAME)}, { form }); }` }),
+    // Queued by its snippet until its code has loaded (https://posthog.com/docs/product-analytics/capture-events).
+    event: () => '(name, url) => window.posthog?.capture?.(name, { url })'
   },
   {
     id: 'matomo',
@@ -1096,7 +1126,10 @@ export const INTEGRATIONS: readonly Integration[] = [
     formEvent: () => ({
       ready: 'window.Matomo?.getAsyncTracker',
       send: `(form) => new Promise((done) => window._paq.push(['trackEvent', 'Forms', ${JSON.stringify(FORM_EVENT_NAME)}, form, undefined, undefined, () => done()]))`
-    })
+    }),
+    // An event in its Behaviour > Events report (category Links, the link's address as its name), through the
+    // tracker's queue, so one before the tracker has loaded still counts.
+    event: () => "(name, url) => (window._paq = window._paq || []).push(['trackEvent', 'Links', name, url])"
   }
 ];
 
@@ -1191,6 +1224,12 @@ export function usableIntegrations(site: Pick<SiteDoc, 'integrations'>): Array<{
     return settings ? [{ integration: i, settings }] : [];
   });
 }
+
+/** The names of the added services that record events (Integration.event), such as clicks on counted links (#3614). */
+export const eventServices = (site: Pick<SiteDoc, 'integrations'>): string[] => usableIntegrations(site).flatMap(({ integration: i }) => (i.event ? [i.name] : []));
+
+/** The services Builder offers that record events, by name, in the order Site settings lists them. */
+export const EVENT_SERVICES: readonly string[] = INTEGRATIONS.filter((i) => i.event).map((i) => i.name);
 
 /** Where Cloudflare Turnstile's widget loads from, for a form that asks for its check (generator/turnstile.ts). */
 export const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';

@@ -9,6 +9,7 @@ import { APPEAR_PRESETS, COMPONENT_CATEGORIES, DIVIDER_SHAPES, LINK_RELS, MOTION
 import { CONTAINER_SCOPE_HELP } from './styles';
 import { HOVER_PRESETS, HOVER_PRESET_WORDS } from './hover-presets';
 import { TEXT_LIMITS, tooLongMessage } from './text-limits';
+import { LINK_EVENT_MAX } from './link-count';
 import { QUERY_OPERATORS } from './collection-query';
 import { CANONICAL_URL_MAX } from './seo';
 import { HOLDING_MESSAGE_MAX, HOLDING_TITLE_MAX, SITE_VISIBILITY_MODES, type SiteVisibilityMode } from './site-visibility';
@@ -45,7 +46,7 @@ function integrationOp(id: IntegrationId, describe: Record<string, string>) {
  * Tool schemas and runtime validators are both derived from these definitions.
  */
 /** What rich text accepts, for models writing a value. */
-const RICH_TEXT_VALUE = 'For richtext: a string or string[] with **bold**, *italic*, [label](/route/ or URL; entry:<entryId> for a collection entry page, collection:<collectionId>/<grouping>/<termId> for a category or tag archive, /rss.xml for the site\'s RSS feed) (a URL may end with "new tab", "rel=nofollow,sponsored,ugc" or both: [label](https://… "new tab rel=sponsored")), and line prefixes "- ", "1. ", "- [x] ", "### ", "#### ", "> ". Each line is a block; a line ending in \\ continues the same block after a line break (an address).';
+const RICH_TEXT_VALUE = 'For richtext: a string or string[] with **bold**, *italic*, [label](/route/ or URL; entry:<entryId> for a collection entry page, collection:<collectionId>/<grouping>/<termId> for a category or tag archive, /rss.xml for the site\'s RSS feed) (a URL may end with "new tab", "rel=nofollow,sponsored,ugc", and "count" to record each click in the site\'s analytics under the link\'s words or "count=Event name" under that name, in that order: [label](https://… "new tab rel=sponsored count=Book a call")), and line prefixes "- ", "1. ", "- [x] ", "### ", "#### ", "> ". Each line is a block; a line ending in \\ continues the same block after a line break (an address).';
 /** What a table property accepts, for models writing a whole table. */
 const TABLE_VALUE = 'For table: { "columns": ["Day", "Workshop"], "rows": [["Monday", "Clay basics"]] }; to change one cell, row or column use instance.editTable.';
 /**
@@ -186,7 +187,12 @@ const link = z.object({
   anchor: z.string().optional(),
   query: z.string().optional(),
   newTab: z.boolean().optional(),
-  rel: z.array(z.enum(LINK_RELS)).optional().describe('url only: what the link says about the site it goes to (a paid link is sponsored).')
+  rel: z.array(z.enum(LINK_RELS)).optional().describe('url only: what the link says about the site it goes to (a paid link is sponsored).'),
+  count: z
+    .object({ event: z.string().max(LINK_EVENT_MAX).optional() })
+    .strict()
+    .optional()
+    .describe('url and document only: each click records one event in the site\'s analytics, named event, or the link\'s own words when event is left out. Leave count out to stop counting.')
 });
 
 /**

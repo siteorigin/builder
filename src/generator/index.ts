@@ -114,6 +114,7 @@ import { colorSchemeMode, darkValue, withDarkPalette, type PaletteScheme } from 
 import { linkQuery, isImageBlock, isTelephone, mapRuns, richTextToParagraphs, richTextToPlain, toRichText, type RichListType, type RichSpan } from '@shared/richtext';
 import { cellSpans, columnAlign } from '@shared/table-cells';
 import { linkRels, relAttribute } from '@shared/link-rel';
+import { linkCount } from '@shared/link-count';
 import { axesOf, codeAxisProps, selectedVariants, selectedVariantStyles } from '@shared/variants';
 import { copyMime, MODERN_FORMATS } from '@shared/picture-formats';
 import { itemOverrideClass, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
@@ -176,6 +177,7 @@ import { languageSwitch, type LanguageSwitch } from './language-switcher';
 import { codeImageProp, eagerCodeImage, evaluate, firstSectionImages, notFoundSectionRoutes, shippedCode } from './checks';
 import { webMcpOn } from '@shared/webmcp';
 import { siteGlobalCss } from '@shared/site-code';
+import { linkEventsScript } from './link-events';
 import { CONSENT_BANNER, CONSENT_CSS, CONSENT_KEYS, CONSENT_SETTINGS, CONSENT_TEMPLATE_ID, consentPolicy, consentScript, consentStorageKey, publishedHeadParts, showsConsent } from './privacy-consent';
 import { consentDenials, integrationCookies } from '@shared/integrations';
 import { verificationHead } from '@shared/site-verification';
@@ -403,7 +405,8 @@ function termArchiveRoutesOf(state: ProjectState): Record<string, string> {
 /**
  * A link as the site's components take it: where it goes, whether it opens a new tab, a document's download name,
  * and `rel` (the whole attribute, security tokens first) only when the author declared a relationship, so a link
- * without one is the object it always was and each component adds `noopener noreferrer` for a new tab itself.
+ * without one is the object it always was and each component adds `noopener noreferrer` for a new tab itself. A link
+ * whose clicks are counted has `event` (see ResolvedLink), which the anchor carries as LINK_EVENT_ATTR.
  */
 export function resolveLink(link: LinkValue | null | undefined, ctx: ResolveContext): ResolvedLink | null {
   // A destination that is not text (a hand edit, a theme pack's layout) goes nowhere rather than failing the build.
@@ -414,7 +417,7 @@ export function resolveLink(link: LinkValue | null | undefined, ctx: ResolveCont
       // The file itself, from the site's own folder, saved under the name it was imported with.
       const doc = Object.hasOwn(ctx.state.assets.assets, link.target) ? ctx.state.assets.assets[link.target] : undefined;
       if (doc?.kind !== 'document' || typeof doc.file !== 'string' || !doc.file.startsWith('static/')) return null;
-      return { href: '/' + doc.file.slice('static/'.length), download: downloadName(doc) };
+      return counted({ href: '/' + doc.file.slice('static/'.length), download: downloadName(doc) }, link);
     }
     case 'page': {
       const page = ctx.state.pages[link.target];
@@ -478,9 +481,15 @@ export function resolveLink(link: LinkValue | null | undefined, ctx: ResolveCont
     }
   }
   const rels = linkRels(link);
-  const out: { href: string; newTab?: boolean; rel?: string } = link.newTab ? { href, newTab: true } : { href };
+  const out: ResolvedLink = link.newTab ? { href, newTab: true } : { href };
   if (rels.length) out.rel = relAttribute(link.newTab, rels);
-  return out;
+  return counted(out, link);
+}
+
+/** A resolved link with `event` when its clicks are counted (LinkValue.count): the name, or "" for its own words. */
+function counted(out: ResolvedLink, link: LinkValue): ResolvedLink {
+  const count = linkCount(link);
+  return count ? { ...out, event: count.event ?? '' } : out;
 }
 
 /**
@@ -5695,12 +5704,14 @@ export function globalCssFile(css: string): string {
  * What the published website adds to every page's <head>: its search engine verification tags, which never wait for
  * a visitor's consent (a search engine checking the page must find them), then its integrations' tags and the author's
  * head code without its comments (see headCodeWithoutComments). On a site that asks visitors for consent, what waits
- * for it is held in a <template> instead, with the script that adds it once they accept (./privacy-consent).
+ * for it is held in a <template> instead, with the script that adds it once they accept (./privacy-consent). Last, the
+ * script that counts clicks on the site's counted links, while a service it has added records events (./link-events).
  */
 export function publishedHead(state: ProjectState): string {
   const { now, waits } = publishedHeadParts(state.site);
   const held = showsConsent(state) ? `<template id="${CONSENT_TEMPLATE_ID}">\n${waits}\n</template>\n${consentScript(consentStorageKey(state), consentPolicy(waits, showsTurnstile(state)), integrationCookies(state.site), consentDenials(state.site))}` : '';
-  return [verificationHead(state.site), now, held].filter(Boolean).join('\n');
+  // Clicks on counted links, recorded only while the visitor accepts when the site asks (./link-events).
+  return [verificationHead(state.site), now, held, linkEventsScript(state.site)].filter(Boolean).join('\n');
 }
 
 /**

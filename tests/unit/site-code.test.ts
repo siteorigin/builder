@@ -22,6 +22,7 @@ import { validateState } from '@engine/validate';
 import { generateProject, GLOBAL_CSS_FILE, STYLES_DIR } from '@generator/index';
 import { GenerationCache } from '@generator/cache';
 import { formEventsScript } from '@generator/form-events';
+import { linkEventsScript } from '@generator/link-events';
 import { globalCssProblem, headCodeProblem, headCodeWithoutComments, HEAD_CODE_MAX, siteGlobalCss, siteHeadCode } from '@shared/site-code';
 import { addedIntegrations, integrationSettings, quietRequest } from '@shared/integrations';
 
@@ -422,8 +423,8 @@ describe('the website and the editor’s preview', () => {
     const tags = /\{#if !dev\}\{@html ("(?:[^"\\]|\\.)*")\}\{\/if\}/.exec(clean);
     expect(tags).not.toBeNull();
     // Fathom's script, following page changes made without a reload, and what tells it of each form sent (#3613), then
-    // the head code without its comment.
-    expect(JSON.parse(tags![1])).toBe(`<script src="https://cdn.usefathom.com/script.js" data-site="ABCDEFGH" data-spa="auto" data-canonical="false" defer></script>\n${formEventsScript(coded().site)}\n${GA.replace('<!-- Google tag (gtag.js) -->\n', '')}`);
+    // the head code without its comment, then what records a click on a counted link in Fathom (#3614).
+    expect(JSON.parse(tags![1])).toBe(`<script src="https://cdn.usefathom.com/script.js" data-site="ABCDEFGH" data-spa="auto" data-canonical="false" defer></script>\n${formEventsScript(coded().site)}\n${GA.replace('<!-- Google tag (gtag.js) -->\n', '')}\n${linkEventsScript(coded().site)}`);
     // The tags come last in the head, after everything the website writes there itself.
     expect(clean.indexOf('{#if !dev}')).toBeGreaterThan(clean.indexOf('og:site_name'));
     expect(clean.indexOf('{#if !dev}')).toBeLessThan(clean.indexOf('</svelte:head>'));

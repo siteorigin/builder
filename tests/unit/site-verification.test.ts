@@ -14,6 +14,7 @@ import { developerModeRefusal } from '@engine/developer-mode';
 import { validateState } from '@engine/validate';
 import { generateProject, publishedHead } from '@generator/index';
 import { CONSENT_TEMPLATE_ID, showsConsent } from '@generator/privacy-consent';
+import { linkEventsScript } from '@generator/link-events';
 import { GenerationCache } from '@generator/cache';
 import { formEventsScript } from '@generator/form-events';
 import { readVerification, verificationCode, verificationHead, VERIFICATION_INPUT_MAX, VERIFICATION_SERVICES } from '@shared/site-verification';
@@ -137,7 +138,8 @@ describe('the website', () => {
   it('writes each tag into the published layout’s head, first, and never into the editor’s preview', () => {
     const clean = generateProject(verified()).get(LAYOUT)!;
     const tags = /\{#if !dev\}\{@html ("(?:[^"\\]|\\.)*")\}\{\/if\}/.exec(clean);
-    expect(JSON.parse(tags![1])).toBe(`<meta name="google-site-verification" content="${GOOGLE}">\n<meta name="msvalidate.01" content="${BING}">\n<script src="https://cdn.usefathom.com/script.js" data-site="ABCDEFGH" data-spa="auto" data-canonical="false" defer></script>\n${formEventsScript(verified().site)}`);
+    // Last, the script that counts clicks on chosen links, since Fathom records them (#3614).
+    expect(JSON.parse(tags![1])).toBe(`<meta name="google-site-verification" content="${GOOGLE}">\n<meta name="msvalidate.01" content="${BING}">\n<script src="https://cdn.usefathom.com/script.js" data-site="ABCDEFGH" data-spa="auto" data-canonical="false" defer></script>\n${formEventsScript(verified().site)}\n${linkEventsScript(verified().site)}`);
     for (const generate of ['server', 'client'] as const) expect(() => compile(clean, { generate, filename: '+layout.svelte' })).not.toThrow();
     const preview = generateProject(verified(), { instrument: true }).get(LAYOUT)!;
     expect(preview).not.toContain('google-site-verification');
@@ -146,8 +148,10 @@ describe('the website', () => {
     const coded = run(verified(), { type: 'site.update', headCode: '<meta name="theme-x" content="y">' });
     const layout = generateProject(coded).get(LAYOUT)!;
     const head = layout.slice(layout.indexOf('<svelte:head>'), layout.indexOf('</svelte:head>'));
-    const payload = JSON.parse(/\{#if !dev\}\{@html ("(?:[^"\\]|\\.)*")\}\{\/if\}/.exec(head)![1]);
-    expect(payload.replace(`\n${formEventsScript(coded.site)}`, '').split('\n')).toEqual([`<meta name="google-site-verification" content="${GOOGLE}">`, `<meta name="msvalidate.01" content="${BING}">`, expect.stringContaining('usefathom'), '<meta name="theme-x" content="y">']);
+    const payload: string = JSON.parse(/\{#if !dev\}\{@html ("(?:[^"\\]|\\.)*")\}\{\/if\}/.exec(head)![1]);
+    const clicks = `\n${linkEventsScript(coded.site)}`;
+    expect(payload.endsWith(clicks)).toBe(true);
+    expect(payload.slice(0, -clicks.length).replace(`\n${formEventsScript(coded.site)}`, '').split('\n')).toEqual([`<meta name="google-site-verification" content="${GOOGLE}">`, `<meta name="msvalidate.01" content="${BING}">`, expect.stringContaining('usefathom'), '<meta name="theme-x" content="y">']);
     expect(verificationHead(fresh().site)).toBe('');
   });
 

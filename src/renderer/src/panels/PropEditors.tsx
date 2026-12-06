@@ -1,5 +1,5 @@
 import './PropEditors.css';
-import { Fragment, createElement, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { Fragment, createContext, createElement, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Copy, CornerDownRight, FilePlus, Hash, Image as ImageIcon, ImageOff, ImagePlus, Images, List, Plus, Search, Trash2, TriangleAlert, Upload } from 'lucide-react';
 import type { AssetRecord, ChoiceOption, ChoicesProp, ElementRef, GraphNode, ImageValue, LinkRel, LinkValue, ListItem, ListProp, NumberProp, ObjectProp, ProjectState, PropSchema, ScalarPropSchema } from '@shared/types';
@@ -40,6 +40,8 @@ import { RichTextField } from '../components/RichTextField';
 import { useProse } from '../lib/content-language';
 import { LINK_REL_LABELS, LinkRelControls } from '../components/LinkRelControls';
 import { canonicalRels, withRels } from '@shared/link-rel';
+import { countable, withCount } from '@shared/link-count';
+import { LinkCountControls } from '../components/LinkCountControls';
 import { pageIds, planSectionPick, sharedPageIds } from '@generator/checks';
 import { contactMismatch } from '@shared/contact-links';
 import { SECTION_NODE, sectionOptions } from '../lib/sections';
@@ -576,8 +578,15 @@ const hasAny = (o: object | undefined): boolean => {
  * places it: it offers no section "on this page", since one page's section is not on the others. Any link can go to a
  * collection entry with a page of its own (#2764).
  */
-export function LinkEditor({ value, onChange, state, label, everywhere, invalid, describedBy, sameTab, kindId: givenKindId, caption }: { value: LinkValue; onChange: (v: LinkValue, edit?: PendingEdit) => void; state: ProjectState; label?: string; everywhere?: boolean; invalid?: boolean; describedBy?: string; sameTab?: boolean; /** The ID of the kind of link's select, for a caller whose visible label (“Link”) is a label for it. */ kindId?: string; /** That visible label, kept in the select's name when its own name ("… link type") doesn't already say it. */ caption?: string }) {
+/**
+ * Whether the component whose fields these are draws its links so their clicks can be counted (countsLinks): the
+ * Inspector says so for an instance's properties; everywhere else a link is drawn by the site's own Link.
+ */
+export const CountsLinks = createContext(true);
+
+export function LinkEditor({ value, onChange, state, label, everywhere, invalid, describedBy, sameTab, kindId: givenKindId, caption, words }: { value: LinkValue; onChange: (v: LinkValue, edit?: PendingEdit) => void; state: ProjectState; label?: string; everywhere?: boolean; invalid?: boolean; describedBy?: string; sameTab?: boolean; /** The ID of the kind of link's select, for a caller whose visible label (“Link”) is a label for it. */ kindId?: string; /** That visible label, kept in the select's name when its own name ("… link type") doesn't already say it. */ caption?: string; /** The link's own words, when the caller knows them: a counted click's name while it has none of its own. */ words?: string }) {
   const v = value ?? { type: 'none', target: '' };
+  const counts = useContext(CountsLinks);
   const sectionId = useId();
   const missingId = useId();
   // While a section ID is being typed, the note about the saved one waits: the typed one may replace it.
@@ -804,7 +813,8 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
                   importFor={base && base.toLowerCase() !== 'link' ? base.toLowerCase() : 'this link'}
                   invalid={!pending && !linkedDocument && !!v.target}
                   describedBy={!pending && !linkedDocument && v.target ? missingId : still ? pendingId : undefined}
-                  onPick={(id) => onChange({ type: 'document', target: id })}
+                  // Another document in place of this one is still counted as it was.
+                  onPick={(id) => onChange(withCount({ type: 'document', target: id }, v.type === 'document' ? v.count : undefined))}
                   details={
                     pending ? null : linkedDocument ? (
                       <p className="insp-link-file">{documentDetails(linkedDocument)}. Visitors download it.</p>
@@ -854,8 +864,9 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
                   placeholder={type === 'storefront' ? 'products/handle' : type === 'url' ? 'https://example.com' : type === 'email' ? 'hello@example.com' : '+1 555 0100'}
                   onCommit={(t) => {
                     if (!t.trim()) return;
-                    // A web address typed over another keeps what the author said about the site; any other kind has none.
-                    onChange(withRels({ type, target: t.trim(), newTab: type === 'url' || type === 'storefront' ? v.newTab : undefined }, v.type === type ? v.rel : undefined));
+                    // A web address typed over another keeps what the author said about the site, and whether its
+                    // clicks are counted; any other kind has neither.
+                    onChange(withCount(withRels({ type, target: t.trim(), newTab: type === 'url' || type === 'storefront' ? v.newTab : undefined }, v.type === type ? v.rel : undefined), v.type === type ? v.count : undefined));
                   }}
                 />
               )}
@@ -961,6 +972,8 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
       {!pending && !sameTab && (v.type === 'page' || v.type === 'url' || v.type === 'collection' || v.type === 'entry' || v.type === 'feed' || v.type === 'storefront') && <SwitchRow checked={!!v.newTab} onChange={(n) => onChange({ ...v, newTab: n })} label="Open in a new tab" />}
       {/* A form's next page is gone to by script, never by a link: nothing there is read by search engines. */}
       {!pending && !sameTab && v.type === 'url' && <LinkRelDisclosure value={v.rel} onChange={(rel) => onChange(withRels(v, rel))} />}
+      {/* Clicks that leave the site or download a file can be counted in its analytics; a form's next page is no click. */}
+      {!pending && !sameTab && counts && countable(v.type) && <LinkCountControls value={v.count} site={state.site} words={words} onChange={(count) => onChange(withCount(v, count))} />}
     </div>
   );
 }

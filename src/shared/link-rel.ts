@@ -1,4 +1,4 @@
-import { LINK_RELS, type LinkRel, type LinkValue } from './types';
+import { LINK_RELS, type LinkCount, type LinkRel, type LinkValue } from './types';
 
 /**
  * A link's authored relationships (`nofollow`, `sponsored`, `ugc`): how they are read from anything a document, a
@@ -38,8 +38,14 @@ export function relAttribute(newTab: boolean | undefined, rels: readonly LinkRel
   return tokens.length ? tokens.join(' ') : undefined;
 }
 
-/** A link's options as the text form writes them after its destination: ` "new tab"`, ` "rel=nofollow,ugc"`, both, or nothing. */
-export function linkTitle(newTab: boolean | undefined, rels: readonly LinkRel[]): string {
-  const parts = [newTab ? 'new tab' : '', rels.length ? `rel=${rels.join(',')}` : ''].filter(Boolean);
+/**
+ * A link's options as the text form writes them after its destination: ` "new tab"`, ` "rel=nofollow,ugc"`, ` "count"`
+ * (clicks counted under the link’s words) or ` "count=Book a call"` (under that name, with a backslash before each quote
+ * mark, backslash, asterisk, pipe or backtick in it, which would otherwise end the options, a bold run, a table's cell or
+ * the code after it), in that order, or nothing.
+ */
+export function linkTitle(newTab: boolean | undefined, rels: readonly LinkRel[], count?: LinkCount): string {
+  const counted = count ? (count.event ? `count=${count.event.replace(/["\\*|`]/g, '\\$&')}` : 'count') : '';
+  const parts = [newTab ? 'new tab' : '', rels.length ? `rel=${rels.join(',')}` : '', counted].filter(Boolean);
   return parts.length ? ` "${parts.join(' ')}"` : '';
 }
