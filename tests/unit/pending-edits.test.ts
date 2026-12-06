@@ -116,6 +116,52 @@ describe('an export settles pending edits first (#753)', () => {
   });
 });
 
+describe('an inline edit open on the canvas with nothing typed yet (#3768)', () => {
+  it('is no draft, so the toolbar keeps saying Saved, but a settle still hands it back and waits for it', async () => {
+    let open = true;
+    let asked = 0;
+    // Typing reached the page just before the save: the page's commit hands it over.
+    setCanvasCommit(
+      () => {
+        asked++;
+        setTimeout(() => {
+          open = false;
+          trackApply(Promise.resolve({ ok: true }));
+        }, 30);
+      },
+      () => open
+    );
+    expect(draftCount()).toBe(0);
+    const done = await settle({ blur: () => undefined, wait });
+    expect(asked).toBe(1);
+    expect(open).toBe(false);
+    expect(done.problems).toEqual([]);
+    done.finish();
+  });
+
+  it('says the text was not saved when the page never hands the edit back', async () => {
+    setCanvasCommit(
+      () => undefined,
+      () => true
+    );
+    const done = await settle({ blur: () => undefined, wait, canvasTimeoutMs: 60 });
+    expect(done.problems).toEqual(['The text you are editing on the page has not been saved.']);
+    done.finish();
+  });
+
+  it('asks nothing of the page when no edit is open', async () => {
+    let asked = 0;
+    setCanvasCommit(
+      () => void asked++,
+      () => false
+    );
+    const done = await settle({ blur: () => undefined, wait });
+    expect(asked).toBe(0);
+    expect(done.problems).toEqual([]);
+    done.finish();
+  });
+});
+
 describe('settling pending edits', () => {
   it('commits the focused field the way leaving it does, and waits for its change to land', async () => {
     const apply = deferred();

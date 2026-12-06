@@ -2804,7 +2804,20 @@ function keepCaretClear() {
 }
 /** After the browser's own scroll to the caret, which for typing comes after the input event. */
 function onEditInput() {
+  noteChanged();
   requestAnimationFrame(keepCaretClear);
+}
+/**
+ * Tell the editor whether the text being edited differs from what it began as, each time that changes (#3768): the
+ * editor says "Unsaved change" only once something is typed, and again "Saved" when the typing is taken back. Measured
+ * as commitEdit measures it, so text that reads as changed is text a commit hands over.
+ */
+function noteChanged() {
+  if (!editing) return;
+  const changed = editing.el.innerHTML !== editing.original;
+  if (changed === !!editing.changed) return;
+  editing.changed = changed;
+  send('textEditChanged', { desc: editing.desc, editId: editing.editId, changed });
 }
 /** Only keys that move the caret: another leaves the page where the author has scrolled it. */
 const CARET_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End']);
@@ -3337,6 +3350,7 @@ function linkChecked(payload) {
     }
   // The link's options are set after the browser's input: what is kept of the edit has them too.
   keepTyped();
+  noteChanged();
   // ⌘↩ in the field: the link is in, and the edit is done.
   if (ed.finish && editing) endEditByKey(commitEdit);
 }
@@ -6674,6 +6688,8 @@ window.addEventListener('message', async (e) => {
             getSelection().removeAllRanges();
             getSelection().addRange(range);
           }
+          // Measured against the saved text now: anything typed since reads as a change.
+          noteChanged();
         } else if (c) {
           // A later edit of the element began from this text: what that one puts back is what was saved before.
           for (const later of committed.values()) if (later !== c && later.el === c.el && later.original === c.left) later.original = c.original;

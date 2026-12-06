@@ -1,11 +1,11 @@
 /** The canvas's side of the preview bridge: every message the frame sends, taken for the canvas showing it. */
 import { useEffect, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { activeWorkspace, canvasCovered } from '../../lib/workspace';
-import { reportRefused } from '../../lib/pending';
+import { CANVAS_DRAFT, reportRefused } from '../../lib/pending';
 import { clickTargetIn } from '../../lib/model';
 import type { ElementRef } from '@shared/types';
 import { refKey, sameRef } from '@shared/types';
-import { aiActivity, api, commitDraft, getOverlay, getState, setOverlay, setState, toast, type Rect } from '../../store';
+import { aiActivity, api, commitDraft, getOverlay, getState, markDraft, setOverlay, setState, toast, type Rect } from '../../store';
 import { PROTOCOL, acceptMessage, frameShowsOrigin, inPage, staleFor, viewAfter, type BridgeMessage, type FrameView } from '../../lib/bridge';
 import { bindDescOf, chainOf, descOrNull, selectedTextsOf, emptyAreaOf, rectList, sameRects, slotBoxes, spacingOf, type FrameEmptyArea, type FrameSpacing, type SlotBox } from '../../lib/payload';
 import { blocksFromDom, richDom } from '../../lib/richtext';
@@ -36,7 +36,7 @@ import { addressPath, frameEntry, observe, type FrameEntry, type VisitorHistory 
 import { perfCount, perfMark, perfOn, perfWork } from '../../lib/perf';
 import { copyEditing, copyGrant } from '../../lib/copy-only';
 import { leavingForPage, visitWanted, visitWantedReload } from './navigation';
-import { editDescKey, frameTextFocus } from './inline-edit-state';
+import { editDescKey, frameTextFocus, type PendingTextEdit } from './inline-edit-state';
 import { dismissTooltip, pointerInFrame } from '../../components/Tooltip';
 
 /** Whether two reports measured the same element (or both nothing). */
@@ -82,7 +82,7 @@ export interface BridgeContext {
   nav: RefObject<FrameNav>;
   overTag: RefObject<boolean>;
   pageMessage: RefObject<((m: BridgeMessage, unmeasured: boolean, held?: HeldPick) => void) | null>;
-  pendingEdits: RefObject<Map<string, { ref: ElementRef; desc: string; base: ReturnType<typeof getState>['snapshot']; ai: number; code?: CodeTextTarget }>>;
+  pendingEdits: RefObject<Map<string, PendingTextEdit>>;
   placeAsked: RefObject<{ opening: string; frame: KeptFrame; key: string } | null>;
   readySession: RefObject<string | null>;
   recoverySeq: RefObject<number>;
@@ -635,6 +635,15 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             const review = !!edit.base && p.detached === true && (shown === null ? Array.isArray(value) : !shows(edit.base, shown));
             commitDraft(edit.base, () => void commit(edit.base ?? undefined).then(restore), typedText, review ? { review, ...(shown !== null ? { shown } : {}) } : {});
           }
+          break;
+        }
+        case 'textEditChanged': {
+          // Whether an open edit's text differs from what it began as: the toolbar says Unsaved change only then (#3768).
+          const edit = pendingEdits.current.get(String(p.editId));
+          const d = descOrNull(p.desc);
+          if (!edit || !d || editDescKey(d) !== edit.desc || typeof p.changed !== 'boolean') break;
+          edit.changed = p.changed;
+          markDraft(CANVAS_DRAFT, [...pendingEdits.current.values()].some((e) => e.changed));
           break;
         }
         case 'checkLink': {
