@@ -521,11 +521,14 @@ describe('reading a folder of Markdown posts', () => {
     expect(readFrontmatter('---js\n// a note\n{ let local = 1; }\nconst title = "After a block";\n---\n').data).toEqual({ title: 'After a block' });
     expect(readFrontmatter('---js\n/* h */ { date: "2020-01-01" }; // note\u2028const draft = true\n---\n').data.draft).toBe(true);
     expect(readFrontmatter('---js\n{ date: "2020-01-01", date: new Date(2099, 0, 1) }\n---\n').script).toEqual(['date']);
-    expect(readFrontmatter('---js\nconst date = new Date("2099-02-30");\n---\n').unreadable).toEqual(['date']);
+    for (const text of ['2099-02-30', '2020-01-01T12:00:00Z ']) expect(readFrontmatter(`---js\nconst date = new Date("${text}");\n---\n`).unreadable, text).toEqual(['date']);
+    expect(readFrontmatter('---js\n{ date: "2020-01-01", date: null }\n---\n').unreadable).toEqual(['date']);
+    expect(readFrontmatter(`---js\nconst tags = [${'"a",'.repeat(150000)}];\nconst x = f();\n---\n`).problems).not.toContain('its settings are JavaScript the import can’t read');
     // Plain text, a template or a pattern, beside a function only defined, runs nothing.
     expect(readFrontmatter('---js\nconst title = `T`;\nconst re = /x/;\nlet tags = ["a"];\nconst permalink = (data) => { data.x = 1; tags = []; };\n---\n').data).toEqual({ title: 'T', tags: ['a'] });
     // It ends at the first line opening with `---`, the rest of that line being text; an indented one is the code's.
-    expect(readFrontmatter('---js\nconst title = "T";\n--- Lead paragraph\n\n---\n').body).toBe('Lead paragraph\n\n---\n');
+    expect(readFrontmatter('---js\nconst title = "T";\n--- Lead paragraph\n\n---\n').body).toBe(' Lead paragraph\n\n---\n');
+    expect(readFrontmatter('---js\nconst title = "T";\n---    [example]: /path\n').body).toBe('    [example]: /path\n');
     expect(readFrontmatter('---js\nconst summary = `one\n  ---\ntwo`;\n---\nBody')).toMatchObject({ data: { summary: 'one\n  ---\ntwo' }, body: 'Body' });
     // Nothing in it ever runs, and no depth of code stops the import.
     const g = globalThis as { spy3657?: () => string };

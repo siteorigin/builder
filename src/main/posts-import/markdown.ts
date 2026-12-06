@@ -427,7 +427,7 @@ function jsValue(node: JsNode, own: Set<string>): JsValue {
   if (node.type === 'Identifier' && node.name === 'undefined' && !own.has('undefined')) return { kind: 'none' };
   const arg = node.argument as JsNode | undefined;
   if (node.type === 'UnaryExpression' && node.operator === '-' && arg?.type === 'Literal' && typeof arg.value === 'number') return { kind: 'plain', value: String(-arg.value) };
-  const day = jsNewDate(node, own)?.trim();
+  const day = jsNewDate(node, own);
   if (day !== undefined) {
     // Only a day as posts write one, the same day to JavaScript: `new Date("2099-02-30")` is March 2nd, and
     // `new Date("2024-01-01oops")` no date at all. A Date can be changed by code, which a text can't.
@@ -462,7 +462,7 @@ function jsRuns(root: JsNode, own: Set<string>): boolean {
     const node = stack.pop();
     if (!node || typeof node !== 'object') continue;
     if (Array.isArray(node)) {
-      stack.push(...node);
+      for (const x of node) stack.push(x);
       continue;
     }
     const n = node as JsNode;
@@ -590,8 +590,9 @@ function readJs(src: string, body: string): Frontmatter {
       const value: JsValue = node ? jsValue(node, read.own) : { kind: 'computed' };
       const unchanging = value.kind === 'none' || (value.kind === 'plain' && !Array.isArray(value.value) && !value.date);
       sure.set(key, (sure.get(key) ?? true) && (!runs || (fixed && unchanging)));
-      // A null gives nothing, as in JSON: the same name given again is no second value.
-      if (value.kind === 'none') continue;
+      // A null gives nothing, as in JSON: the same name given after it is no second value. Given after a value, it
+      // takes that value away, so the name is given twice.
+      if (value.kind === 'none' && !given.has(key)) continue;
       if (given.has(key)) {
         // JavaScript takes the last, which may be worked out when it runs: said so, as any value it can't read.
         problems.push(`${key} is given twice`);
@@ -655,8 +656,8 @@ export function readFrontmatter(text: string): Frontmatter {
   if (end < 0) return { data: {}, problems: ['its frontmatter is never closed'], unreadable: ['draft', 'published'], body: src };
   const settings = lines.slice(0, end).join('\n');
   if (script) {
-    const rest = lines[end].slice(3).trimStart();
-    return readJs(settings, (rest ? [rest, ...lines.slice(end + 1)] : lines.slice(end + 1)).join('\n'));
+    const rest = lines[end].slice(3);
+    return readJs(settings, (rest.trim() ? [rest, ...lines.slice(end + 1)] : lines.slice(end + 1)).join('\n'));
   }
   if (named || (mark === '---' && /^\s*\{[\s\S]*\}\s*$/.test(settings))) return readJson(settings, lines.slice(end + 1).join('\n'));
   const read = mark === '---' ? readYaml : readToml;
