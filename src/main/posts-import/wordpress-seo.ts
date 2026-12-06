@@ -5,7 +5,7 @@
  * title is left out, since the post's page shows its title and the site's name without one.
  */
 import { checkCanonicalUrl, seoText } from '@shared/seo';
-import { childElements, childText, type XmlElement } from './xml';
+import type { PostMeta } from './wordpress-meta';
 import { decodeEntities } from '@shared/html-entities';
 import type { SourceSeo, SourceTerm } from './source';
 
@@ -83,15 +83,14 @@ const SEOPRESS_EXCERPT_WORDS = 50;
 /** The longest date format read: a date takes a few letters, and each costs time to write. */
 const FORMAT_CHARS = 60;
 
-/** A meta value as the plugin saved it, trimmed. */
-function metaText(item: XmlElement, key: string): string {
-  const m = childElements(item, 'wp:postmeta').find((p) => childText(p, 'wp:meta_key') === key);
-  return m ? childText(m, 'wp:meta_value').trim() : '';
+/** A meta value as the plugin saved it, trimmed: empty when it has none. */
+function metaText(meta: PostMeta, key: string): string {
+  return meta.get(key)?.trim() ?? '';
 }
 
 /** The item's category the plugin's `key` meta marks as its primary one, if the item is in it. */
-function primaryCategory(item: XmlElement, key: string, about: SeoItem): SourceTerm | undefined {
-  const slug = about.categorySlugs.get(metaText(item, key));
+function primaryCategory(meta: PostMeta, key: string, about: SeoItem): SourceTerm | undefined {
+  const slug = about.categorySlugs.get(metaText(meta, key));
   return slug ? about.categories.find((c) => c.slug === slug) : undefined;
 }
 
@@ -156,7 +155,7 @@ function writeDay(day: string, language: string, format: string | undefined): st
 }
 
 /** What `value` is for the item, or undefined when the export doesn't say. */
-function valueOf(value: Value, item: XmlElement, about: SeoItem, format: string | undefined): string | undefined {
+function valueOf(value: Value, meta: PostMeta, about: SeoItem, format: string | undefined): string | undefined {
   const excerpt = about.protected ? undefined : about.excerpt;
   const list = (terms: SourceTerm[]) => terms.map((t) => t.label).join(', ') || undefined;
   /** The only category, which needs no marking as the primary one. */
@@ -184,13 +183,13 @@ function valueOf(value: Value, item: XmlElement, about: SeoItem, format: string 
     case 'category':
       return about.categories[0]?.label;
     case 'primary':
-      return (only ?? primaryCategory(item, '_yoast_wpseo_primary_category', about))?.label;
+      return (only ?? primaryCategory(meta, '_yoast_wpseo_primary_category', about))?.label;
     case 'chosen': {
       // A mark the export can't place (a Posts export lists no categories' IDs) is never guessed past. Where it lists
       // every category the post is in, a mark naming none of them is stale, and the first stands.
-      const marked = metaText(item, '_seopress_robots_primary_cat');
+      const marked = metaText(meta, '_seopress_robots_primary_cat');
       if (!only && /^[1-9]\d*$/.test(marked) && !about.categorySlugs.has(marked) && !about.categories.every((c) => c.slug && about.listedSlugs.has(c.slug))) return undefined;
-      return (only ?? primaryCategory(item, '_seopress_robots_primary_cat', about) ?? about.categories[0])?.label;
+      return (only ?? primaryCategory(meta, '_seopress_robots_primary_cat', about) ?? about.categories[0])?.label;
     }
     case 'tags':
       return list(about.tags);
@@ -213,7 +212,7 @@ type Filled = { text: string } | { stock: true } | { unknown: string };
  * placeholders filled in; or the placeholder that can't be; or, for a title, `stock` when it is only the post's title
  * and the site's name, as every page here is titled without one of its own.
  */
-function fill(raw: string, plugin: (typeof PLUGINS)[number], item: XmlElement, about: SeoItem, isTitle: boolean): Filled {
+function fill(raw: string, plugin: (typeof PLUGINS)[number], meta: PostMeta, about: SeoItem, isTitle: boolean): Filled {
   const text = decodeEntities(raw.slice(0, META_CHARS), true);
   const found = new Map<string, string>();
   const used = new Set<Value>();
@@ -221,7 +220,7 @@ function fill(raw: string, plugin: (typeof PLUGINS)[number], item: XmlElement, a
     if (found.has(whole)) continue;
     const key = name.toLowerCase();
     const value = Object.hasOwn(plugin.names, key) ? plugin.names[key] : Object.hasOwn(COMMON, key) ? COMMON[key] : undefined;
-    const said = value ? valueOf(value, item, about, format) : undefined;
+    const said = value ? valueOf(value, meta, about, format) : undefined;
     if (!value || said === undefined) return { unknown: key };
     found.set(whole, said.slice(0, META_CHARS));
     if (said) used.add(value);
@@ -246,16 +245,16 @@ function sameAddress(a: URL, b: URL): boolean {
 const disagree = (what: string, kept: string) => `Its SEO plugins disagree on its ${what}, so ${kept}: check it in Search & sharing.`;
 
 /** What the post's robots settings say: `true` asks search engines not to list it, `false` to list it, undefined leaves it to the site. */
-function robots(item: XmlElement): { noindex?: boolean; conflict?: true } {
+function robots(meta: PostMeta): { noindex?: boolean; conflict?: true } {
   const said: boolean[] = [];
-  const yoast = metaText(item, '_yoast_wpseo_meta-robots-noindex');
+  const yoast = metaText(meta, '_yoast_wpseo_meta-robots-noindex');
   if (yoast === '1') said.push(true);
   else if (yoast === '2') said.push(false);
   // Rank Math keeps its directives as a PHP-serialized list of words: `a:1:{i:0;s:7:"noindex";}`.
-  const rank = [...metaText(item, 'rank_math_robots').slice(0, META_CHARS).matchAll(/s:\d+:"([^"]*)"/g)].map((m) => m[1].toLowerCase());
+  const rank = [...metaText(meta, 'rank_math_robots').slice(0, META_CHARS).matchAll(/s:\d+:"([^"]*)"/g)].map((m) => m[1].toLowerCase());
   if (rank.includes('noindex')) said.push(true);
   else if (rank.includes('index')) said.push(false);
-  if (metaText(item, '_seopress_robots_index').toLowerCase() === 'yes') said.push(true);
+  if (metaText(meta, '_seopress_robots_index').toLowerCase() === 'yes') said.push(true);
   if (!said.length) return {};
   // Two plugins that disagree (one the site has left behind): the site's own setting, never a guess.
   if (said.some((s) => s !== said[0])) return { conflict: true };
@@ -263,11 +262,11 @@ function robots(item: XmlElement): { noindex?: boolean; conflict?: true } {
 }
 
 /**
- * The search settings `item`'s SEO plugin gave it, and notes on what was left out. `about` is what the export says of
+ * The search settings an item's SEO plugin gave it in its `meta`, and notes on what was left out. `about` is what the export says of
  * the item, which fills the plugins' placeholders, and `ownLink` the post's address on the old site, which a canonical address naming it leaves to
  * the new site (each page tells search engines its own).
  */
-export function wordpressSeo(item: XmlElement, about: SeoItem, ownLink: string, siteOrigin: string | undefined): { seo?: SourceSeo; notes: string[] } {
+export function wordpressSeo(meta: PostMeta, about: SeoItem, ownLink: string, siteOrigin: string | undefined): { seo?: SourceSeo; notes: string[] } {
   const seo: SourceSeo = {};
   const notes: string[] = [];
   for (const field of ['title', 'description'] as const) {
@@ -275,9 +274,9 @@ export function wordpressSeo(item: XmlElement, about: SeoItem, ownLink: string, 
     let refused: string | undefined;
     let kept: (typeof PLUGINS)[number] | undefined;
     for (const plugin of PLUGINS) {
-      const raw = metaText(item, plugin[field]);
+      const raw = metaText(meta, plugin[field]);
       if (!raw) continue;
-      const f = fill(raw, plugin, item, about, field === 'title');
+      const f = fill(raw, plugin, meta, about, field === 'title');
       if (kept) {
         // A plugin the site left behind with words of its own that differ from the kept ones (#2785).
         if ('text' in f && f.text && seoText(f.text) !== seoText(seo[field])) {
@@ -308,7 +307,7 @@ export function wordpressSeo(item: XmlElement, about: SeoItem, ownLink: string, 
   let canonicalRefused: string | undefined;
   let canonicalKept: { plugin: (typeof PLUGINS)[number]; url: URL } | undefined;
   for (const plugin of PLUGINS) {
-    const raw = metaText(item, plugin.canonical);
+    const raw = metaText(meta, plugin.canonical);
     if (!raw) continue;
     const check = checkCanonicalUrl(raw);
     if (!check.ok || !check.url) {
@@ -335,7 +334,7 @@ export function wordpressSeo(item: XmlElement, about: SeoItem, ownLink: string, 
     if (siteOrigin && url.origin === siteOrigin) notes.push(`Its canonical address (${check.url}) is on the old site: change it in Search & sharing if the new site replaces that address.`);
   }
   if (canonicalRefused) notes.push(canonicalRefused);
-  const r = robots(item);
+  const r = robots(meta);
   // Listing it said outright too, so an update clears a noindex the post or page has (#2276).
   if (r.noindex !== undefined) seo.noindex = r.noindex;
   if (r.conflict) notes.push('Its SEO plugins disagree on whether search engines may list it, so it is listed as the site’s other posts are: check Search & sharing.');
@@ -343,19 +342,19 @@ export function wordpressSeo(item: XmlElement, about: SeoItem, ownLink: string, 
 }
 
 /**
- * The picture each SEO plugin shares `item` with on social media (#2230), in the order its search settings are read
+ * The picture each SEO plugin shares an item with, by its `meta`, on social media (#2230), in the order its search settings are read
  * (Yoast SEO, Rank Math, SEOPress): each as the attachment ID the plugin keeps and the address it keeps beside it,
  * either of which may be empty. A plugin that names neither is left out.
  */
-export function wordpressSocialImages(item: XmlElement): Array<{ id: string; url: string }> {
+export function wordpressSocialImages(meta: PostMeta): Array<{ id: string; url: string }> {
   const fields: ReadonlyArray<[string, string]> = [
     ['_yoast_wpseo_opengraph-image-id', '_yoast_wpseo_opengraph-image'],
     ['rank_math_facebook_image_id', 'rank_math_facebook_image'],
     ['_seopress_social_fb_img_attachment_id', '_seopress_social_fb_img']
   ];
   return fields.flatMap(([idKey, urlKey]) => {
-    const id = metaText(item, idKey);
-    const url = metaText(item, urlKey);
+    const id = metaText(meta, idKey);
+    const url = metaText(meta, urlKey);
     return /^[1-9]\d*$/.test(id) || url ? [{ id: /^[1-9]\d*$/.test(id) ? id : '', url }] : [];
   });
 }

@@ -10,7 +10,7 @@ import { isCalendarDate } from '@shared/dates';
 import { linkFromTarget, type RichPages } from '@shared/richtext';
 import { XmlError, childElement, childElements, childText, parseXml, textOf, type XmlElement } from './xml';
 import { decodeEntities } from '@shared/html-entities';
-import { MAX_POST_GALLERY_PICTURES, autop, emptyReport, htmlToPlain, htmlToRichText, wordpressHtml, type Footnote, type GalleryPicture, type ReadHtmlOptions } from './html';
+import { MAX_POST_GALLERY_PICTURES, autop, emptyReport, htmlToPlain, htmlToRichText, wordpressHtml, type GalleryPicture, type ReadHtmlOptions } from './html';
 import { MAX_LAYOUT_WIDGETS, pageBuilderParts, unsupportedWidgets, widgetHtml, widgetName, widgetSections, type SoPart, type SoPicture } from './siteorigin';
 import { ELEMENTOR, elementorParts, elementorWidgetName } from './elementor';
 import { MediaTable } from './media';
@@ -18,6 +18,7 @@ import { readContained } from './files';
 import { MAX_EXPORT_BYTES, MAX_IMPORT_PAGES, MAX_IMPORT_POSTS, PICTURE_EXTENSIONS, POSTS_PER_BATCH, importedPageId, type KnownPosts, type ParsedSource, type SourcePage, type SourcePost, type SourceTerm, type SourceWidget } from './source';
 import { entryLink, importedPageLink, linkNotes, pageLink, postLink, reportNotes } from './notes';
 import { wordpressSeo, wordpressSocialImages, type SeoItem } from './wordpress-seo';
+import { footnotesOf, postMeta, type PostMeta } from './wordpress-meta';
 
 /** The calendar day a WordPress date (`2019-03-01 10:00:00`) or an RSS date (`Fri, 01 Mar 2019 10:00:00 +0000`) names. */
 /** The longest title, name or label read: the plan shortens what it keeps, and says so. */
@@ -57,26 +58,9 @@ function statusDraft(status: string, password: string): { draft: boolean; reason
   return locked(`its status (${status.slice(0, 20) || 'none'}) is not one the import knows`, ', and it was');
 }
 
-const metaValue = (item: XmlElement, key: string) => childElements(item, 'wp:postmeta').find((m) => childText(m, 'wp:meta_key') === key);
-
-/**
- * A block-editor post's footnotes (WordPress 6.3 and later), which it keeps in its `footnotes` meta rather than its
- * HTML: each note's ID and text, in order. Empty when it has none, or they can't be read.
- */
-function footnotesOf(item: XmlElement): Footnote[] {
-  const m = metaValue(item, 'footnotes');
-  if (!m) return [];
-  let list: unknown;
-  try {
-    list = JSON.parse(childText(m, 'wp:meta_value'));
-  } catch {
-    return [];
-  }
-  if (!Array.isArray(list)) return [];
-  return list.flatMap((f: unknown) => {
-    const { id, content } = (f && typeof f === 'object' ? f : {}) as Partial<Record<string, unknown>>;
-    return typeof id === 'string' && id && typeof content === 'string' ? [{ id, content }] : [];
-  });
+/** An export item's meta, from its `wp:postmeta` elements (#3690): the readers of meta never see the export's XML. */
+export function wxrPostMeta(item: XmlElement): PostMeta {
+  return postMeta(childElements(item, 'wp:postmeta').map((m) => [childText(m, 'wp:meta_key'), childText(m, 'wp:meta_value')] as const));
 }
 
 /** Query keys WordPress reads a post, page, category or tag by, whatever the path, when they have a value. */
@@ -216,11 +200,11 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     const type = childText(item, 'wp:post_type').trim();
     if (type === 'attachment') {
       const id = childText(item, 'wp:post_id').trim();
-      const altMeta = metaValue(item, '_wp_attachment_image_alt');
+      const alt = wxrPostMeta(item).get('_wp_attachment_image_alt');
       // An attachment's caption is its excerpt, as WordPress's media library writes it.
       // Read before it is cut, so a long address in a link never takes the caption's words with it.
       const caption = htmlToPlain(childText(item, 'excerpt:encoded').slice(0, 200 * FIELD_CHARS)).replace(/\s+/g, ' ').trim().slice(0, FIELD_CHARS);
-      attachments.set(id, { src: childText(item, 'wp:attachment_url').trim(), alt: altMeta ? childText(altMeta, 'wp:meta_value').trim().slice(0, FIELD_CHARS) : '', ...(caption ? { caption } : {}) });
+      attachments.set(id, { src: childText(item, 'wp:attachment_url').trim(), alt: alt ? alt.trim().slice(0, FIELD_CHARS) : '', ...(caption ? { caption } : {}) });
       const parent = childText(item, 'wp:post_parent').trim();
       // A gallery that names no pictures shows the post's attached images, never its documents or sound.
       if (parent && parent !== '0' && isImageAttachment(item)) {
@@ -346,8 +330,9 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
    * sections of the site's design where they can (#2154, #2491); a post's go into its text. `builder` names the one that
    * made its layout.
    */
-  const readText = (item: XmlElement, asPage = false): { body: RichText; widgets?: SourceWidget[]; builder?: string; notes: string[] } | { failed: string } => {
+  const readText = (item: XmlElement, itemMeta: PostMeta, asPage = false): { body: RichText; widgets?: SourceWidget[]; builder?: string; notes: string[] } | { failed: string } => {
     const report = emptyReport();
+    const footnotes = footnotesOf(itemMeta);
     // A relative address is read from the item's own address, as a browser on the old site read it.
     const ownLink = childText(item, 'link').trim();
     let base = siteOrigin ? `${siteOrigin}/` : 'relative://site/';
@@ -412,12 +397,8 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     const prose = (html: string) => (blocks ? html : html.replace(/^[ \t]*(https?:\/\/[^\s<>"]+)[ \t]*$/gm, (_m, url: string) => (report.embedLinks++, `<p><a href="${url}">${url}</a></p>`)));
     const postId = childText(item, 'wp:post_id').trim();
     const gallery = { picture: (id: string) => attachments.get(id) ?? null, attached: (post: string | null) => attachedIds.get(post ?? postId) ?? [] };
-    const opts: ReadHtmlOptions = { image: (img) => media.key(img.src), link, autop: !blocks, shortcodes: true, gallery, wordpress: { footnotes: footnotesOf(item) } };
-    const panels = metaValue(item, 'panels_data');
-    const meta = (key: string) => {
-      const m = metaValue(item, key);
-      return m ? childText(m, 'wp:meta_value') : undefined;
-    };
+    const opts: ReadHtmlOptions = { image: (img) => media.key(img.src), link, autop: !blocks, shortcodes: true, gallery, wordpress: { footnotes } };
+    const meta = (key: string) => itemMeta.get(key);
     let body: RichText;
     let widgets: SourceWidget[] = [];
     const layoutNotes: string[] = [];
@@ -426,7 +407,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     const elementor = elementorParts(meta('_elementor_edit_mode'), meta('_elementor_data'));
     const builder = Array.isArray(elementor) ? ELEMENTOR : 'Page Builder';
     try {
-      const parts: SoPart[] | null = elementor === 'damaged' || elementor === 'empty' ? null : (elementor ?? pageBuilderParts(content, panels ? childText(panels, 'wp:meta_value') : undefined));
+      const parts: SoPart[] | null = elementor === 'damaged' || elementor === 'empty' ? null : (elementor ?? pageBuilderParts(content, meta('panels_data')));
       if (!parts) {
         body = htmlToRichText(prose(content), opts, report);
         if (elementor === 'damaged') {
@@ -449,7 +430,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
         // so nothing one leaves open (a comment, a quote) takes the widgets after it; its footnotes are the block editor's,
         // which it has none of.
         const alone = builder === ELEMENTOR;
-        const notes = alone ? [] : footnotesOf(item).map((f) => ({ ...f, content: wordpressHtml(f.content, report, undefined, false) }));
+        const notes = alone ? [] : footnotes.map((f) => ({ ...f, content: wordpressHtml(f.content, report, undefined, false) }));
         const written = { ...opts, autop: false, shortcodes: false, wordpress: { footnotes: notes } };
         const asHtml = (w: Parameters<typeof widgetHtml>[0], into = report) => wordpressHtml(widgetHtml(w, picture, autop), into, gallery, false, into === report ? budget : undefined);
         if (!asPage && alone) body = parts.flatMap((p) => ('html' in p ? [] : p.widgets.flatMap((w) => htmlToRichText(asHtml(w), written, report))));
@@ -543,17 +524,17 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     const oldPath = oldPathOf(ownLink, siteOrigin);
     const title = htmlToPlain(childText(item, 'title').slice(0, FIELD_CHARS)) || 'Untitled post';
     const about = seoItem(item, title);
-    const search = wordpressSeo(item, about, ownLink, siteOrigin);
+    const meta = wxrPostMeta(item);
+    const search = wordpressSeo(meta, about, ownLink, siteOrigin);
     // Its SEO plugin's picture alone (#3645): without one, a post is shared with its featured picture as it is.
-    const shared = sharing(wordpressSocialImages(item));
-    const read = readText(item);
+    const shared = sharing(wordpressSocialImages(meta));
+    const read = readText(item, meta);
     if ('failed' in read) {
       const failed = failedPost(item, key, read.failed, oldPath);
       add({ ...failed, ...(status.live ? { wasLive: true as const } : {}), ...shared.keys, ...(search.seo ? { seo: search.seo } : {}), notes: [...failed.notes, ...search.notes, ...shared.notes] });
       continue;
     }
-    const thumb = metaValue(item, '_thumbnail_id');
-    const thumbId = thumb ? childText(thumb, 'wp:meta_value').trim() : '';
+    const thumbId = meta.get('_thumbnail_id')?.trim() ?? '';
     const thumbPicture = thumbId ? attachments.get(thumbId) : undefined;
     const thumbUrl = thumbPicture?.src;
     const thumbAlt = thumbPicture?.alt.replace(/\s+/g, ' ').trim();
@@ -596,13 +577,13 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     const { url } = ownUrl(item);
     const frontPage = !!oldPath && !!url && !url.search && sitePath(url.pathname) === sitePath(`${home}/`);
     const title = htmlToPlain(childText(item, 'title').slice(0, FIELD_CHARS)) || 'Untitled page';
-    const search = wordpressSeo(item, seoItem(item, title), ownLink, siteOrigin);
-    const read = readText(item, true);
+    const meta = wxrPostMeta(item);
+    const search = wordpressSeo(meta, seoItem(item, title), ownLink, siteOrigin);
+    const read = readText(item, meta, true);
     const failed = 'failed' in read;
     // The pictures it is shared with (#2230): its SEO plugin's, then its featured picture.
-    const thumb = metaValue(item, '_thumbnail_id');
-    const thumbId = thumb ? childText(thumb, 'wp:meta_value').trim() : '';
-    const shared = sharing([...wordpressSocialImages(item), ...(/^[1-9]\d*$/.test(thumbId) ? [{ id: thumbId, url: '' }] : [])]);
+    const thumbId = meta.get('_thumbnail_id')?.trim() ?? '';
+    const shared = sharing([...wordpressSocialImages(meta), ...(/^[1-9]\d*$/.test(thumbId) ? [{ id: thumbId, url: '' }] : [])]);
     const parent = childText(item, 'wp:post_parent').trim();
     const menuOrder = Number(childText(item, 'wp:menu_order').trim());
     sourcePages.push({
