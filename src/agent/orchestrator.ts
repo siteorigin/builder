@@ -71,6 +71,7 @@ import { FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
 import { completenessNudge, describePage, findStubPages, missingPages, pageCreatesIn, rememberPage, savedPage, upsertCreatesIn, type MissingPage, type WantedPage } from './completeness';
 import { blueprintSection, exampleSection, retrieveBlueprints, retrieveExamples } from './examples';
 import { changedComponents, introducedReusability, reusabilityNudge } from './reusability';
+import { introducedMissingAlt, missingAltCheck, missingAltNudge } from './alt-text';
 import { modelInfo } from './models';
 import { chooseRoute, routeFacts, type Route, type RouteTarget } from './routing';
 import { ESCALATION_TEXT, type EscalationReason } from '@shared/ai-routing';
@@ -1737,6 +1738,8 @@ export class Orchestrator extends ConversationStore {
       const remaining = sortErrors(diags).known.length;
       // A component the run left showing the same fixed content everywhere still works, so it is said, not refused.
       const reuse = freshReusability(diags);
+      // A picture the run placed without alt text is said, never refused (#3967): the author may set it later.
+      const blankAlt = introducedMissingAlt(startDiagnostics, diags);
       return [
         ...inspections.checks(session.state),
         ...unchecked,
@@ -1744,6 +1747,7 @@ export class Orchestrator extends ConversationStore {
         { status: 'pass', text: baseline.size ? 'No new build errors.' : 'All components build without errors.' },
         ...reuse.slice(0, REUSABILITY_CHECKS).map((d): ChatCheck => ({ status: 'issue', text: d.message })),
         ...(reuse.length > REUSABILITY_CHECKS ? [{ status: 'issue' as const, text: `${reuse.length - REUSABILITY_CHECKS} more places in the changed components show the same fixed content or styles in every placement. Open Project health to see them.` }] : []),
+        ...blankAlt.map((d): ChatCheck => ({ status: 'issue', text: missingAltCheck(d) })),
         ...(remaining ? [{ status: 'issue' as const, text: `${remaining} pre-existing issue${remaining === 1 ? '' : 's'} remain.` }] : [])
       ];
     };
@@ -1785,6 +1789,8 @@ export class Orchestrator extends ConversationStore {
     let lookedUp = false;
     /** Told once about components that are not reusable yet; apart from `nudged`, so neither nudge uses up the other. */
     let reuseNudged = false;
+    /** Sent back once to ask the author what the pictures it left without alt text show (#3967). */
+    let altNudged = false;
     /** Whether the run was sent back to choose a product or collection for a shop section it left showing nothing (#3604). */
     let shopNudged = false;
     // Content the motion check found hidden was sent back to the model (#3512): once a run.
@@ -3514,6 +3520,18 @@ export class Orchestrator extends ConversationStore {
               this.setStatus('running');
               addActivity('Checking the components can be reused', 'reusability').status = 'done';
               items.push({ kind: 'user', text: reusabilityNudge(fixable, current.mode === 'definition') });
+              continue outer;
+            }
+            // Pictures the run placed without alt text (#3967) are sent back once, while the model can ask the author what
+            // they show: it cannot see them. What it still leaves blank is listed on the result, never refused.
+            const blankAlt = !unfinished.length && !altNudged && roomToFix() && current.tools.some((t) => t.name === 'request_clarification') ? introducedMissingAlt(startDiagnostics, diags) : [];
+            if (blankAlt.length) {
+              altNudged = true;
+              finalText = '';
+              msg.text = '';
+              this.setStatus('running');
+              addActivity('Checking the pictures have alt text', 'completeness').status = 'done';
+              items.push({ kind: 'user', text: missingAltNudge(blankAlt) });
               continue outer;
             }
             // After the reusability repair is decided, which the shop sections never hold up.
