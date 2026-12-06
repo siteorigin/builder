@@ -5,9 +5,10 @@
  * column not asked for, is scanned past without being kept, so the reader holds one chunk, one statement's opening and
  * one row at a time however large the dump is.
  *
- * A dump holds password hashes, emails and keys, so nothing in it ever reaches an error message: an error says where the
- * dump went wrong (the line, the table and the row), never what the row said. Rows go to `onRow` as they are read, so
- * they stand only once the read finishes without an error: a dump found damaged further on fails the whole read.
+ * A dump holds people's private details and a site's private settings, so nothing in it ever reaches an error message:
+ * an error says where the dump went wrong (the line, the table and the row), never what the row said. Rows go to
+ * `onRow` as they are read, so they stand only once the read finishes without an error: a dump found damaged further on
+ * fails the whole read.
  */
 import { Readable, pipeline } from 'node:stream';
 import { createGunzip } from 'node:zlib';
@@ -261,7 +262,7 @@ export class DumpReader {
   /** False under the NO_BACKSLASH_ESCAPES SQL mode, where a backslash in a string is itself. */
   private backslash = true;
   /** The decoder for the one-byte character set the dump says (SET NAMES) its text is in, or null for UTF-8. */
-  private charset: TextDecoder | null = null;
+  private charset: InstanceType<typeof TextDecoder> | null = null;
   private schema: string | null = null;
 
   // The stream being read.

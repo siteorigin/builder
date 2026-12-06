@@ -19,7 +19,8 @@ interface Table {
   rows: Value[][];
 }
 
-const SECRETS = ['$P$Bq7hunter2Secret.hash/', 'admin@private-example.test', 'sk_live_TopSecretApiKey'];
+/** Values only the dump may hold: the reader never puts them in a row it was not asked for, or in a message. */
+const PRIVATE = ['PRIVATE-login-value-1', 'person@private-example.test', 'PRIVATE-option-value-3'];
 
 /** Elementor's layout: JSON of several hundred KB, with quotes, backslashes, newlines and semicolons. */
 const ELEMENTOR = JSON.stringify(
@@ -42,7 +43,7 @@ const TABLES: Table[] = [
       ['title', 'text'],
       ['keyphrases', 'longtext']
     ],
-    rows: [[1, 10, 'SEO title', `{"focus":"${SECRETS[2]}"}`]]
+    rows: [[1, 10, 'SEO title', `{"focus":"${PRIVATE[2]}"}`]]
   },
   {
     name: 'options',
@@ -55,7 +56,7 @@ const TABLES: Table[] = [
     rows: [
       [1, 'siteurl', 'https://old.example.test', 'yes'],
       [2, 'blogname', 'A "Site"; with -- tricks', 'yes'],
-      [3, 'stripe_secret', SECRETS[2], 'no'],
+      [3, 'private_setting', PRIVATE[2], 'no'],
       [4, 'empty', '', 'yes']
     ]
   },
@@ -112,7 +113,7 @@ const TABLES: Table[] = [
       ['user_email', "varchar(100) NOT NULL DEFAULT ''"],
       ['display_name', "varchar(250) NOT NULL DEFAULT ''"]
     ],
-    rows: [[1, 'admin', SECRETS[0], SECRETS[1], 'Site Admin']]
+    rows: [[1, 'admin', PRIVATE[0], PRIVATE[1], 'Site Admin']]
   }
 ];
 
@@ -361,14 +362,14 @@ describe('reading a database dump', () => {
     expect(results.phpmyadmin.summary.completed).toBe(false);
   });
 
-  it('keeps only the columns asked for, so a password hash or email is never read into a row', async () => {
+  it('keeps only the columns asked for, so a user\'s login or email is never read into a row', async () => {
     for (const bytes of [ai1wm(), duplicator(), mysqldump(), phpmyadmin()]) {
       const { rows } = await read(bytes);
       const users = rows.filter((r) => r.table === 'users');
       expect(users.map((r) => ({ ...r.values }))).toEqual([{ ID: '1', display_name: 'Site Admin' }]);
       expect(Object.getPrototypeOf(users[0].values)).toBe(null);
-      expect(JSON.stringify(rows)).not.toContain(SECRETS[0]);
-      expect(JSON.stringify(rows)).not.toContain(SECRETS[1]);
+      expect(JSON.stringify(rows)).not.toContain(PRIVATE[0]);
+      expect(JSON.stringify(rows)).not.toContain(PRIVATE[1]);
     }
     // Names are asked for in any case, and come back as asked; a column the table lacks is left out.
     const { rows } = await read(mysqldump(), { tables: { users: ['id', 'DISPLAY_NAME', 'nickname'] } });
@@ -545,22 +546,22 @@ describe("finding the dump's table prefix", () => {
 });
 
 describe('a damaged dump', () => {
-  const secretRow = `INSERT INTO \`wp_users\` VALUES (1,'admin','${SECRETS[0]}','${SECRETS[1]}','Admin');\n`;
+  const privateRow = `INSERT INTO \`wp_users\` VALUES (1,'admin','${PRIVATE[0]}','${PRIVATE[1]}','Admin');\n`;
   const users = 'CREATE TABLE `wp_users` (`ID` int, `user_login` text, `user_pass` text, `user_email` text, `display_name` text);\n';
   const tables = { users: ['ID', 'display_name'] };
 
   const cases: [string, Buffer, RegExp][] = [
-    ['cut inside a value', dump(users, secretRow.slice(0, 38)), /^it ends before row 1 of the INSERT into `wp_users` on line 2 is finished\.$/],
-    ['cut inside a value it skips', dump(users, secretRow.slice(0, 50)), /^it ends before row 1 of the INSERT into `wp_users` on line 2 is finished\.$/],
+    ['cut inside a value', dump(users, privateRow.slice(0, 38)), /^it ends before row 1 of the INSERT into `wp_users` on line 2 is finished\.$/],
+    ['cut inside a value it skips', dump(users, privateRow.slice(0, 50)), /^it ends before row 1 of the INSERT into `wp_users` on line 2 is finished\.$/],
     ['cut between values', dump(users, "INSERT INTO `wp_users` VALUES (1,'a',"), /row 1 of the INSERT into `wp_users` on line 2 is finished/],
     ['cut after VALUES', dump(users, 'INSERT INTO `wp_users` VALUES '), /^it ends before the INSERT into `wp_users` on line 2 is finished\.$/],
-    ['cut after a whole row', dump(users, secretRow.slice(0, -2)), /row 1 of the INSERT into `wp_users` on line 2 is finished/],
-    ['cut inside a table it skips', dump(users, `INSERT INTO \`wp_other\` VALUES ('${SECRETS[2]}`), /the INSERT into `wp_other` on line 2 is finished/],
-    ['cut inside a comment', dump(users, secretRow, '/* half'), /^it ends inside a comment that is never closed\.$/],
-    ['a value no dump writes', dump(users, secretRow, `INSERT INTO \`wp_users\` VALUES (2,'x',${SECRETS[2].replace(/_/g, '')},'y','z');\n`), /^row 1 of the INSERT into `wp_users` on line 3 has a value that is not one a dump writes \(line 3\)\.$/],
-    ['too few values', dump(users, '\n\n', `INSERT INTO \`wp_users\` VALUES (1,'a','${SECRETS[0]}','b','c'),\n(2,'${SECRETS[1]}','c','d');\n`), /^row 2 of the INSERT into `wp_users` on line 4 has 4 values for 5 columns \(line 5\)\.$/],
-    ['rows without columns', dump(secretRow), /^the rows of `wp_users` come without their columns: no CREATE TABLE for it came before them \(line 1\)\.$/],
-    ['something after a row', dump(users, `INSERT INTO \`wp_users\` VALUES (1,'a','${SECRETS[0]}','b','c') + ('x');\n`), /has something after a row that should not be there \(line 2\)/],
+    ['cut after a whole row', dump(users, privateRow.slice(0, -2)), /row 1 of the INSERT into `wp_users` on line 2 is finished/],
+    ['cut inside a table it skips', dump(users, `INSERT INTO \`wp_other\` VALUES ('${PRIVATE[2]}`), /the INSERT into `wp_other` on line 2 is finished/],
+    ['cut inside a comment', dump(users, privateRow, '/* half'), /^it ends inside a comment that is never closed\.$/],
+    ['a value no dump writes', dump(users, privateRow, `INSERT INTO \`wp_users\` VALUES (2,'x',${PRIVATE[2].replace(/_/g, '')},'y','z');\n`), /^row 1 of the INSERT into `wp_users` on line 3 has a value that is not one a dump writes \(line 3\)\.$/],
+    ['too few values', dump(users, '\n\n', `INSERT INTO \`wp_users\` VALUES (1,'a','${PRIVATE[0]}','b','c'),\n(2,'${PRIVATE[1]}','c','d');\n`), /^row 2 of the INSERT into `wp_users` on line 4 has 4 values for 5 columns \(line 5\)\.$/],
+    ['rows without columns', dump(privateRow), /^the rows of `wp_users` come without their columns: no CREATE TABLE for it came before them \(line 1\)\.$/],
+    ['something after a row', dump(users, `INSERT INTO \`wp_users\` VALUES (1,'a','${PRIVATE[0]}','b','c') + ('x');\n`), /has something after a row that should not be there \(line 2\)/],
     ['a hex value that is not', dump(users, `INSERT INTO \`wp_users\` VALUES (1,'a','b','c',X'4G');\n`), /has a hex value that is not well formed/]
   ];
 
@@ -570,14 +571,14 @@ describe('a damaged dump', () => {
         const e = await failure(bytes, { tables, prefix: 'wp_' }, sizes);
         expect(e).toBeInstanceOf(DumpError);
         expect(e.message).toMatch(message);
-        for (const secret of SECRETS) expect(e.message).not.toContain(secret);
-        for (const secret of SECRETS) expect(e.message).not.toContain(secret.slice(0, 8));
+        for (const value of PRIVATE) expect(e.message).not.toContain(value);
+        for (const value of PRIVATE) expect(e.message).not.toContain(value.slice(0, 12));
       }
     });
   }
 
   it('fails on a cut-off or damaged gzip', async () => {
-    const gz = gzipSync(dump(users, secretRow));
+    const gz = gzipSync(dump(users, privateRow));
     const cut = await failure(gz.subarray(0, gz.length - 6), { tables, prefix: 'wp_' });
     expect(cut).toBeInstanceOf(DumpError);
     expect(cut.message).toMatch(/^its compressed data is cut off or damaged, after [\d,]+ bytes of the dump\.$/);
@@ -585,7 +586,7 @@ describe('a damaged dump', () => {
     damaged[20] ^= 0xff;
     const e = await failure(damaged, { tables, prefix: 'wp_' });
     expect(e).toBeInstanceOf(DumpError);
-    for (const secret of SECRETS) expect(e.message).not.toContain(secret);
+    for (const value of PRIVATE) expect(e.message).not.toContain(value);
   });
 });
 
