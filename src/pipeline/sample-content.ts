@@ -399,7 +399,7 @@ function treeFindings(live: ProjectState, t: CheckedTree, copy: CopyLookup | nul
       found('SAMPLE_DEFAULT', `${item} is still one of the sample items its design starts with, ${quoted(lead.words)}. Write your own, remove it, or keep it as it is.`, row.nodeId, at(lead.field), list[index], naming(itemShort, lead.words));
       // A price in it made up as a placeholder is named as well, so keeping the item does not keep the price.
       for (const f of row.fields)
-        if (f !== lead && samplePrice(p.n, row.prop, row.itemId, f.field, f.value)) {
+        if (samplePrice(p.n, row.prop, row.itemId, f.field, f.value)) {
           const label = own(schema.fields, f.field)?.label ?? f.field;
           found('SAMPLE_PRICE', priceMessage(`${item} → ${label}`, f.words), row.nodeId, at(f.field), f.value, naming(`${itemShort} → ${label}`, f.words));
         }

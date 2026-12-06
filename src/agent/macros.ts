@@ -1061,14 +1061,14 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       else if (index >= merged.length) issues.push({ field: `sections[${n}].index`, message: `the draft has sections 0 to ${merged.length - 1}` });
       // Its placement fields not sent again stay as the draft held them, as the sections not repaired keep theirs.
       else {
-        // The prices it made up: those the repair names, and those of the draft's still at the same place with the same
-        // text in the section sent again.
+        // The prices it made up: those the repair names for it, or else those of the draft's still at the same place
+        // with the same text in the section sent again.
         const draft = merged[index];
         const kept = (draft.samplePrices ?? []).filter((p) => {
           const was = priceTextIn(draft.props ?? {}, p);
           return typeof was === 'string' && priceTextIn(section.props ?? {}, p) === was;
         });
-        const prices = [...new Set([...kept, ...(section.samplePrices ?? [])])];
+        const prices = section.samplePrices ?? kept;
         const { samplePrices: _p, ...rest } = section;
         merged[index] = { ...(draft.placement ? { ...rest, placement: { ...draft.placement, ...section.placement } } : rest), ...(prices?.length ? { samplePrices: prices } : {}) };
       }
