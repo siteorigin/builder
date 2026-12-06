@@ -388,11 +388,12 @@ export function taskOp(state: ProjectState, op: Op<'task.add' | 'task.update' | 
       const task: ProjectTask = { id: op.taskId, title: op.title, done: false };
       if (op.note) task.note = op.note;
       if (op.target) task.target = op.target;
+      if (op.queued) task.queued = true;
       items.splice(op.beforeId === undefined ? items.length : at(op.beforeId), 0, task);
       break;
     }
     case 'task.update': {
-      if (op.title === undefined && op.note === undefined && op.target === undefined) fail('task.update needs a title, note or link to change.');
+      if (op.title === undefined && op.note === undefined && op.target === undefined && op.queued === undefined) fail('task.update needs a title, note, link or place in the AI queue to change.');
       const i = at(op.taskId);
       const task = { ...items[i] };
       if (op.title !== undefined) task.title = op.title;
@@ -400,13 +401,21 @@ export function taskOp(state: ProjectState, op: Op<'task.add' | 'task.update' | 
       else if (op.note !== undefined) task.note = op.note;
       if (op.target === null) delete task.target;
       else if (op.target !== undefined) task.target = op.target;
+      // Only an open task waits for the AI.
+      if (op.queued === false) delete task.queued;
+      else if (op.queued) {
+        if (task.done) fail('A task that is done cannot be lined up for the AI. Reopen it first.');
+        task.queued = true;
+      }
       items[i] = task;
       break;
     }
     case 'task.setDone': {
       const i = at(op.taskId);
       if (items[i].done === op.done) return {};
-      items[i] = { ...items[i], done: op.done };
+      // Ticked off, it has left the AI's queue too.
+      const { queued: _queued, ...rest } = items[i];
+      items[i] = op.done ? { ...rest, done: true } : { ...items[i], done: false };
       break;
     }
     case 'task.move': {

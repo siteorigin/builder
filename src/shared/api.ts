@@ -1517,6 +1517,12 @@ export interface ChatMessage {
      */
     repair?: 'settings' | 'key' | 'billing';
     /**
+     * The request was fine but the provider could not take it (#3974): it could not be reached, was overloaded or was
+     * rate limiting. Like `repair`, the same request can be sent again unchanged (Try again), once it is back. Dropped,
+     * as `repair` is, when what the run changed could not be put back.
+     */
+    resend?: true;
+    /**
      * What the request still needs that only the user can turn on: `developer-mode`, when the AI answered that what was
      * asked needs custom code while Developer mode was off. The turn offers Settings at that switch (#1329).
      */

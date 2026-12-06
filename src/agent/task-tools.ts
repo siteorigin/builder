@@ -50,12 +50,15 @@ const FRAMING_CONSTRAINED =
 export function taskContext(state: Pick<ProjectState, 'tasks'>, constrained = false): string {
   const open = projectTasks(state).filter((t) => !t.done);
   if (!open.length) return '';
+  const queue = open.filter((t) => t.queued).map((t) => t.id);
   const rows = constrained ? TASK_CONTEXT_CONSTRAINED_ROWS : TASK_CONTEXT_ROWS;
   const tokens = constrained ? TASK_CONTEXT_CONSTRAINED_TOKENS : TASK_CONTEXT_TOKENS;
   const lines: string[] = [];
   let used = 0;
   for (const t of open.slice(0, rows)) {
-    const line = `- ${t.id}: ${cut(unframed(t.title), CONTEXT_TITLE_CHARS)}${t.note ? ' (has a note)' : ''}`;
+    // Lined up for the AI is said, with its place, so a hand-off of the queue names the very tasks the author chose.
+    const queuedAt = t.queued ? queue.indexOf(t.id) + 1 : 0;
+    const line = `- ${t.id}: ${cut(unframed(t.title), CONTEXT_TITLE_CHARS)}${queuedAt ? ` (up next for AI, ${queuedAt})` : ''}${t.note ? ' (has a note)' : ''}`;
     const cost = estimateTokens(line);
     // The first task is always shown: its title is short enough, and a list that shows none says nothing.
     if (lines.length && used + cost > tokens) break;
@@ -86,6 +89,7 @@ export const TASK_READ_CHARS = 16000;
 /** A task as the model reads it, its link with the place's name and whether it is still there. */
 function readTask(state: ProjectState, t: ProjectTask): Record<string, unknown> {
   const out: Record<string, unknown> = { id: t.id, title: t.title, done: t.done };
+  if (t.queued) out.upNextForAi = true;
   if (t.note) out.note = t.note;
   if (t.target) out.target = { ...t.target, ...(taskTargetFound(state, t.target) ? {} : { missing: true }) };
   return out;

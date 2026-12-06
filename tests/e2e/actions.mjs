@@ -31,6 +31,15 @@ const failed = (reply, code, what) => {
 };
 const snapshot = async (args = {}) => ok(await call('ui.snapshot', args), `ui.snapshot ${JSON.stringify(args)}`);
 const find = async (args) => ok(await call('ui.locate', args), `ui.locate ${JSON.stringify(args)}`).node;
+/** Match the section's row before its accessibility details, apart from rows for its parts. */
+const findLayer = (name) =>
+  eventually(async () => {
+    const observed = await snapshot({ scope: 'editor', maxNodes: 1000 });
+    const matches = flatten(observed.editor.nodes).filter((node) => node.role === 'treeitem' && (node.name === name || node.name?.startsWith(`${name}, `)));
+    assert.equal(matches.length, 1, `one Layers row for ${name}`);
+    assert.ok(matches[0].ref, `the Layers row for ${name} has a ref`);
+    return matches[0];
+  });
 const act = async (op, args) => ok(await call(op, args), `${op} ${JSON.stringify(args)}`);
 /** The element a search finds, once it is the same element twice in a row (a page that has stopped updating). */
 const settled = (args) =>
@@ -169,7 +178,7 @@ try {
   // A project opens with the Inspector showing (#2964), its right rail button pressed (#2965): pressing it would hide it.
   await find({ role: 'button', name: 'Inspector', region: 'Right panels' });
   await click((await find({ role: 'button', name: 'Layers', scope: 'editor' })).ref);
-  await click((await find({ role: 'treeitem', name: 'Split hero', scope: 'editor' })).ref);
+  await click((await findLayer('Split hero')).ref);
   const field = await eventually(async () => {
     const f = await find({ role: 'textbox', name: 'Heading', scope: 'editor' });
     assert.equal(f.value, NEW_HEADING, 'the Inspector’s Heading field has the new text');
@@ -192,7 +201,7 @@ try {
   assert.ok(menu.ref);
   await press('Escape');
   await eventually(async () => assert.ok(!flatten((await snapshot({ scope: 'editor', maxNodes: 300 })).editor.nodes).some((x) => x.role === 'menu'), 'Escape closed the menu'));
-  await click((await find({ role: 'treeitem', name: 'Split hero', scope: 'editor' })).ref);
+  await click((await findLayer('Split hero')).ref);
   // The code heading's right-click selects its part; returning to the component shows its saved field again.
   assert.equal((await find({ role: 'textbox', name: 'Heading', scope: 'editor' })).value, NEW_HEADING, 'the Inspector’s text is still reported after the menu');
   const scrollHeading = await settled({ role: 'heading', name: NEW_HEADING, scope: 'preview' });
@@ -213,13 +222,13 @@ try {
   step('reorder by the canvas grip: a screenshot point on the grip, dragged to a point below the next section');
   await click((await find({ role: 'radio', name: 'Desktop', scope: 'editor', region: 'Preview width' })).ref);
   // The logo strip's own element ids, as the canvas reports them for a selection (to find it on the image below).
-  await click((await eventually(() => find({ role: 'treeitem', name: 'Logo strip', scope: 'editor' }))).ref);
+  await click((await findLayer('Logo strip')).ref);
   const logo = await eventually(async () => {
     const c = (await snapshot({ maxNodes: 20 })).context.selection;
     assert.equal(c?.toolbar, 'Logo strip actions');
     return c.semantic;
   });
-  const hero = await find({ role: 'treeitem', name: 'Split hero', scope: 'editor' });
+  const hero = await findLayer('Split hero');
   await click(hero.ref);
   await eventually(async () => assert.equal((await snapshot({ maxNodes: 20 })).context.selection?.toolbar, 'Split hero actions'));
   const reorderSteps = await applied();
@@ -254,14 +263,14 @@ try {
   assert.equal(used.details.reason, 'acted');
 
   step('reorder in Layers: the hero’s row dragged above the logo strip’s');
-  const heroRow = await find({ role: 'treeitem', name: 'Split hero', scope: 'editor' });
-  const logoRow = await find({ role: 'treeitem', name: 'Logo strip', scope: 'editor' });
+  const heroRow = await findLayer('Split hero');
+  const logoRow = await findLayer('Logo strip');
   await act('ui.drag', { from: { ref: heroRow.ref }, to: { ref: logoRow.ref, position: { x: 40, y: 3 } } });
   await eventually(async () => assert.deepEqual((await pageOrder()).slice(0, 3), ['Split hero', 'Logo strip', 'Services grid'], 'the Layers drag moved the hero back to the top'));
   await eventually(async () => assert.equal(await applied(), reorderSteps + 2, `one more step of history: ${JSON.stringify((await saved()).history.entries.map((e) => [e.label, e.applied]))}`), 5000);
 
   step('keyboard Undo and Redo from a Layers row move the project one step each');
-  const row = await find({ role: 'treeitem', name: 'Split hero', scope: 'editor' });
+  const row = await findLayer('Split hero');
   await press('ControlOrMeta+z', row.ref);
   await eventually(async () => assert.deepEqual((await pageOrder()).slice(0, 3), ['Logo strip', 'Split hero', 'Services grid'], 'Undo took the Layers move back'));
   assert.equal(await applied(), reorderSteps + 1);
@@ -336,7 +345,7 @@ try {
   let sel = null;
   let aimAt = null;
   for (const name of ['Logo strip', 'Services grid']) {
-    await click((await eventually(() => find({ role: 'treeitem', name, scope: 'editor' }))).ref);
+    await click((await findLayer(name)).ref);
     sel = await eventually(async () => {
       const c = (await snapshot({ maxNodes: 20 })).context.selection;
       assert.equal(c?.toolbar, `${name} actions`);
@@ -395,14 +404,15 @@ try {
   await eventually(async () => assert.equal((await snapshot({ maxNodes: 20 })).context.dialog, null));
   failed(await call('ui.locate', { ref: settings.ref }), 'STALE_REF', 'the closed dialog');
   // Typing with nothing that takes text focused types nothing: an "s" on the Logo strip row would select Services grid.
-  await click((await find({ role: 'treeitem', name: 'Logo strip', scope: 'editor' })).ref);
+  const logoStrip = await findLayer('Logo strip');
+  await click(logoStrip.ref);
   await eventually(async () => assert.equal((await snapshot({ maxNodes: 20 })).context.selection?.toolbar, 'Logo strip actions'));
   const notText = failed(await call('ui.type', { text: 's' }), 'NOT_ACTIONABLE', 'typing with a Layers row focused');
   assert.equal(notText.details.reason, 'not-editable');
   await new Promise((r) => setTimeout(r, 300));
   const after = (await snapshot({ maxNodes: 20 })).context;
   assert.equal(after.selection?.toolbar, 'Logo strip actions', 'the key never reached the row');
-  assert.equal(after.focus?.name, 'Logo strip');
+  assert.equal(after.focus?.ref, logoStrip.ref, 'focus stays on the same Layers row');
   // Impossible gestures, refused before anything is sent.
   const edgeNow = await find({ role: 'separator', name: 'Preview width, right edge', scope: 'editor' });
   failed(await call('ui.drag', { from: { ref: edgeNow.ref }, to: { ref: edgeNow.ref }, by: { x: 10, y: 0 } }), 'BAD_REQUEST', 'a drag to a target and by an offset');
@@ -420,11 +430,11 @@ try {
   assert.deepEqual(await pageOrder(), order);
 
   step('a select in the Inspector, chosen by its label, moves the project one step');
-  await click((await find({ role: 'treeitem', name: 'Split hero', scope: 'editor' })).ref);
+  await click((await findLayer('Split hero')).ref);
   const layout = await eventually(() => find({ role: 'combobox', name: 'Layout', scope: 'editor' }));
   const was = await applied();
-  const chosen = await act('ui.select', { target: { ref: layout.ref }, option: { label: 'Image first' } });
-  assert.deepEqual(chosen.selected, { label: 'Image first', value: 'media-start' });
+  const chosen = await act('ui.select', { target: { ref: layout.ref }, option: { label: 'Image first on wide screens' } });
+  assert.deepEqual(chosen.selected, { label: 'Image first on wide screens', value: 'media-start' });
   await eventually(async () => assert.equal(await applied(), was + 1, 'one step of history'));
   assert.match((await saved()).history.undoLabel ?? '', /layout/i, 'Undo names the change');
   /** The hero's layout as the project holds it. */
@@ -440,7 +450,7 @@ try {
   await act('ui.select', { target: { ref: relayout.ref }, option: { value: 'default' } });
   await eventually(async () => assert.equal(await heroLayout(), 'default', 'and last again'));
   await eventually(async () => assert.equal(await applied(), was + 2, 'one more step'));
-  const same = await act('ui.select', { target: { ref: (await find({ role: 'combobox', name: 'Layout', scope: 'editor' })).ref }, option: { label: 'Image last' } });
+  const same = await act('ui.select', { target: { ref: (await find({ role: 'combobox', name: 'Layout', scope: 'editor' })).ref }, option: { label: 'Image last on wide screens' } });
   assert.equal(same.selected.value, 'default');
   await new Promise((r) => setTimeout(r, 500));
   assert.equal(await applied(), was + 2, 'the option already chosen moves nothing');
@@ -452,10 +462,10 @@ try {
     if (rows.length !== 3) console.log('rows', JSON.stringify(rows.map((x) => x.name)));
     return Object.fromEntries(SECTIONS.map((n) => [n, !!rows.find((x) => x.name.startsWith(n))?.selected]));
   };
-  await click((await find({ role: 'treeitem', name: 'Split hero', scope: 'editor' })).ref);
-  await click((await find({ role: 'treeitem', name: 'Services grid', scope: 'editor' })).ref, { modifiers: ['Shift'] });
+  await click((await findLayer('Split hero')).ref);
+  await click((await findLayer('Services grid')).ref, { modifiers: ['Shift'] });
   await eventually(async () => assert.deepEqual(await rowState(), { 'Split hero': true, 'Logo strip': true, 'Services grid': true }, 'Shift selected the range'));
-  await click((await find({ role: 'treeitem', name: 'Logo strip', scope: 'editor' })).ref);
+  await click((await findLayer('Logo strip')).ref);
   await eventually(async () => assert.deepEqual(await rowState(), { 'Split hero': false, 'Logo strip': true, 'Services grid': false }, 'Shift was let go: a plain click selects one row'));
 
   step('a credential entered through the actions never comes back, nor does a screenshot while it is known');
@@ -469,7 +479,9 @@ try {
     return d;
   });
   await click((await find({ role: 'tab', name: 'AI assistant', within: settingsAgain.ref })).ref);
-  const keyField = await eventually(() => find({ role: 'textbox', name: 'API key (optional)', scope: 'editor' }));
+  const provider = await find({ role: 'button', name: 'OpenAI No key', exact: false, within: settingsAgain.ref });
+  if (!provider.expanded) await click(provider.ref);
+  const keyField = await eventually(() => find({ role: 'textbox', name: 'OpenAI API key', scope: 'editor' }));
   const filled = await call('ui.fill', { target: { ref: keyField.ref }, text: KEY });
   ok(filled, 'filling the key');
   const replies = [filled, await call('ui.snapshot', { scope: 'editor', maxNodes: 1000 }), await call('ui.locate', { ref: keyField.ref }), await call('ui.press', { key: 'Tab' }), await call('ui.press', { key: 'Shift+Tab' })];
@@ -485,10 +497,10 @@ try {
   await press('Escape');
   const ask = await eventually(async () => {
     const d = (await snapshot({ maxNodes: 20 })).context.dialog;
-    assert.equal(d?.name, 'Save the API key you entered?');
+    assert.equal(d?.name, 'Discard the OpenAI key you typed?');
     return d;
   });
-  await click((await find({ role: 'button', name: 'Discard', within: ask.ref })).ref);
+  await click((await find({ role: 'button', name: 'Discard and close', within: ask.ref })).ref);
   await eventually(async () => assert.equal((await snapshot({ maxNodes: 20 })).context.dialog, null));
 
   assert.deepEqual(session.pageErrors, [], 'the editor raised no errors');

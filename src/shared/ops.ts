@@ -90,6 +90,13 @@ export function propertiesHash(properties: Record<string, unknown> | undefined):
   return `sha256:${sha256Hex(JSON.stringify(properties ?? {}))}`;
 }
 
+/**
+ * Internal: the prices a write makes up as placeholders (#3961, shared/sample-prices.ts), each a place within the props
+ * ("plans[0].price", by the item's position), in place of the placement's own for the properties it writes. Not offered
+ * to the model: the page tool sets it from its call's samplePrices.
+ */
+const SAMPLE_PRICES_ARG = z.array(z.string().max(200)).max(100).optional().describe('Internal: the prices this write makes up as placeholders. Not offered to the model.');
+
 const owner = z
   .object({
     kind: z.enum(['page', 'shell', 'component', 'template', 'archive']).describe("A page, the shared shell (header/footer), a component definition, a collection's layout template or its archive layout."),
@@ -697,6 +704,7 @@ export const OPERATION_SCHEMAS = {
   'node.insert': z.object({
     type: z.literal('node.insert'),
     newNodeId: z.string().regex(/^n_[a-z0-9]{4,32}$/).optional().describe('Internal: lets one batch insert a node and fill it. Not offered to the model.'),
+    samplePrices: SAMPLE_PRICES_ARG,
     owner,
     parentId: z.string().nullable().optional().describe('Parent element or instance node. Omit or null to insert a top-level section on a page; a component definition has one top-level element, so insert inside it.'),
     slot: z.string().optional().describe('Slot name when inserting into a component instance slot (e.g. "content").'),
@@ -894,7 +902,8 @@ export const OPERATION_SCHEMAS = {
     prop: z.string(),
     itemId: z.string().optional().describe('For list properties: the stable item ID to edit.'),
     field: z.string().optional().describe('For list properties: the item field to set. For object properties: the one field to set, keeping the others.'),
-    value: z.unknown().describe(`${RICH_TEXT_VALUE} For choices: the whole set in order, { label } for a new choice and the saved { id, label, value } for one kept or renamed. ${TABLE_VALUE}`)
+    value: z.unknown().describe(`${RICH_TEXT_VALUE} For choices: the whole set in order, { label } for a new choice and the saved { id, label, value } for one kept or renamed. ${TABLE_VALUE}`),
+    samplePrices: SAMPLE_PRICES_ARG
   }),
   'instance.resetProp': z
     .object({
@@ -1303,6 +1312,7 @@ export const OPERATION_SCHEMAS = {
       title: TASK_TITLE,
       note: TASK_NOTE.optional(),
       target: TASK_TARGET.optional(),
+      queued: z.boolean().optional().describe('Internal: added lined up for the AI. Not offered to the model.'),
       beforeId: TASK_ID.optional().describe('The task the new one goes before; the end of the list without one.')
     }),
   'task.update': z
@@ -1311,7 +1321,8 @@ export const OPERATION_SCHEMAS = {
       taskId: TASK_ID,
       title: TASK_TITLE.optional(),
       note: TASK_NOTE.nullable().optional().describe('null or "" takes the note away.'),
-      target: TASK_TARGET.nullable().optional().describe('null takes the link away.')
+      target: TASK_TARGET.nullable().optional().describe('null takes the link away.'),
+      queued: z.boolean().optional().describe('Internal: lines the task up for the AI, or takes it off. Not offered to the model.')
     }),
   'task.setDone': z.object({ type: z.literal('task.setDone'), taskId: TASK_ID, done: z.boolean() }),
   'task.move': z.object({ type: z.literal('task.move'), taskId: TASK_ID, anchorId: TASK_ID, side: z.enum(['before', 'after']) }),

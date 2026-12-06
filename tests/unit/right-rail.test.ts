@@ -15,6 +15,7 @@ type Rail = {
   canvasPickPanel: (s: { aiOpen: boolean; rightTab: string }) => unknown;
   pickOpensDock: (s: { aiOpen: boolean; dockOpen: boolean; dockAwaitsPick: boolean }) => boolean;
   clickPickPanel: (s: { aiOpen: boolean; dockOpen: boolean; dockAwaitsPick: boolean; rightTab: string }) => unknown;
+  placedPanel: (s: { aiOpen: boolean; dockOpen: boolean; dockAwaitsPick: boolean }) => unknown;
   inspectUnlessAi: (s: unknown) => unknown;
   doubleClickPanel: (s: unknown) => unknown;
   aiAimedAtSelection: (s: unknown) => boolean;
@@ -131,6 +132,10 @@ describe('pressing a right rail button', () => {
     // Not waiting, it is canvasPickPanel's answer (#3357).
     expect(rail.clickPickPanel({ aiOpen: false, dockOpen: false, dockAwaitsPick: false, rightTab: 'inspect' })).toBeNull();
     expect(rail.clickPickPanel({ aiOpen: true, dockOpen: false, dockAwaitsPick: true, rightTab: 'styles' })).toEqual({ rightTab: 'inspect' });
+    // What the author places (an insert, a paste) is the first pick too; otherwise it only asks for the Inspector.
+    expect(rail.placedPanel({ aiOpen: false, dockOpen: false, dockAwaitsPick: true })).toEqual({ rightTab: 'inspect', dockOpen: true });
+    expect(rail.placedPanel({ aiOpen: false, dockOpen: false, dockAwaitsPick: false })).toEqual({ rightTab: 'inspect' });
+    expect(rail.placedPanel({ aiOpen: true, dockOpen: false, dockAwaitsPick: true })).toEqual({ rightTab: 'inspect' });
     // A right-click's menu is never moved: canvasPickPanel, which it uses, never brings the panel forward.
     expect(rail.canvasPickPanel({ aiOpen: false, rightTab: 'inspect', dockOpen: false, dockAwaitsPick: true } as never)).toBeNull();
   });

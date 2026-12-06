@@ -95,6 +95,9 @@ describe.skipIf(!browserInstalled)('the web server form’s Port follows the pro
   const change = async (server: Partial<WebServerFolder>) => {
     await page.evaluate((b) => (globalThis as unknown as { panel(b: unknown): void }).panel(b), binding(server) as unknown);
     await page.getByRole('button', { name: 'Change', exact: true }).click();
+    // Change gives the Server field focus on the next frame. Let that happen before typing into Port.
+    const focusedHost = page.getByLabel('Server', { exact: true }).and(page.locator(':focus'));
+    await focusedHost.waitFor();
     return page.getByLabel('Port', { exact: true });
   };
   const shown = async (port: ReturnType<Page['getByLabel']>) => ({ value: await port.inputValue(), placeholder: await port.getAttribute('placeholder') });

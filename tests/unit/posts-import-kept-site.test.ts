@@ -11,7 +11,6 @@ import { createStarterState } from '@catalogue/starters';
 import { readWordPress, readWxr } from '../../src/main/posts-import/wxr';
 import { keepSite, keptSite } from '../../src/main/posts-import/kept-site';
 import { keptItem, keptSiteHeader, wordpressSource } from '../../src/main/posts-import/wordpress-source';
-import { customFieldMeta } from '../../src/main/posts-import/wordpress-fields';
 import { postMeta } from '../../src/main/posts-import/wordpress-meta';
 import { folderLookup } from '../../src/main/posts-import/pictures';
 import type { WordPressItem, WordPressSite } from '../../src/main/posts-import/wordpress-site';
@@ -46,7 +45,7 @@ function richExport(): string {
     writeFileSync(join(dir, f), `picture ${f}`);
   }
   const items = [
-    entry('portfolio', 40, 'Wedding cake', 'wedding-cake', '<p>Tiers. [gallery]</p><p>See <a href="https://riverside.example/birthday-cake/">the other</a>.</p>', `<category domain="portfolio_category" nicename="cakes"><![CDATA[Cakes]]></category>${meta('_thumbnail_id', '70')}${meta('_yoast_wpseo_title', '%%title%% %%sep%% %%sitename%%')}${meta('_yoast_wpseo_metadesc', 'Our cakes.')}${meta('_yoast_wpseo_opengraph-image-id', '71')}${meta('_api_key', SECRET)}${meta('oven', 'Deck oven')}${meta('_oven', 'field_60a1')}`),
+    entry('portfolio', 40, 'Wedding cake', 'wedding-cake', '<p>Tiers. [gallery]</p><p>See <a href="https://riverside.example/birthday-cake/">the other</a>.</p>', `<category domain="portfolio_category" nicename="cakes"><![CDATA[Cakes]]></category>${meta('_thumbnail_id', '70')}${meta('_yoast_wpseo_title', '%%title%% %%sep%% %%sitename%%')}${meta('_yoast_wpseo_metadesc', 'Our cakes.')}${meta('_yoast_wpseo_opengraph-image-id', '71')}${meta('_api_key', SECRET)}${meta('stripe_api_key', SECRET)}${meta('oven', 'Deck oven')}${meta('_oven', 'field_60a1')}`),
     entry('portfolio', 39, 'Cake list', 'cake-list', '<p>See <a href="https://riverside.example/?p=99">the old one</a>.</p>', `<category domain="category" nicename="workshops"><![CDATA[Workshops]]></category><category domain="category" nicename="news"><![CDATA[News]]></category>${meta('_yoast_wpseo_title', '%%primary_category%% cakes | %%title%%')}${meta('_yoast_wpseo_primary_category', '2')}${meta('_seopress_titles_title', '%%post_category%% at %%sitename%%')}${meta('_seopress_robots_primary_cat', '2')}`),
     entry('portfolio', 41, 'Birthday cake', 'birthday-cake', '<p>Candles.<sup data-fn="f1" class="fn"><a href="#f1" id="f1-link">1</a></sup></p>', `${meta('footnotes', JSON.stringify([{ id: 'f1', content: 'Eighteen.' }]))}${meta('rank_math_robots', 'a:1:{i:0;s:7:"noindex";}')}${meta('rank_math_title', '%title% %sep% %sitename%')}${meta('serves', '12')}`),
     entry('portfolio', 42, 'Old cake', 'old-cake', '<p>Gone.</p>', '', 'trash'),
@@ -62,7 +61,7 @@ function richExport(): string {
     entry('nav_menu_item', 50, 'Menu', 'menu', '', meta('_menu_item_url', 'https://riverside.example/')),
     entry('feedback', 51, 'Contact form entry', 'feedback', `<p>${SECRET} feedback</p>`, meta('_feedback_email', 'jo@example.com')),
     entry('shop_order', 52, 'Order', 'order', '', meta('_billing_email', 'jo@example.com')),
-    entry('acf-field', 53, 'Oven', 'field_60a1', 'a:1:{s:4:"type";s:4:"text";}'),
+    entry('acf-field', 53, 'Oven', 'field_60a1', `a:2:{s:4:"type";s:4:"text";s:13:"default_value";s:${SECRET.length}:"${SECRET}";}`),
     attachment(70, 40, 2, '2020/01/oven.jpg', 'An oven', 'The <em>big</em> oven'),
     attachment(71, 40, 1, '2019/03/loaf.jpg', 'A loaf', '').replace('</item>', '<wp:post_mime_type>image/jpeg</wp:post_mime_type></item>'),
     attachment(73, 40, 3, '2019/04/tart.png', 'A tart', 'Tart').replace('</item>', '<wp:post_mime_type>application/octet-stream</wp:post_mime_type></item>'),
@@ -142,24 +141,28 @@ describe('the site a review keeps (#3699)', { timeout: 60_000 }, () => {
       await wordpressSource(copy, { label: 'export.xml', pictures: folderLookup(dirname(file), dirname(file)), pages, withPages, postTypes: ['post', 'portfolio'] });
     }
     // Each one read is kept of a post that can be imported, of whatever plugin; the alternative text of an attachment.
-    // One of WordPress's own a custom field's ACF field is looked up by (#3879) is kept as the reference it would be.
-    const every = postMeta([...asked].map((k) => [k, k.startsWith('_') ? 'field_60a1' : 'value'] as const));
+    // A custom field's ACF reference (#3879) is asked of each key that could be a field, and kept only beside a field
+    // read (below): with no field beside it, none is kept.
+    const refs = new Set(['_oven', '_serves']);
+    for (const ref of refs) expect(asked.has(ref), ref).toBe(true);
+    const every = postMeta([...asked].map((k) => [k, refs.has(k) ? 'field_60a1' : 'value'] as const));
     const post = (type: string, status = 'publish'): WordPressItem => ({ ...site.items.find((i) => i.type === 'post')!, type, status, meta: every });
     expect(asked.size).toBeGreaterThan(20);
-    for (const type of ['post', 'portfolio']) expect(new Set(keptItem(post(type)).meta.keys())).toEqual(asked);
-    // A page's custom fields are never read: it keeps every other key read.
-    const ofPage = new Set(keptItem(post('page')).meta.keys());
-    expect([...asked].filter((k) => !ofPage.has(k))).toEqual([...asked].filter((k) => !ofPage.has(k) && customFieldMeta(k, every.get(k)!)));
-    expect(ofPage.size).toBeGreaterThan(20);
+    for (const type of ['post', 'page', 'portfolio']) expect(new Set(keptItem(post(type)).meta.keys())).toEqual(new Set([...asked].filter((k) => !refs.has(k))));
     expect([...keptItem(post('attachment')).meta.keys()]).toEqual(['_wp_attachment_image_alt']);
-    // Meta no reader asks for is left out: WordPress's own that is no ACF field's reference.
-    expect(keptItem({ ...post('post'), meta: postMeta([['_api_key', SECRET], ['_edit_lock', '1']]) }).meta.size).toBe(0);
-    // A custom field, its rows and its ACF field's reference are kept of a post (#3879), never of a page.
+    // Meta no reader asks for is left out, and a credential's, which could be a field but is never offered.
+    expect(keptItem({ ...post('post'), meta: postMeta([['_api_key', SECRET], ['api_key', SECRET], ['stripeWebhookSecret', SECRET], ['_edit_lock', '1']]) }).meta.size).toBe(0);
+    // A post's custom field and its ACF field's reference are kept as read (#3879), never of a page; a repeater's count
+    // and rows, which no field is read of, are left out.
+    const acfFields = new Map([
+      ['field_60a1', { type: 'text', label: 'Oven', nested: false }],
+      ['field_60a2', { type: 'repeater', label: 'Team', nested: false }]
+    ]);
     const custom = postMeta([['venue', 'Hall'], ['team', '1'], ['team_0_name', 'Jo'], ['_venue', 'field_60a1'], ['_team', 'field_60a2']]);
-    expect([...keptItem({ ...post('post'), meta: custom }).meta.keys()]).toEqual(['venue', 'team', 'team_0_name', '_venue', '_team']);
-    expect(keptItem({ ...post('page'), meta: custom }).meta.size).toBe(0);
-    // An ACF field keeps what it says of the fields, nothing else of its item.
-    const acf: WordPressItem = { ...post('acf-field'), id: '53', slug: 'field_60a1', parent: '12', title: 'Oven', content: 'a:1:{s:4:"type";s:4:"text";}', excerpt: SECRET };
+    expect([...keptItem({ ...post('post'), meta: custom }, acfFields).meta.keys()]).toEqual(['venue', '_venue']);
+    expect(keptItem({ ...post('page'), meta: custom }, acfFields).meta.size).toBe(0);
+    // An ACF field keeps what it says of the fields, its type alone of its settings, nothing else of its item.
+    const acf: WordPressItem = { ...post('acf-field'), id: '53', slug: 'field_60a1', parent: '12', title: 'Oven', content: `a:2:{s:4:"type";s:4:"text";s:13:"default_value";s:${SECRET.length}:"${SECRET}";}`, excerpt: SECRET };
     expect(keptItem(acf)).toMatchObject({ id: '53', slug: 'field_60a1', parent: '12', title: 'Oven', content: 'a:1:{s:4:"type";s:4:"text";}', excerpt: '' });
     expect(keptItem(acf).meta.size).toBe(0);
   });

@@ -60,7 +60,7 @@ import type { SlotTarget } from '@shared/slot-target';
 import { aiRunning, projectBlock } from './blocked';
 import { copyEditableCode, copyEditableText, copyEditing, copyGrant } from './copy-only';
 import { contentMode } from './content-mode';
-import { inspectUnlessAi, rightSideKey } from './right-rail';
+import { inspectUnlessAi, placedPanel, rightSideKey } from './right-rail';
 import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { saidLocked, selectionLock, structuralLockWhy } from './locks';
 import { partDelete } from './part-delete';
@@ -793,7 +793,7 @@ export async function insert(spec: InsertSpec, label: string, tile?: unknown, ch
   const view = (v: typeof now) => [v.snapshot?.workspaceKey, v.pageId, v.templateMode?.collectionId, v.templateMode?.entryId, v.templateMode?.archive, v.definitionMode?.definitionId, activeWorkspace(v)].join('\u0000');
   if (checked && (view(now) !== view(from) || !sameRef(now.selection, from.selection))) return done?.entryId;
   if (now.mode === 'edit') markArrival(ref);
-  setState({ selection: ref, rightTab: 'inspect' });
+  setState({ selection: ref, ...placedPanel(getState()) });
   if (now.pageId === from.pageId && now.templateMode === from.templateMode && now.definitionMode === from.definitionMode) claimForInsert(tile, ref);
   return done?.entryId;
 }
@@ -821,7 +821,7 @@ export async function insertPattern(packId: string, patternId: string, label: st
   const ref: ElementRef = { owner: at.owner, instancePath: [], nodeId: first };
   const now = getState();
   if (now.mode === 'edit' && now.pageId === from.pageId && now.templateMode === from.templateMode) markArrival(ref);
-  setState({ selection: ref, rightTab: 'inspect' });
+  setState({ selection: ref, ...placedPanel(getState()) });
   return done?.entryId;
 }
 
@@ -855,7 +855,7 @@ export async function insertHere(spec: InsertSpec, name: string, role: InsertRol
   if (id && here && now.mode === 'edit' && !now.definitionMode && !activeWorkspace(now)) {
     const ref: ElementRef = { owner, instancePath: [], nodeId: id };
     markArrival(ref);
-    setState({ selection: ref, rightTab: 'inspect' });
+    setState({ selection: ref, ...placedPanel(now) });
     claimForInsert(tile, ref);
   }
   toast(`Added ${name}${w ? ` ${whereText(w)}` : ''}.`, 'info', undoAction(r));

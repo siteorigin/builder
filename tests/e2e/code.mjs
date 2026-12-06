@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { MOD, answerChoosers, assertTabsResolve, choosersShown, createProject, eventually, launch, scratch, step, openAppSettings } from './harness.mjs';
+import { MOD, answerChoosers, assertTabsResolve, choosersShown, createProject, eventually, launch, openInspector, scratch, step, openAppSettings } from './harness.mjs';
 
 const LIVE_FIX = !!process.env.LIVE_FIX;
 const { WORK, SHOTS: OUT, cleanup } = scratch('code');
@@ -215,6 +215,9 @@ await win.evaluate(([pageId, nodeId]) => window.builder.project.apply({ operatio
 await eventually(async () => assert.equal(placed(await win.evaluate(() => window.builder.project.snapshot())).node.props.heading, 'Authored', 'the placement holds its own heading'));
 await win.locator('.rail [aria-label="Layers"]').click();
 await win.getByRole('treeitem', { name: /Counter/ }).first().click();
+// A Layers pick leaves the right side as it is, and a project opened in this narrow window waits without the right
+// panel (#3765): the Inspector is shown, as a person would.
+await openInspector(win);
 await win.evaluate(() => window.dispatchEvent(new CustomEvent('inspector-open-section', { detail: 'component' })));
 await win.locator('#dock-panel-inspect').getByRole('button', { name: 'Edit code' }).first().click();
 await win.getByRole('tab', { name: 'Svelte source', selected: true }).waitFor();

@@ -8,7 +8,7 @@
  * state), and fields only code reads, whose markup decides, are left out. The sample contact details and images not
  * chosen yet are reviewed elsewhere, so none of these names them.
  */
-import type { ComponentDefinition, NodeTree, OwnerRef, ProjectState, PropSchema } from '@shared/types';
+import type { ComponentDefinition, InstanceNode, NodeTree, OwnerRef, ProjectState, PropSchema } from '@shared/types';
 import { isBinding } from '@shared/types';
 import { hiddenInTree, renderedContentKnown, treeParents, type RenderedContent } from '@generator/checks';
 import { tableOccurrencesIn } from '@generator/table-content';
@@ -27,12 +27,13 @@ import { isBackgroundPath } from '@engine/image-uses';
 import type { Diagnostic, SampleNaming } from './validate';
 import type { CheckedTree, Keeper } from '@engine/validation-cache';
 import { cellWords } from '@shared/table-cells';
+import { samplePricesOf } from '@shared/sample-prices';
 
 /**
  * The codes of these findings: a design's sample default, an element's first words, the Business starter's copy and
- * photos, and a sample photo's description left on a picture of the author's.
+ * photos, a sample photo's description left on a picture of the author's, and a price the AI made up as a placeholder.
  */
-export const SAMPLE_CODES: ReadonlySet<string> = new Set(['SAMPLE_DEFAULT', 'SAMPLE_ELEMENT_STUB', 'SAMPLE_STARTER_COPY', 'SAMPLE_STARTER_PHOTO', 'SAMPLE_STARTER_ALT']);
+export const SAMPLE_CODES: ReadonlySet<string> = new Set(['SAMPLE_DEFAULT', 'SAMPLE_ELEMENT_STUB', 'SAMPLE_STARTER_COPY', 'SAMPLE_STARTER_PHOTO', 'SAMPLE_STARTER_ALT', 'SAMPLE_PRICE']);
 
 export const isSampleFinding = (d: Pick<Diagnostic, 'code'>) => SAMPLE_CODES.has(d.code);
 
@@ -89,7 +90,8 @@ export function sampleFixtures(state: ProjectState): string[] {
  */
 export function withoutKeptSamples(diagnostics: Diagnostic[], kept: ReadonlySet<string>, fixtures: ReadonlySet<string>): Diagnostic[] {
   if (!kept.size && !fixtures.size) return diagnostics;
-  const fixture = (d: Diagnostic) => d.code !== 'SAMPLE_STARTER_ALT' && !!d.owner && !!d.nodeId && fixtures.has(fixtureKey(d.owner, d.nodeId));
+  // A price the AI made up is named there too: the showcase never writes one.
+  const fixture = (d: Diagnostic) => d.code !== 'SAMPLE_STARTER_ALT' && d.code !== 'SAMPLE_PRICE' && !!d.owner && !!d.nodeId && fixtures.has(fixtureKey(d.owner, d.nodeId));
   const left = diagnostics.filter((d) => !isSampleFinding(d) || !(kept.has(keptSampleKey(d)) || fixture(d)));
   return left.length === diagnostics.length ? diagnostics : left;
 }
@@ -296,6 +298,10 @@ function treeFindings(live: ProjectState, t: CheckedTree, copy: CopyLookup | nul
     return n?.kind === 'instance' && def && n.props && typeof n.props === 'object' ? { n, def, contract: contractOf(live, def) } : null;
   };
   const stored = (n: { props: Record<string, unknown> }, schema: PropSchema, prop: string): unknown => (Object.hasOwn(n.props, prop) ? n.props[prop] : (schema as { default?: unknown }).default);
+  // A price the AI made up as a placeholder (#3961), while the place still shows the text it wrote.
+  const samplePrice = (n: InstanceNode, prop: string, itemId: string | undefined, field: string | undefined, value: unknown) =>
+    typeof value === 'string' && samplePricesOf(n).some((m) => m.prop === prop && m.itemId === itemId && m.field === field && m.value === value);
+  const priceMessage = (name: string, words: string) => `${name} is a sample price, ${quoted(words)}. Write the real price, or keep it as it is.`;
   const { content, known } = renderedContentKnown(live, tree);
   const rows = new Map<string, ShownRow>();
   // The export reviews the sample contact details on the pages, and in the shared header and footer a page shows: there,
@@ -337,6 +343,10 @@ function treeFindings(live: ProjectState, t: CheckedTree, copy: CopyLookup | nul
     const short = naming(field === undefined ? schema.label : `${schema.label} → ${f.label}`, words);
     // An object's field starts as the object's own default gives it, or else as the field's.
     const expected = field === undefined ? f.default : schema.type === 'object' && Object.hasOwn(schema.default ?? {}, field) ? schema.default[field] : f.default;
+    if (samplePrice(p.n, prop, undefined, field, c.value)) {
+      found('SAMPLE_PRICE', priceMessage(name, words), c.nodeId, at, c.value, short);
+      continue;
+    }
     if (starterWrote(copy, p.contract, `${prop}|${field ?? ''}`, c.value, [expected], names)) {
       found('SAMPLE_STARTER_COPY', `${name} still shows sample text, ${quoted(words)}. Write your own, or keep it as it is.`, c.nodeId, at, c.value, short);
       continue;
@@ -387,6 +397,12 @@ function treeFindings(live: ProjectState, t: CheckedTree, copy: CopyLookup | nul
     const starter = new Set(row.fields.filter((f) => starterWrote(copy, p.contract, `${row.prop}|${f.field}`, f.value, defaults(f.field), names)));
     if (!starter.size && schema.sampleDefault && seededRows(row.nodeId, row.prop, schema, list).has(row.itemId)) {
       found('SAMPLE_DEFAULT', `${item} is still one of the sample items its design starts with, ${quoted(lead.words)}. Write your own, remove it, or keep it as it is.`, row.nodeId, at(lead.field), list[index], naming(itemShort, lead.words));
+      // A price in it made up as a placeholder is named as well, so keeping the item does not keep the price.
+      for (const f of row.fields)
+        if (samplePrice(p.n, row.prop, row.itemId, f.field, f.value)) {
+          const label = own(schema.fields, f.field)?.label ?? f.field;
+          found('SAMPLE_PRICE', priceMessage(`${item} → ${label}`, f.words), row.nodeId, at(f.field), f.value, naming(`${itemShort} → ${label}`, f.words));
+        }
       continue;
     }
     // A new item's sample figure (a plan's "$0", a stat's "100") is also a real value an author writes: it is the
@@ -402,7 +418,8 @@ function treeFindings(live: ProjectState, t: CheckedTree, copy: CopyLookup | nul
       const fs = own(schema.fields, f.field);
       const name = `${item} → ${fs?.label ?? f.field}`;
       const short = naming(`${itemShort} → ${fs?.label ?? f.field}`, f.words);
-      if (starter.has(f)) found('SAMPLE_STARTER_COPY', `${name} still shows sample text, ${quoted(f.words)}. Write your own, or keep it as it is.`, row.nodeId, at(f.field), f.value, short);
+      if (samplePrice(p.n, row.prop, row.itemId, f.field, f.value)) found('SAMPLE_PRICE', priceMessage(name, f.words), row.nodeId, at(f.field), f.value, short);
+      else if (starter.has(f)) found('SAMPLE_STARTER_COPY', `${name} still shows sample text, ${quoted(f.words)}. Write your own, or keep it as it is.`, row.nodeId, at(f.field), f.value, short);
       else if (fs?.sampleDefault && same(f.value, fs.default) && (lettered(fs.default) || stillNew)) found('SAMPLE_DEFAULT', `${name} still shows the sample text a new item starts with, ${quoted(f.words)}. Write your own, or keep it as it is.`, row.nodeId, at(f.field), f.value, short);
     }
   }

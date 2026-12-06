@@ -89,7 +89,7 @@ export function homePageHtml(origin: string, mark: string): string {
 </head>
 <body>
 <main class="page">
-<header class="brand">${markImg(28)}<span>SiteOrigin Builder <span class="brand-sep" aria-hidden="true">·</span> <span class="brand-label">Live sessions</span></span></header>
+<header class="brand">${markImg(28)}<span>SiteOrigin Builder</span></header>
 <h1>${host}</h1>
 <p class="lead">SiteOrigin runs this address for SiteOrigin Builder’s live sessions. A designer shares a private link, and the people they invite watch the website being built, live, in their browser. The site you see is the designer’s own.</p>
 <section class="card" aria-labelledby="how">
@@ -120,8 +120,6 @@ a{color:var(--focus);text-decoration:underline;text-underline-offset:2px;text-de
 .page{width:100%;max-width:64rem;margin:0 auto;padding:clamp(16px,5vh,56px) 24px calc(20px + env(safe-area-inset-bottom))}
 .brand{display:flex;align-items:center;gap:8px;color:var(--text-2);font-size:13px;font-weight:600}
 .brand img{display:block;flex:none}
-.brand-sep{margin:0 2px;font-weight:400}
-.brand-label{font-weight:400}
 h1{margin-top:16px;font-size:32px;line-height:1.15;font-weight:700;letter-spacing:-0.02em}
 .lead{margin-top:6px;max-width:48rem;color:var(--text-2);font-size:16px;line-height:1.5}
 .card{margin-top:20px;padding:22px 24px 24px;background:var(--raised);border-radius:var(--r-md);box-shadow:var(--card-ring),var(--shadow-md)}

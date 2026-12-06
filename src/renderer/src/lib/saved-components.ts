@@ -5,6 +5,7 @@
 import type { ComponentExportResult, SavedComponent, SavedInsertResult, SaveToLibraryResult } from '@shared/api';
 import type { ComponentDefinition, ElementRef, ProjectState } from '@shared/types';
 import { api, getState, setState, shownAt, toast, undoAction } from '../store';
+import { placedPanel } from './right-rail';
 import { insertionPoint } from './actions';
 import { markArrival } from './arrival';
 import { claimForInsert } from './clip-keys';
@@ -124,7 +125,7 @@ export async function insertSaved(entry: SavedComponent, tile?: unknown): Promis
   if (r.notes?.length) toast(r.notes.join(' '), 'info');
   const ref: ElementRef = { owner, instancePath: [], nodeId: r.nodeId };
   if (now.mode === 'edit') markArrival(ref);
-  setState({ selection: ref, rightTab: 'inspect' });
+  setState({ selection: ref, ...placedPanel(now) });
   claimForInsert(tile, ref);
   return r.entryId;
 }

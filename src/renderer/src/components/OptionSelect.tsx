@@ -4,6 +4,10 @@
  * needs a word of explanation that a native select can't show (where a website publishes, say). With few options
  * whose comparison is the point, radio cards (Segmented `cards`) are the better control.
  *
+ * The button shows the chosen option's mark and name, nothing more: its state is for comparing in the list, and what
+ * the select controls says it for the chosen one (a host's own card, Connected as …). A recommendation is said in
+ * words, in the option's detail and the help under the select, never as a tag beside the name (#4003).
+ *
  * Focus stays on the button; the open list's highlighted option is its `aria-activedescendant`. Closed: Down, Up,
  * Enter, Space and Alt+Down open it at the chosen option, Home and End at the first and last, and typing opens it at
  * the first option whose name starts so. Open: Up, Down, Home, End, Page Up and Page Down move, typing jumps, Enter
@@ -23,11 +27,9 @@ export interface OptionSelectOption<T extends string> {
   /** The option's name: what the button shows and what typing finds it by. */
   label: string;
   icon?: ReactNode;
-  /** A word beside the name, such as Recommended. */
-  badge?: string;
-  /** In the list, a line under the name saying what the option is. */
+  /** In the list, a line under the name saying what the option is (and, for one recommended, that it is). */
   detail?: ReactNode;
-  /** At the end of its row and of the button: Connected, say, or why it is unavailable. */
+  /** At the end of its row in the list: Connected, say, or why it is unavailable. */
   status?: string;
   /** Options with the same group are listed together under its name, in the order the groups first appear. */
   group?: string;
@@ -209,7 +211,6 @@ export function OptionSelect<T extends string>({ value, options, onChange, label
         <span className="option-select-text">
           <span className="option-select-name" id={`${optionId(i)}-name`}>
             {o.label}
-            {o.badge && <span className="option-select-badge"> {o.badge}</span>}
           </span>
           <span id={`${optionId(i)}-about`} className="option-select-about">
             {o.detail && <span className="option-select-detail">{o.detail}</span>}
@@ -241,8 +242,7 @@ export function OptionSelect<T extends string>({ value, options, onChange, label
         role="combobox"
         className="option-select-button"
         aria-labelledby={`${labelledBy} ${id}-value`}
-        // Its state (Connected, Publishing here) is read with it, before what is said under it.
-        aria-describedby={[current?.status ? `${id}-status` : '', describedBy ?? ''].filter(Boolean).join(' ') || undefined}
+        aria-describedby={describedBy}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={listId}
@@ -258,13 +258,7 @@ export function OptionSelect<T extends string>({ value, options, onChange, label
             </span>
             <span className="option-select-name" id={`${id}-value`}>
               {current.label}
-              {current.badge && <span className="option-select-badge"> {current.badge}</span>}
             </span>
-            {current.status && (
-              <span className="option-select-status" id={`${id}-status`}>
-                {current.status}
-              </span>
-            )}
           </>
         )}
         <ChevronDown className="option-select-chevron" aria-hidden />

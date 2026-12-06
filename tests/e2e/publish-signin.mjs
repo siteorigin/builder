@@ -178,7 +178,7 @@ try {
   assert.equal(back.status, 200);
   assert.match(back.body, /return to/i, 'the page tells the author to go back to the app');
   await eventually(async () => assert.equal(await cf.getByTestId('cloudflare-connection').innerText(), 'Connected to Harbour Lane'));
-  await eventually(async () => assert.equal(await cf.getByTestId('cloudflare-method').innerText(), 'Signed in through your browser'));
+  await eventually(async () => assert.equal(await cf.getByTestId('cloudflare-method').innerText(), 'signed in through your browser'));
   const projects = cf.getByTestId('cloudflare-projects');
   await openExistingSites(projects);
   await eventually(async () => assert.match(await projects.innerText(), /harbour-lane\.pages\.dev/));
@@ -216,7 +216,7 @@ try {
     await cf.getByLabel('API token', { exact: true }).fill(CF_TOKEN);
     await eventually(async () => assert.match(await cf.getByRole('button', { name: 'Test and connect' }).getAttribute('class'), /btn-primary/, 'the token is the way in now'));
     await cf.getByRole('button', { name: 'Test and connect' }).click();
-    await eventually(async () => assert.equal(await cf.getByTestId('cloudflare-method').innerText(), 'Connected with an API token'));
+    await eventually(async () => assert.equal(await cf.getByTestId('cloudflare-method').innerText(), 'using a token'));
     assert.equal(await cf.getByTestId('cloudflare-connection').innerText(), 'Connected to Harbour Lane Tokens');
   } finally {
     await release();
@@ -238,7 +238,7 @@ try {
   await nf.getByLabel('Personal access token', { exact: true }).fill(NF_TOKEN);
   await nf.getByRole('button', { name: 'Test and connect' }).click();
   await eventually(async () => assert.equal(await nf.getByTestId('netlify-account').innerText(), 'Connected as Sam Pasted'));
-  assert.equal(await nf.getByTestId('netlify-method').innerText(), 'Connected with an API token');
+  assert.equal(await nf.getByTestId('netlify-method').innerText(), 'using a token');
   await nf.getByRole('button', { name: 'Disconnect' }).click();
   // Asked first (#3080).
   await win.getByRole('dialog', { name: /^(Disconnect|Sign out of) / }).getByRole('button', { name: 'Disconnect', exact: true }).click();
@@ -251,7 +251,7 @@ try {
   await eventually(async () => assert.equal((pages = await opened(mark)).length, 1));
   assert.equal((await comeBack(pages[0])).status, 200);
   await eventually(async () => assert.equal(await nf.getByTestId('netlify-account').innerText(), 'Connected as Sam Browser'));
-  assert.equal(await nf.getByTestId('netlify-method').innerText(), 'Signed in through your browser');
+  assert.equal(await nf.getByTestId('netlify-method').innerText(), 'signed in through your browser');
   mark = await desktopCursor(app);
   await nf.getByRole('button', { name: 'Sign out' }).click();
   // Asked first (#3080).

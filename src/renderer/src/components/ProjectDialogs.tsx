@@ -19,6 +19,7 @@ import { siteLookVars, variationSwatches } from '../lib/site-look';
 import { Field, Modal, Spinner, SwitchRow } from './ui';
 import { perfMark, perfMarkAtCommit } from '../lib/perf';
 import { themeCue, themeLater, themeMeta } from '../lib/theme-choice';
+import { importOnceOpen } from '../lib/wordpress-start-pending';
 import './ProjectDialogs.css';
 
 /*
@@ -1275,7 +1276,7 @@ function NewProjectForm({ onClose, redesign, wordpress }: { onClose: () => void;
     }
     // Made from a WordPress site (#3698): the project it made opens on its review, whether or not this dialog is still here.
     // Only remembered here; the editor reads it and shows the review (lib/wordpress-start.ts), so Welcome never loads Import.
-    if (r.ok && wordpress && r.workspaceKey) setState({ wordpressImport: { path: wordpress.path, opening: r.workspaceKey } });
+    if (r.ok && wordpress && r.workspaceKey) importOnceOpen(wordpress.path, r.workspaceKey);
     // The dialog went with the project it was over (the switch happened), so a failure after that is told here.
     if (!live.current) {
       if (!r.ok && r.message) toast(r.message, 'error');

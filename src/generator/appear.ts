@@ -681,10 +681,17 @@ export function observeAppear() {
 	// Only what is still below the screen waits: anything a visitor can already see (or has scrolled past) stays.
 	// Everything is measured before anything is armed, so the page is laid out once.
 	const arm = (els) => {
+		// An entrance can move the box the browser is scrolling to, including when the anchor sits inside a section.
+		let target = null;
+		try {
+			if (location.hash) target = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+		} catch {
+			// A fragment with invalid escapes has no target.
+		}
 		const below = els.filter((el) => {
 			if (checked.has(el) || !el.isConnected || !PRESETS.includes(el.getAttribute('data-appear'))) return false;
 			checked.add(el);
-			return el.getClientRects().length > 0 && el.getBoundingClientRect().top >= innerHeight;
+			return !el.contains(target) && el.getClientRects().length > 0 && el.getBoundingClientRect().top >= innerHeight;
 		});
 		for (const el of below) {
 			el.setAttribute('data-appear-state', 'waiting');

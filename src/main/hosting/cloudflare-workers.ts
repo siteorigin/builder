@@ -489,6 +489,17 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     return out;
   }
 
+  /** The account's workers.dev subdomain, or null when it has none or it cannot be read: only the form's preview of an address uses it. */
+  async function accountSubdomain(token: string, accountId: string, signal?: AbortSignal): Promise<string | null> {
+    try {
+      const sub = (await retried<unknown>(`${accountPath(accountId)}/workers/subdomain`, { auth: token, signal })).result;
+      const label = isObject(sub) ? sub.subdomain : null;
+      return typeof label === 'string' && SUBDOMAIN_RE.test(label) ? label : null;
+    } catch {
+      return null;
+    }
+  }
+
   const siteOf = (accountId: string, s: WorkerScript): HostingSite => ({ id: s.name, name: s.name, accountId, kind: 'worker', url: null });
 
   /**
@@ -954,7 +965,9 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
   /**
    * Where a Worker is served: a custom domain of it that answers over HTTPS (Cloudflare lists one as soon as it is added,
    * while its certificate is still being issued, and says nothing of that), else its workers.dev address while that route
-   * is on; null when it has neither.
+   * is on. A Worker with no custom domain and its route still off (a new one, before its first publish) is given its
+   * workers.dev address too: that publish turns the route on (addressOf), so it is where the Worker will be served (#4007).
+   * Null when it has a custom domain that does not answer yet and its route is off.
    */
   async function productionAddress(token: string, target: EnvTarget, signal?: AbortSignal): Promise<string | null> {
     const name = target.siteId;
@@ -970,9 +983,10 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
       });
       const custom = await firstServing(byLength(own), probe, signal);
       if (custom) return siteUrl(custom);
+      const hasDomain = own.length > 0;
       const route = (await retried<unknown>(`${path}/subdomain`, { auth: token, signal })).result;
       if (!isObject(route) || typeof route.enabled !== 'boolean') throw new HostingError('failed', unreadable);
-      if (!route.enabled) return null;
+      if (!route.enabled && hasDomain) return null;
       let sub: unknown;
       try {
         sub = (await retried<unknown>(`${accountPath(target.accountId)}/workers/subdomain`, { auth: token, signal })).result;
@@ -999,5 +1013,5 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     }
   }
 
-  return { scriptsByAccount, siteOf, createWorker, liveDeployment, deployServer, productionAddress, listEnv, setEnv, removeEnv, checkWorker, addDomain: domains.addDomain, listDomains: domains.listDomains, getDomain: domains.getDomain, removeDomain: domains.removeDomain };
+  return { scriptsByAccount, siteOf, createWorker, accountSubdomain, liveDeployment, deployServer, productionAddress, listEnv, setEnv, removeEnv, checkWorker, addDomain: domains.addDomain, listDomains: domains.listDomains, getDomain: domains.getDomain, removeDomain: domains.removeDomain };
 }

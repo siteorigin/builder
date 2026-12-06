@@ -128,7 +128,7 @@ await rail('Components').click();
 await card('Pricing card', 'own').hover();
 await card('Pricing card', 'own').getByRole('button', { name: 'Copy Pricing card' }).click();
 await win.locator('.toast', { hasText: 'Copied Pricing card' }).waitFor();
-await eventually(async () => assert.equal(await win.locator('.cmp-copied').innerText(), 'Copied: Pricing card', 'the tab says what is copied'));
+await eventually(async () => assert.match(await win.locator('.cmp-copied').innerText(), /^Copied Pricing card\s+Paste on any page\s+·\s+\S+V$/, 'the tab names the copy and gives its paste shortcut'));
 await openPage('About');
 const aboutBefore = await placed(about);
 entries = await applied();
@@ -140,6 +140,8 @@ await win.keyboard.press(`${MOD}+z`);
 await eventually(async () => assert.deepEqual(await placed(about), aboutBefore, 'one Undo takes it back'));
 
 step('Components tab: the theme’s original of a component with an editable copy is pasted beside that copy, never as another copy');
+// Search opens the matching catalogue section even when its group is folded.
+await panel.getByRole('searchbox', { name: 'Search components' }).fill('Gallery');
 // The author's version of the theme's Gallery, placed on About: its card in the theme's group then says so.
 const galleryKey = await card('Gallery', 'theme').locator('.cmp-card').getAttribute('data-key');
 const galleryId = galleryKey.replace(/^(def|theme):/, '');
@@ -150,7 +152,7 @@ const [{ nodeId: version }] = await apply([{ type: 'node.insert', owner: { kind:
 // A section after it, so the original has to land between the two rather than at the end.
 await apply([{ type: 'node.insert', owner: { kind: 'page', id: about }, parentId: null, componentId: 'layout.section' }], 'Add a section after it');
 const original = card('Gallery', 'theme');
-await eventually(async () => assert.equal(await original.locator('[data-edited]').innerText(), 'You have an edited version: My gallery', 'the theme’s card says the author has a version'));
+await eventually(async () => assert.equal(await original.locator('[data-edited]').innerText(), 'Your edited copy: My gallery', 'the theme’s card says the author has a version'));
 await original.hover();
 await original.getByRole('button', { name: 'Copy Gallery' }).click();
 await win.getByRole('menu').getByRole('menuitem', { name: /^Copy original/ }).click();

@@ -211,7 +211,7 @@ try {
   step('Component showcase: New project makes a page for each kind of component, with the sample photos');
   await win.evaluate(() => window.builder.projects.close());
   await win.waitForSelector('.welcome');
-  await win.locator('.welcome-action', { hasText: 'New project' }).click();
+  await win.getByRole('button', { name: /^New project…/ }).click();
   const form = win.getByRole('dialog', { name: 'New project' });
   await form.waitFor();
   await eventually(async () => assert.match((await form.locator('#new-project-path .path-text').textContent()) ?? '', /[/\\]/, 'the form shows its default folder'));

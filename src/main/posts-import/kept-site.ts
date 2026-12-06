@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { deserialize, serialize } from 'node:v8';
 import { openRegularFile } from '../regular-file';
-import { keptItem, keptSiteHeader } from './wordpress-source';
+import { keptAcf, keptItem, keptSiteHeader } from './wordpress-source';
 import type { WordPressItem, WordPressSite } from './wordpress-site';
 import type { ReportProgress } from './source';
 
@@ -68,8 +68,9 @@ export async function keepSite(site: WordPressSite, file: string, progress?: Rep
     const total = site.items.length;
     await put({ ...keptSiteHeader(site), items: total });
     progress?.({ phase: 'keep', done: 0, total });
+    const acf = keptAcf(site);
     for (let i = 0; i < total; i++) {
-      await put(keptItem(site.items[i]));
+      await put(keptItem(site.items[i], acf));
       progress?.({ phase: 'keep', done: i + 1, total });
     }
     await flush();

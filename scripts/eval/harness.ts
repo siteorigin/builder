@@ -44,6 +44,13 @@ export interface EvalCase {
   version: number;
   category: 'copy' | 'brand' | 'page' | 'site' | 'code' | 'style' | 'scope' | 'posts' | 'component';
   prompt: string;
+  /**
+   * What a live model is expected to do on this case, for the cost estimate only (the scripted run takes the shortest
+   * path). `turns` is how many model turns it takes; `growthTokensPerTurn` is how much each turn adds to the
+   * conversation that every later turn resends (tool results and what the model wrote). Cases without it get
+   * `DEFAULT_LIVE_RUN`.
+   */
+  live?: { turns: number; growthTokensPerTurn?: number };
   /** Answers to questions the assistant asks, in order. After these it is told to use its judgement. */
   answers?: string[];
   setup?(state: ProjectState): void;
@@ -104,6 +111,10 @@ export interface CaseResult {
   turns: number;
   toolCalls: number;
   inputTokens: number;
+  /** The part of `inputTokens` the provider read from its prompt cache, as it reported it (0 when it did not say). */
+  cachedInputTokens: number;
+  /** The part of `inputTokens` the provider wrote to its prompt cache (Anthropic's, billed above the input rate). */
+  cacheWriteTokens: number;
   outputTokens: number;
   /** The provider reported no usage, so tokens are estimated from the request size. */
   tokensEstimated: boolean;
@@ -128,6 +139,8 @@ export interface EvalReport {
     turns: number;
     toolCalls: number;
     inputTokens: number;
+    cachedInputTokens: number;
+    cacheWriteTokens: number;
     outputTokens: number;
     latencyMs: number;
     invalidOps: number;
@@ -181,6 +194,8 @@ class RecordingAdapter implements AgentModelAdapter {
   turns = 0;
   toolCalls = 0;
   inputTokens = 0;
+  cachedInputTokens = 0;
+  cacheWriteTokens = 0;
   outputTokens = 0;
   tokensEstimated = false;
   invalidOps = 0;
@@ -219,6 +234,8 @@ class RecordingAdapter implements AgentModelAdapter {
         this.toolCalls += ev.toolCalls.length;
         if (ev.usage) {
           this.inputTokens += ev.usage.inputTokens;
+          this.cachedInputTokens += ev.usage.cachedInputTokens ?? 0;
+          this.cacheWriteTokens += ev.usage.cacheWriteTokens ?? 0;
           this.outputTokens += ev.usage.outputTokens;
         } else {
           this.tokensEstimated = true;
@@ -358,6 +375,8 @@ export async function runCase(c: EvalCase, opts: RunOptions): Promise<{ result: 
       turns: recorder.turns,
       toolCalls: recorder.toolCalls,
       inputTokens: recorder.inputTokens,
+      cachedInputTokens: recorder.cachedInputTokens,
+      cacheWriteTokens: recorder.cacheWriteTokens,
       outputTokens: recorder.outputTokens,
       tokensEstimated: recorder.tokensEstimated,
       latencyMs,
@@ -396,6 +415,8 @@ export function summarize(cases: CaseResult[]): EvalReport['summary'] {
     turns: sum((c) => c.turns),
     toolCalls: sum((c) => c.toolCalls),
     inputTokens: sum((c) => c.inputTokens),
+    cachedInputTokens: sum((c) => c.cachedInputTokens ?? 0),
+    cacheWriteTokens: sum((c) => c.cacheWriteTokens ?? 0),
     outputTokens: sum((c) => c.outputTokens),
     latencyMs: sum((c) => c.latencyMs),
     invalidOps: sum((c) => c.invalidOps),
@@ -423,10 +444,60 @@ export async function runSuite(cases: EvalCase[], opts: RunOptions, capabilities
 /** One JSON object per line, for comparing or analysing runs later. */
 export const tracesToJsonl = (traces: CaseTrace[]) => traces.map((t) => JSON.stringify(t)).join('\n') + (traces.length ? '\n' : '');
 
+export interface TokenPrices {
+  inputPerMillion: number;
+  outputPerMillion: number;
+  /** What a million cached input tokens cost, when the provider discounts them; absent prices them as ordinary input. */
+  cachedInputPerMillion?: number;
+  /** What a million tokens written to the cache cost; absent prices them as ordinary input. */
+  cacheWritePerMillion?: number;
+}
+
+/** What a run costs: input read from the provider's cache at the cached price, written to it at the write price, the rest at the input price. */
+export function costUsd(usage: { inputTokens: number; outputTokens: number; cachedInputTokens?: number; cacheWriteTokens?: number }, prices: TokenPrices): number {
+  const cached = Math.min(usage.cachedInputTokens ?? 0, usage.inputTokens);
+  const written = Math.min(usage.cacheWriteTokens ?? 0, usage.inputTokens - cached);
+  const cachedPrice = prices.cachedInputPerMillion ?? prices.inputPerMillion;
+  const writePrice = prices.cacheWritePerMillion ?? prices.inputPerMillion;
+  return ((usage.inputTokens - cached - written) * prices.inputPerMillion + cached * cachedPrice + written * writePrice + usage.outputTokens * prices.outputPerMillion) / 1_000_000;
+}
+
+/** A live model takes a couple more turns than the script (at least 4) and adds a few thousand tokens to the context each one. */
+export const DEFAULT_LIVE_RUN = { turns: (scriptedTurns: number) => Math.max(4, scriptedTurns + 2), growthTokensPerTurn: 3000 };
+/** From this many live turns a case is a large build, whose resent context dominates its cost. */
+export const LARGE_BUILD_TURNS = 10;
+
+export interface LiveEstimate {
+  usd: number;
+  inputTokens: number;
+  outputTokens: number;
+  turns: number;
+  /** The cases expected to take many turns, with the cost of each. */
+  largeBuilds: Array<{ id: string; turns: number; usd: number }>;
+}
+
 /**
- * A rough ceiling on what a live run costs, from the scripted run's token counts. Real models usually take more
- * turns than the script, hence the margin. The prices are the caller's assumption, not a provider quote.
+ * An estimate of what a live run costs (a run that takes more turns than the case's spec costs more), from the free scripted run. The scripted run's turns size the context every
+ * turn resends (system prompt, tools, the project); a live run takes the case's expected turns, each resending that
+ * context plus everything earlier turns added, so input grows with the square of the turns. It assumes no cache hits,
+ * which the finished run's summary then prices at the cached rate. The prices are the caller's assumption, not a quote.
  */
-export function estimateCostUsd(summary: Pick<EvalReport['summary'], 'inputTokens' | 'outputTokens'>, prices: { inputPerMillion: number; outputPerMillion: number }, margin = 3): number {
-  return ((summary.inputTokens * prices.inputPerMillion + summary.outputTokens * prices.outputPerMillion) / 1_000_000) * margin;
+export function estimateLiveRun(scripted: CaseResult[], cases: EvalCase[], prices: TokenPrices): LiveEstimate {
+  const est: LiveEstimate = { usd: 0, inputTokens: 0, outputTokens: 0, turns: 0, largeBuilds: [] };
+  for (const r of scripted) {
+    const spec = cases.find((c) => c.id === r.id)?.live;
+    const scriptedTurns = Math.max(1, r.turns);
+    const turns = spec?.turns ?? DEFAULT_LIVE_RUN.turns(scriptedTurns);
+    const growth = spec?.growthTokensPerTurn ?? DEFAULT_LIVE_RUN.growthTokensPerTurn;
+    const context = r.inputTokens / scriptedTurns;
+    const inputTokens = Math.round(turns * context + (growth * turns * (turns - 1)) / 2);
+    const outputTokens = Math.round((r.outputTokens / scriptedTurns) * turns);
+    const usd = costUsd({ inputTokens, outputTokens }, prices);
+    est.usd += usd;
+    est.inputTokens += inputTokens;
+    est.outputTokens += outputTokens;
+    est.turns += turns;
+    if (turns >= LARGE_BUILD_TURNS) est.largeBuilds.push({ id: r.id, turns, usd });
+  }
+  return est;
 }

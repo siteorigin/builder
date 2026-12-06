@@ -10,6 +10,7 @@ import { createProject, eventually, launch, scratch, step } from './harness.mjs'
 const mac = process.platform === 'darwin';
 const { WORK, SHOTS, cleanup } = scratch('preview-history');
 const { app, win, errors } = await launch(WORK);
+const nativeWindow = await app.browserWindow(win);
 const frame = await createProject(win, { name: 'Journey Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
 await win.evaluate(() => {
   window.__previewHistoryRevisions = [];
@@ -70,9 +71,8 @@ const scrolledTo = (y, where) =>
 async function stepKey(dir) {
   await frame.locator('body').evaluate(() => window.focus());
   await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.tagName), 'IFRAME', 'the preview frame has focus'));
-  await app.evaluate(
-    ({ BrowserWindow }, { dir, mac }) => {
-      const wc = BrowserWindow.getAllWindows()[0].webContents;
+  await nativeWindow.evaluate(
+    ({ webContents: wc }, { dir, mac }) => {
       const keyCode = mac ? (dir === 'back' ? '[' : ']') : dir === 'back' ? 'Left' : 'Right';
       const modifiers = [mac ? 'meta' : 'alt'];
       wc.sendInputEvent({ type: 'keyDown', keyCode, modifiers });

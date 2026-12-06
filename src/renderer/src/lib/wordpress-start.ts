@@ -2,7 +2,7 @@
  * Start from a WordPress site (#3698): a project made on Welcome from a WordPress export opens straight on that
  * export's import review, as Import in Pages' options would open it: the site's pages become its pages, and its posts
  * go into Posts. Nothing is imported until the author confirms the review; cancelling it leaves the project as it was
- * made. New project only remembers the site in the store (`wordpressImport`); this, mounted with the editor, reads it.
+ * made. New project hands the site over through lib/wordpress-start-pending.ts, so Welcome never loads this module.
  */
 import { useEffect } from 'react';
 import type { ContentImportResult, ContentImportTarget } from '@shared/api';

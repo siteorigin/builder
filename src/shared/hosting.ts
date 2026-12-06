@@ -36,6 +36,12 @@ export const HOSTING_PROVIDER_LABELS: Record<HostingProviderId, string> = {
 export const RECOMMENDED_STATIC_HOST: HostingProviderId = 'cloudflare';
 
 /**
+ * How that host is marked recommended wherever it is offered (#4003): these words, first in the line that says what
+ * makes it so (its free plan), in that line's own ink. Never a tag beside its name.
+ */
+export const RECOMMENDED_HOST_NOTE = 'Recommended for this site.';
+
+/**
  * What someone choosing a host is told of it, in one line: what it does, then its free plan, with the host's own page of its plans (the terms
  * change, so the line is never the last word) and where a free account is made.
  */
@@ -275,6 +281,12 @@ export interface HostingDomain {
    * but could not add them itself (#3352): the help names it, in place of the company the domain was registered with.
    */
   cloudflareDns?: { zone: string; account: string };
+  /**
+   * What a browser sign-in can do about the record it waits for (#4006): `allow`, sign in again allowing `permission`, as
+   * the sign-in sees no zone for a name whose DNS Cloudflare serves; `add`, add the record itself in `cloudflareDns`, as
+   * the sign-in allows that now. None when neither applies, or for a pasted token.
+   */
+  dnsAction?: { kind: 'allow'; permission: HostingPermissionNeed } | { kind: 'add' };
 }
 
 /** A company that runs DNS, and its help on changing DNS records. */
@@ -328,6 +340,8 @@ export interface HostingAccount {
    * Workers permission there): listed so the author is told which permission to add. Left out when it may use every kind.
    */
   denied?: HostingTargetKind[];
+  /** The account's workers.dev subdomain where it has one (Cloudflare), so a new Worker's address can be shown. */
+  workersSubdomain?: string;
 }
 
 /** A site (Vercel calls it a project; Cloudflare has Pages projects and Workers) at a provider, in one of its accounts. */

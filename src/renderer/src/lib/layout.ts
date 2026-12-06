@@ -233,6 +233,17 @@ export const TOOLBAR_SHARE_LABEL_ROOM: Readonly<Record<ToolbarSession, number>> 
   guest: 0,
 };
 /**
+ * The room the full toolbar needs beyond TOOLBAR_FULL_MIN for Notes & tasks to show its count beside its glyph (#2890)
+ * and Edit and Preview their glyphs beside their words; with less, Notes & tasks keeps its glyph and a dot (the count in
+ * its name and tooltip) and the mode its words alone, so a host's project and page names of about 20 characters stay
+ * whole at 1440px, where the Share pill takes the end's room.
+ */
+export const TOOLBAR_DETAIL_ROOM: Readonly<Record<ToolbarSession, number>> = {
+  local: 0,
+  hosting: 48,
+  guest: 0,
+};
+/**
  * Where macOS's traffic lights end, in CSS pixels from the window's left edge, until the window reports them (#3384):
  * 16px in and 52px wide, as they were before macOS 26. The toolbar's start keeps the bar's 12px beyond them.
  */

@@ -40,6 +40,7 @@ interface StoreState {
   definitionMode: unknown;
   rightTab: string;
   dockOpen: boolean;
+  dockAwaitsPick: boolean;
   aiOpen: boolean;
   chatContextEnabled: { page: boolean; scope: string };
   modal: { kind: string; id?: number; opening?: string } | null;
@@ -732,6 +733,21 @@ describe('placing a library image from Assets (issue #13)', () => {
     expect(page().nodes[heading]).toMatchObject({ kind: 'text', tag: 'h2' });
     expect(store.getState().selection).toEqual({ owner, instancePath: [], nodeId: heading });
     expect(store.getState().rightTab).toBe('inspect');
+  });
+
+  it('brings forward the right panel a narrow window opened without for what Insert adds, and leaves one the author hid hidden (#3765)', async () => {
+    const { owner, page } = await library();
+    // Opened in a narrow window: the right panel waits for the first pick, which what is inserted is.
+    store.setState({ selection: null, dockOpen: false, dockAwaitsPick: true, aiOpen: false, rightTab: 'inspect' });
+    await actions.insert({ primitive: 'heading' }, 'Heading');
+    const first = (page().nodes[page().rootIds.at(-1)!] as InstanceNode).slots!.content[0];
+    expect(store.getState().selection).toEqual({ owner, instancePath: [], nodeId: first });
+    expect(store.getState()).toMatchObject({ dockOpen: true, rightTab: 'inspect', dockAwaitsPick: false });
+    // Hidden by the author: an insert leaves it hidden (#3357).
+    store.setState({ dockOpen: false });
+    expect(store.getState().dockAwaitsPick).toBe(false);
+    await actions.insert({ primitive: 'heading' }, 'Heading');
+    expect(store.getState()).toMatchObject({ dockOpen: false, rightTab: 'inspect' });
   });
 
   it('inserts a bulleted or a numbered list as one change, with real list items (Insert panel)', async () => {

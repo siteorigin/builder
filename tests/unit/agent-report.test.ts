@@ -4,7 +4,8 @@ import { applyOperations } from '@pipeline/apply';
 import { describeOps, InspectionLog, inspectionChecks, joinWords, pagesTouched } from '@agent/report';
 import { fitInspection, serializeResult } from '@agent/tools';
 import { OPERATION_SCHEMAS, type EditOperation } from '@shared/ops';
-import type { ProjectState } from '@shared/types';
+import type { InstanceNode, ProjectState } from '@shared/types';
+import { installComponent, makeInstance } from '@engine/install';
 import { withPublished } from '@shared/published';
 import { P, prop } from '@catalogue/dsl';
 import { projectDesign } from './fixtures/packs';
@@ -41,6 +42,28 @@ function run(start: ProjectState, steps: Array<(s: ProjectState, results: unknow
 const RAW = new RegExp(`\\b(${Object.keys(OPERATION_SCHEMAS).join('|').replace(/\./g, '\\.')})\\b`);
 
 describe('change descriptions', () => {
+  it('counts table cell edits and column renames instead of repeating "a cell" (#3987)', () => {
+    const { state } = project();
+    const home = { kind: 'page' as const, id: state.site.homePageId };
+    const s = structuredClone(state);
+    const table = makeInstance(s.components[installComponent(s, 'data.table')]);
+    s.pages[home.id].nodes[table.id] = table;
+    s.pages[home.id].rootIds.push(table.id);
+    const def = s.components[(table as InstanceNode).definitionId];
+    const prop = Object.keys(def.properties).find((k) => def.properties[k].type === 'table')!;
+    const value = ((table as InstanceNode).props[prop] ?? def.properties[prop].default) as { rows: Array<{ id: string }>; columns: Array<{ id: string }> };
+    const cell = (c: number, text: string): EditOperation => ({ type: 'instance.editTable', owner: home, nodeId: table.id, prop, action: 'setCell', rowId: value.rows[0].id, columnId: value.columns[c].id, value: text });
+    const rename = (c: number): EditOperation => ({ type: 'instance.editTable', owner: home, nodeId: table.id, prop, action: 'renameColumn', columnId: value.columns[c].id, value: 'Renamed' });
+    const labels = (ops: EditOperation[]) => run(s, [() => ops]).changes.map((c) => c.label);
+    expect(labels([cell(0, 'One')])).toEqual([expect.stringMatching(/^Changed a cell in the .+ of .+ on Home$/)]);
+    expect(labels([cell(0, 'One'), cell(1, 'Two')])).toEqual([expect.stringMatching(/^Changed 2 cells in the .+ of .+ on Home$/)]);
+    expect(labels([rename(0)])).toEqual([expect.stringMatching(/^Renamed a column in the .+ of .+ on Home$/)]);
+    expect(labels([rename(0), rename(1)])).toEqual([expect.stringMatching(/^Renamed 2 columns in the .+ of .+ on Home$/)]);
+    // A cell edit and a rename stay separate entries, and an ignored `mode` doesn't split cell edits.
+    expect(labels([cell(0, 'One'), rename(0)])).toHaveLength(2);
+    expect(labels([cell(0, 'One'), { ...cell(1, 'Two'), mode: 'append' } as EditOperation])).toEqual([expect.stringMatching(/^Changed 2 cells /)]);
+  });
+
   it('names both address changes, the address kept working and the menu links to check when a page becomes Home (#37)', () => {
     // Exported before: its old address is kept working (#890).
     const made = createStarterState('business', 'Test', false);
@@ -889,5 +912,33 @@ describe('changes to a collection, its layouts and its entries (#1963)', () => {
     const promo = changes.find((c) => c.label.includes('Promo'))!;
     expect(after.components[promo.definitionId!]).toMatchObject({ name: 'Promo', owner: 'project' });
     expect(promo.owner).toEqual({ kind: 'component', id: promo.definitionId });
+  });
+
+  it('reports a library font as one line naming the scripts its files cover (#3975)', () => {
+    const { state } = project();
+    const file = (id: string, script: string, name: string, style: 'normal' | 'italic') => ({
+      type: 'asset.add' as const,
+      asset: {
+        id,
+        name,
+        file: `static/assets/outfit-${script}-${id}.woff2`,
+        originalName: `outfit-${script}-wght-${style}-1a2b3c.woff2`,
+        mime: 'font/woff2',
+        bytes: 1000,
+        hash: id,
+        kind: 'font' as const,
+        font: { family: 'Outfit Variable', weight: '100 900', style },
+        createdAt: '2026-01-01T00:00:00Z'
+      }
+    });
+    const { changes } = run(state, [
+      () => [file('as_b', 'latin-ext', 'Outfit Variable', 'normal'), file('as_a', 'latin', 'Outfit Variable', 'normal'), file('as_c', 'latin', 'Outfit Variable Italic', 'italic'), file('as_d', 'latin-ext', 'Outfit Variable Italic', 'italic')]
+    ]);
+    expect(changes.map((c) => c.label)).toEqual([
+      'Added the font “Outfit Variable” to the library (Latin and Latin Extended)',
+      'Added the font “Outfit Variable Italic” to the library (Latin and Latin Extended)'
+    ]);
+    const single = run(state, [() => [file('as_e', 'latin', 'Inter', 'normal')]]).changes;
+    expect(single.map((c) => c.label)).toEqual(['Added the font “Inter” to the library']);
   });
 });

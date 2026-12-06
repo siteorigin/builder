@@ -74,7 +74,11 @@ try {
   await openAppSettings(win);
   const dialog = win.locator('.modal');
   await dialog.getByRole('tab', { name: 'AI assistant' }).click();
-  await dialog.getByRole('tab', { name: 'Local model' }).click();
+  const localSetup = dialog.getByRole('button', { name: /^Local model\b/ });
+  const expandLocal = async () => {
+    if ((await localSetup.getAttribute('aria-expanded')) !== 'true') await localSetup.click();
+  };
+  await expandLocal();
   // Looking at a provider's setup does not switch the one in use (#954).
   assert.notEqual((await settings()).ai.provider, 'local');
 
@@ -88,15 +92,18 @@ try {
   await eventually(async () => assert.equal((await settings()).ai.local.baseURL, preset.baseURL));
 
   step('the server models are discovered and the second is chosen');
-  const modelSelect = dialog.locator('#settings-local-model');
+  const modelSelect = dialog.getByRole('combobox', { name: 'Default model' });
+  const modelValue = (id) => JSON.stringify(['local', id]);
+  const chooseModel = (id) => modelSelect.selectOption(modelValue(id));
+  const modelOptions = () => modelSelect.locator('optgroup[label="Local model"] option').allInnerTexts();
   // Named Refresh only once a check has settled; it reads Checking… while one runs.
   const refreshButton = dialog.getByRole('button', { name: 'Refresh', exact: true });
   await eventually(async () => assert.equal(await refreshButton.isEnabled(), true));
   const beforeRefresh = gets().length;
   await refreshButton.click();
   await eventually(async () => assert.ok(gets().length > beforeRefresh, 'Refresh asks the server for its models'));
-  await eventually(async () => assert.deepEqual(await modelSelect.locator('option').allInnerTexts(), ['Automatic (first-model)', 'first-model', 'second-model']));
-  await modelSelect.selectOption('second-model');
+  await eventually(async () => assert.deepEqual(await modelOptions(), ['Automatic', 'first-model', 'second-model']));
+  await chooseModel('second-model');
   await eventually(async () => assert.equal((await settings()).ai.models.local, 'second-model'));
 
   step('the connection is tested with a short chat request to the chosen model');
@@ -107,14 +114,17 @@ try {
   await connection.filter({ hasText: 'Test the connection to check the model replies' }).waitFor();
   server.script(textReply('OK'));
   await dialog.locator('.settings-status').getByRole('button', { name: 'Test connection' }).click();
-  await connection.filter({ hasText: 'Connection test passed' }).filter({ hasText: 'second-model answered a test chat request.' }).waitFor({ timeout: 15000 });
+  await eventually(async () => {
+    const status = await connection.innerText();
+    assert.match(status, /Connection test passed/, `Connection status: ${status}. Mock chat requests: ${posts().map((p) => p.body.model).join(', ')}`);
+    assert.match(status, /second-model answered a test chat request\./);
+  }, 15000);
   assert.ok(gets().length > asked, 'the test asked the server for its models');
   assert.equal(posts().length, 1, 'the test sent one chat request');
   assert.equal(posts()[0].url, '/v1/chat/completions');
   assert.equal(posts()[0].body.model, 'second-model');
-  // OpenAI has no key, so a local setup that passed its test becomes the one Chat uses (#1855).
   await eventually(async () => assert.equal((await settings()).ai.provider, 'local'));
-  await dialog.locator('#settings-provider-active', { hasText: 'Chat uses Local model.' }).waitFor();
+  assert.equal(await modelSelect.inputValue(), modelValue('second-model'), 'new chats default to the tested model');
 
   step('a cloud key pasted into the Local key field is refused, and never sent');
   await dialog.locator('.settings-advanced summary').click();
@@ -137,10 +147,8 @@ try {
   step('a chat edit through the local model');
   server.script(envelopeReply('update_site_brand', { siteName: 'Harbor Coffee' }, 'Renaming the site'), envelopeReply('finish', { message: 'Renamed the site to Harbor Coffee.' }));
   if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
-  // Chat already uses the local server set up above; its model menu picks the model.
-  await win.locator('.composer-model').click();
-  await win.getByRole('menuitemradio', { name: 'second-model, Local model', exact: true }).click();
-  await eventually(async () => assert.equal((await settings()).ai.provider, 'local'));
+  // A new conversation starts on the model chosen in Settings.
+  await win.getByRole('button', { name: /^This chat: second-model, Local model\./ }).waitFor();
   const message = win.getByRole('textbox', { name: 'Message' });
   /** Send a request and wait for its result card. */
   const sendRequest = async (text) => {
@@ -205,6 +213,7 @@ try {
   const openAi = async () => {
     await openAppSettings(win);
     await dialog.getByRole('tab', { name: 'AI assistant' }).click();
+    await expandLocal();
   };
   const closeSettings = async () => {
     await dialog.locator('button.btn', { hasText: /^Close$/ }).click();
@@ -216,14 +225,12 @@ try {
     await field.press('Enter');
     await eventually(async () => assert.equal((await settings()).ai.local.baseURL, url));
   };
-  const modelOptions = () => modelSelect.locator('option').allInnerTexts();
 
-  // Issue #86: the model a turn went to is fixed on that turn, apart from the one Settings choose for the next message.
-  step('the model is switched in Settings while a reply is held');
+  // Issue #86: the model a turn went to stays with that turn when the author changes this conversation’s model.
+  step('the default changes while a reply is held, and this chat chooses its next model');
   const chooseLocalModel = async (id) => {
-    await openAppSettings(win);
-    await dialog.getByRole('tab', { name: 'AI assistant' }).click();
-    await modelSelect.selectOption(id);
+    await openAi();
+    await chooseModel(id);
     await eventually(async () => assert.equal((await settings()).ai.models.local, id));
     await dialog.locator('button.btn', { hasText: /^Close$/ }).click();
     await dialog.waitFor({ state: 'detached' });
@@ -238,9 +245,15 @@ try {
   // The run's model is visually repeated only once the next message has a different recipient.
   const runModel = async () => said([(await strip.locator('.run-model, .sr-only').first().textContent()) ?? ''])[0];
   await eventually(async () => assert.equal(await runModel(), 'Sent to Local model · second-model'));
-  await chooseLocalModel('first-model');
   const composerModel = win.locator('.composer-model');
-  await win.getByRole('button', { name: 'Next: first-model, Local model. Change AI provider or model', exact: true }).waitFor();
+  const chooseChatModel = async (name) => {
+    await composerModel.click();
+    await win.getByRole('menuitemradio', { name }).click();
+  };
+  await chooseLocalModel('first-model');
+  assert.equal((await composerModel.innerText()).trim(), 'second-model', 'a new default leaves the existing conversation on its model');
+  await chooseChatModel(/^first-model, Local model\b/);
+  await win.getByRole('button', { name: 'Next: first-model, Local model. Change this chat’s model', exact: true }).waitFor();
   assert.equal((await composerModel.innerText()).trim(), 'Next: first-model');
   assert.equal(await runModel(), 'Sent to Local model · second-model', 'the running turn still names the model it went to');
   assert.match(await strip.locator('.run-phase').innerText(), /Thinking/);
@@ -254,8 +267,8 @@ try {
   await win.locator('.msg-ai').last().getByText('Noted cobalt.').waitFor({ timeout: 60000 });
   assert.equal(posts().at(-1).body.model, 'second-model', 'the held request was sent to the model chosen when it started');
   assert.deepEqual(await turnModels(), ['Handled by Local model · second-model', 'Handled by Local model · second-model']);
-  // Once nothing runs, the selector shows the model, and says out loud that it is for the next message.
-  await win.getByRole('button', { name: 'Next message: first-model, Local model. Change AI provider or model', exact: true }).waitFor();
+  // After the turn finishes, the picker names the model for this conversation.
+  await win.getByRole('button', { name: 'This chat: first-model, Local model. Change this chat’s model', exact: true }).waitFor();
   assert.equal((await composerModel.innerText()).trim(), 'first-model');
 
   step('Start fresh takes the unsent message to a new conversation without the earlier ones');
@@ -297,43 +310,52 @@ try {
   await eventually(async () => assert.equal(await notice.count(), 0, 'first-model has now seen the conversation'));
 
   step('switching this conversation to a hosted provider warns that its messages leave this computer');
+  // Keep the regression check offline even if a wrongly addressed request reaches the hosted client.
+  await app.evaluate(() => {
+    const send = globalThis.fetch;
+    globalThis.hostedRequests = 0;
+    globalThis.fetch = (input, init) => {
+      if (new URL(input instanceof Request ? input.url : input).hostname === 'api.openai.com') {
+        globalThis.hostedRequests++;
+        throw new Error('The offline e2e fixture tried to contact OpenAI.');
+      }
+      return send(input, init);
+    };
+  });
   await win.evaluate(() => window.builder.ai.setKey('openai', `sk-proj-${'e2eNotARealKey0123456789'.repeat(2)}`));
-  // Chosen from the composer's model menu, which lists OpenAI's models once its key is saved (#954).
-  await win.locator('.composer-model').click();
-  await win.getByRole('menuitemradio', { name: 'GPT-6.2 Sol, OpenAI', exact: true }).click();
-  await eventually(async () => assert.equal((await settings()).ai.provider, 'openai'));
+  await chooseChatModel(/^GPT-6\.2 Sol, OpenAI\b/);
+  assert.equal((await settings()).ai.provider, 'local', 'the hosted choice only applies to this conversation');
   await eventually(async () => assert.equal(await notice.innerText(), 'Your next message goes to OpenAI · GPT-6.2 Sol with recent messages from your conversation with Local model · first-model and Local model · second-model. Those messages leave this computer. Start fresh'));
   assert.match((await notice.getAttribute('class')) ?? '', /\bdanger\b/);
 
-  step('a message goes only to the model the composer named, even if Settings changed underneath');
-  // Settings now name the local server in the main process, while the composer still says OpenAI.
-  await win.evaluate(() => window.builder.app.setSettings({ ai: { provider: 'local' } }));
+  step('a message goes only to the model the composer named when the server changes its first model');
+  await chooseChatModel(/^Automatic(?: \(first-model\))?, Local model\b/);
+  await win.getByRole('button', { name: /^This chat: first-model, Local model\./ }).waitFor();
+  const firstModels = server.models;
+  server.models = { ...firstModels, data: [...firstModels.data].reverse() };
   const quietCards = await win.locator('.result-card').count();
   const quietSent = posts().length;
-  await message.fill('Meant for OpenAI only');
+  await message.fill('Meant for first-model only');
   await message.press('Enter');
   await eventually(async () => assert.ok((await win.locator('.result-card').count()) > quietCards, 'the turn ends'), 60000, 200);
-  await win.locator('.result-card').last().getByText('Nothing was sent. This message was for OpenAI · GPT-6.2 Sol, but it would now go to Local model · first-model.', { exact: false }).waitFor();
+  await win.locator('.result-card').last().getByText('Nothing was sent. This message was for Local model · first-model, but it would now go to Local model · second-model.', { exact: false }).waitFor();
   assert.match((await win.locator('.result-card').last().getAttribute('class')) ?? '', /\bfailed\b/);
-  assert.equal(posts().length, quietSent, 'nothing reached the local server');
+  assert.equal(posts().length, quietSent, 'nothing reached the local server for completion');
+  assert.equal(await app.evaluate(() => globalThis.hostedRequests), 0, 'nothing was sent to the hosted provider');
+  server.models = firstModels;
 
-  step("back on Local, with the first server's model chosen again, for the servers that follow");
-  // The composer still names OpenAI (Settings changed underneath it), so Local is chosen where the author would.
-  await openAi();
-  await dialog.getByRole('tab', { name: 'Local model' }).click();
-  await eventually(async () => assert.equal((await settings()).ai.provider, 'local'));
-  await eventually(async () => assert.deepEqual(await modelOptions(), ['Automatic (first-model)', 'first-model', 'second-model']), 15000);
-  await modelSelect.selectOption('second-model');
-  await eventually(async () => assert.equal((await settings()).ai.models.local, 'second-model'));
-  await closeSettings();
+  step("new chats start with the first server's saved model");
+  await chooseLocalModel('second-model');
+  await win.getByRole('button', { name: 'New conversation' }).click();
+  await win.getByRole('button', { name: /^This chat: second-model, Local model\./ }).waitFor();
 
   step('a second server: the model menu and the requests follow it');
   await openAi();
   await useAddress(secondURL);
-  await eventually(async () => assert.deepEqual(await modelOptions(), ['Automatic (studio-b)', 'studio-b']), 15000);
-  assert.equal(await modelSelect.inputValue(), '', "the first server's model is not carried over");
+  await eventually(async () => assert.deepEqual(await modelOptions(), ['Automatic', 'studio-b']), 15000);
+  assert.equal(await modelSelect.inputValue(), modelValue(''), "the first server's model is not carried over");
   assert.equal((await settings()).ai.models.local, '');
-  await modelSelect.selectOption('studio-b');
+  await chooseModel('studio-b');
   await eventually(async () => assert.equal((await settings()).ai.models.local, 'studio-b'));
   assert.deepEqual((await settings()).ai.local.modelsByServer, { [preset.baseURL]: 'second-model', [secondURL]: 'studio-b' });
   second.script(textReply('OK'));
@@ -355,13 +377,13 @@ try {
   step("back on the first server, its own choice is restored");
   await openAi();
   await presetButton.click();
-  await eventually(async () => assert.equal(await modelSelect.inputValue(), 'second-model'), 15000);
+  await eventually(async () => assert.equal(await modelSelect.inputValue(), modelValue('second-model')), 15000);
   assert.equal((await settings()).ai.models.local, 'second-model');
   await useAddress(secondURL);
-  await eventually(async () => assert.deepEqual(await modelOptions(), ['Automatic (studio-b)', 'studio-b']), 15000);
-  assert.equal(await modelSelect.inputValue(), 'studio-b', "the second server's own choice is restored too");
+  await eventually(async () => assert.deepEqual(await modelOptions(), ['Automatic', 'studio-b']), 15000);
+  assert.equal(await modelSelect.inputValue(), modelValue('studio-b'), "the second server's own choice is restored too");
   // Back to the server's own model, so the next request has to ask the server what it has.
-  await modelSelect.selectOption('');
+  await chooseModel('');
   await eventually(async () => assert.equal((await settings()).ai.models.local, ''));
 
   step('no server: Chat says so instead of offering starters, and a request fails saying nothing changed');

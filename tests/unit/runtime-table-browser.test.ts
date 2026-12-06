@@ -371,6 +371,30 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
     });
   });
 
+  // A link that is all its cell holds (a cell's or a row heading's) has no sentence to share, so on a phone it is a
+  // fingertip's size, its words still in the cell's line; wider, it is as tall as its words again (#3996).
+  it.each([[390, true], [1000, false]] as const)('sizes a link alone in its cell for a fingertip at phone width (%ipx)', async (width, phone) => {
+    await serve({ width }, async (page) => {
+      for (const link of [page.locator('[role="region"]').first().getByRole('link', { name: 'About us' }), page.locator('.prices').getByRole('link', { name: 'Booking' })]) {
+        expect(await link.getAttribute('class')).toContain('so-table__cell-link');
+        const box = (await link.boundingBox())!;
+        if (phone) {
+          expect(box.height).toBeGreaterThanOrEqual(43.5);
+          expect(box.width).toBeGreaterThanOrEqual(43.5);
+        } else expect(box.height).toBeLessThan(40);
+        // The words sit inside the link's box, whatever its size.
+        const words = await link.evaluate((a: any) => {
+          const range = document.createRange();
+          range.selectNodeContents(a);
+          const r = range.getBoundingClientRect();
+          const b = a.getBoundingClientRect();
+          return r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5;
+        });
+        expect(words).toBe(true);
+      }
+    });
+  });
+
   it.each(['ltr', 'rtl'] as const)('aligns columns to their logical side, figures keeping their own order (%s)', async (dir) => {
     await serve({ dir }, async (page) => {
       const hours = page.locator('[role="region"]').first();

@@ -12,7 +12,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { hoverTip } from './app-tip';
-import { TOOLBAR_FULL_MIN, TOOLBAR_PUBLISH_STATE_ROOM } from '../../src/renderer/src/lib/layout';
+import { TOOLBAR_DETAIL_ROOM, TOOLBAR_FULL_MIN, TOOLBAR_PUBLISH_STATE_ROOM } from '../../src/renderer/src/lib/layout';
 import { MENU_BUTTON_ROOM } from '@shared/window-chrome';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -95,7 +95,7 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
   // A website with a dark palette too: the toolbar also shows Preview colors.
   const dual = { ...single, tokens: { ...single.tokens, colorSchemeMode: 'toggle' } };
   const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
-  // Open notes: the toolbar leaves them to the status bar (#2962).
+  // Open notes: the toolbar's Notes & tasks counts them, the total beside its glyph on the full toolbar.
   const note = (id: string, text: string) => ({ id, text, authorName: 'Ann', authorRole: 'viewer', createdAt: NOW - 60_000, pageId: single.site.homePageId, target: null, resolved: false });
   const notes = [note('n1', 'Swap this hero photo'), note('n2', 'Fix the price')];
   // Two hours: the pills read "2h 00m left".
@@ -164,8 +164,8 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
     await page.goto(`${SITE}/`);
     await page.locator(session.remote ? '.remote-leave' : '.export-btn').waitFor();
     // Each fixture shows what it says it does: the session's own pill, and Preview colors with a dark palette.
-    // Notes & tasks lives in the status bar (#2962): the toolbar never carries it.
-    expect(await page.locator('.notes-btn').count()).toBe(0);
+    // Notes & tasks hangs from beside Redo (#2890): every toolbar carries it, the guest's as Notes.
+    expect(await page.locator('.notes-btn').count()).toBe(1);
     // The overflow toolbar keeps Preview colors in its More menu.
     const inMore = (await page.locator('.toolbar').getAttribute('data-tier')) === 'overflow';
     expect(await page.locator('.scheme-btn').count()).toBe(palettes === 'dual' && !inMore ? 1 : 0);
@@ -296,7 +296,7 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
     expect(await page!.getByRole('menuitemradio', { name: 'Dark colors' }).count()).toBe(1);
   });
 
-  it('gives a project with no session the full toolbar from its first width, without Notes', async () => {
+  it('gives a project with no session the full toolbar from its first width, Notes & tasks too', async () => {
     for (const palettes of ['single', 'dual'] as const) {
       for (const width of widths(TOOLBAR_FULL_MIN.local)) await fitsAt(width, TOOLBAR_FULL_MIN.local, {}, palettes);
     }
@@ -328,11 +328,33 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
     }
   });
 
+  /** Whether Notes & tasks shows its count (else a dot), and how many glyphs the Mode group shows. */
+  const detail = () => page!.evaluate<[boolean, boolean, number]>(`[!!document.querySelector('.toolbar .notes-btn .notes-count-total'), !!document.querySelector('.toolbar .notes-btn .notes-dot'), document.querySelectorAll('.toolbar [role="radiogroup"][aria-label="Mode"] svg').length]`);
+
+  it('hangs Notes & tasks beside Redo, its count shown where the names are whole beside it (#2890)', async () => {
+    await fit(1440);
+    expect(await page!.evaluate(`document.querySelector('.toolbar .notes-btn').previousElementSibling?.getAttribute('aria-label')`)).toBe('Redo');
+    expect(await page!.locator('.toolbar .notes-btn').getAttribute('aria-label')).toBe('Notes & tasks, 2 notes open');
+    expect(await page!.locator('.toolbar .notes-btn .notes-count-total').innerText()).toBe('2');
+    expect(await detail()).toEqual([true, false, 2]);
+    // A host's 1440px gives the Share pill the room: a dot, and the mode's words alone; with a little more, both again.
+    await fit(1440, host());
+    expect(await detail()).toEqual([false, true, 0]);
+    await fit(1440 + TOOLBAR_DETAIL_ROOM.hosting, host());
+    expect(await detail()).toEqual([true, false, 2]);
+    // Compact, it is a dot for every session.
+    for (const session of [{}, host(), guest('collaborator')]) {
+      await fit(1100, session);
+      expect(await detail()).toEqual([false, true, 0]);
+    }
+  });
+
   it('shows a project and a page name of 20 characters in full, and Edit and Preview with their labels, at 1440px, locally and hosting (#2966)', async () => {
-    for (const session of [{ project: long }, { ...host(), project: long }]) {
-      const r = await fit(1440, session, 'dual');
+    const cases: [number, Session][] = [[1440, { project: long }], [1440, { ...host(), project: long }], [1440 + TOOLBAR_DETAIL_ROOM.hosting, { ...host(), project: long }]];
+    for (const [width, session] of cases) {
+      const r = await fit(width, session, 'dual');
       expect(r.tier).toBe('full');
-      expect(fits(r)).toEqual(fitted(1440));
+      expect(fits(r)).toEqual(fitted(width));
       // Neither name is shortened: each shows all of its text. The room is measured against macOS's fonts; elsewhere the
       // browser's are wider, so only the toolbar's own fit is held there.
       const cut = await page!.evaluate(`[...document.querySelectorAll('.toolbar-project .site, .toolbar-page .ellipsis')].map((el) => [el.textContent, el.scrollWidth > el.clientWidth + 0.5])`);

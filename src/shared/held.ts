@@ -367,7 +367,7 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
       return found({ note: handoverNote(state.handover) });
     case 'task.update': {
       // A task's title and note are typed, each its own field; where it leads is chosen, a gesture never held.
-      if (op.target !== undefined) return null;
+      if (op.target !== undefined || op.queued !== undefined) return null;
       const task = projectTasks(state).find((t) => t.id === op.taskId);
       if (!task) return gone('task');
       const read: Record<string, unknown> = {};

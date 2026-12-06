@@ -314,18 +314,18 @@
 
   /* A select whose options carry a mark, a line of explanation and a state (OptionSelect.tsx): the button takes the
      field's edge and chevron, the list the menu's surface. Its rows are rows, not cards: a --hover fill for the one the
-     keys or the pointer are on, a check for the chosen one, and an unavailable one in --disabled-ink with its reason. */
+     keys or the pointer are on, a check for the chosen one, and an unavailable one in --disabled-ink with its reason.
+     The button holds the mark and name alone; states and a recommendation are plain words in the list, never tags. */
   .option-select { position: relative; min-width: 0; }
   .option-select-button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 38px; padding: 6px 10px; border-radius: var(--r-sm); border: 1px solid var(--border-control); background: var(--raised); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: border-color 120ms, box-shadow 120ms; }
   .option-select-button:hover:not(:disabled) { border-color: var(--text-3); }
   .option-select.is-open .option-select-button { border-color: var(--accent); }
   .option-select-button:disabled { background: var(--disabled-fill); border-color: var(--border-strong); color: var(--disabled-ink); cursor: default; }
-  .option-select-button:disabled :is(.option-select-name, .option-select-status, .option-select-mark, .option-select-chevron) { color: var(--disabled-ink); }
+  .option-select-button:disabled :is(.option-select-name, .option-select-mark, .option-select-chevron) { color: var(--disabled-ink); }
   .option-select-mark { display: inline-flex; flex: none; width: 18px; justify-content: center; color: var(--text); }
   .option-select-mark svg { width: 16px; height: 16px; }
-  .option-select-name { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; font-size: 13px; font-weight: 600; color: var(--text); }
+  .option-select-name { min-width: 0; font-size: 13px; font-weight: 600; color: var(--text); }
   .option-select-button > .option-select-name { flex: 1; }
-  .option-select-badge { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: var(--r-sm); background: var(--active); font-size: 11px; font-weight: 600; color: var(--text-2); }
   .option-select-status { flex: none; font-size: 12px; color: var(--text-2); }
   .option-select-chevron { flex: none; width: 14px; height: 14px; color: var(--text-2); transition: transform 120ms; }
   .option-select.is-open .option-select-chevron { transform: rotate(180deg); }

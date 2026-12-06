@@ -266,7 +266,7 @@ const CALLBACK_PAGES: Record<CallbackPage, (host: string) => PageCopy> = {
  * from anywhere, its own styles inline.
  */
 function callbackPage(status: number, kind: CallbackPage, host: string, headers: Record<string, string> = {}): Response {
-  const html = statusPage({ ...CALLBACK_PAGES[kind](host), brand: { mark: 'inline', label: 'Sign-in' } });
+  const html = statusPage({ ...CALLBACK_PAGES[kind](host), brand: { mark: 'inline' } });
   return new Response(html, {
     status,
     headers: {

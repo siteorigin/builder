@@ -13,7 +13,8 @@ import { Session } from '../driver/session.ts';
 import { eventually, scratch, step, withTimeout } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('snapshot');
-const session = new Session({ parentDir: WORK });
+// Keep both panel resize handles available to the pointer for the addressability check.
+const session = new Session({ parentDir: WORK, viewport: { width: 1600, height: 900 } });
 let passed = false;
 let n = 0;
 const call = (op, args) => session.call({ v: 1, id: `s${++n}`, op, ...(args ? { args } : {}) });
@@ -194,14 +195,16 @@ try {
   assert.equal(behind.node.blocked, true, 'what the dialog covers is reported as blocked');
   assert.equal((await locate({ ref: heading.node.ref })).node.blocked, true, 'the preview under it too');
   await press((await locate({ role: 'tab', name: 'AI assistant', within: dialogOpen.context.dialog.ref })).node.ref);
-  const field = await eventually(() => locate({ role: 'textbox', name: 'API key (optional)', scope: 'editor' }));
+  const { node: provider } = await locate({ role: 'button', name: 'OpenAI No key', exact: false, within: dialogOpen.context.dialog.ref });
+  if (!provider.expanded) await press(provider.ref);
+  const field = await eventually(() => locate({ role: 'textbox', name: 'OpenAI API key', scope: 'editor' }));
   const input = await session.elementFor(field.node.ref);
   await input.fill(SECRET);
   assert.equal(await input.evaluate((el) => el.value), SECRET, 'the key is really in the field');
   await input.dispose();
   const typed = await call('ui.snapshot', { scope: 'editor', maxNodes: 1000 });
   const again = await call('ui.locate', { ref: field.node.ref });
-  const byRole = await call('ui.locate', { role: 'textbox', name: 'API key (optional)' });
+  const byRole = await call('ui.locate', { role: 'textbox', name: 'OpenAI API key' });
   for (const [reply, what] of [
     [typed, 'snapshot'],
     [again, 'locate by ref'],
@@ -223,19 +226,19 @@ try {
   assert.equal(readdirSync(shotDir).length, pngsBefore, 'no PNG was written');
   // An ordinary field's value is still reported.
   assert.ok(flatten(typed.result.editor.nodes).some((x) => x.role === 'spinbutton' && x.value === '1280'), 'other values are kept');
-  assert.equal(typed.result.context.focus?.name, 'API key (optional)', 'focus is reported');
+  assert.equal(typed.result.context.focus?.name, 'OpenAI API key', 'focus is reported');
   assert.equal(typed.result.context.focus.ref, field.node.ref);
   // Closing with a key typed but not saved asks first: that question is now the topmost dialog.
   await session.page.keyboard.press('Escape');
   const asked = await eventually(async () => {
     const d = (await snapshot()).context.dialog;
-    assert.equal(d?.name, 'Save the API key you entered?');
+    assert.equal(d?.name, 'Discard the OpenAI key you typed?');
     return d;
   });
   const question = await call('ui.snapshot', { within: asked.ref });
   ok(question, 'the question');
   assert.deepEqual(leaks(question), [], 'nor in the question about it');
-  await press((await locate({ role: 'button', name: 'Discard', within: asked.ref })).node.ref);
+  await press((await locate({ role: 'button', name: 'Discard and close', within: asked.ref })).node.ref);
   await eventually(async () => assert.equal((await snapshot()).context.dialog, null, 'the dialogs closed'));
 
   step('visitor mode is told apart from a preview still loading');

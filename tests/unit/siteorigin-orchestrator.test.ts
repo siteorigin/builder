@@ -101,7 +101,9 @@ describe('the orchestrator on the free SiteOrigin AI tier (#3865)', () => {
     const { run, fetch } = await setup([refusal(429, 'rate_limited', {}, { 'retry-after': '3600' })]);
     const { result } = await run('Rename the site to Harbor Coffee');
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(result).toMatchObject({ status: 'failed' });
+    // Nothing was wrong with the request: it is offered again as it was, with no setting to fix first (#3974).
+    expect(result).toMatchObject({ status: 'failed', resend: true });
+    expect(result?.repair).toBeUndefined();
     expect(result?.summary).toMatch(/rate limiting/);
   });
 

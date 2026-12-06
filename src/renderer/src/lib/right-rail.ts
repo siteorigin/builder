@@ -88,6 +88,16 @@ export function clickPickPanel(s: Pick<State, 'rightTab' | 'aiOpen' | 'dockOpen'
 }
 
 /**
+ * What an element the author has just placed and selected asks of the right side (an insert, a paste): the Inspector as
+ * the right panel's view. A right side the author hid stays hidden and the AI column stays (#3357), but a right panel
+ * the project opened without in a narrow window comes forward, as for the first pick on the canvas (#3765): the new
+ * element is that first pick.
+ */
+export function placedPanel(s: Pick<State, 'aiOpen' | 'dockOpen' | 'dockAwaitsPick'>): Partial<State> {
+  return pickOpensDock(s) ? { ...PICK_OPENS_DOCK } : { rightTab: 'inspect' };
+}
+
+/**
  * What an element selected from elsewhere asks of the right side (an Outline row, an image placed from Assets): its
  * Inspector, brought forward, except where the AI column shows. There the selection is what the AI's next message is
  * about, and the AI stays, as for a pick on the canvas (#3357).

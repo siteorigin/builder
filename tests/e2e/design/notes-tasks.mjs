@@ -1,9 +1,10 @@
-// Design capture harness for the status bar's right end and its Notes & tasks popover: the bar at rest, with the
-// popover open and after it closes (by Escape and by the trigger), and the popover empty, with pinned notes, with notes
-// and open and completed tasks, a task being edited and being linked, resolved notes shown, and a note at the
-// 280-character limit and past it; plus the whole window at 1180 with the popover open. Notes and tasks go in through
-// the popover's own controls, as an author adds them. Drives the real (built) app, light and dark. Opt-in only, never
-// part of `npm run test:e2e`:
+// Design capture harness for Notes & tasks: its button in the toolbar right of Redo and the popover that hangs from it.
+// The toolbar at rest, with counts, open and closed again (by Escape and by the button), and at the compact width; the
+// Tasks view empty, with lanes (Up next for AI, To do, Done), with nothing lined up, a task being edited and being
+// linked, the More menu; the Notes view with pinned notes, a row pointed at, resolved notes shown, and a note past the
+// 280-character limit; the hand-off of the lined-up tasks to the AI panel; and the whole window at 1180 with it open.
+// Notes and tasks go in through the popover's own controls, as an author adds them. Drives the real (built) app, light
+// and dark. Opt-in only, never part of `npm run test:e2e`:
 //
 //   npm run build && DESIGN_CAPTURE=1 [DESIGN_CAPTURE_DIR=/abs/out] node tests/e2e/design/notes-tasks.mjs
 //
@@ -45,13 +46,13 @@ async function setTheme(theme) {
   await pause(250);
 }
 
-/** Regions of the window: the status bar's right end, the popover over the right of the window, or all of it. */
+/** Regions of the window: the toolbar's right end, the popover below it at the window's right, or all of it. */
 function region(name) {
   const vp = win.viewportSize();
   if (name === 'window') return undefined;
-  if (name === 'bar') return { x: vp.width - 720, y: vp.height - 44, width: 720, height: 44 };
-  // The popover lines up with its button, some 800px from the right edge at 1440, over the canvas and the Inspector.
-  if (name === 'popover') return { x: vp.width - 860, y: 0, width: 860, height: vp.height };
+  if (name === 'bar') return { x: vp.width - 620, y: 0, width: 620, height: 52 };
+  // The popover's right edge lines up with its button, some 230px from the window's right edge.
+  if (name === 'popover') return { x: vp.width - 720, y: 0, width: 720, height: Math.min(vp.height, 720) };
   throw new Error(`unknown region ${name}`);
 }
 
@@ -83,7 +84,7 @@ async function shot(state, check, { themes = BOTH, area = 'popover', rest = fals
   await setTheme('light');
 }
 
-const bar = win.locator('.status-bar');
+const bar = win.locator('.toolbar');
 const trigger = bar.locator('.notes-btn');
 const popover = win.locator('.notes-popover');
 const openNotes = async () => {
@@ -95,6 +96,10 @@ const closeByEscape = async () => {
   await win.keyboard.press('Escape');
   await popover.waitFor({ state: 'detached' });
   await pause(300);
+};
+const view = async (name) => {
+  await popover.getByRole('tab', { name: new RegExp(`^${name}`) }).click();
+  await pause(250);
 };
 const note = async (text) => {
   await popover.getByRole('textbox', { name: 'New note' }).fill(text);
@@ -111,6 +116,10 @@ const task = async (text) => {
 };
 // Found by its checkbox's name, which follows the saved title rather than what is being typed.
 const taskRow = (title) => popover.locator(`[data-task]:has(> .task-check[aria-label$=": ${title}"])`);
+const offRows = async () => {
+  await win.mouse.move(24, 400);
+  await pause(300);
+};
 
 // ---- A project from the business starter, as most authors begin ----
 await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }), join(WORK, 'sites'));
@@ -118,13 +127,15 @@ await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(2500);
 
-// ---- The bar at rest, nothing open ----
-await shot('bar-rest', '.status-bar .notes-btn', { area: 'bar', rest: true });
+// ---- The toolbar at rest, nothing open ----
+await shot('bar-rest', '.toolbar .notes-btn', { area: 'bar', rest: true });
 
-// ---- Empty ----
+// ---- Empty: Tasks first ----
 await openNotes();
-await shot('pop-empty', '.notes-popover');
-await shot('bar-open-empty', '.status-bar .notes-btn[aria-expanded="true"]', { area: 'bar', themes: LIGHT });
+await shot('pop-empty', '.notes-popover [data-task-composer]');
+await shot('bar-open-empty', '.toolbar .notes-btn[aria-expanded="true"]', { area: 'bar', themes: LIGHT });
+await view('Notes');
+await shot('pop-notes-empty', '.notes-popover .notes-empty', { themes: LIGHT });
 
 // ---- A few pinned notes ----
 await note('Swap the hero photo for the new kitchen shot before launch');
@@ -134,48 +145,115 @@ await shot('pop-notes', '.notes-popover .notes-row');
 
 // ---- Something typed in the note composer, and a note row pointed at (its actions shown) ----
 await popover.getByRole('textbox', { name: 'New note' }).fill('Ask about parking');
-await shot('pop-note-typed', '.notes-popover .notes-form button[type="submit"]', { themes: LIGHT });
+await shot('pop-note-typed', '.notes-popover .notes-composer button[type="submit"]', { themes: LIGHT });
 await popover.getByRole('textbox', { name: 'New note' }).fill('');
 {
   const row = popover.locator('.notes-row').filter({ hasText: 'Check the consultation price' });
   const box = await row.boundingBox();
   await shot('pop-note-hover', '.notes-popover .notes-row:hover .row-actions', { pointer: { x: box.x + box.width / 2, y: box.y + 10 } });
-  // Off the row and out of its tooltip's way before the next state.
-  await win.mouse.move(24, 400);
-  await pause(400);
+  await row.getByRole('button', { name: /^Note actions/ }).click();
+  await win.getByRole('menuitem').first().waitFor();
+  await shot('pop-note-menu', '[role="menu"]', { themes: LIGHT, area: 'window', pointer: { x: box.x + box.width - 40, y: box.y + 12 } });
+  await win.keyboard.press('Escape');
+  await offRows();
 }
 
-// ---- Notes plus open and completed tasks, one linked ----
+// ---- Tasks: a few to do, nothing lined up yet ----
+await view('Tasks');
 await task('Replace the placeholder privacy policy');
 await task('Get final logo files from the client');
 await task('Write the About page team bios');
 await task('Set up the contact form email');
 await task('Pick the brand colours');
+await offRows();
+await pause(1000); // the newest row's arrival wash settles
+await shot('pop-queue-empty', '.notes-popover .lane-empty', { themes: LIGHT });
+
 // Two done.
 for (const t of ['Set up the contact form email', 'Pick the brand colours']) {
-  // The box is the store's: it ticks once the change lands and the row moves to Completed.
   await taskRow(t).locator('.task-check').click();
-  // Into Completed, folded at first.
   await popover.locator(`.task.done:has(> .task-check[aria-label="Done: ${t}"])`).waitFor({ state: 'attached' });
   await pause(200);
 }
-// One linked to a page, through the row's own Link menu.
+// One linked to a page, through the row's More menu.
 {
   const row = taskRow('Write the About page team bios');
   await row.hover();
-  await row.getByRole('button', { name: /Link to a page/ }).click();
+  await row.getByRole('button', { name: /^Task actions/ }).click();
+  await win.getByRole('menuitem', { name: /Link to/ }).click();
   await win.getByRole('menuitem').filter({ hasText: /About/ }).first().click();
   await pause(400);
 }
-// Completed starts folded; opened, as an author looking back would.
+// Two lined up for the AI, the bios first.
+for (const t of ['Write the About page team bios', 'Replace the placeholder privacy policy']) {
+  const row = taskRow(t);
+  await row.hover();
+  await row.getByRole('button', { name: /^Line up for AI/ }).click();
+  await popover.locator('.task.queued').filter({ has: win.locator(`.task-check[aria-label$=": ${t}"]`) }).waitFor();
+  await pause(250);
+}
+// Done starts folded; opened, as an author looking back would.
 await popover.locator('.tasks-done > summary').click();
-await win.mouse.move(24, 400);
-await pause(300);
+await offRows();
+await pause(1000);
 await shot('pop-full', '.notes-popover .task.done');
 
-// ---- Something typed in the task composer ----
+// ---- A queued row pointed at, and the More menu ----
+{
+  const row = taskRow('Get final logo files from the client');
+  const box = await row.boundingBox();
+  await shot('pop-task-hover', '.notes-popover .task:hover .task-queue', { themes: LIGHT, pointer: { x: box.x + box.width / 2, y: box.y + 10 } });
+  await row.getByRole('button', { name: /^Task actions/ }).click();
+  await win.getByRole('menuitem').first().waitFor();
+  await shot('pop-task-menu', '[role="menu"]', { themes: LIGHT, area: 'window', pointer: { x: box.x + box.width - 14, y: box.y + 14 } });
+  await win.keyboard.press('Escape');
+  await pause(300);
+}
+
+// ---- A To do task picked up by its grip, mid-drag towards Up next for AI (then put back with Escape) ----
+{
+  const row = taskRow('Get final logo files from the client');
+  await row.hover();
+  const grip = row.locator('.task-grip');
+  const g = await grip.boundingBox();
+  await win.mouse.move(g.x + g.width / 2, g.y + 8);
+  await win.mouse.down();
+  await win.mouse.move(g.x + g.width / 2, g.y - 20, { steps: 4 });
+  await win.mouse.move(g.x + g.width / 2, g.y - 112, { steps: 8 });
+  await popover.locator('.task.dragging').waitFor();
+  await shot('pop-task-drag', '.notes-popover .task.dragging', { themes: BOTH, pointer: { x: g.x + g.width / 2, y: g.y - 112 } });
+  await win.keyboard.press('Escape');
+  await win.mouse.up();
+  await pause(300);
+}
+
+// ---- The list's own options, and the list narrowed to the page in view ----
+{
+  const more = popover.getByRole('button', { name: 'Task list options' });
+  const box = await more.boundingBox();
+  await more.click();
+  await win.getByRole('menuitem').first().waitFor();
+  await shot('pop-task-list-menu', '[role="menu"]', { themes: LIGHT, area: 'window', pointer: { x: box.x + 8, y: box.y + 8 } });
+  await win.getByRole('menuitemcheckbox', { name: /^Only tasks for/ }).click();
+  await pause(300);
+  await offRows();
+  await shot('pop-task-filter', '.notes-popover .notes-foot-note.filtering', { themes: BOTH });
+  await popover.getByRole('button', { name: 'Show all' }).click();
+  await pause(300);
+}
+
+// ---- Something typed in the task composer, lined up for the AI ----
 await popover.getByRole('textbox', { name: 'New task' }).fill('Order business cards');
-await shot('pop-task-typed', '.notes-popover .task-composer .btn', { themes: LIGHT });
+await popover.getByRole('button', { name: 'For AI', exact: true }).click();
+await shot('pop-task-typed', '.notes-popover .notes-composer .btn', { themes: BOTH });
+// With a link chosen too: the whole composer foot in use.
+await popover.getByRole('button', { name: /^Link the new task/ }).click();
+await win.getByRole('menuitem').filter({ hasText: /About/ }).first().click();
+await pause(300);
+await popover.getByRole('textbox', { name: 'New task' }).focus();
+await shot('pop-task-compose-link', '.notes-popover .composer-chip.set', { themes: BOTH });
+await popover.getByRole('button', { name: /^Remove the new task/ }).click();
+await popover.getByRole('button', { name: 'For AI', exact: true }).click();
 await popover.getByRole('textbox', { name: 'New task' }).fill('');
 
 // ---- A task being edited, and one being linked ----
@@ -192,25 +270,32 @@ await popover.getByRole('textbox', { name: 'New task' }).fill('');
   await pause(200);
 }
 {
-  const row = taskRow('Replace the placeholder privacy policy');
+  const row = taskRow('Get final logo files from the client');
   await row.hover();
-  const link = row.getByRole('button', { name: /Link to a page/ });
-  // Measured first: the open menu takes the rest of the window out of reach, the button with it.
-  const box = await link.boundingBox();
-  await link.click();
+  const more = row.getByRole('button', { name: /^Task actions/ });
+  const box = await more.boundingBox();
+  await more.click();
+  await win.getByRole('menuitem', { name: /Link to/ }).click();
   await win.getByRole('menuitem').first().waitFor();
+  await pause(200);
   await shot('pop-task-link-menu', '[role="menu"]', { themes: LIGHT, area: 'window', pointer: { x: box.x + 8, y: box.y + 8 } });
+  // The site's settings, one level down.
+  await win.getByRole('menuitem', { name: /^Site settings/ }).click();
+  await win.getByRole('menuitem', { name: 'Back' }).waitFor();
+  await pause(200);
+  await shot('pop-task-link-site', '[role="menu"]', { themes: LIGHT, area: 'window', pointer: { x: box.x + 8, y: box.y + 8 } });
   await win.keyboard.press('Escape');
   await pause(300);
 }
 
 // ---- Resolved notes, shown ----
-await popover.locator('.notes-row').filter({ hasText: 'Footer phone number' }).getByRole('checkbox').click();
-await popover.locator('.notes-done summary').waitFor();
+await view('Notes');
+await popover.locator('.notes-row').filter({ hasText: 'Footer phone number' }).getByRole('button', { name: /^Resolve:/ }).click();
+await popover.locator('.notes-fold summary').waitFor();
 await pause(300);
-await popover.locator('.notes-done summary').click();
-await pause(300);
-await shot('pop-resolved', '.notes-popover .notes-done[open] .notes-row.resolved');
+await popover.locator('.notes-fold summary').click();
+await offRows();
+await shot('pop-resolved', '.notes-popover .notes-fold[open] .notes-row.resolved');
 
 // ---- The 280-character limit: exactly at it, and past it ----
 {
@@ -219,39 +304,49 @@ await shot('pop-resolved', '.notes-popover .notes-done[open] .notes-row.resolved
   const field = popover.getByRole('textbox', { name: 'New note' });
   await field.fill(text280);
   await pause(200);
-  await shot('pop-limit-at', '.notes-popover .notes-count', { themes: LIGHT });
+  await shot('pop-limit-at', '.notes-popover .notes-composer-count', { themes: LIGHT });
   await field.fill(text280 + ' And one more thing about the footer.');
   await pause(200);
-  await shot('pop-limit-over', '.notes-popover .notes-count.over', { themes: BOTH });
+  await shot('pop-limit-over', '.notes-popover .notes-composer-count.over', { themes: BOTH });
   await field.fill('');
 }
 
-// ---- The bar while open, and after closing ----
-await shot('bar-open', '.status-bar .notes-btn[aria-expanded="true"]', { area: 'bar', themes: LIGHT });
+// ---- The toolbar while open, and after closing ----
+await view('Tasks');
+await shot('bar-open', '.toolbar .notes-btn[aria-expanded="true"]', { area: 'bar', themes: LIGHT });
 await closeByEscape();
-await shot('bar-closed-escape', '.status-bar .notes-btn[aria-expanded="false"]', { area: 'bar' });
+await shot('bar-closed-escape', '.toolbar .notes-btn[aria-expanded="false"]', { area: 'bar' });
 await openNotes();
 await trigger.click();
 await popover.waitFor({ state: 'detached' });
 await pause(300);
-await shot('bar-closed-click', '.status-bar .notes-btn[aria-expanded="false"]', { area: 'bar', themes: LIGHT });
-await shot('bar-counts-rest', '.status-bar .notes-btn', { area: 'bar', rest: true });
+await shot('bar-closed-click', '.toolbar .notes-btn[aria-expanded="false"]', { area: 'bar', themes: LIGHT });
+await shot('bar-counts-rest', '.toolbar .notes-btn', { area: 'bar', rest: true });
 
-// ---- 1180: the whole window with the popover open ----
+// ---- 1180: the whole window with the popover open, and the compact toolbar at 1080 ----
 await win.setViewportSize({ width: 1180, height: 760 });
 await pause(1500);
 await openNotes();
 await shot('w1180-open', '.notes-popover', { area: 'window' });
 await closeByEscape();
-await shot('w1180-bar', '.status-bar .notes-btn', { area: 'bar', rest: true, themes: LIGHT });
+await shot('w1180-bar', '.toolbar .notes-btn', { area: 'bar', rest: true, themes: LIGHT });
+await win.setViewportSize({ width: 1080, height: 760 });
+await pause(1500);
+await shot('w1080-bar', '.toolbar .notes-btn', { area: 'window', rest: true, themes: LIGHT });
 
 // ---- A task written as a sentence, at rest ----
 await win.setViewportSize({ width: 1440, height: 900 });
 await pause(1200);
 await openNotes();
 await task('Rewrite the services intro so it leads with the free consultation and names the three project stages in plain words');
+await offRows();
 await shot('pop-long-task', '.notes-popover .task-title', { themes: LIGHT });
-await closeByEscape();
+
+// ---- Work on with AI: the lined-up tasks in the AI panel's message box, never sent ----
+await popover.getByRole('button', { name: /^Work on \d+ with AI/ }).click();
+await popover.waitFor({ state: 'detached' });
+await pause(1500);
+await shot('ai-handoff', '.chat textarea, .chat [contenteditable="true"], [aria-label="Message"]', { themes: LIGHT, area: 'window' });
 
 await app.close();
 rmSync(WORK, { recursive: true, force: true });

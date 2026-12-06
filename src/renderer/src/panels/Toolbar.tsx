@@ -15,7 +15,7 @@ import { templateOwner } from '@shared/template-view';
 import { previewAddress, previewPlace } from '../lib/preview-place';
 import { ownerLabel } from '@shared/model';
 import { toolbarAnnouncement, useTransitionAnnouncement, type SaveStatus } from '../lib/announce';
-import { VIEWPORT_LIMITS, ZOOM_LEVELS, toolbarTier, TOOLBAR_PUBLISH_STATE_ROOM, TOOLBAR_SHARE_LABEL_ROOM } from '../lib/layout';
+import { VIEWPORT_LIMITS, ZOOM_LEVELS, toolbarTier, TOOLBAR_DETAIL_ROOM, TOOLBAR_PUBLISH_STATE_ROOM, TOOLBAR_SHARE_LABEL_ROOM } from '../lib/layout';
 import { useToolbarChrome } from '../lib/window-chrome';
 import { closeProject } from '../lib/leave';
 import { runPhase, saveFailureNotice, settledState } from '../lib/savestate';
@@ -25,6 +25,7 @@ import { entryNoun, isArticleCollection } from '@shared/content';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { shortcutLabel } from '../lib/shortcut-keys';
 import { ShareControl } from './SharePopover';
+import { NotesControl } from './NotesPopover';
 import { RemoteSessionControl } from './RemoteSession';
 import { confirmLeaveLive, guestCommand, isRemoteShell, shellRole } from '../lib/remote-session';
 import { aiFeaturesOn } from '../lib/ai-features';
@@ -162,6 +163,8 @@ export function Toolbar() {
   const roomForState = toolbarTier(windowWidth - TOOLBAR_PUBLISH_STATE_ROOM[session], chrome, session) === 'full';
   // An idle Share says its word only where the project and page names are already whole beside it.
   const roomForShare = toolbarTier(windowWidth - TOOLBAR_SHARE_LABEL_ROOM[session], chrome, session) === 'full';
+  // Notes & tasks' count and the Edit and Preview glyphs, only where the names are whole beside them (#2890).
+  const roomForDetail = toolbarTier(windowWidth - TOOLBAR_DETAIL_ROOM[session], chrome, session) === 'full';
   // The overflow tier puts Preview colors into Zoom's menu (More), on a site with a dark palette; the trigger still says
   // the scale.
   const moreMenu = tier === 'overflow' && hasDarkPalette(snap?.state.tokens);
@@ -695,8 +698,8 @@ export function Toolbar() {
               value={mode}
               onChange={setMode}
               options={[
-                { value: 'edit', icon: tier === 'full' ? <MousePointer2 aria-hidden="true" /> : undefined, label: 'Edit', name: 'Edit', tip: 'Click things on the page to select and change them' },
-                { value: 'preview', icon: tier === 'full' ? <Eye aria-hidden="true" /> : undefined, label: 'Preview', name: 'Preview', tip: definitionMode?.studio ? 'Use the component as a visitor would' : 'Use the site as a visitor would' }
+                { value: 'edit', icon: roomForDetail ? <MousePointer2 aria-hidden="true" /> : undefined, label: 'Edit', name: 'Edit', tip: 'Click things on the page to select and change them' },
+                { value: 'preview', icon: roomForDetail ? <Eye aria-hidden="true" /> : undefined, label: 'Preview', name: 'Preview', tip: definitionMode?.studio ? 'Use the component as a visitor would' : 'Use the site as a visitor would' }
               ]}
             />
           </>
@@ -715,6 +718,8 @@ export function Toolbar() {
             <Redo2 />
           </button>
         </Tooltip>
+        {/* The project's notes and private to-do list (#770, #2890), a small app of its own hung from beside Redo. */}
+        <NotesControl compact={!roomForDetail} />
         <div className="toolbar-divider" role="presentation" />
         {remoteShell ? (
           // Another computer's live session this app is a guest in (#766): how it is connected, and Leave.

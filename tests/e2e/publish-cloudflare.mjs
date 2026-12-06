@@ -128,7 +128,7 @@ try {
   assert.equal(await field.inputValue(), '', 'the refused token is not kept in the field');
   await field.fill(TOKEN);
   await panel.getByRole('button', { name: 'Test and connect' }).click();
-  await eventually(async () => assert.equal(await panel.getByTestId('cloudflare-connection').innerText(), 'Connected · 2 accounts'));
+  await eventually(async () => assert.equal(await panel.getByTestId('cloudflare-connection').innerText(), 'Connected to 2 accounts'));
   assert.equal((await hosting('hostingStatus')).connections.find((c) => c.provider === 'cloudflare').connected, true, 'the token is kept');
 
   step('the second account is picked, and a new Pages project made and chosen there');
@@ -196,10 +196,10 @@ try {
   assert.equal(await target.count(), 0, 'the full site has no target yet');
   await panel.getByLabel('Account').selectOption({ label: 'Harbour Lane' });
   const permission = panel.getByTestId('cloudflare-permission');
-  await eventually(async () => assert.match(await permission.innerText(), /This API token can’t publish Workers in Harbour Lane\. Edit the token in Cloudflare to add the Account › Workers Scripts › Edit permission/));
+  await eventually(async () => assert.match(await permission.innerText(), /This API token can’t publish Workers in Harbour Lane\. In Cloudflare, edit it to add the Account › Workers Scripts › Edit permission for this account, then select Check again\./));
   assert.equal(await panel.getByRole('textbox', { name: 'Your website’s address', exact: true }).count(), 0, 'no Worker is offered to be made where the token may not');
   const mark2 = await desktopCursor(app);
-  await permission.getByRole('button', { name: 'Open API tokens in Cloudflare' }).click();
+  await permission.getByRole('button', { name: 'Open API Tokens in Cloudflare' }).click();
   await eventually(async () => assert.deepEqual((await desktopIntents(app, mark2)).filter((x) => x.kind === 'open-external').map((x) => x.target), ['https://dash.cloudflare.com/profile/api-tokens']));
 
   step('the agency’s Workers are listed: one is picked, then a Worker named as the Pages project is made and chosen in its place');

@@ -200,7 +200,9 @@ try {
   await ok('ui_click', { target: { ref: (await ok('ui_waitFor', { role: 'menuitem', name: 'App settings…', exact: false, scope: 'editor' })).node.ref } });
   const settings = (await ok('ui_waitFor', { role: 'dialog', name: 'App settings', scope: 'editor' })).node;
   await ok('ui_click', { target: { ref: (await ok('ui_locate', { role: 'tab', name: 'AI assistant', within: settings.ref })).node.ref } });
-  const keyField = (await ok('ui_waitFor', { role: 'textbox', name: 'API key (optional)', scope: 'editor' })).node;
+  const provider = (await ok('ui_waitFor', { role: 'button', name: 'OpenAI No key', exact: false, within: settings.ref })).node;
+  if (!provider.expanded) await ok('ui_click', { target: { ref: provider.ref } });
+  const keyField = (await ok('ui_waitFor', { role: 'textbox', name: 'OpenAI API key', scope: 'editor' })).node;
   await ok('ui_fill', { target: { ref: keyField.ref }, text: KEY });
   const withheld = await reply('evidence_read', { id: shots[0].editor.id });
   assert.ok(!withheld.isError, JSON.stringify(withheld.structuredContent.error ?? null));
@@ -209,8 +211,8 @@ try {
   assert.equal(withheld.structuredContent.result.data, undefined);
   // The key left unsaved: the editor asks, and it is discarded.
   await ok('ui_press', { key: 'Escape' });
-  const question = (await ok('ui_waitFor', { role: 'dialog', name: 'Save the API key you entered?', scope: 'editor' })).node;
-  await ok('ui_click', { target: { ref: (await ok('ui_locate', { role: 'button', name: 'Discard', within: question.ref })).node.ref } });
+  const question = (await ok('ui_waitFor', { role: 'dialog', name: 'Discard the OpenAI key you typed?', scope: 'editor' })).node;
+  await ok('ui_click', { target: { ref: (await ok('ui_locate', { role: 'button', name: 'Discard and close', within: question.ref })).node.ref } });
   await ok('ui_waitFor', { role: 'dialog', state: 'absent', scope: 'editor' });
   const still = await reply('evidence_read', { id: shots[1].preview.id });
   assert.match(still.structuredContent.result.withheld ?? '', /credential/, 'a credential once seen is remembered for the rest of the session');

@@ -200,6 +200,14 @@ describe('Cloudflare Workers', () => {
     expect((await adapter.listSites(TOKEN)).sites.map((s) => `${s.kind}:${s.id}`)).toEqual(['pages:bookshop-static', 'worker:api', 'worker:bookshop']);
   });
 
+  it('come with the account’s workers.dev subdomain in the account list, for a new Worker’s address (#4007)', async () => {
+    const { cf, adapter } = setup();
+    cf.workerSubdomains.set(ACCOUNT, 'bookshop-team');
+    expect((await adapter.listSites(TOKEN)).accounts.map((a) => a.workersSubdomain)).toEqual(['bookshop-team']);
+    cf.workerSubdomains.delete(ACCOUNT);
+    expect((await adapter.listSites(TOKEN)).accounts.map((a) => a.workersSubdomain)).toEqual([undefined]);
+  });
+
   it('are made under a name workers.dev serves, running a placeholder until the first publish, and never over one already there', async () => {
     const { cf, adapter } = setup();
     expect(workerName('  Café Bookshop — API!! ')).toBe('cafe-bookshop-api');

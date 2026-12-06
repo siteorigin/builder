@@ -19,6 +19,8 @@ const ALIASES: Record<string, string> = {
 
 /** The app's own module a specifier names, null for a package, or 'asset' for a stylesheet, image or font. */
 function ownModule(from: string, spec: string): string | null | 'asset' {
+  // A Vite query import (`?bundle`, `?raw`) is a string the build makes from the file: it evaluates nothing at launch.
+  if (/\?(bundle|raw|url)$/.test(spec)) return 'asset';
   const alias = Object.keys(ALIASES).find((a) => spec === a || spec.startsWith(`${a}/`));
   const base = alias ? resolve(ALIASES[alias] + spec.slice(alias.length)) : spec.startsWith('.') ? resolve(dirname(from), spec) : null;
   if (!base) return null;

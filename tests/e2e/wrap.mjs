@@ -8,6 +8,7 @@ import { MOD, createProject, eventually, launch, scratch, step } from './harness
 
 const { WORK, SHOTS, cleanup } = scratch('wrap');
 const { app, win, errors } = await launch(WORK);
+const nativeWindow = await app.browserWindow(win);
 const frame = await createProject(win, { name: 'Wrap Studio', parentDir: join(WORK, 'sites'), starter: 'blank', sampleImages: false });
 
 const snapshot = () => win.evaluate(async () => (await window.builder.project.snapshot()).state);
@@ -23,9 +24,8 @@ const row = (id) => win.locator(`.layers-tree [data-node="${id}"]`);
 const selected = () => win.locator('.layers-tree [role="treeitem"][aria-selected="true"]').evaluateAll((rows) => rows.map((r) => r.dataset.node));
 /** Press a chord as native input, the way the keyboard delivers it, so it passes the main process's forwarding (see undo.mjs). */
 const chord = (key, shift = false) =>
-  app.evaluate(
-    ({ BrowserWindow }, { key, shift, mac }) => {
-      const wc = BrowserWindow.getAllWindows()[0].webContents;
+  nativeWindow.evaluate(
+    ({ webContents: wc }, { key, shift, mac }) => {
       const modifiers = [mac ? 'meta' : 'control', ...(shift ? ['shift'] : [])];
       wc.sendInputEvent({ type: 'keyDown', keyCode: key, modifiers });
       wc.sendInputEvent({ type: 'keyUp', keyCode: key, modifiers });

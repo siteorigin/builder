@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step, withTimeout, showRightPanel } from './harness.mjs';
+import { createProject, eventually, launch, sampleAsset, scratch, step, withTimeout, showRightPanel } from './harness.mjs';
 
 const { WORK, SHOTS, cleanup } = scratch('page-sharing');
 const { app, win, errors } = await launch(WORK);
@@ -96,7 +96,7 @@ const kitchens = (await pageBy('Kitchens')).id;
 const home = (await snapshot()).state.site.homePageId;
 const about = (await pageBy('About')).id;
 // The same edit the AI makes when asked to use the Kitchen photo for this page only.
-const set = await apply([{ type: 'page.update', pageId: kitchens, socialImage: 'a_kitchen' }], 'Use the Kitchen photo for Kitchens');
+const set = await apply([{ type: 'page.update', pageId: kitchens, socialImage: sampleAsset('kitchen') }], 'Use the Kitchen photo for Kitchens');
 assert.ok(set.ok, JSON.stringify(set));
 assert.equal(siteFile().socialImage ?? null, null, 'the site-wide image stays unset');
 await inspectPage('Kitchens');
@@ -191,11 +191,11 @@ const placeholder = await card('X').locator('.share-card-image.empty').boundingB
 assert.ok(Math.abs(placeholder.width - placeholder.height) < 1, 'a square placeholder');
 assert.equal(await card('X').locator('.share-card-desc').count(), 1, 'with a description');
 await choose('Bedroom');
-await eventually(() => assert.equal(pageFile(about).seo.socialImage, 'a_bedroom', 'About is saved with the Bedroom photo'));
+await eventually(() => assert.equal(pageFile(about).seo.socialImage, sampleAsset('bedroom'), 'About is saved with the Bedroom photo'));
 await eventually(async () => assert.equal(await imageName().innerText(), 'Bedroom'));
 await loaded(cardImage(), /bedroom/);
 await loaded(pickerThumb(), /bedroom/);
-assert.equal(pageFile(kitchens).seo.socialImage, 'a_kitchen', 'Kitchens keeps its own');
+assert.equal(pageFile(kitchens).seo.socialImage, sampleAsset('kitchen'), 'Kitchens keeps its own');
 
 step('an open picker closes when another page opens');
 await chooser().click();
@@ -209,7 +209,7 @@ await win.getByRole('button', { name: 'Change the site’s sharing image' }).cli
 await siteSocial().waitFor({ state: 'visible' });
 await eventually(async () => assert.equal(await siteSocial().locator('.insp-image-top .btn').first().evaluate((el) => el === document.activeElement), true, 'Site details opens with the sharing image under the cursor'));
 await setSiteImage('Studio table');
-await eventually(() => assert.equal(siteFile().socialImage, 'a_studio'));
+await eventually(() => assert.equal(siteFile().socialImage, sampleAsset('studio')));
 const url = win.locator('.site-settings-view .field', { has: win.locator('label', { hasText: 'Public URL' }) }).getByRole('textbox', { name: 'Public URL', exact: true });
 await url.fill('https://studio.example/work/');
 await url.press('Tab');
@@ -237,21 +237,21 @@ assert.equal(await sharePreview().getByText(/Shared links can show this picture 
 
 step('replacing a page’s own photo with another from the library');
 await choose('Dining room');
-await eventually(() => assert.equal(pageFile(kitchens).seo.socialImage, 'a_dining', 'Kitchens is saved with the new photo'));
+await eventually(() => assert.equal(pageFile(kitchens).seo.socialImage, sampleAsset('dining'), 'Kitchens is saved with the new photo'));
 await eventually(async () => assert.equal(await imageName().innerText(), 'Dining room'));
 await loaded(cardImage(), /dining/);
 await choose('Kitchen');
-await eventually(() => assert.equal(pageFile(kitchens).seo.socialImage, 'a_kitchen', 'and with its own photo again'));
+await eventually(() => assert.equal(pageFile(kitchens).seo.socialImage, sampleAsset('kitchen'), 'and with its own photo again'));
 
 step('choosing the photo the page already shows from the site keeps it for this page when the site’s image changes');
 const contact = (await pageBy('Contact')).id;
 await openPage('Home');
 await choose('Studio table');
-await eventually(() => assert.equal(pageFile(home).seo.socialImage, 'a_studio', 'Home now holds the choice itself, though the site already had it'));
+await eventually(() => assert.equal(pageFile(home).seo.socialImage, sampleAsset('studio'), 'Home now holds the choice itself, though the site already had it'));
 assert.equal(await back().innerText(), 'Use the site’s image', 'and can return to following the site');
 await win.getByRole('button', { name: 'Change the site’s sharing image' }).click();
 await setSiteImage('Dining room');
-await eventually(() => assert.equal(siteFile().socialImage, 'a_dining'));
+await eventually(() => assert.equal(siteFile().socialImage, sampleAsset('dining')));
 await openPage('Home');
 assert.equal(await imageName().innerText(), 'Studio table', 'Home keeps what it chose');
 await loaded(cardImage(), /studio/);
@@ -266,7 +266,7 @@ await eventually(() => assert.equal(pageFile(home).seo.socialImage, undefined, '
 await eventually(async () => assert.equal(await imageName().innerText(), 'Dining room'));
 await win.getByRole('button', { name: 'Change the site’s sharing image' }).click();
 await setSiteImage('Studio table');
-await eventually(() => assert.equal(siteFile().socialImage, 'a_studio'));
+await eventually(() => assert.equal(siteFile().socialImage, sampleAsset('studio')));
 await openPage('Home');
 await eventually(async () => assert.equal(await imageName().innerText(), 'Studio table'));
 
@@ -279,13 +279,13 @@ await eventually(() => assert.equal(pageFile(kitchens).seo.socialImage, undefine
 await eventually(async () => assert.equal(await imageName().innerText(), 'Studio table', 'Kitchens now shows the site’s image'));
 await loaded(cardImage(), /studio/);
 await eventually(async () => assert.equal(await focusedLabel(), 'Choose image…', 'focus lands on the chooser when the button goes'));
-assert.equal(pageFile(about).seo.socialImage, 'a_bedroom', 'About keeps Bedroom');
-assert.equal(siteFile().socialImage, 'a_studio', 'the site keeps its image');
+assert.equal(pageFile(about).seo.socialImage, sampleAsset('bedroom'), 'About keeps Bedroom');
+assert.equal(siteFile().socialImage, sampleAsset('studio'), 'the site keeps its image');
 const undone = await win.evaluate(() => window.builder.project.undo());
 assert.ok(undone.ok, JSON.stringify(undone));
 await eventually(async () => assert.equal(await imageName().innerText(), 'Kitchen', 'undo brings the own image back'));
 await loaded(cardImage(), /kitchen/);
-assert.equal(pageFile(kitchens).seo.socialImage, 'a_kitchen');
+assert.equal(pageFile(kitchens).seo.socialImage, sampleAsset('kitchen'));
 const redone = await win.evaluate(() => window.builder.project.redo());
 assert.ok(redone.ok, JSON.stringify(redone));
 await eventually(async () => assert.equal(await imageName().innerText(), 'Studio table', 'redo clears it again'));
@@ -296,7 +296,7 @@ assert.equal(await inspectorSection().locator('.scope').count(), 0, 'the section
 // Left with its own image again, as the closing checks expect.
 await openPage('Kitchens');
 await choose('Kitchen');
-await eventually(() => assert.equal(pageFile(kitchens).seo.socialImage, 'a_kitchen'));
+await eventually(() => assert.equal(pageFile(kitchens).seo.socialImage, sampleAsset('kitchen')));
 
 step('the project closed and opened again: every page still says the same');
 const closed = await win.evaluate(() => window.builder.projects.close());
@@ -328,10 +328,10 @@ const ogImages = (route) => {
   const html = readFileSync(join(out, route, 'index.html'), 'utf8');
   return [...html.matchAll(/<meta property="og:image" content="([^"]*)"/g)].map((m) => m[1]);
 };
-assert.deepEqual(ogImages('kitchens'), [expected('a_kitchen')], 'Kitchens is shared with its own photo');
-assert.deepEqual(ogImages('about'), [expected('a_bedroom')], 'About is shared with its own photo');
-assert.deepEqual(ogImages(''), [expected('a_studio')], 'Home is shared with the site’s image');
-assert.notEqual(expected('a_kitchen'), expected('a_bedroom'));
+assert.deepEqual(ogImages('kitchens'), [expected(sampleAsset('kitchen'))], 'Kitchens is shared with its own photo');
+assert.deepEqual(ogImages('about'), [expected(sampleAsset('bedroom'))], 'About is shared with its own photo');
+assert.deepEqual(ogImages(''), [expected(sampleAsset('studio'))], 'Home is shared with the site’s image');
+assert.notEqual(expected(sampleAsset('kitchen')), expected(sampleAsset('bedroom')));
 
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');
 await app.close();

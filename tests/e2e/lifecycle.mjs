@@ -295,7 +295,7 @@ step('New project creates the folder it shows, for a name too long to keep whole
 const longName = 'Kowhai Garden Supplies and Landscaping Co-operative of Greater Wellington and the Hutt Valley';
 const longDir = join(realpathSync(join(WORK, 'sites')), 'kowhai-garden-supplies-and-landscaping-co-operative-of');
 await answerChoosers(app, [{ dialog: 'open', title: 'Choose where to create the project', paths: [join(WORK, 'sites')] }]);
-await win.locator('.welcome-action', { hasText: 'New project' }).click();
+await win.getByRole('button', { name: /^New project…/ }).click();
 const longForm = win.getByRole('dialog', { name: 'New project' });
 await longForm.waitFor();
 // The default folder arrives on its own: chosen only after it, the chosen one is not overwritten.

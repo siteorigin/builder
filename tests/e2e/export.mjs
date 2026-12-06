@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFi
 import { createHash } from 'node:crypto';
 import { basename, delimiter, join, sep } from 'node:path';
 import sharp from 'sharp';
-import { answerChoosers, choosersShown, copiesMade, createProject, desktopCursor, desktopIntents, eventually, launch, scratch, step, withTimeout, showRightPanel, openPublishChecks } from './harness.mjs';
+import { answerChoosers, choosersShown, copiesMade, createProject, desktopCursor, desktopIntents, eventually, launch, sampleAsset, scratch, step, withTimeout, showRightPanel, openPublishChecks } from './harness.mjs';
 
 // ---------------------------------------------------------------------------
 // A phone photo's metadata, written and read back by hand (little-endian EXIF and an XMP packet)
@@ -327,7 +327,7 @@ const linked75 = await win.evaluate(
     gallery75.id,
     [
       ...gallery75.props.images.map((p, i) => (i === 2 ? { ...p, action: 'link', link: { type: 'page', target: about75 } } : p)),
-      { id: 'i4', image: { assetId: 'a_dining', alt: 'A dining table set beside a tall window' }, caption: 'Dining room, Westfield', action: 'image' }
+      { id: 'i4', image: { assetId: sampleAsset('dining'), alt: 'A dining table set beside a tall window' }, caption: 'Dining room, Westfield', action: 'image' }
     ]
   ]
 );

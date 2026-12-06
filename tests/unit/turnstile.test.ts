@@ -54,8 +54,10 @@ describe.each(forms)('the site key of %s', (_id, def) => {
   it('says where the secret key goes, and that Web3Forms needs a paid plan for it', () => {
     const words = (props: Record<string, unknown>) => setup(props).turnstile!.setup;
     expect(words({ provider: 'web3forms' })).toMatch(/secret key goes in the form’s settings at Web3Forms, which needs a paid plan/);
-    expect(words({ endpoint: ENDPOINT })).toMatch(/secret key goes in the form’s settings at Formspree/);
-    expect(words({ endpoint: 'https://usebasin.com/f/abc' })).toMatch(/at Basin/);
+    expect(words({ endpoint: ENDPOINT })).toMatch(/At Formspree, open the form’s CAPTCHA section, choose Cloudflare Turnstile under Adjust settings, then paste the secret key/);
+    // Basin checks nothing until its switch is on, so the hint names the site key, the secret and the switch (#3950).
+    expect(words({ endpoint: 'https://usebasin.com/f/abc' })).toMatch(/At Basin, open the form’s Settings, then Spam: paste the site key and the secret key, and turn on Require valid a Turnstile response/);
+    expect(words({ endpoint: 'https://forminit.com/f/abc' })).toMatch(/secret key goes in the form’s settings at Forminit \(formerly Getform\), under CAPTCHA/);
     // Any other service: whether it verifies anything is the author's to find out.
     for (const endpoint of ['', 'https://forms.example/x', 'https://notformspree.io/f/x']) expect(words({ endpoint })).toMatch(/Check that the service verifies Turnstile/);
   });

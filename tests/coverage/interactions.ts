@@ -461,11 +461,17 @@ export const INTERACTIONS: Interaction[] = [
   {
     id: 'projects.tasks',
     area: 'projects',
-    intent: 'Keep a private to-do list of follow-up work on the site, each task linked to where it is done',
+    intent: 'Keep a private to-do list of follow-up work on the site, each task linked to where it is done, and line tasks up for the AI',
     start: 'A project open',
-    routes: ['command:tasks', 'command:add-task', 'status:Notes & tasks', 'dialog:Publish › View tasks', 'panel:AI › result card › Project tasks', 'item:ProjectTasks:Move up', 'item:ProjectTasks:Move down', 'item:ProjectTasks:Add a note', 'item:ProjectTasks:Remove task', 'item:ProjectTasks:<data>', 'item:ProjectTasks:Remove link'],
-    outcome: 'Enter adds a task and keeps the field ready; ticking, moving, clearing and editing each make one History step of the canonical to-do list, which saved versions carry and exports leave out unless the editable project is asked to include it',
-    scenario: 'Business starter · status bar popover',
+    routes: [
+      ...['command:tasks', 'command:add-task', 'key:t', 'toolbar:Notes & tasks', 'dialog:Publish › View tasks', 'panel:AI › result card › Project tasks'],
+      ...['item:ProjectTasks:Move up', 'item:ProjectTasks:Move down', 'item:ProjectTasks:Add a note', 'item:ProjectTasks:Remove task', 'item:ProjectTasks:<data>', 'item:ProjectTasks:Remove link'],
+      ...['item:ProjectTasks:Link to…', 'item:ProjectTasks:Change link…', 'item:ProjectTasks:Site settings…', 'item:ProjectTasks:Back'],
+      ...['item:ProjectTasks:Line up for AI', 'item:ProjectTasks:Take out of AI queue', 'item:ProjectTasks:Only tasks for *', 'item:ProjectTasks:Only tasks for this page', 'item:ProjectTasks:Copy list as text', 'item:ProjectTasks:Clear done'],
+      ...['item:NotesPopover:Make a task', 'item:NotesPopover:Make a task for AI']
+    ],
+    outcome: 'Enter adds a task and keeps the field ready; ticking, moving, clearing, linking, lining up for the AI and editing each make one History step of the canonical to-do list, which saved versions carry and exports leave out unless the editable project is asked to include it',
+    scenario: 'Business starter · toolbar popover',
     proof: [
       { test: 'tests/unit/project-tasks.test.ts', kind: 'unit', step: 'saves each change as a History step of its own, survives reopening, and undoes back to no list at all' },
       { test: 'tests/unit/project-tasks-browser.test.ts', kind: 'unit', step: 'adds a task with Enter and stays in the field for the next, ignoring an empty one' },
@@ -474,8 +480,33 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/notes-popover-browser.test.ts', kind: 'unit', step: 'shows only Notes for live-session guests and never exposes tasks even if present in state (#2890)' },
       { test: 'tests/unit/command-menu-enter-browser.test.ts', kind: 'unit', step: 'opens Notes & tasks at the new-task field or task list from Cmd/Ctrl+K without switching the right panel (#2890)' },
       { test: 'tests/e2e/project-tasks.mjs', kind: 'e2e', step: 'status bar Notes & tasks opens with both Pinned notes and Project tasks sections' },
-      { test: 'tests/e2e/project-tasks.mjs', kind: 'e2e', step: 'Cmd/Ctrl+K and Publish open Project tasks in the status bar’s Notes & tasks popover without switching the right panel' }
+      { test: 'tests/e2e/project-tasks.mjs', kind: 'e2e', step: 'Cmd/Ctrl+K and Publish open Project tasks in the status bar’s Notes & tasks popover without switching the right panel' },
+      { test: 'tests/unit/project-tasks-browser.test.ts', kind: 'unit', step: 'links a task to any page or entry and to the added site settings, with nothing open' },
+      { test: 'tests/unit/project-tasks-browser.test.ts', kind: 'unit', step: 'ticks a task off into Done, clears the done ones, and moves a task among its lane with Alt+arrows' },
+      { test: 'tests/unit/project-tasks-browser.test.ts', kind: 'unit', step: 'lines tasks up for the AI in a lane of their own, in the order it takes them, and takes one out again (#2890)' },
+      { test: 'tests/e2e/design/notes-tasks.mjs', kind: 'design' }
+    ],
+    gaps: [
+      { missing: 'Work on with AI handing the queue to the AI panel, and Cmd/Ctrl+Shift+T, are only captured on screen (tests/e2e/design/notes-tasks.mjs), never checked by a test', owner: 'projects' },
+      { missing: 'The page filter, Copy list as text, Change link… and Make a task (for AI) from a note are never chosen by a test', owner: 'projects' },
+      { missing: 'tests/e2e/project-tasks.mjs still looks for the popover in the status bar, where #2890 no longer puts it', owner: 'projects' }
     ]
+  },
+  {
+    id: 'projects.notes',
+    area: 'projects',
+    intent: 'Pin notes about the site where the editor is, resolve them, and hand one to the AI',
+    start: 'A project open, notes pinned by the host and by guests',
+    routes: ['toolbar:Notes & tasks', 'item:NotesPopover:Fix with AI', 'item:NotesPopover:Delete note'],
+    outcome: 'Enter pins a note to the selection or the page shown; Resolve moves it under Resolved once the host keeps it; a note leads to its page and element, post or index at the width it was written at; Fix with AI puts a request about it in the AI message box, unsent; a guest sees Notes alone',
+    scenario: 'Business starter · toolbar popover',
+    proof: [
+      { test: 'tests/unit/notes-popover-browser.test.ts', kind: 'unit', step: 'shows how many notes are open, lists them, and pins a new one where the editor is' },
+      { test: 'tests/unit/notes-popover-browser.test.ts', kind: 'unit', step: 'resolves a note, and takes the editor to a note’s page with its element selected' },
+      { test: 'tests/unit/notes-popover-browser.test.ts', kind: 'unit', step: 'offers Fix with AI on an open note, which puts a request about it in the AI message box without sending it (#2000)' },
+      { test: 'tests/unit/notes-popover-browser.test.ts', kind: 'unit', step: 'hangs its window under the toolbar button, lined up with its right edge, inside the window (#2890)' }
+    ],
+    gaps: [{ missing: 'No test deletes a note from its More menu', owner: 'projects' }]
   },
   // ---- pages ----
   {
@@ -2864,7 +2895,7 @@ export const INTERACTIONS: Interaction[] = [
     proof: [
       { test: 'tests/e2e/local.mjs', kind: 'e2e', step: 'the server models are discovered and the second is chosen' },
       { test: 'tests/e2e/local.mjs', kind: 'e2e', step: 'a cloud key pasted into the Local key field is refused, and never sent' },
-      { test: 'tests/e2e/local.mjs', kind: 'e2e', step: 'a message goes only to the model the composer named, even if Settings changed underneath' },
+      { test: 'tests/e2e/local.mjs', kind: 'e2e', step: 'a message goes only to the model the composer named when the server changes its first model' },
       { test: 'tests/e2e/local.mjs', kind: 'e2e', step: 'a second server: the model menu and the requests follow it' },
       { test: 'tests/unit/local-adapter.test.ts', kind: 'unit' },
       { test: 'tests/unit/local-model-per-server.test.ts', kind: 'unit' },
@@ -2877,7 +2908,7 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Try another model in one chat, and make it the default if I like it',
     start: 'A project open, two providers set up',
     routes: ['chat:Model', 'item:Chat:Make * the default', 'item:Chat:Make Automatic the default', 'dialog:App settings › AI assistant › Default model'],
-    outcome: 'A pick in the chat’s model menu sends that chat’s messages to it and leaves the default and every other chat alone; Make default saves it as the model new chats start with',
+    outcome: 'A pick in the chat’s model menu sends that chat’s messages to it and leaves the default and every other chat alone; Make default saves it (or Automatic routing) as the model new chats start with',
     scenario: 'Blank starter · fake bridge',
     proof: [
       { test: 'tests/unit/chat-model-menu-browser.test.ts', kind: 'unit', step: 'switches this chat’s model from the menu in two clicks, leaving the default model alone (#3393)' },
@@ -3220,7 +3251,7 @@ export const INTERACTIONS: Interaction[] = [
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/collection-jumps.mjs', kind: 'e2e', step: 'a click on her card selects the grid, which offers Team and each person it shows' },
-      { test: 'tests/e2e/collection-jumps.mjs', kind: 'e2e', step: 'step into the grid and then her card, and Edit Hannah Wells opens her in the writer' },
+      { test: 'tests/e2e/collection-jumps.mjs', kind: 'e2e', step: 'pick the grid in the gap between cards, then her card, and open Hannah Wells in the writer' },
       { test: 'tests/e2e/collection-jumps.mjs', kind: 'e2e', step: 'Back to Home saves her, and finds her card selected, updated and in view' },
       { test: 'tests/e2e/collection-jumps.mjs', kind: 'e2e', step: 'an edit that takes her out of the list returns to the Team section' },
       { test: 'tests/e2e/collection-jumps.mjs', kind: 'e2e', step: 'a double-click on a card’s name types nothing there, and says where it is changed, with the way to it' },

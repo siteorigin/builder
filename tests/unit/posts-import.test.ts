@@ -2116,7 +2116,8 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     mkdirSync(join(path, '..', 'uploads'));
     writeFileSync(join(path, '..', 'uploads', 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
     const source = await readWordPress(path, {});
-    expect(source.media).toEqual([expect.objectContaining({ path: realpathSync(join(path, '..', 'uploads', 'logo.svg')) })]);
+    expect(source.media).toHaveLength(1);
+    expect(realpathSync(source.media[0].path!)).toBe(realpathSync(join(path, '..', 'uploads', 'logo.svg')));
     expect(source.media[0].problem).toBeUndefined();
   });
 });
@@ -2580,16 +2581,28 @@ describe('the import reader process: what it asks and how it stops', () => {
     const spawn = (): ReaderHandle => ({ postMessage: (m: ReadRequest) => void sent.push(m), on: () => undefined, kill: () => (killed++, true) }) as unknown as ReaderHandle;
     const reader = createSourceReader(spawn, { idleMs: 5000 });
     const pagesMap = { pg_1: { id: 'pg_1', route: '/about/' } };
+    const backup = { format: 'duplicator' as const, stamp: '1:2:3:4' };
+    const zip = { member: 'export.xml', stamp: '5:6:7:8' };
     // A WordPress database dump is asked for as one, for the reader to read with its own reader (#3701).
-    const reads = [reader.read('wordpress', '/x/a.xml', pagesMap), reader.read('markdown', '/x/posts', {}), reader.read('wordpress', '/x/site.sql.gz', {}, undefined, false, undefined, { dump: true })];
+    const reads = [
+      reader.read('wordpress', '/x/a.xml', pagesMap),
+      reader.read('markdown', '/x/posts', {}),
+      reader.read('wordpress', '/x/site.sql.gz', {}, undefined, false, undefined, { dump: true }),
+      reader.read('wordpress', '/x/site_archive.zip', {}, undefined, undefined, undefined, { backup }),
+      reader.read('wordpress', '/x/riverside.zip', {}, undefined, undefined, undefined, { zip })
+    ];
     expect(sent.map((m) => [m.kind, m.path, m.pages, m.dump])).toEqual([
       ['wordpress', '/x/a.xml', pagesMap, undefined],
       ['markdown', '/x/posts', {}, undefined],
-      ['wordpress', '/x/site.sql.gz', {}, true]
+      ['wordpress', '/x/site.sql.gz', {}, true],
+      ['wordpress', '/x/site_archive.zip', {}, undefined],
+      ['wordpress', '/x/riverside.zip', {}, undefined]
     ]);
+    // A backup of the whole site (#3704) or an export packed in a ZIP file (#3702) is said to the reader as it is.
+    expect(sent.map((m) => [m.backup, m.zip])).toEqual([[undefined, undefined], [undefined, undefined], [undefined, undefined], [backup, undefined], [undefined, zip]]);
     reader.stop();
     for (const r of reads) await expect(r).rejects.toThrow('The import was stopped.');
-    expect(killed).toBe(3);
+    expect(killed).toBe(5);
   });
 });
 

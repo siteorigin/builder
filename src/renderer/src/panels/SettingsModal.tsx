@@ -958,7 +958,8 @@ export function SettingsModal() {
   const problem = localProblem(localListing);
   // Nothing set up yet, the Default model row follows the providers (#3772); otherwise it leads them. The free tier is
   // offered to everyone, so it alone isn't a provider set up (#3865).
-  const firstVisit = !setUpRows(pickerRows, settings.ai.provider).length;
+  const keysLocked = providers.some((p) => p.keysProblem);
+  const firstVisit = !setUpRows(pickerRows, settings.ai.provider).length && !keysLocked;
   const where = firstVisit ? 'above' : 'below';
   const localDown = defaultModel.provider === 'local' && defaultStatus?.configured && localListing.state === 'listed'
     ? problem === 'auth'
@@ -993,14 +994,16 @@ export function SettingsModal() {
   const defaultHint =
     firstVisit && !localDown
       ? `New chats start with ${defaultName ?? 'this model'} ${setUpWord(defaultModel.provider)}. ${defaultModel.provider === 'local' ? 'Set it up' : 'Add one'} ${where}, choose the free SiteOrigin AI here, or set up another provider.`
-      : defaultModel.provider === 'local' && !defaultModel.id && firstLocal
+      : keysLocked && defaultModel.provider !== 'local' && !defaultStatus?.configured
+        ? `New chats start with ${defaultName ?? 'this model'} once your saved keys can be read. The locked-keys message is under ${nameOf(defaultModel.provider)} below.`
+        : defaultModel.provider === 'local' && !defaultModel.id && firstLocal
         ? `New chats start with the local server’s first model, now ${localModelName(firstLocal)}. Any chat can switch in its own model menu.`
         : 'New chats start with this model. Any chat can switch in its own model menu.';
   // With automatic routing on (#3866), new chats route: this model waits for routing to be turned off, so nothing
   // about it stops a chat starting. Choosing one here starts new chats with it, as the composer's menu does.
   const routingOn = settings.ai.routing === 'automatic';
   const routedHint = 'New chats route automatically. Choose a model here to start them with it instead, which turns automatic routing off.';
-  const defaultError = !defaultBroken || routingOn ? null : localDown ?? keyTrouble ?? (firstVisit ? null : `${nameOf(defaultModel.provider)} isn’t set up, so new chats can’t start. Choose another model, or set ${nameOf(defaultModel.provider)} up below.`);
+  const defaultError = !defaultBroken || routingOn ? null : localDown ?? keyTrouble ?? (keysLocked && defaultModel.provider !== 'local' ? `${providerName}’s saved key can’t be read, so new chats can’t start. Choose another model, or see the locked-keys message under ${providerName} below.` : firstVisit ? null : `${nameOf(defaultModel.provider)} isn’t set up, so new chats can’t start. Choose another model, or set ${nameOf(defaultModel.provider)} up below.`);
   const chooseDefault = (key: string) => {
     const row = pickerRows.find((r) => optionKey(r) === key);
     const patch = row && routingOn ? { ...row.patch, ai: { ...row.patch.ai, routing: 'fixed' as const } } : row?.patch;

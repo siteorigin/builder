@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { createProject, eventually, launch, scratch, step, withTimeout } from './harness.mjs';
+import { createProject, eventually, launch, scratch, step, withTimeout, openInspector } from './harness.mjs';
 
 const { WORK, SHOTS, cleanup } = scratch('carousel');
 const { app, win, errors } = await launch(WORK);
@@ -94,6 +94,7 @@ try {
   });
   await win.locator('.rail [aria-label="Layers"]').click();
   await win.locator(`[role="tree"][aria-label="Layers"] .list-item[data-node="${editable}"]`).click();
+  await openInspector(win);
   const list = win.locator('#dock-panel-inspect [data-list="slides"]');
   await list.waitFor();
   const rows = list.locator('.list-editor-head button.title');

@@ -131,7 +131,7 @@ try {
   step('a project is created from Welcome in a folder chosen in the native chooser');
   mark = await cursor();
   const where = await answer([{ dialog: 'open', title: 'Choose where to create the project', selection: 'folder', paths: ['workspace'] }]);
-  await page().locator('.welcome-action', { hasText: 'New project' }).click();
+  await page().getByRole('button', { name: /^New project…/ }).click();
   const newProject = page().getByRole('dialog', { name: 'New project' });
   await newProject.waitFor();
   await newProject.getByLabel('Project name').fill('Harbour Bakery');

@@ -1348,6 +1348,8 @@ assert.ok(readFileSync(join(exportDir, 'index.html'), 'utf8').includes('Rooms th
 assert.ok(!readdirSync(exportDir).includes('.siteorigin'), 'no editor state in the export');
 
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');
-await app.close();
+// Refused edits are kept until the author chooses to leave without them.
+const quit = win.getByRole('dialog', { name: 'Leave without your last change?' });
+await Promise.all([app.close(), quit.getByRole('button', { name: 'Leave without it', exact: true }).click()]);
 cleanup();
 console.log('\nflows: passed');

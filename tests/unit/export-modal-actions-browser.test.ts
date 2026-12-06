@@ -673,7 +673,7 @@ async function bundle(quiet = false): Promise<{ script: string; styles: string }
 
 /** Where to publish (#2866): a select-only combobox, its options the destinations. */
 const destinationSelect = (page: Page) => page.getByTestId('publish-destination').getByRole('combobox');
-/** A destination's option named so (a badge such as Recommended may follow the name), read whether or not the list is open: its list is in the body (#3774). */
+/** A destination's option named so, read whether or not the list is open: its list is in the body (#3774). */
 const destinationOption = (page: Page, name: string, includeHidden = true) => page.getByTestId('publish-destination-list').getByRole('option', { name: new RegExp(`^${name}( |$)`), includeHidden });
 /** Chooses a destination as an author does: the select opened, the option pressed. */
 const chooseDestination = async (page: Page, name: string) => {
@@ -2359,8 +2359,10 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     // A branch with history of its own, published over for the host it was pushed for (#3896): still for that host.
     await page.evaluate(`window.__publish = { ok: false, code: 'diverged', message: 'Refused.', actual: 'abcdef0123456789abcdef0123456789abcdef01' }`);
     await hosts.getByRole('button', { name: 'Push and import to Netlify' }).click();
+    const publishOver = section.getByRole('button', { name: 'Publish over “main”' });
+    await publishOver.waitFor();
     await page.evaluate(`window.__publish = { ok: true, commit: 'c0ffee1234567890c0ffee1234567890c0ffee12', uploaded: true, reconciled: false }`);
-    await section.getByRole('button', { name: 'Publish over “main”' }).click();
+    await publishOver.click();
     await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Netlify is open in your browser');
     expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish').at(-1)).toEqual(['publish', { bindingId: 'rb_0123456789abcdef01234567', opening: 'w1', host: 'netlify', over: 'abcdef0123456789abcdef0123456789abcdef01' }]);
   });
@@ -5030,13 +5032,15 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     });
 
     it('shows the choice in Developer mode, with the picked option marked and a developer’s own choice kept', async () => {
-      // A server hook alone, on a site a developer set to Static site: it stays static, and Site with server is marked.
+      // A server hook alone, on a site a developer set to Static site: it stays static, and Site with server is recommended.
       await open({ state: { ...blank(), site: { ...blank().site, deployTarget: 'static' } }, setup: "window.__hook = 'src/hooks.server.ts';" });
       const mode = page.getByTestId('publish-mode');
-      await expect.poll(() => picked().innerText()).toBe('Your site has its own server hook, src/hooks.server.ts, so Site with server is recommended for it.');
+      await expect.poll(() => picked().innerText()).toBe('Site with server is recommended because your site has its own server hook, src/hooks.server.ts.');
       expect(await radio('Static site').getAttribute('aria-checked')).toBe('true');
       expect(await radio('Site with server').getAttribute('aria-checked')).toBe('false');
-      expect(await radio('Site with server').innerText()).toContain('Recommended');
+      // The recommendation is said in words under the segments, never as a tag on one (#4003): each is named by its label alone.
+      expect([await radio('Static site').innerText(), await radio('Site with server').innerText()]).toEqual(['Static site', 'Site with server']);
+      expect(await mode.locator('[role="radiogroup"]').getAttribute('aria-describedby')).toContain(await mode.locator('.publish-mode-hint').getAttribute('id'));
       // The chosen one is explained under the compact row (#2866), unmarked: the line above recommends the other.
       expect(await page.getByTestId('publish-mode-about').innerText()).toBe('Pages built ahead of time, which any host can serve. Right for business sites, blogs and portfolios.');
       expect(await mode.innerText()).not.toContain('The same setting as Deployment');
@@ -5047,12 +5051,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await open({ setup: "window.__hook = 'src/hooks.server.ts';" });
       await expect.poll(() => page.evaluate('window.__applied')).toEqual([{ operations: [{ type: 'site.update', deployTarget: 'node' }], opening: 'w1', label: 'Publish with a server' }]);
       await expect.poll(() => radio('Site with server').getAttribute('aria-checked')).toBe('true');
-      await expect.poll(() => picked().innerText()).toBe('Your site has its own server hook, src/hooks.server.ts, so it publishes with a server.');
-      // The picked one, chosen, is marked.
-      expect(await page.getByTestId('publish-mode-about').innerText()).toBe('Also runs your site’s own code on each visit, for the API endpoints and server hooks it has.');
-      // The picked one is tagged on its segment, not in the line.
-      expect(await radio('Site with server').innerText()).toContain('Recommended');
-      expect(await radio('Static site').innerText()).not.toContain('Recommended');
+      // In Developer mode the pick is said as the recommendation whichever is chosen, here the one chosen.
+      await expect.poll(() => picked().innerText()).toBe('Site with server is recommended because your site has its own server hook, src/hooks.server.ts.');
+      expect(await page.getByTestId('publish-mode-about').innerText()).toBe('Also runs your site’s own code on each visit, such as API endpoints and server hooks.');
+      // Not tagged on its segment (#4003): the segments hold their labels alone.
+      expect([await radio('Static site').innerText(), await radio('Site with server').innerText()]).toEqual(['Static site', 'Site with server']);
       // A developer may still choose Static site for it: kept as chosen.
       await radio('Static site').click();
       await expect.poll(() => page.evaluate('window.__applied.length')).toBe(2);
@@ -5091,11 +5094,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     const hosts = page.getByTestId('publish-hosts');
     // Where to publish is one select (#2866), named by its heading and the destination it shows.
     await expect.poll(() => hosts.getByRole('combobox', { name: /^Where to publish / }).count()).toBe(1);
-    // Each destination is an option named by the host (Cloudflare with its Recommended badge), its connection said at its
-    // end once there is one: Not connected, which every destination is at first, is no longer said on each.
+    // Each destination is an option named by the host alone (#4003), its connection said at its end once there is one:
+    // Not connected, which every destination is at first, is no longer said on each.
     const listed = () => page.evaluate(`[...document.querySelectorAll('[data-testid="publish-destination-list"] [role="option"]')].map((el) => [document.getElementById(el.getAttribute('aria-labelledby')).textContent, el.querySelector('.option-select-status')?.textContent.trim() ?? ''])`);
     await expect.poll(listed).toEqual([
-      ['Cloudflare Recommended', ''],
+      ['Cloudflare', ''],
       ['Netlify', 'Connected'],
       ['Vercel', ''],
       ['Web server', ''],
@@ -5104,7 +5107,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     // The connected host is shown first.
     await expect.poll(() => page.getByTestId('publish-host').getAttribute('data-host')).toBe('netlify');
     await expect.poll(() => page.getByTestId('netlify-account').innerText()).toBe('Connected as Sam Example');
-    expect(await destinationSelect(page).locator('.option-select-status').innerText()).toBe('Connected');
+    // Said once (#4003): the select's button shows the host alone, and is described by the head's line saying as whom.
+    expect(await destinationSelect(page).locator('.option-select-status').count()).toBe(0);
+    expect(await destinationSelect(page).innerText()).toBe('Netlify');
+    const described = await destinationSelect(page).getAttribute('aria-describedby');
+    expect(described!.split(' ')).toContain(await page.getByTestId('netlify-account').getAttribute('id'));
     // The chosen host's check sits in line with its state (#3275): the same line and the same right edge as every
     // other row's state, with no column of its own held open on the rows that are not chosen.
     await destinationSelect(page).click();
@@ -5141,7 +5148,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         const hit = document.elementFromPoint(r.left + r.width / 2, r.bottom - 3);
         return { name: document.getElementById(el.getAttribute('aria-labelledby')).textContent, inside: r.top >= 0 && r.bottom <= innerHeight && r.top >= list.top && r.bottom <= list.bottom, top: el.contains(hit) };
       })`);
-    await expect.poll(seen).toEqual(['Cloudflare Recommended', 'Netlify', 'Vercel', 'Web server', 'Git repository'].map((name) => ({ name, inside: true, top: true })));
+    await expect.poll(seen).toEqual(['Cloudflare', 'Netlify', 'Vercel', 'Web server', 'Git repository'].map((name) => ({ name, inside: true, top: true })));
     // In the body, out of the dialog's scrolling, and still the list its select controls.
     expect(await page.evaluate(`(() => { const list = document.querySelector('[data-testid="publish-destination-list"]'); return [list.parentElement === document.body, document.querySelector('[data-testid="publish-destination"] [role="combobox"]').getAttribute('aria-controls') === list.id]; })()`)).toEqual([true, true]);
     // The dialog stayed where it was: its select is still in view, under the list's edge or over it.
@@ -5174,11 +5181,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         const git = [...list.querySelectorAll('[role="option"]')].at(-1);
         return [document.getElementById(active.getAttribute('aria-labelledby')).textContent, shows(active), list.scrollHeight > list.clientHeight, l.top >= 8 && l.bottom <= innerHeight - 8 && l.left >= 8 && l.right <= innerWidth - 8, shows(git)];
       })()`);
-    await expect.poll(fit).toEqual(['Cloudflare Recommended', true, true, true, false]);
+    await expect.poll(fit).toEqual(['Cloudflare', true, true, true, false]);
     await page.keyboard.press('End');
     await expect.poll(fit).toEqual(['Git repository', true, true, true, true]);
     await page.keyboard.press('Home');
-    await expect.poll(fit).toEqual(['Cloudflare Recommended', true, true, true, false]);
+    await expect.poll(fit).toEqual(['Cloudflare', true, true, true, false]);
     expect(await scrolled()).toBe(held);
     // Open as the window changes, it stays inside it.
     await page.setViewportSize({ width: 1100, height: 260 });
@@ -5206,9 +5213,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await chooseDestination(page, name);
       await expect.poll(() => plan.innerText()).toContain(line);
       expect(await plan.count()).toBe(1);
-      // The recommendation is the Cloudflare option's badge (#2866), on its option and on the select while it is shown.
-      expect((await destinationOption(page, name).locator('.option-select-badge').allTextContents()).map((t) => t.trim())).toEqual(name === 'Cloudflare' ? ['Recommended'] : []);
-      expect((await destinationSelect(page).locator('.option-select-badge').allTextContents()).map((t) => t.trim())).toEqual(name === 'Cloudflare' ? ['Recommended'] : []);
+      // The recommendation is said in words, never a tag (#4003): first in Cloudflare's line in the list and in its plan
+      // line under the select, so its plan reads as the reason. Each option is named by its host alone.
+      const recommended = name === 'Cloudflare';
+      expect((await plan.innerText()).startsWith('Recommended for this site. Puts your website online')).toBe(recommended);
+      expect((await destinationOption(page, name).locator('.option-select-detail').textContent())!.startsWith('Recommended for this site. ')).toBe(recommended);
+      expect(await page.locator(`[id="${await destinationOption(page, name).getAttribute('aria-labelledby')}"]`).textContent()).toBe(name);
+      expect(await destinationSelect(page).innerText()).toBe(name);
       await page.evaluate('window.__calls = []');
       await plan.getByRole('button', { name: `See ${name}’s plans` }).click();
       // The free account is offered in the host's own controls, with its connect step, and neither link connects anything.
@@ -7412,6 +7423,37 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await page.evaluate('window.__dnsAsked')).toEqual([]);
       expect(await domain('shop.test-studio.org').getByTestId('publish-domain-dns-help').isVisible()).toBe(false);
       expect(await domain('shop.test-studio.org').getByTestId('publish-domain-hint').innerText()).toBe('If your DNS provider shows .test-studio.org beside Name/Host, enter only shop.');
+    });
+
+    it('offers a sign-in DNS Write for a domain on Cloudflare DNS, then adding its record, refreshing the domain once allowed (#4006)', async () => {
+      const ID = 'hc_0f0123456789abcdef012345';
+      const need = { feature: 'pages-dns', permissions: ['DNS Write'], connectionId: ID };
+      const record = { type: 'CNAME', name: 'shop.test-studio.org', value: 'studio-7qx.pages.dev' };
+      await open({
+        setup: `${DOMAINS} window.__connected = ['cloudflare']; window.__methods = { cloudflare: 'oauth' }; window.__signIn = ['cloudflare']; window.__cfTargets = { pages: { modes: ['static'], env: false, domains: true } }; window.__binding = { ...window.__binding, connectionId: '${ID}', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static' }; window.__domains = [{ name: 'shop.test-studio.org', status: 'waiting-dns', records: [${JSON.stringify(record)}], needsManagedDns: false, dnsAction: { kind: 'allow', permission: ${JSON.stringify(need)} } }];`
+      });
+      await openDomains();
+      const row = domain('shop.test-studio.org');
+      await expect.poll(() => text('shop.test-studio.org')).toContain('Or allow DNS Write: if its zone is on this Cloudflare account, SiteOrigin Builder can then add the CNAME record itself.');
+      await row.getByRole('button', { name: 'Allow DNS Write' }).click();
+      await expect.poll(() => page.evaluate('typeof window.__settleSignIn')).toBe('function');
+      expect((await page.evaluate<unknown[][]>("window.__calls.filter((c) => c[0] === 'signIn')")).at(-1)).toEqual(['signIn', 'cloudflare', { features: ['pages-dns'], connectionId: ID }]);
+      // Allowed: the domain is asked about again, and the zone it now sees offers adding the record there.
+      const readsBefore = await page.evaluate<number>("window.__calls.filter((c) => c[0] === 'domains').length");
+      await page.evaluate(`window.__domains = [{ name: 'shop.test-studio.org', status: 'waiting-dns', records: [${JSON.stringify(record)}], needsManagedDns: false, cloudflareDns: { zone: 'test-studio.org', account: 'Studio' }, dnsAction: { kind: 'add' } }]`);
+      await page.evaluate(`window.__settleSignIn({ ok: true, connection: { provider: 'cloudflare', available: true, connected: true, accounts: [{ id: '${ID}', name: 'Studio', method: 'oauth' }], browserSignIn: true, capabilities: { targets: { pages: { modes: ['static'], env: false, domains: true } } } }, connectionId: '${ID}', accounts: [{ id: 'acc-a', name: 'Studio' }] })`);
+      const add = row.getByTestId('publish-domain-add-record');
+      await expect.poll(() => add.count()).toBe(1);
+      // Read again with what the sign-in allows now.
+      expect(await page.evaluate<number>("window.__calls.filter((c) => c[0] === 'domains').length")).toBeGreaterThan(readsBefore);
+      expect(await text('shop.test-studio.org')).toMatch(/^SiteOrigin Builder can add this record in the Cloudflare DNS of test-studio\.org \(Studio\), or you can add it there yourself\./);
+      expect(await row.getByRole('button', { name: 'Allow DNS Write' }).count()).toBe(0);
+      // Added: the same domain, with no www asked for, and the offer gone with the record in place.
+      await page.evaluate(`window.__addAnswer = (request) => { window.__domains = [{ name: request.name, status: 'verifying', records: [], needsManagedDns: false }]; return { ok: true, domain: structuredClone(window.__domains[0]), added: 'Added the record in the Cloudflare DNS of test-studio.org (Studio).' }; }`);
+      await add.click();
+      await expect.poll(() => page.evaluate<unknown[][]>("window.__calls.filter((c) => c[0] === 'addDomain')")).toEqual([['addDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'shop.test-studio.org' }]]);
+      await expect.poll(() => row.getAttribute('data-status')).toBe('verifying');
+      expect(await row.getByTestId('publish-domain-add-record').count()).toBe(0);
     });
 
     it('says where the host added the domain’s record, as done, beside the domain it added (#3352)', async () => {

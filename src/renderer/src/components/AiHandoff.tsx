@@ -14,7 +14,7 @@ import { aiHandoffOffered, guestAiWaits } from '../lib/remote-session';
  * nothing. A project open read-only takes no AI edits, so it offers none, nor does a live session's guest with no AI
  * view or none the host allows (#1854); while the AI works on another request it waits, as Write with AI does.
  */
-export function AiHandoffButton({ label, name, request, disabled, describedBy, className, iconOnly }: { label: string; /** Its accessible name, when `label` alone doesn't say what it acts on (one of several beside their fields). */ name?: string; request: () => SeoHandoff | null | Promise<SeoHandoff | null>; disabled?: boolean; describedBy?: string; className?: string; /** Only its icon, named by `label` (a row with little room, such as a pinned note's). */ iconOnly?: boolean }) {
+export function AiHandoffButton({ label, name, request, disabled, describedBy, className, iconOnly, onOpened }: { label: string; /** Once the AI panel has the request in its message box: the moment for a popover to put itself away, never before. */ onOpened?: () => void; /** Its accessible name, when `label` alone doesn't say what it acts on (one of several beside their fields). */ name?: string; request: () => SeoHandoff | null | Promise<SeoHandoff | null>; disabled?: boolean; describedBy?: string; className?: string; /** Only its icon, named by `label` (a row with little room, such as a pinned note's). */ iconOnly?: boolean }) {
   const runStatus = useStore((s) => s.runStatus);
   // A guest's request goes to the host's AI (#1854): it waits on the collaborator's own request there, or its allowance.
   const guestWaits = useStore(guestAiWaits);
@@ -27,21 +27,24 @@ export function AiHandoffButton({ label, name, request, disabled, describedBy, c
     <button
       type="button"
       className={className ?? (iconOnly ? 'icon-btn' : 'btn btn-sm')}
-      disabled={disabled || working || !!guestWaits}
+      disabled={disabled}
+      // Waiting on the AI is a hold, not an absence: the button keeps its place in the tab order and says why it waits.
+      aria-disabled={working || guestWaits ? true : undefined}
       aria-describedby={describedBy}
-      aria-label={iconOnly ? label : name}
+      aria-label={iconOnly ? (name ?? label) : name}
       onClick={() => {
-        if (pending.current) return;
+        if (pending.current || working || guestWaits) return;
         let r: ReturnType<typeof request>;
         try {
           r = request();
         } catch {
           return;
         }
-        if (!(r instanceof Promise)) return void (r && openSeoChat(r));
+        const open = (h: SeoHandoff) => openSeoChat(h).then((ok) => (ok && onOpened?.(), ok));
+        if (!(r instanceof Promise)) return void (r && open(r));
         pending.current = true;
         void r
-          .then((h) => (h ? openSeoChat(h) : false))
+          .then((h) => (h ? open(h) : false))
           .catch(() => false)
           .finally(() => (pending.current = false));
       }}

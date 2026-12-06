@@ -18,7 +18,7 @@ import { pathExtension } from './file-formats';
 import { MAX_IMPORT_PAGES, MAX_IMPORT_POSTS, PICTURE_EXTENSIONS, POSTS_PER_BATCH, importedPageId, overLimit, type KnownPosts, type ParsedSource, type ReportProgress, type SourcePage, type SourcePost, type SourceSettings, type SourceTerm, type SourceWidget } from './source';
 import { entryLink, importedPageLink, linkNotes, pageLink, postLink, reportNotes } from './notes';
 import { SEO_META_KEYS, wordpressSeo, wordpressSocialImages, type SeoItem } from './wordpress-seo';
-import { acfFieldOf, customFieldMeta, customFieldsOf, keptAcfField, type AcfField } from './wordpress-fields';
+import { acfFieldOf, acfSettingsKept, customFieldsOf, keptFieldMeta, type AcfField } from './wordpress-fields';
 import { footnotesOf, postMeta, type PostMeta } from './wordpress-meta';
 import { authorSlug, wordpressSiteKey, type WordPressItem, type WordPressItemTerm, type WordPressSite } from './wordpress-site';
 import { MENU_ITEM_META, wordpressMenus } from './wordpress-menus';
@@ -770,8 +770,7 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
 
 /**
  * The meta keys wordpressSource reads: an attachment's alternative text, a post's featured picture, its footnotes, its
- * Elementor and Page Builder layouts, and its SEO plugins' settings. A review keeps only these (keptItem), and what a
- * post's custom fields may be (#3879, customFieldMeta).
+ * Elementor and Page Builder layouts, and its SEO plugins' settings. A review keeps only these (keptItem).
  */
 const KEPT_META: ReadonlySet<string> = new Set(['_wp_attachment_image_alt', '_thumbnail_id', 'footnotes', '_elementor_edit_mode', '_elementor_data', 'panels_data', ...SEO_META_KEYS]);
 const NO_META: PostMeta = postMeta([]);
@@ -790,6 +789,17 @@ function keptHome(home: string): string {
     // Not an address.
   }
   return home;
+}
+
+/** The ACF fields `site` defines, by field key: what keptItem needs to keep each post's custom fields as read. */
+export function keptAcf(site: WordPressSite): Map<string, AcfField> {
+  const ids = new Set(site.items.filter((i) => i.type === 'acf-field' && i.id).map((i) => i.id));
+  const fields = new Map<string, AcfField>();
+  for (const item of site.items) {
+    const field = item.type === 'acf-field' ? acfFieldOf(item, ids) : null;
+    if (field) fields.set(...field);
+  }
+  return fields;
 }
 
 /**
@@ -819,9 +829,11 @@ const KEPT_TAXONOMIES: ReadonlySet<string> = new Set(['category', 'post_tag', 'n
  * else (a revision, a form entry, an order, an item in the trash) only its ID, which a menu may link to it by, and what
  * the report names it by.
  */
-export function keptItem(item: WordPressItem): WordPressItem {
-  const meta = (keep: (key: string, value: string) => boolean) => {
-    const kept = [...item.meta].filter(([key, value]) => keep(key, value));
+export function keptItem(item: WordPressItem, acf: ReadonlyMap<string, AcfField> = new Map()): WordPressItem {
+  const meta = (keep: (key: string) => boolean, fields = false) => {
+    const kept: [string, string][] = [...item.meta].filter(([key]) => keep(key));
+    // Its custom fields (#3879) as they were read, which the author may tick in a later choice.
+    if (fields) kept.push(...keptFieldMeta(item.meta, acf));
     return kept.length ? postMeta(kept) : NO_META;
   };
   const { type } = item;
@@ -834,10 +846,12 @@ export function keptItem(item: WordPressItem): WordPressItem {
   }
   const content = type === 'post' || type === 'page' || isCustomPostType(type);
   if (content && statusDraft(item.status, item.password)) {
-    return { ...item, terms: item.terms.map((t) => ({ taxonomy: t.taxonomy, slug: t.slug, name: t.name })), meta: meta((k, v) => KEPT_META.has(k) || (type !== 'page' && customFieldMeta(k, v))) };
+    // A page's custom fields are never read: only a post's are kept.
+    return { ...item, terms: item.terms.map((t) => ({ taxonomy: t.taxonomy, slug: t.slug, name: t.name })), meta: meta((k) => KEPT_META.has(k), type !== 'page') };
   }
-  // An ACF field: what it says of the custom fields that hold its values (#3879).
-  if (type === 'acf-field') return { ...bare, status: item.status, password: item.password, ...keptAcfField(item) };
+  // An ACF field: what it says of the custom fields that name it (#3879).
+  // Its type alone of its settings: a default value or an instruction may hold anything.
+  if (type === 'acf-field') return { ...bare, id: item.id, status: item.status, password: item.password, slug: item.slug, parent: item.parent, title: item.title, content: acfSettingsKept(item.content) };
   // Counted, and named by its title unless it is one of the many a site holds (revisions, menu items).
   return { ...bare, id: item.id, status: item.status, password: item.password, title: UNNAMED_KINDS.has(type || 'other') ? '' : item.title };
 }

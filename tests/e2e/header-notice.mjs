@@ -118,6 +118,7 @@ await eventually(async () => assert.match(await bar.innerText(), /Back on Saturd
 step('at phone width the notice wraps above the menu button, and the open menu sits below both');
 await win.getByRole('radio', { name: 'Phone', exact: true }).first().click();
 await win.locator('button[role="radio"][aria-label="Preview"]').click();
+await frame.locator('html[data-so-bridge="preview"]').waitFor({ state: 'attached' });
 const phone = async () =>
   frame.locator('html').evaluate(() => {
     const box = (sel) => {

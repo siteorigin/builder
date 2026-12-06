@@ -108,6 +108,11 @@ describe('which addresses are read', () => {
   });
 
   it.each(['http://localhost/', 'http://localhost./', 'http://app.localhost/', 'http://127.0.0.1/', 'http://2130706433/', 'http://0x7f.1/', 'http://0177.0.0.1/', 'http://[::1]/', 'http://[::ffff:127.0.0.1]/', 'http://router/', 'http://nas.local/', 'http://wiki.internal/', 'https://user:pw@acme.com/', 'https://acme.com:8443/', 'ftp://acme.com/', 'file:///etc/passwd'])('%s is refused as written', (url) => expect(addressProblem(new URL(url))).toBeTruthy());
+  it('refuses a local or private address as local first, whatever its port or sign-in', () => {
+    for (const url of ['http://localhost:3000', 'http://192.168.1.1:8080', 'http://user:pw@localhost:3000']) expect(addressProblem(new URL(url))).toMatch(/on this computer or a private network/);
+    expect(addressProblem(new URL('https://acme.com:8443/'))).toMatch(/port number/);
+    expect(addressProblem(new URL('https://user:pw@acme.com/'))).toMatch(/signs in/);
+  });
   it('takes a public page', () => expect(addressProblem(new URL('https://acme.com/about?x=1'))).toBeNull());
 
   it('refuses a name that leads anywhere private, whatever else it leads to, and asks nothing there', async () => {

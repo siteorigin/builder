@@ -178,6 +178,33 @@ export function joinWords(items: string[]): string {
   return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 }
 
+/** The scripts a font library file can be for, as its file name spells them, with how a change reads them. */
+const FONT_SCRIPTS: Array<[string, string]> = [
+  ['latin', 'Latin'],
+  ['latin-ext', 'Latin Extended'],
+  ['cyrillic-ext', 'Cyrillic Extended'],
+  ['cyrillic', 'Cyrillic'],
+  ['greek-ext', 'Greek Extended'],
+  ['greek', 'Greek'],
+  ['vietnamese', 'Vietnamese'],
+  ['devanagari', 'Devanagari'],
+  ['hebrew', 'Hebrew'],
+  ['arabic', 'Arabic'],
+  ['thai', 'Thai'],
+  ['japanese', 'Japanese'],
+  ['korean', 'Korean'],
+  ['chinese-simplified', 'Simplified Chinese'],
+  ['chinese-traditional', 'Traditional Chinese']
+];
+
+/** The script a library font file is for, from its name ("outfit-latin-ext-wght-normal-….woff2"), when it says. */
+function fontScript(originalName: string | undefined): string | undefined {
+  const name = originalName?.toLowerCase();
+  if (!name) return undefined;
+  // The longest token first, so "latin-ext" is never read as "latin".
+  return [...FONT_SCRIPTS].sort((a, b) => b[0].length - a[0].length).find(([token]) => new RegExp(`(^|[-_.])${token}([-_.]|$)`).test(name))?.[1];
+}
+
 interface Draft {
   key: string;
   operations: Set<string>;
@@ -614,11 +641,14 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       }
       case 'instance.editTable': {
         const label = inSentence(propSchema(op.owner, op.nodeId, op.prop)?.label ?? op.prop);
-        // Typed text is a content edit like any other; a row or column added, removed or moved is counted.
-        if (op.action === 'setCell' || op.action === 'renameColumn') return contentEdit(op, op.action === 'setCell' ? `a cell in the ${label}` : `a column name in the ${label}`);
+        // A cell or column name, a row or column added, removed or moved: each is counted.
         const count = (n: number, one: string) => (n === 1 ? `a ${one}` : `${n} ${one}s`);
         const what = (n: number) => {
           switch (op.action) {
+            case 'setCell':
+              return `Changed ${count(n, 'cell')} in the ${label}`;
+            case 'renameColumn':
+              return `Renamed ${count(n, 'column')} in the ${label}`;
             case 'insertRow':
               return `Added ${count(n, 'row')} to the ${label}`;
             case 'duplicateRow':
@@ -640,7 +670,7 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           }
         };
         // Adding rows and replacing them are told apart.
-        return add(op, `${op.type}:${op.action}:${op.mode ?? ''}:${ownerKey(op.owner)}:${op.nodeId}:${op.prop}`, (_d, n) => `${what(n)} of ${name(op.owner, op.nodeId)} on ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
+        return add(op, `${op.type}:${op.action}:${op.action === 'importRows' ? (op.mode ?? '') : ''}:${ownerKey(op.owner)}:${op.nodeId}:${op.prop}`, (_d, n) => `${what(n)} of ${name(op.owner, op.nodeId)} on ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
       }
       case 'token.set':
         if (op.scheme === 'dark') return plain(op, `${op.value === null ? 'Reset' : 'Changed'} the dark palette's ${quoted(tokenLabel(op.tokenId))}`, styleView(op.tokenId, 'dark'));
@@ -841,8 +871,24 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
         return plain(op, `Updated the ${list} component${names.length === 1 ? '' : 's'} to the theme's newer version`);
       }
-      case 'asset.add':
-        return plain(op, `Added the ${op.asset.kind === 'font' ? 'font' : 'image'} ${quoted(op.asset.name)} to the library`, view({ kind: 'assets', assetId: op.asset.id }));
+      case 'asset.add': {
+        // A library font lands as one file per script: one line for the family, naming the scripts it came in.
+        if (op.asset.kind === 'font') {
+          const script = fontScript(op.asset.originalName);
+          const name = quoted(op.asset.name);
+          const order = (label: string) => FONT_SCRIPTS.findIndex(([, l]) => l === label);
+          // One family face: its name, its package and its weight and style, so two fonts sharing a name stay apart.
+          const face = `${op.asset.name}|${op.asset.fontSource?.package ?? ''}|${op.asset.font?.weight ?? ''}|${op.asset.font?.style ?? ''}`;
+          return add(
+            op,
+            `font:${face}`,
+            (scripts) => `Added the font ${name} to the library${scripts.length > 1 ? ` (${joinWords([...scripts].sort((a, b) => order(a) - order(b)))})` : ''}`,
+            view({ kind: 'assets', assetId: op.asset.id }),
+            script
+          );
+        }
+        return plain(op, `Added the image ${quoted(op.asset.name)} to the library`, view({ kind: 'assets', assetId: op.asset.id }));
+      }
       case 'asset.update':
         return plain(op, `Changed the details of ${quoted(assetName(op.assetId))} in the library`, view({ kind: 'assets', assetId: op.assetId }));
       case 'asset.remove':

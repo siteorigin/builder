@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error the helper is plain JavaScript
-import { liveProvider } from '../e2e/ai-provider.mjs';
+import { liveCases, liveProvider } from '../e2e/ai-provider.mjs';
 
 const BOTH = { OPENAI_API_KEY: 'sk-openai', ANTHROPIC_API_KEY: 'sk-ant' };
 
@@ -19,5 +19,25 @@ describe('the live AI smoke test’s provider', () => {
 
   it('refuses a provider it cannot test', () => {
     for (const name of ['local', 'Anthropic', 'toString']) expect(() => liveProvider({ ...BOTH, PROVIDER: name })).toThrow(`not "${name}"`);
+  });
+});
+
+describe('the live AI smoke test’s cases', () => {
+  it('runs the targeted and multi-step cases when ONLY is unset, and either alone when named', () => {
+    expect(liveCases({})).toEqual(['targeted', 'multi']);
+    expect(liveCases({ ONLY: '' })).toEqual(['targeted', 'multi']);
+    expect(liveCases({ ONLY: 'both' })).toEqual(['targeted', 'multi']);
+    expect(liveCases({ ONLY: 'targeted' })).toEqual(['targeted']);
+    expect(liveCases({ ONLY: 'multi' })).toEqual(['multi']);
+  });
+
+  it('runs each table path only when it is named (#3990)', () => {
+    expect(liveCases({ ONLY: 'table-managed' })).toEqual(['table-managed']);
+    expect(liveCases({ ONLY: 'table-code' })).toEqual(['table-code']);
+    for (const env of [{}, { ONLY: 'both' }, { ONLY: 'targeted' }, { ONLY: 'multi' }]) expect(liveCases(env).some((c: string) => c.startsWith('table-'))).toBe(false);
+  });
+
+  it('refuses a case it does not have', () => {
+    for (const name of ['table', 'managed', 'code', 'table_managed', 'Table-managed', 'toString', 'all']) expect(() => liveCases({ ONLY: name })).toThrow(`not "${name}"`);
   });
 });

@@ -121,7 +121,7 @@ export interface DomainCheckResult {
 /** Whether the domain is on its way: not live, and not given up on. */
 const pending = (d: HostingDomain) => d.status !== 'live' && d.status !== 'failed';
 /** What the section knows of a list, to tell whether a check found anything new. */
-const signature = (list: readonly HostingDomain[]) => JSON.stringify(list.map((d) => [d.name, d.status, d.needsManagedDns, d.reason ?? '', d.records, d.cloudflareDns ?? null]));
+const signature = (list: readonly HostingDomain[]) => JSON.stringify(list.map((d) => [d.name, d.status, d.needsManagedDns, d.reason ?? '', d.records, d.cloudflareDns ?? null, d.dnsAction ?? null]));
 /** A domain waiting for a TXT record the host asks for: checking it asks the host to look again (Netlify adds it again). */
 const waitsForTxt = (d: HostingDomain) => d.status === 'waiting-dns' && d.records.some((r) => r.type === 'TXT');
 /** The www domain used in place of a bare one the host serves only on its own DNS: listed, and not given up on. */
@@ -185,6 +185,8 @@ export interface HostingDomainsState {
   /** The most recent confirmed domain removal, for combining removal with sibling status announcements. */
   lastRemoved: { name: string; seq: number } | null;
   check(name?: string): void;
+  /** Check `name` again now, in place of any check under way: what a sign-in allows changed (#4006). */
+  recheck(name: string): void;
   /**
    * Add `name`: with `www`, also asking for its www to be sent to it (#3328); with `replace`, the confirmation of the
    * records in its way the author agreed to replace (#3327).
@@ -455,6 +457,16 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
     [read]
   );
 
+  const recheck = useCallback(
+    (name: string) => {
+      if (mutatingNow.current) return;
+      // A check under way read the domains with what the sign-in allowed before: its answer is let go.
+      interruptCheck('Stopped to check again with what the sign-in allows now.');
+      void read(name, true);
+    },
+    [read, interruptCheck]
+  );
+
   const add = useCallback(
     async (name: string, { www = false, replace }: { www?: boolean; replace?: string } = {}): Promise<boolean> => {
       const at = scope.current;
@@ -609,6 +621,7 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
     lastManual: key ? lastManual : null,
     lastRemoved: key ? lastRemoved : null,
     check,
+    recheck,
     add,
     remove,
     dismissLeft,
@@ -669,7 +682,13 @@ function whereToAdd(name: string, records: string, dns: DnsManager | null): stri
 function recordsText(d: HostingDomain, host: string, dns: DnsManager | null): string {
   const one = d.records.length === 1;
   const records = one ? 'this record' : 'these records';
-  const where = d.cloudflareDns ? `Add ${records} in the Cloudflare DNS of ${d.cloudflareDns.zone} (${d.cloudflareDns.account}): SiteOrigin Builder can’t change the DNS there.` : whereToAdd(d.name, records, dns);
+  const where = !d.cloudflareDns
+    ? d.dnsAction?.kind === 'allow'
+      ? `${whereToAdd(d.name, records, dns)} Or allow DNS Write: if its zone is on this Cloudflare account, SiteOrigin Builder can then add the CNAME record itself.`
+      : whereToAdd(d.name, records, dns)
+    : d.dnsAction?.kind === 'add'
+      ? `SiteOrigin Builder can add ${records} in the Cloudflare DNS of ${d.cloudflareDns.zone} (${d.cloudflareDns.account}), or you can add ${one ? 'it' : 'them'} there yourself.`
+      : `Add ${records} in the Cloudflare DNS of ${d.cloudflareDns.zone} (${d.cloudflareDns.account}): SiteOrigin Builder can’t change the DNS there.`;
   return `${where} If ${one ? 'it’s' : 'they’re'} already there, ${host} can take up to 48 hours to see ${one ? 'it' : 'them'}.`;
 }
 
@@ -956,6 +975,8 @@ function DomainRow({
   note,
   removeError,
   allow,
+  allowDns,
+  onAddRecord,
   menu,
   menuReturn,
   onOpen,
@@ -990,6 +1011,10 @@ function DomainRow({
   removeError?: string;
   /** Allowing what a browser sign-in lacked for that Remove (#2637). */
   allow?: ReactNode;
+  /** Allowing DNS Write, for a sign-in that sees no zone for a name Cloudflare serves the DNS of (#4006). */
+  allowDns?: ReactNode;
+  /** Adding its record in the Cloudflare zone found for it, which the sign-in allows now (#4006). */
+  onAddRecord?: () => void;
   menu: ReturnType<typeof useMenu>;
   /** Where focus goes when this row's menu closes: its button, or the row that took its place. */
   menuReturn: (name: string) => HTMLElement | null;
@@ -1072,6 +1097,14 @@ function DomainRow({
             </span>
           )}
           {showsRecords && <RecordTable records={domain.records} caption={`DNS records for ${domain.name}`} domain={domain.name} dns={dns} />}
+          {allowDns}
+          {onAddRecord && (
+            <span>
+              <button type="button" className="btn primary" data-testid="publish-domain-add-record" disabled={disabled || mutating} onClick={onAddRecord}>
+                Add DNS record
+              </button>
+            </span>
+          )}
           {domain.status === 'waiting-dns' && domain.needsManagedDns && !usingWww && <ManagedDnsChoices name={domain.name} host={host} www={kind === 'worker' || domain.name.startsWith('www.') || !writable ? null : `www.${domain.name}`} attached settings={settings} disabled={disabled || mutating} shown={shown} check={check} onUseWww={onUseWww} />}
         </div>
       )}
@@ -1345,6 +1378,8 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
   domainsRef.current = state.domains;
   // The last add's refusal as it is now: a Replace confirmed acts only on the offer still shown (#3327).
   const failureRef = useRef(state.failure);
+  /** Domains whose record was last asked for from their row (#4006), not the field: a retry of one never asks for its www. */
+  const rowAdds = useRef(new Set<string>());
   failureRef.current = state.failure;
   const askingRef = useRef<string | null>(null);
   const askingDomainRef = useRef<string | null>(null);
@@ -1483,6 +1518,7 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
     const name = hostingDomainName(typed);
     if (!name) return setProblem('Enter a domain you own, like yourbusiness.com or www.yourbusiness.com, without https:// or a path.');
     setProblem('');
+    rowAdds.current.delete(name);
     if (await state.add(name, { www: wwwOf(name) !== null && sendWww })) showAdded(name);
   };
   /** The domain just added: open on what it needs, with focus on it once its form or choice has gone. */
@@ -1649,7 +1685,11 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
     // As it is now, after the question: the same target, still writable and free, and still this offer (the author may
     // have typed another address meanwhile).
     if (scopeRef.current !== at || !writableRef.current || busyRef.current || disabledRef.current || failureRef.current?.conflict?.confirm !== confirm) return;
-    if (await state.add(asked.name, { www: wwwOf(asked.name) !== null && sendWww, replace: confirm })) showAdded(asked.name);
+    // Its record asked for from its row (#4006): never its www, and the field is left as it is.
+    const fromRow = rowAdds.current.has(asked.name);
+    if (await state.add(asked.name, { www: !fromRow && wwwOf(asked.name) !== null && sendWww, replace: confirm })) {
+      if (!fromRow) showAdded(asked.name);
+    }
     // Refused: the Replace button went as the add began, so the field it was offered under takes the focus.
     else if (scopeRef.current === at && (!document.activeElement || document.activeElement === document.body)) inputRef.current?.focus();
   };
@@ -1721,6 +1761,15 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
                 note={state.notes[d.name]}
                 removeError={state.removeErrors[d.name]}
                 allow={state.removeNeeds[d.name] && <HostAllowMore key={state.removeErrors[d.name]} provider={provider} need={state.removeNeeds[d.name]} disabled={off} done={`Allowed. Remove ${d.name} again.`} />}
+                allowDns={d.dnsAction?.kind === 'allow' && writable && <HostAllowMore provider={provider} need={d.dnsAction.permission} disabled={off} onAllowed={() => state.recheck(d.name)} />}
+                onAddRecord={
+                  d.dnsAction?.kind === 'add' && writable
+                    ? () => {
+                        rowAdds.current.add(d.name);
+                        void state.add(d.name);
+                      }
+                    : undefined
+                }
                 menu={menu}
                 menuReturn={(name) => placeFor({ name, index: indexOfMenu.current })}
                 onOpen={(open) => setRowOpen((now) => ({ ...now, [d.name]: open }))}

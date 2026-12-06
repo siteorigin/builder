@@ -37,7 +37,7 @@ export const DEPLOY_TARGET_LABELS: Record<DeployTarget, string> = {
 /** What each target is, under its name wherever the choice shows (#2798). */
 export const DEPLOY_TARGET_DETAILS: Record<DeployTarget, string> = {
   static: 'Pages built ahead of time, which any host can serve. Right for business sites, blogs and portfolios.',
-  node: 'Also runs your site’s own code on each visit, for the API endpoints and server hooks it has.'
+  node: 'Also runs your site’s own code on each visit, such as API endpoints and server hooks.'
 };
 
 /**

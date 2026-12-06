@@ -26,7 +26,7 @@ import { createDownloadStore, downloadPictures } from '../../src/main/posts-impo
 import { AdapterError } from '../../src/main/sources/registry';
 import type { ImageFetcher } from '../../src/main/sources/run';
 
-const scratch = mkdtempSync(join(tmpdir(), 'posts-import-files-'));
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'posts-import-files-')));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 const SITE = 'https://riverside.example';

@@ -128,8 +128,10 @@ const scrollTo = (el) => eventually(() => el.scrollIntoViewIfNeeded({ timeout: 2
 const h1 = frame.locator('h1').first();
 
 step('an inspector field offers the suggestions for a misspelled word');
-// The canvas is scaled to fit beside the panels, so select the heading with a click on the element itself.
-await h1.dispatchEvent('click');
+// Choose the hero in Layers to reach its Heading field in the Inspector.
+const layers = win.getByRole('button', { name: 'Layers', exact: true });
+if ((await layers.getAttribute('aria-pressed')) !== 'true') await layers.click();
+await win.getByRole('treeitem', { name: /^Split hero\b/ }).click();
 await openInspector(win);
 const original = await h1.innerText();
 const headingField = await eventually(async () => {
@@ -174,7 +176,7 @@ step('the correction saves, and undoing the project takes it back');
 await headingField.press('Enter');
 await eventually(async () => assert.ok((await pages()).includes(JSON.stringify(fieldFix)), 'the corrected heading is saved'));
 await eventually(async () => assert.equal(await h1.innerText(), fieldFix, 'the preview shows the correction'));
-await win.locator('.rail [aria-label="Layers"]').click();
+if ((await layers.getAttribute('aria-pressed')) !== 'true') await layers.click();
 const row = win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"]').first();
 await row.click();
 await row.focus();

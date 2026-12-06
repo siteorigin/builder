@@ -37,9 +37,15 @@ await win.keyboard.press('Escape');
 await win.locator('.modal').waitFor({ state: 'detached' });
 await win.getByRole('button', { name: 'Make unique…' }).click();
 await win.getByRole('dialog', { name: 'Make unique' }).getByRole('button', { name: 'Make unique', exact: true }).click();
-await win.getByRole('button', { name: 'Edit code' }).click();
+// A code copy opens its own source as Make unique closes (#3463).
+await win.getByRole('dialog', { name: 'Make unique' }).waitFor({ state: 'detached' });
 await win.locator('.modal .cm-content').waitFor();
 await shot('33-definition-mode.png');
+await win.locator('.modal-foot').getByRole('button', { name: 'Close', exact: true }).click();
+await win.locator('.modal').waitFor({ state: 'detached' });
+// The placement now shows the project's own copy, whose code the Inspector offers to edit.
+await win.getByRole('button', { name: 'Edit code' }).click();
+await win.locator('.modal .cm-content').waitFor();
 await win.locator('.modal-foot').getByRole('button', { name: 'Close', exact: true }).click();
 await win.locator('.modal').waitFor({ state: 'detached' });
 
