@@ -9,8 +9,9 @@
  * electron-updater for them, so nothing reaches the network and nothing is asked. No Electron import, so the flow can
  * be driven with a fake updater and fake timers in a test.
  */
-import { chmodSync, copyFileSync, renameSync, statSync, unlinkSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { spawn } from 'node:child_process';
+import { chmodSync, constants, copyFileSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 
 /** Whether this launch checks for updates: only a packaged app a person launched. */
 export function updatesEnabled({ packaged, automated }: { packaged: boolean; automated: boolean }): boolean {
@@ -52,9 +53,9 @@ export interface Updater {
 
 /** Electron's own `autoUpdater` (Squirrel.Mac), as far as waiting for it to stage an update goes. */
 export interface NativeUpdater {
-  once(event: 'update-downloaded', listener: () => void): unknown;
+  once(event: 'update-downloaded' | 'update-not-available', listener: () => void): unknown;
   once(event: 'error', listener: Listener<Error>): unknown;
-  removeListener(event: 'update-downloaded', listener: () => void): unknown;
+  removeListener(event: 'update-downloaded' | 'update-not-available', listener: () => void): unknown;
   removeListener(event: 'error', listener: Listener<Error>): unknown;
 }
 
@@ -94,8 +95,8 @@ export interface AppUpdatesOptions {
   prompts: UpdatePrompts;
   /** Quit the app through its own quit, which saves and closes the project before it asks `takeInstall()`. */
   quit: () => void;
-  /** Start `execPath` once this process has quit (Electron's app.relaunch): how a replaced AppImage starts again. */
-  relaunch?: (execPath: string) => void;
+  /** Start `file` once this process has gone (startAfterExit): how a replaced AppImage starts again. */
+  relaunch?: (file: string) => void;
   /** Linux: put the downloaded AppImage in place of the running one (replaceAppImage), returning where it now is. */
   installAppImage?: (downloaded: string) => string;
   /** macOS: Electron's autoUpdater, which must have staged a download before a restart can install it. */
@@ -162,6 +163,7 @@ function watchStaging(native: NativeUpdater) {
   result.catch(() => undefined);
   const stop = () => {
     native.removeListener('update-downloaded', done);
+    native.removeListener('update-not-available', refused);
     native.removeListener('error', failed);
   };
   const done = () => {
@@ -172,43 +174,47 @@ function watchStaging(native: NativeUpdater) {
     stop();
     settle(error);
   };
+  // Its other way of ending: it found nothing to install in what it was handed.
+  const refused = () => failed(new Error('The downloaded update could not be prepared for installing.'));
   native.once('update-downloaded', done);
+  native.once('update-not-available', refused);
   native.once('error', failed);
   return { result, stop };
 }
 
 /**
- * Put a downloaded AppImage in place of the running one, `image`, and return where it now is. electron-updater's own
- * install deletes the running image before it moves the new one in, which leaves neither when the move (a copy, from
- * another disk) fails; here the new image is copied beside the old one first and then renamed over it in one step, so
- * a failure leaves the old one as it was. A name with a version in it takes the new version's name (the old file then
- * goes); one without keeps its name.
+ * Put a downloaded AppImage in place of the running one, `image`, and return the file now holding the new version.
+ * electron-updater's own install deletes the running image before it moves the new one in, which leaves neither when
+ * the move (a copy, from another disk) fails. Here the new image is copied into a private folder beside the real file
+ * (through any symlink to it) and renamed over it in one step, so a failure leaves the old one as it was. It keeps the
+ * old file's name, so shortcuts and the AppImage's own .home and .config folders still find it, and its permissions,
+ * runnable by its owner.
  */
 export function replaceAppImage(image: string, downloaded: string): string {
-  const folder = dirname(image);
-  const versioned = /\d+\.\d+\.\d+/.test(basename(image));
-  const target = versioned ? join(folder, basename(downloaded)) : image;
-  const staged = join(folder, `.${basename(target)}.${process.pid}.new`);
+  if (!isAbsolute(image)) throw new Error(`The running AppImage is not at a full path: ${image}`);
+  const target = realpathSync(image);
+  const folder = mkdtempSync(join(dirname(target), '.siteorigin-update-'));
   try {
-    copyFileSync(downloaded, staged);
-    chmodSync(staged, statSync(image).mode | 0o755);
+    const staged = join(folder, basename(target));
+    copyFileSync(downloaded, staged, constants.COPYFILE_EXCL);
+    chmodSync(staged, (statSync(target).mode & 0o777) | 0o100);
     renameSync(staged, target);
-  } catch (error) {
-    try {
-      unlinkSync(staged);
-    } catch {
-      // Never made.
-    }
-    throw error;
-  }
-  if (target !== image) {
-    try {
-      unlinkSync(image);
-    } catch {
-      // The old version stays beside the new one: nothing is lost.
-    }
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
   }
   return target;
+}
+
+/**
+ * Start `file` with `args` once process `pid` (this one) has exited, from a shell of its own that outlives it: the new
+ * version then finds no running copy holding the single-instance lock. Started straight from this process, as a plain
+ * child, so it can gain privileges as this one can (an AppImage mounts itself through the setuid fusermount).
+ */
+export function startAfterExit(file: string, args: string[], pid: number = process.pid, run: typeof spawn = spawn): void {
+  const wait = 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; shift; exec "$@"';
+  const child = run('/bin/sh', ['-c', wait, 'siteorigin-relaunch', String(pid), file, ...args], { detached: true, stdio: 'ignore' });
+  child.on('error', () => undefined);
+  child.unref();
 }
 
 /**

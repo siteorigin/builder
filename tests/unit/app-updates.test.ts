@@ -1,9 +1,12 @@
 import { EventEmitter } from 'node:events';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+const realpathSyncNative = realpathSync;
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { createAppUpdates, replaceAppImage, startAppUpdates, updateErrorText, updatesEnabled, type AppUpdatesOptions, type UpdateCheck, type UpdateState } from '../../src/main/app-updates';
+import { createAppUpdates, replaceAppImage, startAfterExit, startAppUpdates, updateErrorText, updatesEnabled, type AppUpdatesOptions, type UpdateCheck, type UpdateState } from '../../src/main/app-updates';
 import { launchMode } from '../../src/main/headless-desktop';
 
 /** A promise to settle by hand. */
@@ -544,11 +547,24 @@ describe('in-app updates (#3870)', () => {
     await flush();
     native.emit('error', new Error('Cannot update while running on a read-only volume.'));
     await first;
+    expect(native.listenerCount('update-not-available')).toBe(0);
     expect(updates.state()).toEqual({ stage: 'idle' });
     expect(prompts.failed).toHaveBeenLastCalledWith('Move SiteOrigin Builder to your Applications folder, open it from there, and check for updates again.');
     // Nothing of that wait is left: no listener, and only the next background check's timer.
     expect(native.listenerCount('update-downloaded') + native.listenerCount('error')).toBe(0);
     expect(time.pending()).toEqual([60_000]);
+
+    // Squirrel.Mac's other ending, finding nothing to install in what it was handed, fails it too.
+    const second = updates.check(true);
+    updater.checks[1]!.resolve(available('1.1.0'));
+    await flush();
+    updater.downloads[1]!.resolve([]);
+    await flush();
+    native.emit('update-not-available');
+    await second;
+    expect(updates.state()).toEqual({ stage: 'idle' });
+    expect(prompts.failed).toHaveBeenLastCalledWith('The downloaded update could not be prepared for installing.');
+    expect(native.listenerCount('update-downloaded') + native.listenerCount('update-not-available') + native.listenerCount('error')).toBe(0);
   });
 
   it('hands over to the installer on Windows and macOS, starting the new version after', async () => {
@@ -673,7 +689,7 @@ describe('replacing an AppImage (#3870)', () => {
     return dir;
   };
 
-  it('copies the new image beside the old one and renames it in, taking the new version’s name', () => {
+  it('copies the new image beside the old one and renames it in under the old name, keeping its permissions', () => {
     const dir = folder();
     try {
       const old = join(dir, 'Apps', 'siteorigin-builder-1.0.0-linux-x86_64.AppImage');
@@ -682,34 +698,51 @@ describe('replacing an AppImage (#3870)', () => {
       chmodSync(old, 0o700);
       writeFileSync(downloaded, 'new');
       const at = replaceAppImage(old, downloaded);
-      expect(at).toBe(join(dir, 'Apps', 'siteorigin-builder-1.1.0-linux-x86_64.AppImage'));
-      expect(readFileSync(at, 'utf8')).toBe('new');
-      expect(statSync(at).mode & 0o755).toBe(0o755);
-      expect(existsSync(old)).toBe(false);
+      // Shortcuts to it, and its .home and .config folders, still find it.
+      expect(at).toBe(realpathOf(old));
+      expect(readFileSync(old, 'utf8')).toBe('new');
+      // Not opened up to others, and runnable by its owner.
+      expect(statSync(old).mode & 0o777).toBe(0o700);
       // Nothing staged is left behind, and the download is untouched.
-      expect(readdirSync(join(dir, 'Apps'))).toEqual(['siteorigin-builder-1.1.0-linux-x86_64.AppImage']);
+      expect(readdirSync(join(dir, 'Apps'))).toEqual(['siteorigin-builder-1.0.0-linux-x86_64.AppImage']);
       expect(readFileSync(downloaded, 'utf8')).toBe('new');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it('keeps a name without a version, replacing the file where it is', () => {
+  it('makes a file only its owner could read runnable by its owner', () => {
     const dir = folder();
     try {
       const old = join(dir, 'Apps', 'SiteOrigin.AppImage');
-      const downloaded = join(dir, 'cache', 'siteorigin-builder-1.1.0-linux-x86_64.AppImage');
+      const downloaded = join(dir, 'cache', 'new.AppImage');
       writeFileSync(old, 'old');
+      chmodSync(old, 0o640);
       writeFileSync(downloaded, 'new');
-      expect(replaceAppImage(old, downloaded)).toBe(old);
-      expect(readFileSync(old, 'utf8')).toBe('new');
-      expect(readdirSync(join(dir, 'Apps'))).toEqual(['SiteOrigin.AppImage']);
+      replaceAppImage(old, downloaded);
+      expect(statSync(old).mode & 0o777).toBe(0o740);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it('leaves the running image as it was when the new one cannot be copied in', () => {
+  it('replaces the real file behind a symlink, leaving the symlink to it', () => {
+    const dir = folder();
+    try {
+      const real = join(dir, 'Apps', 'SiteOrigin.AppImage');
+      const link = join(dir, 'cache', 'builder');
+      const downloaded = join(dir, 'cache', 'new.AppImage');
+      writeFileSync(real, 'old');
+      symlinkSync(real, link);
+      writeFileSync(downloaded, 'new');
+      expect(replaceAppImage(link, downloaded)).toBe(realpathOf(real));
+      expect(readFileSync(link, 'utf8')).toBe('new');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('leaves the running image as it was when the new one cannot be copied in, or its path is not a full one', () => {
     const dir = folder();
     try {
       const old = join(dir, 'Apps', 'siteorigin-builder-1.0.0-linux-x86_64.AppImage');
@@ -717,8 +750,43 @@ describe('replacing an AppImage (#3870)', () => {
       expect(() => replaceAppImage(old, join(dir, 'cache', 'missing.AppImage'))).toThrow(/ENOENT/);
       expect(readFileSync(old, 'utf8')).toBe('old');
       expect(readdirSync(join(dir, 'Apps'))).toEqual(['siteorigin-builder-1.0.0-linux-x86_64.AppImage']);
+      expect(() => replaceAppImage('Apps/x.AppImage', old)).toThrow(/full path/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 });
+
+describe('starting the new version once this one has gone (#3870)', () => {
+  it('waits for the process to exit, then runs the file with the arguments, from a detached shell', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'relaunch-'));
+    try {
+      const marker = join(dir, 'started');
+      const script = join(dir, 'app');
+      writeFileSync(script, `#!/bin/sh\nprintf '%s' "$*" > "${marker}"\n`);
+      chmodSync(script, 0o755);
+      const running = spawn('sleep', ['0.6']);
+      const exited = new Promise((r) => running.on('exit', r));
+      startAfterExit(script, ['--flag', 'two words'], running.pid!);
+      await new Promise((r) => setTimeout(r, 300));
+      expect(existsSync(marker)).toBe(false);
+      await exited;
+      for (let i = 0; i < 50 && !existsSync(marker); i++) await new Promise((r) => setTimeout(r, 100));
+      expect(readFileSync(marker, 'utf8')).toBe('--flag two words');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('starts the waiter as a detached plain child, never Electron’s relauncher', () => {
+    const child = { on: vi.fn(), unref: vi.fn() };
+    const run = vi.fn(() => child);
+    startAfterExit('/home/a/SiteOrigin.AppImage', ['--x'], 42, run as never);
+    expect(run).toHaveBeenCalledWith('/bin/sh', ['-c', expect.stringContaining('kill -0'), 'siteorigin-relaunch', '42', '/home/a/SiteOrigin.AppImage', '--x'], { detached: true, stdio: 'ignore' });
+    expect(child.unref).toHaveBeenCalled();
+  });
+});
+
+function realpathOf(path: string): string {
+  return realpathSyncNative(path);
+}

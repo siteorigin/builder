@@ -25,7 +25,7 @@ import { createLeaveGate, type LeaveAnswer } from './leave-gate';
 import { forwardsKey, menuKeyCopy } from './history-keys';
 import { createMenuCommands, type MenuCommand } from './menu-commands';
 import { appMenuTemplate, noticesFile, offersDeveloperItems, viewMenuAiAvailable } from './app-menu';
-import { replaceAppImage, startAppUpdates, type AppUpdates, type Updater } from './app-updates';
+import { replaceAppImage, startAfterExit, startAppUpdates, type AppUpdates, type Updater } from './app-updates';
 import type { GuestRole } from '@shared/live/limits';
 import { DEFAULT_SHORTCUTS } from '@shared/shortcuts';
 import { isEditorViewMenuSnapshot, type EditorViewMenuSnapshot, type EditorViewMenuState, type ViewMenuAction } from '@shared/view-menu';
@@ -1967,6 +1967,8 @@ async function createWindow() {
     // Cleared in the same step the window is created in, so nothing can slip in between.
     windowComing = false;
   }
+  // The installer may have been handed the app while the settings were read.
+  if (installingUpdate) return;
   appearance = settings.appearance;
   win = new BrowserWindow({
     // The editor opens both side panels at this width and wider (#3765, lib/layout dockWaitsAtOpening).
@@ -2439,8 +2441,9 @@ function startUpdates() {
       native: macOS ? nativeUpdater : null,
       installAppImage: appImage ? (downloaded) => replaceAppImage(appImage, downloaded) : undefined,
       quit: () => app.quit(),
-      // With the arguments it was started with: Electron starts only the executable when given one without them.
-      relaunch: (execPath) => app.relaunch({ execPath, args: process.argv.slice(1) }),
+      // Not app.relaunch: on Linux, Electron starts its relauncher unable to gain privileges, so the new AppImage could
+      // not mount itself (fusermount is setuid). With the arguments this launch was given.
+      relaunch: (file) => startAfterExit(file, process.argv.slice(1)),
       onChange: () => buildMenu(),
       onProgress: (fraction) => {
         if (win && !win.isDestroyed()) win.setProgressBar(fraction ?? -1);
@@ -2488,8 +2491,8 @@ function updateInstallFailed() {
   quitState = 'idle';
   quitAccepted = false;
   controller.quitting = false;
-  // macOS closed its windows for the installer: one opens again.
-  if (!BrowserWindow.getAllWindows().length) void createWindow();
+  // macOS closed its windows for the installer: the editor opens again.
+  if (!win || win.isDestroyed()) void createWindow();
 }
 
 /** The installer has been handed the app: no window opens meanwhile (the Dock, a second launch), on any project. */
@@ -2668,6 +2671,8 @@ let markStarted!: () => void;
 const started = new Promise<void>((resolve) => (markStarted = resolve));
 
 app.on('second-instance', () => {
+  // The installer has the app: it starts the new version itself.
+  if (installingUpdate) return;
   // On macOS the app can be running with no window; launching it again opens one, once startup is done.
   if (!win) {
     void started.then(() => {
