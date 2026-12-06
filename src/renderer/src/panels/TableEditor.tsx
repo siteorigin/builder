@@ -4,7 +4,7 @@ import type { TableProp } from '@shared/types';
 import type { TableEdit } from '@engine/table';
 import type { RichPages } from '@shared/richtext';
 import { Tooltip, untruncated } from '../components/Tooltip';
-import { DraftInput, Field, missingNote, RequiredMark } from '../components/ui';
+import { DraftInput, Field, missingNote, RequiredMark, useFieldHome } from '../components/ui';
 import { announcementText } from '../lib/announce';
 import './TableEditor.css';
 import { TableImportDialog } from './TableImportDialog';
@@ -81,6 +81,9 @@ export function TableEditor({
 }) {
   const table = readTable(value, schema.default);
   const { columns, rows } = table;
+  // The table's place (see FieldHome): a cell's or a column name's text not saved yet is kept by it, by row and column,
+  // for a crash (lib/draft-copies.ts).
+  const home = useFieldHome();
   const [open, setOpen] = useState<string | null>(null);
   const [said, setSaid] = useState({ text: '', count: 0 });
   const after = useRef<After | null>(null);
@@ -419,6 +422,7 @@ export function TableEditor({
                                   <Field label={columnTitle(c, ci)}>
                                     <DraftInput
                                       prose="auto"
+                                      recover={home ? `${home.key}|cell:${r.id}:${c.id}` : undefined}
                                       id={key(`cell-${r.id}-${c.id}`)}
                                       wrap
                                       className="textarea table-text"
@@ -533,6 +537,7 @@ export function TableEditor({
                 <div className="table-wrap">
                   <DraftInput
                     prose
+                    recover={home ? `${home.key}|column:${c.id}` : undefined}
                     id={key(`colname-${c.id}`)}
                     wrap
                     className="textarea table-text sm"

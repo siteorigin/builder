@@ -10,7 +10,7 @@ import { linkTokens, type LinkToken, type RichSpan } from '@shared/richtext';
 import { isImeComposing } from '../lib/ime';
 import { appliesLanded, isSettling, reportRefused } from '../lib/pending';
 import { Tooltip } from './Tooltip';
-import { DraftInput, SwitchRow, useLockedFields, type DraftHandle } from './ui';
+import { DraftInput, SwitchRow, useFieldHome, useLockedFields, type DraftHandle } from './ui';
 import { LinkRelControls } from './LinkRelControls';
 import { LinkCountControls } from './LinkCountControls';
 import { getState, markDraft, useStore, type PendingEdit } from '../store';
@@ -258,6 +258,8 @@ const tabbed = (l: LinkValue | null): boolean => !!l && (l.type === 'page' || l.
 export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy, invalid, ariaLabel, placeholder, rows = 4, copyOnly, paragraphs }: { value: string; onCommit: (v: string, edit?: PendingEdit) => unknown; pages: RichPages; plainAs?: RichListType; id?: string; describedBy?: string; invalid?: boolean; ariaLabel?: string; placeholder?: string; rows?: number; /** A live session's copy editor's field (#1318): bold, italic and bulleted or numbered lists (#2191), never a link, heading or quote changed. */ copyOnly?: boolean; /** Code is handed this text as paragraphs (see asCodeTakes): no subheading or quote would show. */ paragraphs?: boolean }) {
   // Locked (editing paused): the text is read-only, and no command changes it either.
   const locked = useLockedFields();
+  // Its place (see FieldHome): what is typed and not saved yet is kept by it for a crash (lib/draft-copies.ts).
+  const home = useFieldHome();
   // A copy editor rewords, and adds, drops and orders the items of bulleted and numbered lists (#2191), but never a
   // checklist's, which the host keeps as it is.
   const shows = (cmd: Command) => (copyOnly ? cmd === 'bold' || cmd === 'italic' || (!plainAs && COPY_LIST_COMMANDS.includes(cmd)) : !paragraphs || (cmd !== 'h3' && cmd !== 'h4' && cmd !== 'blockquote'));
@@ -712,7 +714,7 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
           </div>
         </div>
       )}
-      <DraftInput id={id} autosave aria-describedby={describedBy} aria-invalid={invalid} multiline rows={rows} value={value} onCommit={onCommit} onLive={read} onPaste={paste} handle={handle} inputRef={field} sameText={keepsLayout} ariaLabel={ariaLabel} placeholder={placeholder} prose />
+      <DraftInput id={id} recover={home ? `${home.key}|text` : undefined} autosave aria-describedby={describedBy} aria-invalid={invalid} multiline rows={rows} value={value} onCommit={onCommit} onLive={read} onPaste={paste} handle={handle} inputRef={field} sameText={keepsLayout} ariaLabel={ariaLabel} placeholder={placeholder} prose />
     </div>
   );
 }

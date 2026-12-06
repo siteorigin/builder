@@ -219,6 +219,8 @@ const api: BuilderApi = {
     saveLocalState: invoke('project:saveLocalState'),
     validateSource: invoke('project:validateSource'),
     flush: invoke('project:flush'),
+    draftCopies: invoke('project:draftCopies'),
+    keepDraftCopies: invoke('project:keepDraftCopies'),
     codeFiles: invoke('project:codeFiles'),
     readCodeFile: invoke('project:readCodeFile'),
     saveCodeFile: invoke('project:saveCodeFile'),

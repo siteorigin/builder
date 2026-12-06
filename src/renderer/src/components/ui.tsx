@@ -12,6 +12,7 @@ import { afterLanding, isLeaving, isSettling, registerUnsent, reportRefused, ret
 import { fieldLabel } from '../lib/edit-label';
 import { heldHeading, heldPrompt, type HeldAction } from '../lib/held';
 import { dropKeptDraft, goneReport, grouped as groupedCount, keepDraft, keptDraft, keptDraftKey, keptField, keptOnLeave, keptRefusal, limitNote, notSentReport, tooLongReport, unsavedReport } from '../lib/kept-drafts';
+import { dropDraftCopy, keepDraftCopy, onDraftCopiesChange, recoveredDraftCopy, returnDraftCopy, reviewDraftCopy, settleDraftCopy, takeDraftCopy } from '../lib/draft-copies';
 import { runPhase } from '../lib/savestate';
 import { POST_SAVE_DELAY, POST_SAVE_MAX_WAIT } from '../lib/post-draft';
 import type { ProjectSnapshot } from '@shared/api';
@@ -1331,6 +1332,14 @@ const FieldHomeContext = createContext<Home | null>(null);
  */
 const LockedFieldsContext = createContext(false);
 export const LockedFields = LockedFieldsContext.Provider;
+/**
+ * Fields whose typing is never kept outside them for a crash (lib/draft-copies.ts): the post writer's, which saves as
+ * the author pauses on its own, and a credential's. Inside it no DraftInput keeps a copy, whatever its place.
+ */
+const DraftCopiesContext = createContext(true);
+export function NoDraftCopies({ children }: { children: ReactNode }) {
+  return <DraftCopiesContext.Provider value={false}>{children}</DraftCopiesContext.Provider>;
+}
 export const useLockedFields = () => useContext(LockedFieldsContext);
 export function FieldHome({ root, part, alive, children }: { root?: string; part?: string; alive?: () => boolean; children: ReactNode }) {
   const outer = useContext(FieldHomeContext);
@@ -1544,6 +1553,15 @@ interface DraftInputProps {
   /** With `keep`: whether what the field belongs to is still in the project. Kept text whose page, image or row is
    *  removed goes, offered to copy. */
   keepWhile?: () => boolean;
+  /**
+   * Where this field's text belongs, lasting across a reload and a reopen (a property's place, a cell's row and column),
+   * for a field without `keep`: what is typed and not saved yet is kept on this computer, and comes back in this field
+   * after the editor stops (lib/draft-copies.ts). A field with `keep` is kept by that place.
+   */
+  recover?: string;
+  /** Holds a credential or a secret (a key, a password, an address with a login in it): what is typed is never kept
+   *  outside the field, whatever its place. */
+  noCopy?: boolean;
   'aria-describedby'?: string;
   'aria-invalid'?: boolean;
   value: string;
@@ -1605,7 +1623,7 @@ interface DraftInputProps {
  *  with Escape, instead of the saved value coming back. */
 export function DraftInput(props: DraftInputProps) {
   // Another place is another field: one that keeps refused text starts afresh, with that place's own.
-  return <DraftField key={props.keep ?? ''} {...props} />;
+  return <DraftField key={props.keep ?? props.recover ?? ''} {...props} />;
 }
 
 /** What is said about text a field's check refused. */
@@ -1652,6 +1670,8 @@ function DraftField({
   tooLong: tooLongWords,
   keep,
   keepWhile,
+  recover,
+  noCopy,
   'aria-describedby': describedBy,
   'aria-invalid': invalid,
   check,
@@ -1673,6 +1693,12 @@ function DraftField({
   const dir = ownDir ?? (prose && content ? (prose === 'auto' ? 'auto' : content.dir) : undefined);
   const readOnly = useContext(LockedFieldsContext) || !!ownReadOnly;
   const autosaving = useContext(AutosaveFieldsContext);
+  // Where a copy of what is typed here is kept for a crash (lib/draft-copies.ts): only a field with a lasting place, never
+  // one holding a credential or a password, read-only text, or anything inside NoDraftCopies (the post writer).
+  const copiesOn = useContext(DraftCopiesContext);
+  const copyPlace = copiesOn && !noCopy && type !== 'password' && !readOnly ? (keep ?? recover) : undefined;
+  const copyAtRef = useRef<string | null>(null);
+  copyAtRef.current = copyPlace ? `field:${copyPlace}` : null;
   // Text this field refused, kept while it was off screen (another page was open, or the same page's settings showed in
   // another place): too long to save, or refused by `check`.
   const [field] = useState(() => (keep ? keptField(useStore.getState().snapshot?.workspaceKey, keep) : null));
@@ -1726,7 +1752,32 @@ function DraftField({
   const labelAt = useRef<string | null>(null);
   // Refused text taken up on mount, until the project's value has first been read against it.
   const restoringRef = useRef(restoredAs === 'check');
-  const forget = () => (startedAt.current = null);
+  // Text read back after the editor stopped (lib/draft-copies.ts), put back in this field and not typed in since: it stays
+  // as it is, unsaved, until the author types in it or saves (Cmd/Ctrl+S); leaving the field sends nothing.
+  const recoveredRef = useRef(false);
+  // Whether this control keeps the copy of its place's text: one control never lets go of another's.
+  const holdsCopy = useRef(false);
+  /** Keep a copy of what this field holds that the project does not have yet, or let it go once it holds nothing more. */
+  const syncCopy = () => {
+    const at = copyAtRef.current;
+    if (!at || !mounted.current) return;
+    const from = startedAt.current;
+    const text = draftRef.current;
+    if (!from?.base || cancelled.current || text === from.value) {
+      if (holdsCopy.current) dropDraftCopy(at);
+      holdsCopy.current = false;
+      return;
+    }
+    holdsCopy.current = true;
+    const el = input.current;
+    keepDraftCopy(from.base.workspaceKey, at, { label: labelAt.current ?? unsentLabel(el, nameRef.current || (el ? fieldName(el, ariaLabel) : '')), text, base: from.value, revision: from.base.revision });
+  };
+  const forget = (): null => {
+    startedAt.current = null;
+    recoveredRef.current = false;
+    syncCopy();
+    return null;
+  };
   // Text `check` refused, kept as a draft after the field was left (or by another control of its place), and the reason
   // shown for it.
   const kept = useRef(restoredAs === 'check');
@@ -1760,6 +1811,25 @@ function DraftField({
   // Refused text it keeps stays while the saved value changes under it (an undo, the AI), until the project
   // holds that very text.
   useEffect(() => {
+    if (recoveredRef.current && startedAt.current) {
+      // The project holds the text put back by now (saved somewhere else): nothing is left to keep.
+      if (draftRef.current === value) {
+        refusedLast.current = false;
+        forget();
+        mark(false);
+        return;
+      }
+      // Changed under it before the author took it up: it goes back to be looked at, and the field shows what is saved.
+      if (value !== startedAt.current.value) {
+        if (holdsCopy.current && copyAtRef.current) reviewDraftCopy(copyAtRef.current);
+        holdsCopy.current = false;
+        refusedLast.current = false;
+        forget();
+        mark(false);
+        showSaved(value);
+      }
+      return;
+    }
     if (tooLongRef.current) return;
     if (kept.current && startedAt.current) {
       if (draftRef.current === value) {
@@ -1778,6 +1848,7 @@ function DraftField({
       if (shown.current || (restoring && startedAt.current.value !== value && !!check?.(draftRef.current))) {
         startedAt.current = { base: useStore.getState().snapshot, value, commit: onCommit, ai: aiActivity() };
         if (field) stash(draftRef.current, startedAt.current, 'check');
+        syncCopy();
       }
       return;
     }
@@ -1800,6 +1871,7 @@ function DraftField({
     if (!startedAt.current) showSaved(value);
   }, [value]);
   useEffect(() => onDirty?.(draft !== value, draft), [draft, value, onDirty]);
+  useEffect(() => syncCopy(), [draft]); // eslint-disable-line react-hooks/exhaustive-deps
   // Text once refused is checked again as it is corrected and as the project changes (the translations it named
   // unlinked, or linked again): its reason comes and goes with it.
   useEffect(() => {
@@ -1868,6 +1940,8 @@ function DraftField({
     // held before (typed back meanwhile) sends that.
     const sent: DraftStart = { ...from, value: text, acked: undefined };
     startedAt.current = sent;
+    // Sent: the project has it from here (a refusal below keeps the copy again).
+    syncCopy();
     const token = { text };
     inflight.current = token;
     /** Nothing more to send for this text (written, or the project already held it): the field is clean. */
@@ -1875,6 +1949,7 @@ function DraftField({
       if (draftRef.current !== text) return;
       if (tooLongRef.current) setTooLong(false);
       mark(false);
+      syncCopy();
       autosaving?.saved?.();
     };
     const done = () => {
@@ -1917,6 +1992,7 @@ function DraftField({
       if (mounted.current && focused.current) {
         if (startedAt.current === sent || !startedAt.current) startedAt.current = from;
         mark(true);
+        syncCopy();
         return;
       }
       // Left with this very text while it was on its way, which sent nothing: sent now, answered as leaving answers it.
@@ -1927,8 +2003,10 @@ function DraftField({
     else {
       // Refused by the field's own rule: it waits for the field to be left. Nothing to write (the project holds this text
       // already, as it keeps it): clean.
-      if (result === false) startedAt.current = from;
-      else {
+      if (result === false) {
+        startedAt.current = from;
+        syncCopy();
+      } else {
         // The project holds it already: as good as a save of it, so a change made after this follows into the field.
         startedAt.current = { ...sent, acked: useStore.getState().snapshot?.revision ?? 0 };
         clean();
@@ -1971,6 +2049,32 @@ function DraftField({
       }),
     [] // eslint-disable-line react-hooks/exhaustive-deps
   );
+  const discardRef = useRef<() => void>(() => undefined);
+  /**
+   * Take back text typed here before the editor stopped (lib/draft-copies.ts), when the field still holds exactly what
+   * typing began from, at the same revision: shown again, unsaved, as it was. Already saved, it is let go; typed against
+   * anything else, it stays to be looked at in its notice and the field shows what is saved. Never over typing begun here.
+   */
+  const takeUp = () => {
+    const at = copyAtRef.current;
+    if (!at || !mounted.current || startedAt.current || tooLongRef.current || kept.current || projectRefused.current) return;
+    const found = recoveredDraftCopy(at);
+    const snap = useStore.getState().snapshot;
+    if (found?.state !== 'waiting' || !snap) return;
+    const c = found.copy;
+    if (c.text === valueRef.current) return settleDraftCopy(at);
+    if (c.base !== valueRef.current || c.revision !== snap.revision) return reviewDraftCopy(at);
+    takeDraftCopy(at, () => discardRef.current());
+    holdsCopy.current = true;
+    startedAt.current = { base: snap, value: valueRef.current, commit: onCommitRef.current, ai: aiActivity() };
+    labelAt.current = c.label;
+    recoveredRef.current = true;
+    // Still a draft when the author comes back to it, as refused text is (see onFocus).
+    refusedLast.current = true;
+    draftRef.current = c.text;
+    setDraft(c.text);
+    mark(true);
+  };
   useEffect(() => {
     mounted.current = true;
     // Text found for this place on mount is this control's to keep from now on, unless the project already holds it
@@ -1980,9 +2084,20 @@ function DraftField({
       if (tooLongRef.current || kept.current) keepDraft<DraftStart>(field, { ...found, owner: owner.current });
       else if (found.owner === restored.owner) dropKeptDraft(field);
     }
+    // Text typed here before the editor stopped comes back, now or once it has been read back.
+    takeUp();
+    const stopTaking = onDraftCopiesChange(() => takeUp());
     return () => {
+      stopTaking();
       mounted.current = false;
       retainRefused(draftKey, null);
+      const at = copyAtRef.current;
+      // Put back after the editor stopped and never taken up: it waits, unsaved, for this field's next showing.
+      if (recoveredRef.current) {
+        if (at && holdsCopy.current) returnDraftCopy(at);
+        if (!field || mine()) markDraft(draftKey, false);
+        return;
+      }
       const from = startedAt.current;
       const text = draftRef.current;
       const over = limit !== undefined && text.length > limit;
@@ -1993,6 +2108,9 @@ function DraftField({
       const gone = !!field && !!keepWhile && !snap?.aiBusy && !keepWhile();
       const refused = tooLongRef.current || kept.current;
       const fate = field ? keptOnLeave({ open, gone, over, tooLong: tooLongRef.current, checked: kept.current, mine: mine() }) : null;
+      // Its copy for a crash stays only with text kept for its place; anything else was saved, sent, or offered to copy
+      // just below. (An editor that failed writes nothing more, so this takes nothing from its reload.)
+      if (at && holdsCopy.current && fate !== 'long' && fate !== 'check' && (!field || mine())) dropDraftCopy(at);
       // Too long to save, or refused and shortened but not saved yet: it stays with the field's place.
       if (fate === 'long') {
         stash(text, from!);
@@ -2053,6 +2171,7 @@ function DraftField({
     refusedLast.current = true;
     startedAt.current ??= from;
     mark(true);
+    syncCopy();
     retainRefused(draftKey, named(el), revealable(el, reveal));
   };
   /** Hears whether the project refuses `text`, sent from `from`: refused while the project is being left, or again
@@ -2067,6 +2186,12 @@ function DraftField({
   /** Leave the field with this text: commit it, or (refused) say so; the saved value comes back after, unless
    *  `check` refused it or it is too long to save, which keeps it. */
   const leave = (text: string, el: HTMLInputElement | HTMLTextAreaElement) => {
+    // Put back after the editor stopped and not typed in: leaving sends nothing, so a click on its notice's Discard never
+    // saves it first. An explicit save does (not leaving the project, which asks about it instead).
+    if (recoveredRef.current && !(isSettling() && !isLeaving())) {
+      mark(true);
+      return;
+    }
     const from = startedAt.current;
     const problem = check && from && text !== from.value ? check(text) : null;
     if (problem) {
@@ -2152,6 +2277,7 @@ function DraftField({
       el.blur();
     } else if (!theirs) mark(false);
   };
+  discardRef.current = discard;
   if (handle)
     handle.current = {
       discard,
@@ -2161,6 +2287,7 @@ function DraftField({
         // Still in the field (a click that took no focus): leave it first, as moving to the button would have. A step
         // made in place replaces what was typed, so that is never saved on its own first.
         if (focused.current && !opts?.inPlace) el.blur();
+        recoveredRef.current = false;
         startedAt.current ??= { base: useStore.getState().snapshot, value: draftRef.current, commit: onCommit, ai: aiActivity() };
         edit.current++;
         draftRef.current = text;
@@ -2229,6 +2356,8 @@ function DraftField({
     },
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       edit.current++;
+      // Text put back after the editor stopped, typed in: an ordinary draft from now on, saved as the field is left.
+      recoveredRef.current = false;
       if (!startedAt.current) labelAt.current = unsentLabel(e.currentTarget, fieldName(e.currentTarget, ariaLabel));
       startedAt.current ??= { base: useStore.getState().snapshot, value: draft, commit: onCommit, ai: aiActivity() };
       // Text that arrived with line breaks (dropped, or put in by an input method) is one line before anything reads

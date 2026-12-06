@@ -1,0 +1,253 @@
+/**
+ * Copies of text typed but not saved yet, kept outside the editor (#3838; see shared/draft-copies). Each Inspector field
+ * and code editor with a place that lasts (a `keep` or `recover` key, a file, a component) says what it holds that the
+ * project does not have yet, and whenever that changes the whole set for the open project goes to the main process
+ * within a second or so of the last keystroke, and at most COPY_MOST_MS into steady typing. An editor that stops then
+ * (a crash, the app killed) loses at most that last moment: the editor that opens the project next reads the set back.
+ *
+ * Read back, a copy waits for its field: one that still holds what typing began from, at the revision it began at,
+ * takes it back in place, still not saved; one that has changed since leaves it for the author to look at, never
+ * applied. Either way it stays kept until it is saved or discarded. A copy is dropped only by what settles it (a save,
+ * Escape, Discard, the project left without it), never by a field going: an editor that fails unmounts every field.
+ *
+ * Plain module state with no DOM or store import, so the rules are tested on their own; lib/draft-recovery.ts wires it.
+ */
+import type { DraftCopy } from '@shared/draft-copies';
+
+/** How long typing pauses before what it holds is sent, and the longest steady typing waits. */
+export const COPY_IDLE_MS = 400;
+export const COPY_MOST_MS = 1500;
+
+/** Where a copy read back stands: waiting for its field, back in it (not saved yet), or its field changed since. */
+export type CopyState = 'waiting' | 'back' | 'changed';
+
+export interface CopyCard {
+  key: string;
+  label: string;
+  text: string;
+  state: CopyState;
+}
+
+/** What a field or editor says it holds, for the opening it was typed in. */
+export interface CopyText {
+  label: string;
+  text: string;
+  base: string;
+  revision: number;
+}
+
+type Writer = (opening: string, token: string, seq: number, copies: DraftCopy[]) => Promise<unknown>;
+
+/** What this page's fields and editors hold now, by key. */
+const live = new Map<string, DraftCopy>();
+/** Copies read back that no field holds yet, or whose field changed since. */
+const recovered = new Map<string, { copy: DraftCopy; state: 'waiting' | 'changed' }>();
+/** Live copies that came back from a reading, until they are saved or discarded; and how to discard each. */
+const back = new Map<string, () => void>();
+const listeners = new Set<() => void>();
+let writer: Writer | null = null;
+/** The opening whose copies these are; `token` once its set has been read back (writes wait for that). */
+let current: { opening: string; token: string | null } | null = null;
+let seq = 0;
+/** The editor failed: nothing more is written from this page, so its fields going takes nothing with them. */
+let frozen = false;
+/** Leaving the project was agreed and its copies are gone: nothing is kept again unless the leave is called off. */
+let parked = false;
+let idle: ReturnType<typeof setTimeout> | undefined;
+let most: ReturnType<typeof setTimeout> | undefined;
+let cards: CopyCard[] = [];
+
+const stopTimers = () => {
+  clearTimeout(idle);
+  clearTimeout(most);
+  idle = most = undefined;
+};
+
+function changed() {
+  cards = [...[...recovered.entries()].map(([key, r]) => ({ key, label: r.copy.label, text: r.copy.text, state: r.state })), ...[...back.keys()].flatMap((key) => (live.has(key) ? [{ key, label: live.get(key)!.label, text: live.get(key)!.text, state: 'back' as const }] : []))];
+  listeners.forEach((f) => f());
+}
+
+function schedule() {
+  if (frozen || parked || !current?.token) return;
+  clearTimeout(idle);
+  idle = setTimeout(() => void flushDraftCopies(), COPY_IDLE_MS);
+  most ??= setTimeout(() => void flushDraftCopies(), COPY_MOST_MS);
+}
+
+/** The whole set kept for the opening now: what the page holds, and what was read back and is still waiting. */
+export function draftCopiesNow(): DraftCopy[] {
+  const out = new Map<string, DraftCopy>();
+  for (const [key, r] of recovered) out.set(key, r.copy);
+  for (const [key, c] of live) out.set(key, c);
+  return [...out.values()];
+}
+
+/** Send the set now. Resolves once the main process has it (or it was not sent: nothing read back yet, or refused). */
+export async function flushDraftCopies(): Promise<void> {
+  stopTimers();
+  if (frozen || !writer || !current?.token) return;
+  const { opening, token } = current;
+  await writer(opening, token, ++seq, parked ? [] : draftCopiesNow()).catch(() => undefined);
+}
+
+export function setDraftCopyWriter(w: Writer | null): void {
+  writer = w;
+}
+
+/** A project is opening in this page: what was held for another goes, and writes wait until its set is read back. */
+export function beginDraftCopies(opening: string): void {
+  if (current?.opening === opening) return;
+  stopTimers();
+  current = { opening, token: null };
+  seq = 0;
+  parked = false;
+  // An editor that failed and was closed from its failure screen, then opened a project again in this page: its fields
+  // are new, and keep copies again. What the failed one held stayed on disk for that project.
+  frozen = false;
+  live.clear();
+  recovered.clear();
+  back.clear();
+  changed();
+}
+
+/**
+ * The set kept for `opening`, read back, with the token its writes carry. A copy for a field typed in while it was being
+ * read is kept beside the new text, to look at (`~` on its key), never replaced by it. What was typed meanwhile goes out
+ * at once with it.
+ */
+export function attachDraftCopies(opening: string, token: string, copies: DraftCopy[]): void {
+  if (current?.opening !== opening || current.token) return;
+  current.token = token;
+  for (const c of copies) {
+    const key = live.has(c.key) ? `${c.key}~` : c.key;
+    recovered.set(key, { copy: { ...c, key }, state: key === c.key ? 'waiting' : 'changed' });
+  }
+  changed();
+  if (live.size) void flushDraftCopies();
+}
+
+/** The project closed: nothing is held for it any more (whatever needed keeping was kept or settled first). */
+export function detachDraftCopies(): void {
+  stopTimers();
+  current = null;
+  parked = false;
+  live.clear();
+  recovered.clear();
+  back.clear();
+  changed();
+}
+
+/** The editor failed (RenderFailure): from now on this page writes nothing, so what it kept stays for the reload. */
+export function freezeDraftCopies(): void {
+  frozen = true;
+  stopTimers();
+}
+
+/** Record what a field or editor holds that the project does not have yet, for `opening`. */
+export function keepDraftCopy(opening: string | undefined, key: string, c: CopyText): void {
+  if (frozen || parked || !current || opening !== current.opening) return;
+  const prev = live.get(key);
+  if (prev && prev.text === c.text && prev.base === c.base && prev.revision === c.revision && prev.label === c.label) return;
+  live.set(key, { key, label: c.label, text: c.text, base: c.base, revision: c.revision, at: Date.now() });
+  if (back.has(key)) changed();
+  schedule();
+}
+
+/** The field or editor holds nothing unsaved any more (saved, put back, discarded, or gone with its text offered). */
+export function dropDraftCopy(key: string): void {
+  if (frozen || !live.delete(key)) return;
+  if (back.delete(key)) changed();
+  schedule();
+}
+
+/** A copy read back for `key` that no field holds yet. */
+export function recoveredDraftCopy(key: string): { copy: DraftCopy; state: 'waiting' | 'changed' } | undefined {
+  return recovered.get(key);
+}
+
+/** A field takes its copy back in place: it is the field's from now on (it keeps it live), and `discard` puts the field
+ *  back to what is saved, for the copy's notice to call. */
+export function takeDraftCopy(key: string, discard: () => void): DraftCopy | undefined {
+  const r = recovered.get(key);
+  if (!r) return undefined;
+  recovered.delete(key);
+  live.set(key, r.copy);
+  back.set(key, discard);
+  changed();
+  return r.copy;
+}
+
+/** The field that took a copy back goes before it was saved or typed in: the copy waits for it again. */
+export function returnDraftCopy(key: string): void {
+  if (frozen) return;
+  const c = live.get(key);
+  live.delete(key);
+  back.delete(key);
+  if (c) recovered.set(key, { copy: c, state: 'waiting' });
+  changed();
+  schedule();
+}
+
+/** The copy's field has changed since it was typed: it stays, to look at and copy, and is never put back in place. */
+export function reviewDraftCopy(key: string): void {
+  if (frozen) return;
+  const c = live.get(key) ?? recovered.get(key)?.copy;
+  live.delete(key);
+  back.delete(key);
+  if (c) recovered.set(key, { copy: c, state: 'changed' });
+  changed();
+  schedule();
+}
+
+/** A copy read back is settled: its field already holds that text, or the author discarded it. One back in its field is
+ *  discarded there, which drops it. */
+export function settleDraftCopy(key: string): void {
+  if (frozen) return;
+  const discard = back.get(key);
+  if (discard) return discard();
+  if (!recovered.delete(key)) return;
+  changed();
+  schedule();
+}
+
+/** Every copy for the opening goes, durably, before the project is left without them; nothing is kept again unless
+ *  the leave is called off (resumeDraftCopies). */
+export async function discardDraftCopies(): Promise<void> {
+  parked = true;
+  live.clear();
+  recovered.clear();
+  back.clear();
+  changed();
+  await flushDraftCopies();
+}
+
+/** Leaving was called off after all (the project could not be closed): fields keep copies again as they change. */
+export function resumeDraftCopies(): void {
+  parked = false;
+}
+
+/** The copies read back that are not saved yet, for their notices. */
+export const draftCopyCards = (): CopyCard[] => cards;
+/** How many copies read back still wait for their field or for the author (not ones back in place). */
+export const waitingDraftCopies = () => recovered.size;
+
+export function onDraftCopiesChange(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => void listeners.delete(fn);
+}
+
+/** Test helper: forget everything. */
+export function resetDraftCopiesForTests(): void {
+  stopTimers();
+  live.clear();
+  recovered.clear();
+  back.clear();
+  listeners.clear();
+  writer = null;
+  current = null;
+  seq = 0;
+  frozen = false;
+  parked = false;
+  cards = [];
+}

@@ -86,6 +86,7 @@ import { installAiJournal } from './ai-journal';
 import { aboutIcon, windowIcon } from './window-icon';
 import { createEditorCodeCache, keepsMainCode, mainCodeBuild, mainCodeCacheDir, pruneMainCodeCache, type V8CachePolicy } from './code-cache';
 import { createEditorRecovery, crashQuestion, type EditorRecovery } from './editor-recovery';
+import { createDraftCopies } from './draft-copies';
 import { createMainErrorReporter, errorText } from './main-errors';
 import { fixComponentSource } from '@agent/fixer';
 import { recordedAdapter, type ChatRecord } from '@agent/learning';
@@ -1559,6 +1560,11 @@ function registerIpc() {
   });
   // Save's last step: resolves once the project's queued writes are on disk, saying whether they all got there.
   handle('project:flush', (opening?: unknown) => controller.flush(typeof opening === 'string' ? opening : undefined));
+  // Text typed and not saved yet (#3838): kept in the app's own data folder for the project open, read back by the
+  // editor that opens it next (after a crash, or the app killed).
+  const draftCopies = createDraftCopies({ root: () => join(app.getPath('userData'), 'editor-drafts'), project: (opening) => controller.draftCopyProject(opening) });
+  handle('project:draftCopies', (opening: unknown) => draftCopies.list(opening));
+  handle('project:keepDraftCopies', (opening: unknown, token: unknown, seq: unknown, copies: unknown) => draftCopies.keep(opening, token, seq, copies));
   // Development-only hooks used by the end-to-end tests in place of native save dialogs.
   if (!app.isPackaged) {
     handle('test:exportStatic', (dest: string, format?: unknown) => controller.buildStaticTo(dest, format === 'zip' ? 'zip' : 'folder'));

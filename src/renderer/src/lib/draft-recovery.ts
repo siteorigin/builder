@@ -1,0 +1,38 @@
+/**
+ * Wires the copies of text typed and not saved yet (lib/draft-copies.ts, #3838) to the page: the set kept for a project
+ * is read back as the editor opens it (a reload after a crash returns to the same opening), every change to what the
+ * fields hold goes to the main process, and copies read back that no field has taken up yet hold the project open as
+ * unsaved, so leaving it asks first. The page going away sends what is held at once.
+ */
+import { useSyncExternalStore } from 'react';
+import { api, markDraft, useStore } from '../store';
+import { RECOVERED_DRAFT } from './pending';
+import { attachDraftCopies, beginDraftCopies, detachDraftCopies, draftCopyCards, flushDraftCopies, onDraftCopiesChange, setDraftCopyWriter, waitingDraftCopies } from './draft-copies';
+
+setDraftCopyWriter((opening, token, seq, copies) => api.project.keepDraftCopies(opening, token, seq, copies));
+
+let following: string | null = null;
+/** The opening shown now: its copies are read back once, and another opening's are let go. */
+function follow(opening: string | null) {
+  if (opening === following) return;
+  following = opening;
+  if (!opening) return detachDraftCopies();
+  beginDraftCopies(opening);
+  // A bridge without it (a test's) keeps nothing.
+  if (typeof api.project?.draftCopies !== 'function') return;
+  void api.project.draftCopies(opening).then(
+    (read) => {
+      if (read && following === opening) attachDraftCopies(opening, read.token, read.copies);
+    },
+    () => undefined
+  );
+}
+useStore.subscribe((s) => follow(s.snapshot?.workspaceKey || null));
+follow(useStore.getState().snapshot?.workspaceKey || null);
+
+onDraftCopiesChange(() => markDraft(RECOVERED_DRAFT, waitingDraftCopies() > 0));
+
+if (typeof window !== 'undefined') window.addEventListener('pagehide', () => void flushDraftCopies());
+
+/** The copies read back that are not saved yet, for their notices. */
+export const useDraftCopyCards = () => useSyncExternalStore(onDraftCopiesChange, draftCopyCards);

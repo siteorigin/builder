@@ -25,6 +25,8 @@ export const ENDPOINT_CODE_DRAFT = 'endpoint-code';
 /** Typed edits that could not be saved as they were made (the AI was working, or the field changed somewhere
  *  else meanwhile), kept until the author applies or discards them. */
 export const HELD_DRAFT = 'held-edits';
+/** Text typed before the editor stopped, read back and not saved or discarded yet (lib/draft-copies.ts). */
+export const RECOVERED_DRAFT = 'recovered-copies';
 
 /** What a draft still open after a settle means, by key; any other is a field still being typed in. */
 const LEFT_OPEN: Record<string, string> = {
@@ -32,7 +34,8 @@ const LEFT_OPEN: Record<string, string> = {
   [PAGE_ADD_DRAFT]: 'The page you started adding has not been created yet.',
   [CODE_DRAFT]: 'Your code changes have not been saved.',
   [ENDPOINT_CODE_DRAFT]: 'Your API endpoint changes have not been saved.',
-  [HELD_DRAFT]: 'An edit you made has not been saved yet.'
+  [HELD_DRAFT]: 'An edit you made has not been saved yet.',
+  [RECOVERED_DRAFT]: 'Text you typed before the editor stopped has not been saved yet.'
 };
 
 /** Something that can take focus back: the field whose text was refused. */

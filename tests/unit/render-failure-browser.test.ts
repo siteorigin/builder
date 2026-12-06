@@ -91,7 +91,7 @@ describe.skipIf(!browserInstalled)('a screen that fails while rendering (#886)',
     await page.evaluate('window.beforeFailure = true; window.breakScreen()');
     await failure().getByRole('heading', { name: 'The editor stopped working' }).waitFor();
     expect(await page.getByRole('alert').count()).toBe(0);
-    expect(await failure().innerText()).toContain('Your work is safe. Only text you were still typing may need to be entered again.');
+    expect(await failure().innerText()).toContain('Your work is safe. Text you were still typing in the Inspector or a code editor is offered back when the editor reloads.');
     expect(await failure().innerText()).toContain('Reload the editor to go back to your project.');
     // What went wrong, with where in the editor, folded away under Technical details.
     const detail = await failure().locator('.failure-detail').textContent();

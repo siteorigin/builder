@@ -4735,6 +4735,13 @@ export class Controller {
     return s ? { dir: s.dir, projectId: s.state.manifest.projectId } : null;
   }
 
+  /** The local project open in the opening `opening`, for the copies of text typed in it and not saved yet
+   *  (draft-copies.ts), or null: not a read-only one, which takes no typing. */
+  draftCopyProject(opening: unknown): { dir: string; projectId: string } | null {
+    const s = typeof opening === 'string' ? this.openedAs(opening) : null;
+    return s && !s.readOnly ? { dir: s.dir, projectId: s.state.manifest.projectId } : null;
+  }
+
   /**
    * The component `definitionId` of the opening `key`, as the app's clipboard holds it (#3467; see componentCopy). One
    * of the project's own is captured as it is now, for a Paste into another project once this one has closed (#3475):

@@ -1,4 +1,5 @@
 import type { PaletteScheme } from './color-scheme';
+import type { DraftCopy } from './draft-copies';
 import type { EndpointDelete, EndpointFile, EndpointLanguage, EndpointRequest, EndpointResponse, EndpointWrite } from './endpoints';
 import type { EndpointEnvironment, EndpointVariableChange, PublicEnvResult } from './endpoint-env';
 import type { ShopifyChange, ShopifyDraft, ShopifyEndpointsChange, ShopifySaved, ShopifyStatus, ShopifyTestOutcome } from './shopify-setup';
@@ -3094,6 +3095,14 @@ export interface BuilderApi {
     /** Resolves once the writes queued for the project have finished: whether they all reached the disk, in the
      *  opening given (its snapshot's workspaceKey). */
     flush(opening?: string): Promise<boolean>;
+    /**
+     * Copies of text typed and not saved yet (#3838, @shared/draft-copies), kept for the project open in `opening` (its
+     * snapshot's workspaceKey) in the app's own data folder: the set kept, read back as the editor opens the project, and a
+     * token for the writes that follow. Null when `opening` is not the local project open now, or it is read-only.
+     */
+    draftCopies(opening: string): Promise<{ token: string; copies: DraftCopy[] } | null>;
+    /** Replace the copies kept for `opening` with `copies`; false when refused (another opening, an older token or number). */
+    keepDraftCopies(opening: string, token: string, seq: number, copies: DraftCopy[]): Promise<boolean>;
     /**
      * The code workspace (#1483), in Developer mode, in the opening `opening` (its snapshot's workspaceKey): the project's
      * own code files (see @shared/code-workspace), read and saved as an outside code editor would, never through the

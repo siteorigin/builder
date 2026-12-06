@@ -1,6 +1,7 @@
 import { leavingEnded, retainRefused, savesInFlight, settle, type Settled } from './pending';
 import { api, confirmDialog, copyTextAction, editRunStatus, getConfirm, getState, keepUnsentAnswer, markDraft, pendingConfirms, setState, toast, useStore } from '../store';
 import { clearKeptDrafts, goneReport, keptDraftKey, pruneKeptDrafts } from './kept-drafts';
+import { discardDraftCopies, dropDraftCopy, resumeDraftCopies } from './draft-copies';
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -56,6 +57,8 @@ function leaveAgreed() {
 export function endEditingHold() {
   if (holdTimer) clearTimeout(holdTimer);
   holdTimer = null;
+  // Leaving was called off (Keep editing, or the close failed): fields keep copies of what they hold again.
+  resumeDraftCopies();
   if (getState().leaving) setState({ leaving: false });
 }
 
@@ -89,6 +92,9 @@ useStore.subscribe((s, prev) => {
   if (s.snapshot.state === prev.snapshot?.state && !prev.snapshot?.aiBusy) return;
   for (const [field, draft] of pruneKeptDrafts()) {
     markDraft(keptDraftKey(field), false);
+    // Offered to copy now, so its copy kept for a crash goes with it (the key is the field's place; see keptField).
+    const opening = `${s.snapshot.workspaceKey ?? ''}|`;
+    if (field.startsWith(opening)) dropDraftCopy(`field:${field.slice(opening.length)}`);
     retainRefused(keptDraftKey(field), null);
     toast(goneReport(draft.name ?? ''), 'error', copyTextAction(draft.text, draft.name ? `Edit ${draft.name}` : 'Something you typed'));
   }
@@ -130,6 +136,8 @@ export async function prepareToLeave(asking: () => void): Promise<boolean> {
   }
   if (!problems.length) {
     leaveAgreed();
+    // Nothing is left unsaved: the copies kept for a crash go, on disk, before the project does.
+    await discardDraftCopies();
     finish();
     return true;
   }
@@ -159,6 +167,8 @@ export async function prepareToLeave(asking: () => void): Promise<boolean> {
   }
   if (choice === true) {
     leaveAgreed();
+    // Left without it: what was not saved is discarded for good, on disk too, so a quit right after never brings it back.
+    await discardDraftCopies();
     finish();
     return true;
   }

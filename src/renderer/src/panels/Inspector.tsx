@@ -850,7 +850,7 @@ function CopyTextField({ state, owner, node }: { state: ProjectState; owner: Own
           </Field>
         ) : (
           <Field label="Text" hint="Or double-click the text on the page to edit it there.">
-            <DraftInput prose multiline rows={2} value={String(node.text)} onCommit={(v) => content(v)} />
+            <DraftInput prose multiline rows={2} recover={`${owner.kind}:${owner.id}:${node.id}|text`} value={String(node.text)} onCommit={(v) => content(v)} />
           </Field>
         )}
       </FieldHome>
@@ -2096,11 +2096,11 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
       )}
       <Section title="Advanced" id="advanced" defaultOpen={false} level={LEVEL} scope={[node.anchor && `#${node.anchor}`, entrance && appearSummary(state, owner, node)].filter(Boolean).join(' · ') || undefined}>
         <Field label="Layer name">
-          <DraftInput value={node.name ?? ''} placeholder={def.name} onCommit={(v) => void applyOps([{ type: 'node.rename', owner, nodeId: node.id, name: v }], editLabel(state, 'Rename', here, v.trim() ? `to ${v.trim()}` : undefined))} />
+          <DraftInput recover={`${owner.kind}:${owner.id}:${node.id}|name`} value={node.name ?? ''} placeholder={def.name} onCommit={(v) => void applyOps([{ type: 'node.rename', owner, nodeId: node.id, name: v }], editLabel(state, 'Rename', here, v.trim() ? `to ${v.trim()}` : undefined))} />
         </Field>
         {(anchorCapable(state, def) || !!node.anchor) && (
           <Field label="Anchor ID" info={`Lets links jump straight to this ${shell && noun === 'section' ? 'part of every page that shows it' : noun}, as #${node.anchor || 'pricing'}. Choose it in a link’s Section.`}>
-            <DraftInput value={node.anchor ?? ''} placeholder="e.g. pricing" onCommit={(v) => void applyOps([{ type: 'node.setContent', owner, nodeId: node.id, field: 'anchor', value: v.trim() }], forLabel(state, v.trim() ? 'Set anchor' : 'Clear anchor', here))} />
+            <DraftInput recover={`${owner.kind}:${owner.id}:${node.id}|anchor`} value={node.anchor ?? ''} placeholder="e.g. pricing" onCommit={(v) => void applyOps([{ type: 'node.setContent', owner, nodeId: node.id, field: 'anchor', value: v.trim() }], forLabel(state, v.trim() ? 'Set anchor' : 'Clear anchor', here))} />
           </Field>
         )}
         {/* One left from before the component changed shows, so it can be cleared. */}

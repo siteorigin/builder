@@ -5,7 +5,8 @@ import { type CatalogueKind } from '@shared/storefront/routes';
 import { type PendingEdit, getState, setState } from '../../store';
 import { isImeComposing } from '../../lib/ime';
 import type { ListPlace, TypedText } from '../../lib/reveal';
-import { FieldHome, missingNote, RequiredMark } from '../../components/ui';
+import { FieldHome, missingNote, NoDraftCopies, RequiredMark } from '../../components/ui';
+import { UNKEPT_PROPS } from '@shared/draft-copies';
 import type { TableEdit } from '@engine/table';
 import { TableEditor } from '../TableEditor';
 import { type FieldAction, type LinkPairs, type ListFill, type ListItemNote, type ListOp, type ListOrder, type ListReveal, type ReadValue } from './shared';
@@ -91,7 +92,12 @@ export function PropField({ name, schema, value, onChange, onField, onList, onTa
         <ListEditor name={name} schema={schema} items={Array.isArray(value) ? (value as ListItem[]) : []} onList={onList} itemAlive={itemAlive} state={state} openItem={openItem} annotate={annotate} hiddenFields={hiddenFields} itemField={itemField} linkPairs={linkPairs} place={place} read={read} everywhere={everywhere} pickImages={pickImages ?? undefined} pickOnly={pickOnly} fill={fill} order={order} refused={refused} error={refused?.({}) ?? missingNote(schema, value)} />
       </FieldHome>
     );
-  if (schema.type === 'table') return <TableEditor name={name} schema={schema} value={value} pages={state.pages} onTable={onTable} refused={refused?.({})} openRow={openItem} copyOnly={copyOnly} />;
+  if (schema.type === 'table')
+    return (
+      <FieldHome part={`prop:${name}`} alive={alive}>
+        <TableEditor name={name} schema={schema} value={value} pages={state.pages} onTable={onTable} refused={refused?.({})} openRow={openItem} copyOnly={copyOnly} />
+      </FieldHome>
+    );
   if (schema.type === 'object')
     return (
       <FieldHome part={`prop:${name}`} alive={alive}>
@@ -101,15 +107,11 @@ export function PropField({ name, schema, value, onChange, onField, onList, onTa
   const field = (onLive?: (text: string) => void, onRevert?: () => void) => (
     <ScalarField schema={schema} value={value} onChange={onChange} read={read} state={state} label={label} hint={hint} error={refused?.({}) ?? error} action={action} everywhere={everywhere} template={template} copyOnly={copyOnly} sameTab={sameTab} onLive={onLive} onRevert={onRevert} tooLong={tooLong} />
   );
+  const shown = typedAt && schema.type === 'string' ? <TypedOnPage at={typedAt} prop={name}>{field}</TypedOnPage> : field();
   return (
     <FieldHome part={`prop:${name}`} alive={alive}>
-      {typedAt && schema.type === 'string' ? (
-        <TypedOnPage at={typedAt} prop={name}>
-          {field}
-        </TypedOnPage>
-      ) : (
-        field()
-      )}
+      {/* A credential's text is never kept outside its field for a crash (lib/draft-copies.ts). */}
+      {UNKEPT_PROPS.has(name) ? <NoDraftCopies>{shown}</NoDraftCopies> : shown}
     </FieldHome>
   );
 }
