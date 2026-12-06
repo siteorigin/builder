@@ -760,9 +760,10 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         if (d.target === 'production') throw new HostingError('failed', 'Vercel made that deployment for the live site, so it wasn’t removed.');
         const project = await api(token, withScope(`/v9/projects/${encodeURIComponent(target.siteId)}`, scope), signal);
         const production = isRecord(project) && isRecord(project.targets) && isRecord(project.targets.production) ? project.targets.production : null;
-        if (!production) throw new HostingError('failed', MESSAGES.unreadable);
+        // Removed only when both domain lists can be read: one missing could hide a live domain the deployment serves.
+        if (!production || typeof production.id !== 'string' || !Array.isArray(production.alias) || !Array.isArray(d.alias)) throw new HostingError('failed', MESSAGES.unreadable);
         // What the live site serves, or one given one of its domains by hand at Vercel since, is never removed.
-        const domains = (v: unknown) => new Set((Array.isArray(v) ? v : []).filter((d): d is string => typeof d === 'string').map((d) => d.toLowerCase()));
+        const domains = (v: unknown[]) => new Set(v.filter((d): d is string => typeof d === 'string').map((d) => d.toLowerCase()));
         const live = domains(production.alias);
         if (production.id === deployId || [...domains(d.alias)].some((a) => live.has(a))) throw new HostingError('failed', 'Vercel serves that deployment as the live site now, so it wasn’t removed.');
         try {

@@ -4813,11 +4813,15 @@ describe('a preview before the live site (#3882)', () => {
     const served = new Map(host.live);
     mkdirSync(join(dir, 'static'), { recursive: true });
     writeFileSync(join(dir, 'static/opening-hours.txt'), 'Monday to Saturday, 9 to 5.\n');
+    const startedOn = new Date();
     const made = await preview(c, binding.id);
     if (!made.ok || !('preview' in made)) throw new Error(JSON.stringify(made));
     expect(made).toMatchObject({ ok: true, previewSaved: true, preview: { deployId: 'dpl_2', url: 'https://dpl_2--preview.example/', digest: expect.stringMatching(/^[0-9a-f]{64}$/), createdAt: expect.any(String), day: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) } });
     // Built for the day it is kept with, which a publish to the live site isn't pinned to.
     expect(env.asked.at(-1)).toMatchObject({ buildDay: made.preview.day });
+    // The day where the author is, as the starter's own build reads it, not UTC's.
+    const local = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    expect([local(startedOn), local(new Date())]).toContain(made.preview.day);
     expect(env.asked.at(-2)).not.toHaveProperty('buildDay');
     expect(made.preview.digest).not.toBe(live.receipt.digest);
     expect(host.deploys.map((d) => !!d.preview)).toEqual([false, true]);

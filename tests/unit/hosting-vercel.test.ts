@@ -1600,6 +1600,10 @@ describe('Vercel: previews (#3882)', () => {
     // Given one of the live site's domains by hand at Vercel.
     net.deployments.get('dpl_3')!.aliases = ['books.example'];
     expect((await rejection(a.discardPreview!(TOKEN, target, 'dpl_3'))).code).toBe('failed');
+    // Nor one whose domains Vercel didn't give as a list.
+    net.deployments.get('dpl_3')!.aliases = 'books.example' as never;
+    expect((await rejection(a.discardPreview!(TOKEN, target, 'dpl_3'))).code).toBe('failed');
+    expect(net.requests.filter((r) => r.method === 'DELETE')).toHaveLength(1);
     net.deployments.get('dpl_3')!.aliases = undefined;
     // What the project serves, promoted at Vercel since.
     liveAt(net, 'dpl_3');
