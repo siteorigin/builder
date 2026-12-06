@@ -65,6 +65,7 @@ import { createReviewShooter } from './review-capture';
 import { createKeptPageCamera } from './kept-page-capture';
 import { createMotionChecker } from './motion-check-window';
 import { KeptPageStore } from './kept-page-store';
+import { KeptDraftStore } from './kept-drafts';
 import { buildIdentity } from './kept-page-inputs';
 import { createPageChecker } from './page-check-window';
 import { createWebsiteInspector } from './website-inspection-window';
@@ -271,6 +272,9 @@ controller.keepPages({
   shoot: (server, route, frame, signal) => (win && !win.isDestroyed() ? keptCamera.shoot(server, route, frame, signal) : Promise.resolve({ ok: false as const, why: 'The editor is closed.' })),
   build: () => buildIdentity(app.getVersion(), BUILD.commit, BUILD.builtAt, installedCatalogue().packs.map((p) => ({ id: p.id, version: p.version, digest: p.digest ?? '-' })))
 });
+/** Text typed in the editor and not yet in its project, kept in the app's data folder so a crash loses none of it (#3839). */
+const keptDrafts = new KeptDraftStore(join(app.getPath('userData'), 'kept-drafts'));
+controller.keptDrafts = keptDrafts;
 // The hidden windows belong to the project's previews: they close with the project, not only with the editor.
 controller.onSessionClosed = () => {
   // The next project's preview starts as this computer's setting says, before its first frame can be told otherwise (#3491).
@@ -1593,6 +1597,9 @@ function registerIpc() {
   handle('project:setEditingMode', (opening: unknown, mode: unknown) => controller.setEditingMode(opening, mode));
   handle('project:setPublishPostsLive', (opening: unknown, on: unknown) => controller.setPublishPostsLive(opening, on));
   handle('project:saveLocalState', (s: LocalWorkspaceState, key: string) => controller.saveLocalState(s, String(key ?? '')));
+  handle('project:keptDrafts', (opening: unknown) => controller.keptDraftsOf(opening));
+  handle('project:keepDraft', (opening: unknown, draft: unknown) => controller.keepDraft(opening, draft));
+  handle('project:dropDraft', (opening: unknown, id: unknown, upTo: unknown) => controller.dropDraft(opening, id, upTo));
   handle('project:validateSource', async (source: string, manifest?: unknown) => {
     // The slots and parts the code declares by itself, as saving it declares them, so a slot it shows is checked.
     const contract: Pick<ComponentDefinition, 'kind' | 'parts' | 'slots'> = { kind: 'code', parts: { root: { nodeId: 'root', label: 'Root' } } };
@@ -2680,9 +2687,9 @@ if (learningConfig) {
   for (const problem of learningConfig.problems) mainLog.write('warn', redact(problem));
 }
 /** Whether the app is still writing what it must not be cut off in: learning mode's last records, or saved credentials. */
-const writesLeft = (): boolean => !!learning?.busy || credentialWritesBusy();
+const writesLeft = (): boolean => !!learning?.busy || credentialWritesBusy() || keptDrafts.busy;
 /** Those writes finished before the app quits: the records in two seconds at most, a credential save however long it takes. */
-const drainWrites = (): Promise<unknown> => Promise.all([learning?.busy && Promise.race([learning.flush(), new Promise((resolve) => setTimeout(resolve, 2000))]), credentialWritesSettled()]);
+const drainWrites = (): Promise<unknown> => Promise.all([learning?.busy && Promise.race([learning.flush(), new Promise((resolve) => setTimeout(resolve, 2000))]), credentialWritesSettled(), keptDrafts.settled()]);
 /** Settles once startup (IPC, the menu) is done: no window may open before then. */
 let markStarted!: () => void;
 const started = new Promise<void>((resolve) => (markStarted = resolve));

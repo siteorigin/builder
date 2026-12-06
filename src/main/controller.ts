@@ -212,6 +212,7 @@ import { trace, traced } from './trace';
 import type { PerformanceStatus } from '@shared/performance';
 import { KeptPages } from './kept-pages';
 import type { KeptPageStore } from './kept-page-store';
+import type { KeptDraftRecord, KeptDraftStore, KeptProject } from './kept-drafts';
 import type { KeptShot } from './kept-page-shot';
 import { takeInputs } from './kept-page-inputs';
 import { readKeptFrame, readKeptPlace, type KeptFrame, type KeptPageInfo } from '@shared/kept-page';
@@ -904,6 +905,8 @@ export class Controller {
    * app (keepPages), which has the store, the camera (main/kept-page-capture) and the build.
    */
   private kept: KeptPages | null = null;
+  /** Text typed in the editor and not yet in the project, kept on this computer (#3839, kept-drafts.ts). */
+  keptDrafts: KeptDraftStore | null = null;
   /** The picture this opening may show of its first page, when the one kept from the last was still the page (#1766). */
   private keptPage: KeptPageInfo | null = null;
   /** The revision `keptPage` is the page of: any change after it, before the page has shown, is not on the picture. */
@@ -4701,6 +4704,8 @@ export class Controller {
     await this.flushLocalState();
     // One more try if that write failed: this is the last chance before the lock goes.
     if (this.localDirty) await this.flushLocalState();
+    // Drafts the editor kept for it are written before it goes, so its next opening finds them (#3839).
+    await this.keptDrafts?.settled();
     // A picture of the page under way, or asked for, gets a moment to be kept for the next opening (#1766), while the
     // project and its preview are still as the editor left them and the editor's saves to it are no longer taken.
     if (this.kept?.busy) await this.kept.flush(s.dir);
@@ -4914,6 +4919,35 @@ export class Controller {
       .catch(() => undefined);
     await addRecent(dir, name, projectId).catch(() => undefined);
     return { ok: true, dir, name };
+  }
+
+  /**
+   * The working copy whose drafts the editor keeps in the opening `opening` (its snapshot's workspaceKey): this
+   * computer's own project, open now and writable. None for another opening (one closed or switched away from), a
+   * read-only one, or another computer's project joined in a live session.
+   */
+  private keptProject(opening: unknown): KeptProject | null {
+    const s = this.session;
+    if (!s || !this.keptDrafts || typeof opening !== 'string' || !opening || this.workspaceKey !== opening || s.readOnly) return null;
+    return { dir: s.dir, projectId: s.state.manifest.projectId };
+  }
+
+  /** The drafts kept for the project open in `opening` (#3839), oldest first. */
+  async keptDraftsOf(opening: unknown): Promise<KeptDraftRecord[]> {
+    const p = this.keptProject(opening);
+    return p && this.keptDrafts ? this.keptDrafts.list(p).catch(() => []) : [];
+  }
+
+  /** Keep a draft for the project open in `opening`. Resolves to whether it was kept. */
+  async keepDraft(opening: unknown, draft: unknown): Promise<boolean> {
+    const p = this.keptProject(opening);
+    return p && this.keptDrafts ? this.keptDrafts.put(p, draft).catch(() => false) : false;
+  }
+
+  /** Drop a draft of the project open in `opening`, up to version `upTo` (see KeptDraftStore.drop). */
+  async dropDraft(opening: unknown, id: unknown, upTo?: unknown): Promise<void> {
+    const p = this.keptProject(opening);
+    if (p && this.keptDrafts && typeof id === 'string') await this.keptDrafts.drop(p, id, typeof upTo === 'number' ? upTo : undefined).catch(() => undefined);
   }
 
   /**

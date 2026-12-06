@@ -16,6 +16,7 @@ import { dropKeptDraft, goneReport, grouped as groupedCount, keepDraft, keptDraf
 import { dropDraftCopy, dropDraftCopyLater, keepDraftCopy, onDraftCopiesChange, orphanDraftCopy, recoveredDraftCopy, returnDraftCopy, reviewDraftCopy, settleDraftCopy, takeDraftCopy, type CopyCard, type CopyState } from '../lib/draft-copies';
 import { useDraftCopyCards } from '../lib/draft-recovery';
 import { runPhase } from '../lib/savestate';
+import { canRestoreCanvasDraft, checkCanvasDraft, discardCanvasDraft, restoreCanvasDraft, restoringCanvasDraft, type CanvasDraftOffer } from '../lib/canvas-drafts';
 import { POST_SAVE_DELAY, POST_SAVE_MAX_WAIT } from '../lib/post-draft';
 import type { ProjectSnapshot } from '@shared/api';
 import type { PropSchema } from '@shared/types';
@@ -2741,6 +2742,73 @@ function DraftCopyRow({ c }: { c: CopyCard }) {
   );
 }
 
+/**
+ * Text typed on the canvas that a crash of the editor or its preview ended before it was saved (#3839), offered back: a
+ * decision card like a held edit's, naming the edit, with the words kept. Put back, they return to their element as an
+ * edit to carry on with (saved, as any edit, when the author leaves it). Text whose element has changed since says so,
+ * with what it shows now, and is put back only to review; text whose element is gone, or that can't be shown again where
+ * it was typed, can be copied. Discard is how it goes.
+ */
+function CanvasDraftRow({ o }: { o: CanvasDraftOffer }) {
+  const row = useRef<HTMLDivElement>(null);
+  useHandOffWhenGone(row);
+  const [copied, copy] = useCopyText();
+  const snapshot = useStore((s) => s.snapshot);
+  const restorable = useStore((s) => canRestoreCanvasDraft(s, o));
+  // On its way back to its element: it is that edit's, to keep or discard there.
+  const restoring = useStore((s) => restoringCanvasDraft(s, o.id));
+  const whyId = useId();
+  const check = snapshot && snapshot.workspaceKey === o.opening ? checkCanvasDraft(snapshot, o.draft) : null;
+  // Saved after all: it goes (canvas-drafts drops it when it is next offered).
+  if (!check || check.kind === 'saved') return null;
+  const why =
+    check.kind === 'gone'
+      ? 'Kept from before the editor stopped. What it was typed in is no longer on the page, so it can only be copied.'
+      : check.kind === 'changed'
+        ? 'Kept from before the editor stopped. The text there has changed since, so check it before you save it.'
+        : restorable
+          ? 'Kept from before the editor stopped. Put it back to carry on where you left off.'
+          : 'Kept from before the editor stopped. Open where it was typed to put it back, or copy it.';
+  return (
+    <div
+      ref={row}
+      className="toast held"
+      role="group"
+      tabIndex={-1}
+      aria-label={`Text not saved: ${o.draft.label}`}
+      aria-describedby={whyId}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && e.repeat) e.preventDefault();
+      }}
+    >
+      <Pencil />
+      <div className="grow held-body">
+        <span className="held-where">{o.draft.label}</span>
+        <span id={whyId}>{why}</span>
+        <q className="held-text">{o.draft.text || '(empty)'}</q>
+        {check.kind === 'changed' && <span className="held-now">Now: {check.current || '(empty)'}</span>}
+        <span className="notice-later">Answer once this dialog is closed.</span>
+        <span className="held-actions">
+          {restorable && check.kind !== 'gone' && (
+            <button className="btn btn-sm btn-primary" disabled={restoring} onClick={() => restoreCanvasDraft(o.id)}>
+              {check.kind === 'changed' ? 'Review on page' : 'Put back'}
+            </button>
+          )}
+          {(!restorable || check.kind !== 'same') && (
+            <button className={`btn btn-sm ${restorable && check.kind !== 'gone' ? 'btn-ghost' : 'btn-primary'}`} onClick={() => copy(o.draft.text)}>
+              {copied ? (copied === 'yes' ? 'Copied' : 'Could not copy') : 'Copy text'}
+            </button>
+          )}
+          <button className="btn btn-sm btn-ghost" disabled={restoring} onClick={() => discardCanvasDraft(o.id)} {...enterOnKeyUp}>
+            Discard
+          </button>
+        </span>
+        <CopiedStatus copied={copied} />
+      </div>
+    </div>
+  );
+}
+
 /** The answers that keep the author's edit: the first of them on offer is the row's expected answer. */
 const KEEPS_EDIT = new Set<HeldAction>(['save-now', 'stop-apply', 'apply', 'replace', 'retry']);
 
@@ -2971,6 +3039,7 @@ export function Toasts() {
   const held = useStore((s) => s.heldEdits);
   const unsent = useStore((s) => s.unsentTexts);
   const copyCards = useDraftCopyCards();
+  const canvasDrafts = useStore((s) => s.canvasDrafts);
   // A live session's ending that left text unsent is said once, from a region already there, with how much is kept:
   // the cards carry the rest, and focus stays where it is.
   const lastBatch = unsent.length ? unsent[unsent.length - 1].batch : 0;
@@ -3277,8 +3346,12 @@ export function Toasts() {
           ))}
         </div>
       )}
-      {copyCards.length > 0 && (
+      {/* Text kept from before the editor stopped: an Inspector field's or a code editor's (#3838), and the canvas's (#3839). */}
+      {(copyCards.length > 0 || canvasDrafts.length > 0) && (
         <div className="toast-group" role="region" aria-label="Text kept that is not saved yet">
+          {canvasDrafts.map((o) => (
+            <CanvasDraftRow key={`canvas:${o.id}`} o={o} />
+          ))}
           {copyCards.map((c) => (
             <DraftCopyRow key={c.key} c={c} />
           ))}
