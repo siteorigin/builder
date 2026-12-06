@@ -87,6 +87,18 @@ export function projectDesign(state: ProjectState, spec: DesignSpec): ComponentD
   return def;
 }
 
+/**
+ * Another theme the app bundles (`source`), made of Foundation's own sections named in `componentIds` under its
+ * identity (`<id>.<componentId>`), each through `change` (to drop or alter what it declares): for a test that a
+ * feature reads what any bundled theme's sections declare, with nothing in the Builder naming the theme. Register it
+ * beside the releases (`registerPacks([...listThemes(), pack])`), and the releases alone again after.
+ */
+export function foundationAs(id: string, componentIds: readonly string[], change: (c: ComponentDefinition) => ComponentDefinition = (c) => c, source: ThemePack['source'] = 'bundled'): ThemePack {
+  const f = foundation();
+  const components = f.components.filter((c) => componentIds.includes(c.componentId)).map((c) => change({ ...structuredClone(c), id: `${id}.${c.componentId}`, provenance: { ...c.provenance!, pack: id } }));
+  return { ...f, id, name: id, devOnly: undefined, source, components };
+}
+
 /** An author for a small pack of a test's own, on Foundation's tokens under its own identity. */
 export function testPack(id: string, over: Partial<PackMeta> = {}): PackAuthor {
   return createPack(metaOf(foundation(), { id, name: id, description: `The ${id} test pack.`, version: '1.0.0', devOnly: undefined, ...over }));

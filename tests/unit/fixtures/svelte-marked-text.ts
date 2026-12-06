@@ -202,7 +202,7 @@ function readSource(def: ComponentDefinition) {
     for (const [k, v] of Object.entries(value)) if (!['metadata', 'loc', 'name_loc', 'attributes'].includes(k) && v && typeof v === 'object') walk(v, conditions, inside, scope);
   };
   walk(ast.fragment, [], [], new Map());
-  return { markers, props, assigned, disjuncts, text, pathOf };
+  return { markers, props, assigned, disjuncts, text, pathOf, resolve };
 }
 
 /** A set of conditions as it can be compared: what must show, what must not, and each variant's options. */
@@ -217,7 +217,7 @@ const conditionKey = (w: { has?: Iterable<string>; lacks?: Iterable<string>; var
 export function markedTextProblems(def: ComponentDefinition): string[] {
   // Sections read by a contract of their own (a header, a table, a form, a video) are not read from their markers.
   if (def.kind !== 'code' || typeof def.source !== 'string' || shippedCode({ components: {} } as unknown as ProjectState, def)) return [];
-  const { markers, props, assigned, disjuncts, text, pathOf } = readSource(def);
+  const { markers, props, assigned, disjuncts, text, pathOf, resolve } = readSource(def);
   const out: string[] = [];
   const problem = (path: string, message: string) => out.push(`${def.componentId} ${path}: ${message}`);
   const declared = def.shownWhen ?? {};
@@ -274,7 +274,9 @@ export function markedTextProblems(def: ComponentDefinition): string[] {
 
     for (const { m, other, key } of places) {
       const tagName = String(m.tag.name);
-      const appearance = attributeExpression(m.tag, 'appearance');
+      // A name the code works out (`appearance={secondaryAppearance}`) is read as what it stands for.
+      const given = attributeExpression(m.tag, 'appearance');
+      const appearance = given?.type === 'Identifier' ? (resolve(String(given.name), m.scope, new Set())?.expression ?? given) : given;
       const written = attribute(m.tag, 'appearance')?.value;
       const shownAs = appearance ? [...nodesIn(appearance)].map((n) => literal(n)).filter((o): o is string => o !== undefined) : Array.isArray(written) ? written.map((t) => String((t as AstNode).data ?? '')) : [];
       // Shown as a button: a literal one, or an appearance the code works out some other way, which may be one.

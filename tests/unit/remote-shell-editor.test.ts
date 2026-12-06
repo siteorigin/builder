@@ -7,9 +7,10 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import { liveSnapshot, type LiveProjectSnapshot } from '@shared/live/snapshot';
-import { registerPacks } from '@catalogue/index';
-import { shippedHashes } from '@engine/shipped-copy';
-import { restorePacks } from './fixtures/packs';
+import { findTheme, listThemes, registerPacks } from '@catalogue/index';
+import { definitionHash } from '@shared/definition-hash';
+import { bundledClippedPictures, shippedHashes } from '@engine/shipped-copy';
+import { foundationAs, restorePacks } from './fixtures/packs';
 
 /**
  * The editor as a remote shell (#766): one API whose calls reach this computer's project or, while the editor shows a
@@ -437,6 +438,34 @@ describe('the host’s project as the editor shows it', () => {
     } finally {
       await restorePacks();
       store.setState({ packs: { ready: false, refused: [], userDir: '', devDirs: [] } });
+    }
+  });
+
+  it('puts back another bundled theme’s section too, so a guest reads what it declares as the host does (#3809)', () => {
+    const acme = foundationAs('acme', ['features.bento']);
+    const loaded = listThemes();
+    try {
+      registerPacks([...loaded, acme]);
+      const bento = structuredClone(acme.components[0]);
+      const host = { ...createStarterState('blank', 'Shared', false) };
+      host.components = { ...host.components, [bento.id]: bento };
+      const shared = (shipped: Record<string, string>) => JSON.parse(JSON.stringify(liveSnapshot({ state: host, revision: 7, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, shipped, diagnostics: [] }, ['/Users/ann/Sites/shared', '/Users/ann']))) as LiveProjectSnapshot;
+      const hashes = shippedHashes(host);
+      expect(Object.keys(hashes)).toContain(bento.id);
+      const sent = shared(hashes);
+      // Sent without its code, it declares nothing that counts; put back from this app's own copy, what it declares.
+      expect(sent.state.components[bento.id]).not.toHaveProperty('source');
+      expect(bundledClippedPictures(sent.state.components[bento.id])).toEqual([]);
+      const snap = snapshots.remoteSnapshot(admitted({ role: 'copy-editor' }), sent);
+      // This app's own copy itself, code and all.
+      expect(snap.state.components[bento.id]).toBe(findTheme('acme')!.components[0]);
+      expect(bundledClippedPictures(snap.state.components[bento.id])).toEqual(['featuredImage', 'cardImage']);
+      // Another release of it, or a copy the host changed: as sent.
+      expect(snapshots.remoteSnapshot(admitted(), shared({ [bento.id]: definitionHash({ ...bento, name: 'Bento (mine)' }) })).state.components[bento.id]).not.toHaveProperty('source');
+      host.components[bento.id] = { ...bento, name: 'Bento (mine)' };
+      expect(shippedHashes(host)).not.toHaveProperty(bento.id);
+    } finally {
+      registerPacks(loaded);
     }
   });
 

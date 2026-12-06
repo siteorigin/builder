@@ -1,48 +1,11 @@
 /**
- * How the sections Foundation ships paint their own text (#2200), for the element contrast check
- * (pipeline/element-contrast). A code component's markup and stylesheet are its own, so nothing in a definition says
- * what colour its words end up or what is behind them. Builder vouches for its own release instead, as it does for
- * their copy (engine/shipped-copy): for each section listed here, the elements on the way from its root to each text
- * it shows and each slot it renders, with the classes and part hook (`so_o`) the markup gives each, and the colours,
- * text styles, fades and positions its stylesheet sets on them, rule by rule.
- *
- * - A rule is keyed by when it applies: `base` always; otherwise the options it needs, as `axis-option` joined by `+`,
- *   and a screen size after `@` (`@tablet` from tablet up, `@desktop`, `@phone` below tablet). The rules of each
- *   element come in the stylesheet's order, every one as strong as the element's own class (Foundation writes its
- *   conditions in `:where()`), so a later one wins where both apply.
- * - Values are the style properties the Inspector writes, a colour as its site style (`{ token: 'color.text' }`), a
- *   text style as its ID.
- * - Left out: what paints no text and nothing behind it (layout, spacing, borders), buttons and icons, which draw in
- *   their own colours, and the Call to action panel's inset ring, a hairline at its edge.
- *
- * It describes only a definition that renders exactly as the bundled one (rendersAsShipped). tests/unit/
- * foundation-paint.test.ts reads each committed release's Svelte source and holds every entry to its markup and its
- * stylesheet.
+ * How Foundation's sections paint their text, exactly as the Builder listed it by hand (src/engine/foundation-paint.ts)
+ * before each section declared it in its manifest (`paint`, #3809). tests/unit/section-paint.test.ts holds both of
+ * Foundation's releases to it, so the contrast check reads Foundation's sections as it did: changing one is a decision
+ * made in both repositories.
  */
-import type { ComponentDefinition, StyleProps } from '@shared/types';
-import { rendersAsShipped } from './shipped-copy';
-
-/** One element of a shipped section's markup, on the way to a text or a slot. */
-export interface PaintNode {
-  /** The tag it renders with; for a text whose tag a property picks, what it is when the property says nothing. */
-  tag: string;
-  /** The classes its markup always gives it, its own first. */
-  classes: string[];
-  /** The part whose override class it carries (`so_o`); for a list's part, its item's class too (`so_oi`). */
-  part?: string;
-  /** Its stylesheet's rules (see the comment at the top). */
-  rules?: Record<string, StyleProps>;
-  /**
-   * The words it shows: a property's, or a field of its list's item; and the property that picks its tag, or for an
-   * item's title (`itemHeading`), that its tag is one level below the section's `headingLevel` (shared/item-heading.ts).
-   */
-  text?: { prop?: string; field?: string; tagProp?: string; itemHeading?: boolean; rich?: boolean };
-  /** Rendered once per item of this list property. */
-  each?: string;
-  /** The slot whose content it renders, and nothing else. */
-  slot?: string;
-  children?: PaintNode[];
-}
+import type { StyleProps } from '@shared/types';
+import type { PaintNode } from '@shared/section-paint';
 
 const T = (id: string) => ({ token: `color.${id}` });
 
@@ -82,13 +45,7 @@ export const FOUNDATION_PAINT: Readonly<Record<string, PaintNode>> = {
       tag: 'div',
       classes: ['hero__inner'],
       part: 'container',
-      children: [
-        {
-          tag: 'div',
-          classes: ['hero__grid'],
-          children: [{ tag: 'div', classes: ['hero__content'], children: [eyebrow('hero__eyebrow', 'eyebrow'), { ...heading('hero__heading', 'text.h1'), tag: 'h1' }, lead('hero__lead', 'lead')] }]
-        }
-      ]
+      children: [{ tag: 'div', classes: ['hero__content'], children: [eyebrow('hero__eyebrow', 'eyebrow'), { ...heading('hero__heading', 'text.h1'), tag: 'h1' }, lead('hero__lead', 'lead')] }]
     }
   ]),
   'features.grid': band('features', { muted: true, inverse: true }, [
@@ -174,33 +131,3 @@ export const FOUNDATION_PAINT: Readonly<Record<string, PaintNode>> = {
     }
   ])
 };
-
-/** How `def` paints its text (FOUNDATION_PAINT), when it renders exactly as a section Foundation ships; none otherwise. */
-export function foundationPaint(def: ComponentDefinition): PaintNode | undefined {
-  const model = Object.hasOwn(FOUNDATION_PAINT, def.componentId) ? FOUNDATION_PAINT[def.componentId] : undefined;
-  return model && rendersAsShipped(def) ? model : undefined;
-}
-
-const SIZES = ['phone', 'tablet', 'desktop'] as const;
-const FROM: Record<string, readonly (typeof SIZES)[number][]> = { phone: ['phone'], tablet: ['tablet', 'desktop'], desktop: ['desktop'] };
-
-/**
- * An element's rules for the options a placement chose (`option`), as one layer of styles: the rules that apply,
- * a later one winning where both do. Null when a rule's key can't be read.
- */
-export function paintStyles(rules: PaintNode['rules'], option: (axis: string) => string): Record<string, StyleProps> | null {
-  const out: Record<string, StyleProps> = {};
-  for (const [key, props] of Object.entries(rules ?? {})) {
-    const [when, size] = key.split('@');
-    if (size !== undefined && !Object.hasOwn(FROM, size)) return null;
-    const applies =
-      when === 'base' ||
-      when.split('+').every((c) => {
-        const dash = c.indexOf('-');
-        return dash > 0 && option(c.slice(0, dash)) === c.slice(dash + 1);
-      });
-    if (!applies) continue;
-    for (const scope of size === undefined ? ['base'] : FROM[size]) out[scope] = { ...out[scope], ...props };
-  }
-  return out;
-}

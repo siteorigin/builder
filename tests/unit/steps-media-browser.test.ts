@@ -4,8 +4,8 @@
  * description and shows its own picture in that placement only, and every step names content that is there. From
  * tablet width up the pinned column stays below the sticky header (whatever height the header publishes as
  * --so-header-offset) while the cards scroll past, and lets go at the end of its section; phones and print show one
- * plain column with every step's description and picture. The editor's layout inspection finds no overlapping boxes at
- * phone, tablet or desktop width.
+ * plain column in which each step's picture follows its own words, and no separate picture area. The editor's layout
+ * inspection finds no overlapping boxes at phone, tablet or desktop width.
  */
 import { existsSync } from 'node:fs';
 import { chromium, type Browser, type Frame, type Page } from 'playwright';
@@ -20,11 +20,22 @@ import { scopedStyles } from './fixtures/split-layout-styles';
 import { bridge } from './bridge-script';
 
 const browserInstalled = existsSync(chromium.executablePath());
+interface Box {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+  width: number;
+  height: number;
+}
 const ORIGIN = 'http://steps.test';
 const SESSION = 'so-test';
 /** The header height the stand-in header publishes, and the gap the pinned column keeps below it (1.5rem). */
 const HEADER = 100;
 const GAP = 24;
+
+/** The text each default step's picture is given, so the test can tell the pictures apart (the defaults leave it empty). */
+const PICTURES = ['Planning a project at a table', 'Material samples laid out for review', 'A finished room ready for handover'];
 
 /** Home with Steps with pictures placed twice and a Services grid of eight cards with its heading pinned beside them. */
 function project(): ProjectState {
@@ -38,11 +49,13 @@ function project(): ProjectState {
     return node.id;
   };
   const cards = Array.from({ length: 8 }, (_, i) => ({ id: `card-${i + 1}`, icon: 'sparkles', title: `Service ${i + 1}`, description: 'A considered service, described in a sentence or two so the card has some height.', linkLabel: '', link: { type: 'none', target: '' } }));
+  const tour = getTheme('foundation').components.find((d) => d.componentId === 'content.steps-media')!;
+  const stepsWithPictures = (tour.properties.steps.default as Array<Record<string, unknown>>).map((step, i) => ({ ...step, image: { assetId: null, alt: PICTURES[i] } }));
   const after = home.rootIds.slice(-1);
   // A second pinned grid whose heading group was cleared, which then has nothing to pin.
   const cleared = add('features.grid', { items: cards.slice(0, 3), eyebrow: '', heading: '', lead: '' }, { layout: 'sticky-split' });
   // The second Steps placement shows its picture first on wide screens; print puts its steps first again.
-  home.rootIds = [add('content.steps-media'), add('content.steps-media', {}, { layout: 'media-first' }), add('features.grid', { items: cards }, { layout: 'sticky-split' }), cleared, ...after];
+  home.rootIds = [add('content.steps-media', { steps: stepsWithPictures }), add('content.steps-media', { steps: stepsWithPictures }, { layout: 'media-first' }), add('features.grid', { items: cards }, { layout: 'sticky-split' }), cleared, ...after];
   return s;
 }
 
@@ -118,13 +131,43 @@ describe.skipIf(!browserInstalled)('Steps with pictures and the pinned heading i
     return { page, site: frame, problems };
   }
 
-  /** Each Steps with pictures placement: its step buttons as [title, expanded], and the descriptions and pictures on screen. */
+  /**
+   * Each Steps with pictures placement: its step buttons as [title, expanded], and the descriptions and pictures on
+   * screen (rendered, their ancestors included: a phone's pictures sit inside their steps' descriptions).
+   */
   const steps = (site: Frame) =>
     site.evaluate(`[...document.querySelectorAll('[class*="tour__layout"]')].map((layout) => ({
       buttons: [...layout.querySelectorAll('button')].map((b) => [b.textContent.trim(), b.getAttribute('aria-expanded')]),
-      shown: [...layout.querySelectorAll('[class*="tour__details"]')].filter((d) => getComputedStyle(d).display !== 'none').map((d) => d.textContent.trim().slice(0, 20)),
-      pictures: [...layout.querySelectorAll('figure')].filter((f) => getComputedStyle(f).display !== 'none').map((f) => f.querySelector('[role="img"], img')?.getAttribute('aria-label') ?? f.querySelector('img')?.alt)
+      shown: [...layout.querySelectorAll('[class*="tour__details"]')].filter((d) => d.checkVisibility()).map((d) => d.textContent.trim().slice(0, 20)),
+      pictures: [...layout.querySelectorAll('figure')].filter((f) => f.checkVisibility()).map((f) => f.querySelector('[role="img"], img')?.getAttribute('aria-label') ?? f.querySelector('img')?.alt)
     }))`) as Promise<Array<{ buttons: string[][]; shown: string[]; pictures: string[] }>>;
+  /**
+   * The first placement's steps as laid out: whether its picture area shows, and for each step its row, its words and
+   * its own picture (null when not shown), as rounded boxes.
+   */
+  const inline = (site: Frame) =>
+    site.evaluate(`(() => {
+      const layout = document.querySelector('[class*="tour__layout"]');
+      const box = (e) => { const r = e.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width), height: Math.round(r.height) }; };
+      const stage = layout.querySelector('[class*="tour__stage"]');
+      return {
+        stage: [getComputedStyle(stage).display, stage.checkVisibility()],
+        steps: [...layout.querySelectorAll('li')].map((li) => {
+          const figure = li.querySelector('[class*="tour__inline"]');
+          const picture = figure.querySelector('[role="img"], img');
+          return { row: box(li), text: box(li.querySelector('[class*="tour__text"]')), label: picture?.getAttribute('aria-label') ?? picture?.alt, picture: figure.checkVisibility() ? box(picture) : null };
+        })
+      };
+    })()`) as Promise<{ stage: [string, boolean]; steps: Array<{ row: Box; text: Box; label: string; picture: Box | null }> }>;
+  /** A step's picture follows its own words, inside its own row, as wide as the words and at the frame's 4:3. */
+  const followsItsWords = (step: { row: Box; text: Box; picture: Box | null }) => {
+    const picture = step.picture!;
+    expect(picture.top).toBeGreaterThanOrEqual(step.text.bottom);
+    expect(picture.bottom).toBeLessThanOrEqual(step.row.bottom);
+    expect([picture.left, picture.right]).toEqual([step.text.left, step.text.right]);
+    expect(picture.width).toBeGreaterThan(100);
+    expect(picture.height).toBeCloseTo((picture.width * 3) / 4, -1);
+  };
   const expanded = (buttons: string[][]) => buttons.filter((b) => b[1] === 'true').map((b) => b[0]);
 
   it('hydrates the exported page, and a step’s button opens its description and shows its picture in its placement only', async () => {
@@ -209,27 +252,55 @@ describe.skipIf(!browserInstalled)('Steps with pictures and the pinned heading i
     }
   });
 
-  it('shows one plain column below 768px and pins from 768px, the picture too', async () => {
+  it('shows one plain column below 768px, each step’s picture after its own words, and pins from 768px, the picture too', async () => {
     for (const [width, sticky] of [[390, false], [767, false], [768, true]] as const) {
       const { page, site } = await open('clean', width);
       try {
         const at = await pinned(site);
         expect([width, at.position]).toEqual([width, sticky ? 'sticky' : 'static']);
-        const stack = (await site.evaluate(`(() => {
-          const layout = document.querySelector('[class*="tour__layout"]');
-          const list = layout.querySelector('ol').getBoundingClientRect();
-          const stage = layout.querySelector('[class*="tour__stage"]');
-          return { position: getComputedStyle(stage).position, below: stage.getBoundingClientRect().top >= list.bottom - 1 };
-        })()`)) as { position: string; below: boolean };
-        expect([width, stack.position, stack.below]).toEqual([width, sticky ? 'sticky' : 'static', !sticky]);
-        if (!sticky) expect(at.cardTop).toBeGreaterThanOrEqual(at.introBottom - 1);
+        if (sticky) {
+          // From tablet the picture area sits beside the steps and stays in view; no step carries a picture of its own.
+          const stack = (await site.evaluate(`(() => {
+            const layout = document.querySelector('[class*="tour__layout"]');
+            const list = layout.querySelector('ol').getBoundingClientRect();
+            const stage = layout.querySelector('[class*="tour__stage"]');
+            const at = stage.getBoundingClientRect();
+            return { position: getComputedStyle(stage).position, below: at.top >= list.bottom - 1, beside: at.left >= list.right - 1, width: Math.round(at.width) };
+          })()`)) as { position: string; below: boolean; beside: boolean; width: number };
+          expect([width, stack.position, stack.below, stack.beside]).toEqual([width, 'sticky', false, true]);
+          expect(stack.width).toBeGreaterThan(100);
+          const laid = await inline(site);
+          expect(laid.stage).toEqual(['block', true]);
+          expect(laid.steps.map((s) => s.picture)).toEqual([null, null, null]);
+          expect((await steps(site))[0].pictures).toEqual([PICTURES[0]]);
+        } else {
+          // On a phone the open step's picture follows its own words, inside its row; the picture area below the steps is gone.
+          let laid = await inline(site);
+          expect([width, ...laid.stage]).toEqual([width, 'none', false]);
+          expect(laid.steps.map((s) => s.label)).toEqual(PICTURES);
+          expect(laid.steps.map((s) => s.picture !== null)).toEqual([true, false, false]);
+          followsItsWords(laid.steps[0]);
+          expect(laid.steps[0].picture!.right).toBeLessThanOrEqual(width);
+          for (let i = 1; i < laid.steps.length; i++) expect(laid.steps[i].row.top).toBeGreaterThanOrEqual(laid.steps[i - 1].row.bottom);
+          expect((await steps(site))[0].pictures).toEqual([PICTURES[0]]);
+          // Choosing another step moves the picture with it: only that step shows one, after its own words.
+          await site.locator('[class*="tour__layout"]').first().getByRole('button', { name: 'Design the details' }).click();
+          await expect.poll(async () => (await steps(site))[0].pictures).toEqual([PICTURES[1]]);
+          laid = await inline(site);
+          expect(laid.stage).toEqual(['none', false]);
+          expect(laid.steps.map((s) => s.picture !== null)).toEqual([false, true, false]);
+          followsItsWords(laid.steps[1]);
+          expect(laid.steps[1].row.top).toBeGreaterThanOrEqual(laid.steps[0].row.bottom);
+          expect(laid.steps[2].row.top).toBeGreaterThanOrEqual(laid.steps[1].row.bottom);
+          expect(at.cardTop).toBeGreaterThanOrEqual(at.introBottom - 1);
+        }
       } finally {
         await page.close();
       }
     }
   });
 
-  it('prints every step’s description and picture, and each pinned column in its place, one after the other', async () => {
+  it('prints every step’s description followed by its own picture, and each pinned column in its place, one after the other', async () => {
     const { page, site } = await open('clean', 1280);
     try {
       await site.locator('[class*="tour__layout"]').first().getByRole('button', { name: 'Design the details' }).click();
@@ -241,20 +312,29 @@ describe.skipIf(!browserInstalled)('Steps with pictures and the pinned heading i
       expect(pictureFirst).toBe(true);
       await page.emulateMedia({ media: 'print' });
       const printed = (await site.evaluate(`(() => {
-        const shown = (sel) => [...document.querySelectorAll(sel)].filter((e) => getComputedStyle(e).display !== 'none').length;
+        const shown = (sel) => [...document.querySelectorAll(sel)].filter((e) => e.checkVisibility()).length;
         const root = document.querySelector('[class*="features--layout-sticky-split"]');
         const intro = root.querySelector('[class*="features__intro"]');
         return {
           details: shown('[class*="tour__details"]'),
+          pictures: shown('[class*="tour__inline"]'),
           figures: shown('[class*="tour__stage"] figure'),
+          // Each placement's picture area is gone from the printed page, and its steps take the whole row.
           stage: [...document.querySelectorAll('[class*="tour__layout"]')].map((layout) => {
             const stage = layout.querySelector('[class*="tour__stage"]');
-            return [getComputedStyle(stage).position, stage.getBoundingClientRect().height > 0 && stage.getBoundingClientRect().top >= layout.querySelector('ol').getBoundingClientRect().bottom - 1];
+            return [getComputedStyle(stage).display, stage.getBoundingClientRect().height, Math.round(layout.querySelector('ol').getBoundingClientRect().width) === Math.round(layout.getBoundingClientRect().width)];
           }),
+          // Every step of both placements in order: each step's picture after its own words, inside its own row.
+          order: [...document.querySelectorAll('[class*="tour__layout"]')].map((layout) => [...layout.querySelectorAll('li')].every((li, i, all) => {
+            const row = li.getBoundingClientRect();
+            const text = li.querySelector('[class*="tour__text"]').getBoundingClientRect();
+            const picture = li.querySelector('[class*="tour__inline"]').getBoundingClientRect();
+            return picture.height > 0 && picture.top >= text.bottom - 1 && picture.bottom <= row.bottom + 1 && Math.abs(picture.width - text.width) < 1 && (i === 0 || row.top >= all[i - 1].getBoundingClientRect().bottom - 1);
+          })),
           intro: [getComputedStyle(intro).position, getComputedStyle(root.querySelector('[class*="features__inner"]')).gridTemplateColumns.split(' ').length, root.querySelector('li').getBoundingClientRect().top >= intro.getBoundingClientRect().bottom - 1]
         };
-      })()`)) as { details: number; figures: number; stage: Array<[string, boolean]>; intro: [string, number, boolean] };
-      expect(printed).toEqual({ details: 6, figures: 6, stage: [['static', true], ['static', true]], intro: ['static', 1, true] });
+      })()`)) as { details: number; pictures: number; figures: number; stage: Array<[string, number, boolean]>; order: boolean[]; intro: [string, number, boolean] };
+      expect(printed).toEqual({ details: 6, pictures: 6, figures: 0, stage: [['none', 0, true], ['none', 0, true]], order: [true, true], intro: ['static', 1, true] });
       // Back on screen, the step chosen before printing is still the one showing.
       await page.emulateMedia({ media: 'screen' });
       expect((await steps(site))[0].shown).toEqual(['Layouts, materials a']);

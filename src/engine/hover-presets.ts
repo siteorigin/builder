@@ -1,7 +1,8 @@
 import type { ComponentDefinition, GraphNode, NodeTree } from '@shared/types';
-import { CODE_CLIPPED_PICTURES, clipsOverflow, type PresetTarget } from '@shared/hover-presets';
+import { clipsOverflow, type PresetTarget } from '@shared/hover-presets';
 import { partStyleControls, styleSetFor } from '@shared/styles';
 import { findParent } from './tree';
+import { bundledClippedPictures } from './shipped-copy';
 
 /** Whether the element around `nodeId` in `tree` is a box that clips what spills out of it, at every size. */
 function framed(tree: NodeTree, nodeId: string): boolean {
@@ -20,12 +21,13 @@ export function hoverPresetTarget(components: Record<string, ComponentDefinition
   const id = partId ?? 'root';
   if (!def || !Object.hasOwn(def.parts, id)) return null;
   const nodeId = def.parts[id].nodeId;
-  // A managed design says what the part is and what is around it; a part drawn by code is known by its controls alone.
+  // A managed design says what the part is and what is around it; a part drawn by code is known by its controls alone,
+  // and is framed only where the bundled theme that ships it exactly as it is declares it so.
   const design = def.tree && Object.hasOwn(def.tree.nodes, nodeId) ? def.tree.nodes[nodeId] : undefined;
   return {
     kind: design?.kind,
     controls: partStyleControls(def, id),
     appearance: design?.kind === 'link' ? design.appearance : undefined,
-    framed: design && def.tree ? framed(def.tree, nodeId) : def.kind === 'code' && def.owner === 'theme' && def.provenance?.pack === 'foundation' && Object.hasOwn(CODE_CLIPPED_PICTURES, def.componentId ?? '') && CODE_CLIPPED_PICTURES[def.componentId!].includes(id)
+    framed: design && def.tree ? framed(def.tree, nodeId) : def.kind === 'code' && bundledClippedPictures(def).includes(id)
   };
 }

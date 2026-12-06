@@ -963,9 +963,15 @@ describe('the copy another bundled theme’s sections declare (#3805)', () => {
       const shared = liveSnapshot({ state, revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: props, shipped: shippedHashes(state), diagnostics: [] }, ['/Users/ann/Sites/acme', '/Users/ann']);
       const live = JSON.parse(JSON.stringify(shared)) as LiveProjectSnapshot;
       expect(Object.values(live.state.components).some((def) => 'source' in def)).toBe(false);
-      const remote = remoteSnapshot({ phase: 'admitted', role: 'copy-editor', hostConnected: true, reconnecting: false, tooLarge: false, joinId: 'join-1', hostRuntime: 'ready', previewUrl: null, previewProblem: null } as never, live);
+      const withAcmeHere = listThemes();
+      const guestOf = (sent: LiveProjectSnapshot) => remoteSnapshot({ phase: 'admitted', role: 'copy-editor', hostConnected: true, reconnecting: false, tooLarge: false, joinId: 'join-1', hostRuntime: 'ready', previewUrl: null, previewProblem: null } as never, sent);
+      // A guest that bundles Acme too has its own copy put back, by hash (withShippedCode, #3809).
+      expect(guestOf(live).state.components['acme.hero.split']).toBe(findTheme('acme')!.components.find((c) => c.id === 'acme.hero.split'));
+      registerPacks(withAcmeHere.filter((t) => t.id !== 'acme'));
+      const remote = guestOf(live);
+      registerPacks(withAcmeHere);
       const guest = remote.state;
-      // Acme's code is not put back: only Foundation's is, by hash (withShippedCode).
+      // This guest's app has no Acme: its code is not put back.
       expect(guest.components['acme.hero.split']).not.toHaveProperty('source');
       const grant = copyEditing(remote)!;
       expect(grant).not.toBeNull();

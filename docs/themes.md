@@ -88,10 +88,11 @@ steps, the same for every bundled theme:
    the markup doesn't bear out, and on one it leaves out. A use the check refuses that someone has read and accepted
    is listed in the test, for that release only.
 3. **Consumed only from an exact match.** The declaration counts only on a definition that is exactly one a bundled
-   theme ships (`bundledCopyFields` in `src/engine/shipped-copy.ts`), or for what a section shows visitors, that
-   definition with only its editor markers taken out, as a publication carries it (`bundledRendering`); and it is read
-   from the app's own copy. Never on a copy made unique, an installed pack, a definition whose code or properties the
-   project changed, or a project's own code, whatever it declares.
+   theme ships (`bundledCopyFields` and `bundledClippedPictures` in `src/engine/shipped-copy.ts`), or for what a
+   section shows visitors (`paint`, and the words below), that definition with only its editor markers taken out, as a
+   publication carries it (`bundledRendering`, `bundledPaint`); and it is read from the app's own copy. Never on a copy
+   made unique, an installed pack, a definition whose code or properties the project changed, or a project's own code,
+   whatever it declares.
 
 ### Copy a live session's Copy Editor may change
 
@@ -209,6 +210,69 @@ Foundation's sections are read by tables in the Builder instead (`FOUNDATION_OBJ
 the release's section of the same component ID. Any other bundled theme's section is read only while it renders as
 the app ships it, the editor's markers taken out or not (`bundledRendering` in `src/engine/shipped-copy.ts`), so a
 published copy is searched as the editor reads it.
+
+### How a section paints its text
+
+`paint` describes how the section's markup and stylesheet colour its own words, for the element contrast check
+(`src/engine/element-contrast.ts`): without it the check can't tell what is behind a section's text, so a pale part
+style on it goes unreported. It is the section's root element, and below it each element on the way to a text it
+shows or a slot it renders:
+
+```json
+"paint": {
+  "tag": "section",
+  "classes": ["section", "so-section"],
+  "part": "root",
+  "rules": {
+    "base": { "background": { "token": "color.background" }, "color": { "token": "color.text" } },
+    "tone-inverse": { "background": { "token": "color.inverse" }, "color": { "token": "color.on-inverse" } }
+  },
+  "children": [{ "tag": "div", "classes": ["section__inner"], "part": "container", "slot": "content" }]
+}
+```
+
+- Each element gives its `tag`, the `classes` its markup always writes (its own first), the `part` whose hook it
+  carries, and either `children`, the words it shows (`text`: `{ "prop": "heading", "tagProp": "headingLevel" }`, a
+  list item's `{ "field": "title", "itemHeading": true }`, or `"rich": true` for `SoRichText`) or the `slot` it
+  renders. `each` names the list an element repeats over.
+- `rules` are its stylesheet's rules that colour, fade, size, hide or move it, as Inspector style values (a colour as
+  its site style), keyed `base`, or the options they need (`tone-inverse`, `layout-wide+tone-dark`), with `@tablet`,
+  `@desktop` or `@phone` for a screen size, in the stylesheet's order: a later rule wins where both apply. Layout,
+  spacing, borders, buttons and icons are left out.
+- The loader (`paintProblems` in `src/shared/section-paint.ts`) refuses a declaration it can't read: an unknown key, a
+  part, property, list field, option or slot the section lacks, a style value the Inspector wouldn't take, words that
+  are not plain text (or rich text, with `rich`), a text's tag that is not one of `TEXT_TAGS` (or a `tagProp` whose
+  choices aren't), an element with a text style and a size or weight of its own (the check can't tell which shows),
+  or a tree too deep or too large. `tests/unit/section-paint.test.ts` holds every declared element to the release's
+  markup and every rule to its stylesheet, and fails on an element showing words or a slot under a declared one that
+  the declaration leaves out. A text style is a size and a weight of the same token, both written. It reads conditions
+  written in `:where()` as classes, each rule as strong as the element's own class and each `>` after the element's
+  own parent, and fails on a condition that is anything else (a state such as `:hover`, or a choice of several), on a
+  rule by a class an element writes after its own, and on a rule by tag or for every element (rich text's included)
+  that colours, sizes or hides what it reaches.
+- A section without one is read as code the check can't see into, as before.
+
+Foundation's sections declare exactly what the Builder listed by hand before; the test holds both of its releases to
+that list (`tests/unit/fixtures/foundation-paint.ts`), so its findings are unchanged. A refresh that changes a declared
+section's markup changes its declaration with it, and updates its entry in that fixture once the source checks pass.
+
+### Pictures in a clipping frame
+
+`clippedPictures` lists the picture parts the markup draws (an `SoImage` carrying the part's hook) directly inside an
+element whose stylesheet clips overflow (`hidden` or `clip`) for every size, so the Inspector and the assistant offer
+Zoom image on them (`hoverPresetTarget` in `src/engine/hover-presets.ts`):
+
+```json
+"clippedPictures": ["featuredImage", "cardImage"]
+```
+
+The loader (`clippedPicturesProblems` in `src/shared/hover-presets.ts`) refuses a part the section lacks, or one whose
+controls don't take Zoom image. The same test fails when the frame's own class doesn't clip it for every size; when
+any rule that may reach the frame (by classes its markup may give it, or by tag), at any size or under any option,
+undoes the clip, widens it (`overflow-clip-margin`), resets it (`all`) or takes its box away; when the frame or the
+picture is given styles inline, or classes the test can't read; when a rule that may reach the picture (the runtime's
+`so-img` classes included) positions it `absolute` or `fixed`; or when the part's hook is used anywhere but an
+`SoImage`'s class list, where the test can't follow it.
 
 ## Installed and sold themes
 

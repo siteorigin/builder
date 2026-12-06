@@ -194,9 +194,9 @@ describe('the image a page renders', () => {
   });
 
   it('sizes the split hero’s picture by how wide it shows', async () => {
-    // From desktop up it takes seven of twelve columns (59vw, before the container's cap); stacked, the whole width.
+    // From desktop up it takes seven of thirteen parts (54vw, before the container’s cap); stacked, the whole width.
     const { img, sources } = heroPicture((await renderHome(site(picture('hero')))).body);
-    expect(img.sizes).toBe('(min-width: 1024px) 59vw, 100vw');
+    expect(img.sizes).toBe('(min-width: 1024px) 54vw, 100vw');
     for (const x of sources) expect(x.sizes).toBe(img.sizes);
   });
 
@@ -227,7 +227,7 @@ describe('the hero’s preload', () => {
   it('asks for the set the release hero’s <picture> takes first, at the widths and sizes it offers, under the base path', async () => {
     const { head, body } = await renderHome(site(picture('hero')));
     const first = firstSource(body);
-    expect(first.sizes).toBe('(min-width: 1024px) 59vw, 100vw');
+    expect(first.sizes).toBe('(min-width: 1024px) 54vw, 100vw');
     expect(preloads(head)).toEqual([{ rel: 'preload', as: 'image', fetchpriority: 'high', type: 'image/avif', imagesrcset: first.srcset, imagesizes: first.sizes }]);
   });
 

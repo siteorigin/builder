@@ -49,6 +49,7 @@ import { findingHandoff } from '@shared/seoHandoff';
 import { managedStarter } from './fixtures/agent-designs';
 import { GRID_REBUILD, HERO_REBUILD } from './fixtures/rebuild-designs';
 import { catalogueComponent } from '@catalogue/index';
+import { MAX_COMPONENT_SOURCE } from '@shared/code-workspace';
 import { rebuildRefusal } from '@shared/theme-rebuild';
 import { installComponent } from '@engine/install';
 import { versionsOf } from '@shared/component-lineage';
@@ -9159,11 +9160,11 @@ describe('source patches bound to a revision and a scope (#740)', () => {
       () => [call('r1', 'read_source', { definitionId: id })],
       (req) => {
         const r = resultOf(req);
-        // One character over the 60,000 a source may hold, and no more: the run's instructions and tools leave a
-        // 100,000-token window little room beside a longer one.
+        // One character over the most a source may hold, and no more: in a window with room for the run's instructions
+        // and tools beside it, so it is the length that is refused, not the context limit.
         const src = sourceOf(session.state, id);
-        long = `${src}\n<!-- ${'x'.repeat(60_001 - src.length - 11)} -->\n`;
-        expect(long).toHaveLength(60_001);
+        long = `${src}\n<!-- ${'x'.repeat(MAX_COMPONENT_SOURCE + 1 - src.length - 11)} -->\n`;
+        expect(long).toHaveLength(MAX_COMPONENT_SOURCE + 1);
         return [call('p1', 'apply_source_patch', { definitionId: id, scope: site, expectedRevision: r.revision, expectedHash: r.hash, source: long })];
       },
       () => [call('r2', 'read_source', { definitionId: id })],
@@ -9172,7 +9173,7 @@ describe('source patches bound to a revision and a scope (#740)', () => {
         attempted = tidied(sourceOf(session.state, id));
         return [call('p2', 'apply_source_patch', { definitionId: id, scope: site, expectedRevision: r.revision, expectedHash: r.hash, source: attempted })];
       }
-    ], { managed: ['hero.split'] });
+    ], { managed: ['hero.split'], capabilities: { contextWindowTokens: 150_000 } });
     session = env.session;
     id = await heroInCode(session);
     const before = sourceOf(session.state, id);

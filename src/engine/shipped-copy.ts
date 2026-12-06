@@ -1,18 +1,21 @@
 /**
- * Which theme definitions are exactly what the app bundles, and the copy each bundled section declares for a live
- * session's Copy Editor (#1344, #3805). A code section is code, so nothing in a design shows what its properties do:
- * the theme says instead, in its manifest's `copyFields` (docs/themes.md), which top-level properties, and as
- * `list.field` which fields of a list's items (#2191), its markup shows only as words, an `SoImage` picture or
- * `SoRichText` text, and otherwise only tests for being set. Never a heading level, an accessible name of its own, a
- * list's rows, or a setting. tests/unit/shipped-copy.test.ts reads every bundled release's Svelte source to hold each
- * declaration to that, with the few uses someone has read and found to be copy all the same named there, so a release
- * the app bundles never grants what its code does not show as copy.
+ * Which theme definitions are exactly what the app bundles, and what each bundled section declares about its code
+ * (docs/themes.md): the copy it offers a live session's Copy Editor (#1344, #3805), how it paints its text for the
+ * contrast check (`paint`, #3809) and which of its pictures sit in a clipping frame (`clippedPictures`). A code section
+ * is code, so nothing in a design shows what its properties do: the theme says instead, in its manifest's
+ * `copyFields`, which top-level properties, and as `list.field` which fields of a list's items (#2191), its markup
+ * shows only as words, an `SoImage` picture or `SoRichText` text, and otherwise only tests for being set. Never a
+ * heading level, an accessible name of its own, a list's rows, or a setting. tests/unit/shipped-copy.test.ts reads
+ * every bundled release's Svelte source to hold each declaration to that, with the few uses someone has read and found
+ * to be copy all the same named there, so a release the app bundles never grants what its code does not show as copy;
+ * tests/unit/section-paint.test.ts does the same for `paint` and `clippedPictures`.
  *
- * It grants nothing to a definition that is not exactly a bundled one (bundledAsIs): a copy made unique, one from an
- * installed pack, or one changed from what the app ships, decides in its own code what it does with its properties,
- * whatever it declares.
+ * A declaration counts for nothing on a definition that is not exactly a bundled one (bundledAsIs, or bundledRendering
+ * for what visitors are shown): a copy made unique, one from an installed pack, or one changed from what the app ships,
+ * decides in its own code what it does with its properties, whatever it declares.
  */
 import type { ComponentDefinition, ProjectState } from '@shared/types';
+import type { PaintNode } from '@shared/section-paint';
 import { definitionHash } from '@shared/definition-hash';
 import { findTheme } from '@catalogue/index';
 
@@ -35,7 +38,7 @@ export function bundledCode(def: ComponentDefinition): ComponentDefinition | und
 }
 
 /** The bundled definition `def` claims to be, when it is Foundation's code (PACKS). */
-const bundled = (def: ComponentDefinition): ComponentDefinition | undefined => (def.provenance?.pack && PACKS.includes(def.provenance.pack) ? bundledCode(def) : undefined);
+const bundled = (def: ComponentDefinition): ComponentDefinition | undefined => (fromFoundation(def) ? bundledCode(def) : undefined);
 
 const shippedJson = new WeakMap<ComponentDefinition, string>();
 
@@ -67,14 +70,14 @@ const hashOfBundled = (shipped: ComponentDefinition): string => {
 };
 
 /**
- * By ID, the hash of each of the project's definitions that is exactly the bundled one (shippedAsIs), for a live
- * session's guests (#2184): they are sent definitions without their code, so cannot tell a shipped Section from one the
- * host changed. The hash is of the whole definition, code and all, as the app bundles it.
+ * By ID, the hash of each of the project's definitions that is exactly one a bundled theme ships (bundledAsIs), for
+ * a live session's guests (#2184): they are sent definitions without their code, so cannot tell a shipped Section from
+ * one the host changed. The hash is of the whole definition, code and all, as the app bundles it.
  */
 export function shippedHashes(state: Pick<ProjectState, 'components'>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [id, def] of Object.entries(state.components)) {
-    const shipped = shippedAsIs(def) ? bundled(def) : undefined;
+    const shipped = bundledAsIs(def);
     if (shipped) out[id] = hashOfBundled(shipped);
   }
   return out;
@@ -90,7 +93,7 @@ export function withShippedCode(components: Readonly<Record<string, ComponentDef
   let out: Record<string, ComponentDefinition> | null = null;
   for (const [id, hash] of Object.entries(hashes ?? {})) {
     const sent = Object.hasOwn(components, id) ? components[id] : undefined;
-    const shipped = sent ? bundled(sent) : undefined;
+    const shipped = sent ? bundledCode(sent) : undefined;
     if (!shipped || shipped.id !== id || typeof hash !== 'string' || hashOfBundled(shipped) !== hash) continue;
     (out ??= { ...components })[id] = shipped;
   }
@@ -173,4 +176,18 @@ const NO_COPY: readonly string[] = [];
  */
 export function bundledCopyFields(def: ComponentDefinition): readonly string[] {
   return bundledAsIs(def)?.copyFields ?? NO_COPY;
+}
+
+/**
+ * How `def` paints its text, as its theme declares it (`paint`, shared/section-paint.ts), when it renders exactly as a
+ * section a bundled theme ships (bundledRendering), read from the app's own copy; none otherwise.
+ */
+export const bundledPaint = (def: ComponentDefinition): PaintNode | undefined => bundledRendering(def)?.paint;
+
+/**
+ * The picture parts `def` draws in a frame that clips them, as its theme declares them (`clippedPictures`), when it is
+ * exactly one a bundled theme ships (bundledAsIs), read from the app's own copy; none otherwise.
+ */
+export function bundledClippedPictures(def: ComponentDefinition): readonly string[] {
+  return bundledAsIs(def)?.clippedPictures ?? NO_COPY;
 }

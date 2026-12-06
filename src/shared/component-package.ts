@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { formatRefusal, isOtherFormat } from './format';
 import type { ComponentDefinition, TextStyleValue, TokenGroup, TokenValue } from './types';
 import { FONT_FAMILY_RE } from './fonts';
-import { MAX_CODE_FILE_BYTES, codePathProblem } from './code-workspace';
+import { MAX_CODE_FILE_BYTES, MAX_COMPONENT_SOURCE, codePathProblem } from './code-workspace';
 
 export const COMPONENT_PACKAGE_FORMAT = 'siteorigin.component';
 /** The package format. A newer one is refused by name, so an older app never misreads it. */
@@ -169,7 +169,7 @@ const definition = z
     properties: z.record(z.string(), z.object({ type: z.string() }).loose()),
     parts: z.record(z.string(), z.object({ nodeId: z.string() }).loose()).optional(),
     tree: z.object({ rootIds: z.array(z.string()), nodes: z.record(z.string(), z.object({ id: z.string(), kind: z.string() }).loose()) }).optional(),
-    source: z.string().max(60_000).optional(),
+    source: z.string().max(MAX_COMPONENT_SOURCE).optional(),
     sourcePath: z.string().max(200).optional(),
     dependencies: z.array(z.string()).max(MAX_PACKAGE_DEFINITIONS).optional()
   })

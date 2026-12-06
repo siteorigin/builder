@@ -22,6 +22,7 @@ import { devPackDirs, withoutInstalled } from '../../src/main/packs/dev-packs';
 import { defaultTheme, findTheme, listThemes, registerPacks } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { copyEditableLookup } from '@engine/copy-editor';
+import { FOUNDATION_PAINT } from './fixtures/foundation-paint';
 import { defFile } from '@shared/component-paths';
 import { sha } from '../../src/main/project/fsutil';
 import { ROOT, metaOf, restorePacks } from './fixtures/packs';
@@ -49,12 +50,10 @@ type Nodes = NonNullable<ComponentDefinition['tree']>['nodes'];
  * slides are a list marked as a carousel, each with its picture and caption, as a managed carousel draws them.
  */
 const asManaged = (c: ComponentDefinition): ComponentDefinition => {
-  // The copy and outline its code declared (`copyFields`, `outline`) are code's alone: a design marks its properties
-  // instead, and is read as it is.
-  const { source: _source, copyFields: _copy, outline: _outline, ...rest } = c;
-  void _source;
-  void _copy;
-  void _outline;
+  // What its code declared (`copyFields`, `outline`, `paint`, `clippedPictures`) is code's alone: a design marks its
+  // properties instead, shows the rest in its tree, and is read as it is.
+  const { source: _source, copyFields: _copy, outline: _outline, paint: _paint, clippedPictures: _clipped, ...rest } = c;
+  void [_source, _copy, _outline, _paint, _clipped];
   const own: Nodes =
     c.componentId === 'media.carousel'
       ? {
@@ -449,6 +448,8 @@ describe('loading a theme pack release', () => {
     }), /node "caption" shows over the page as a dialog or drawer, which only a container can/],
     ['copy declared by a managed design, which marks its properties copyEditable instead (#3805)', (d) => edit(d, (m) => (m.components.find((c) => c.componentId === 'hero.centered')!.copyFields = ['heading'])), /only a code component declares copyFields/],
     ['when text shows declared by a managed design, whose own conditions say it (#3808)', (d) => edit(d, (m) => (m.components.find((c) => c.componentId === 'hero.centered')!.shownWhen = { heading: { has: ['lead'] } })), /only a code component declares shownWhen/],
+    ['paint declared by a managed design, which is read from its own tree (#3809)', (d) => edit(d, (m) => (m.components.find((c) => c.componentId === 'hero.centered')!.paint = { tag: 'section', classes: ['hero'] })), /only a code component declares paint/],
+    ['clipped pictures declared by a managed design (#3809)', (d) => edit(d, (m) => (m.components.find((c) => c.componentId === 'features.bento')!.clippedPictures = ['cardImage'])), /only a code component declares clippedPictures/],
     ['a sample-content mark not true (issue #1639)', (d) => editSampled(d, (props) => {
       props.sampleHeadline.sampleDefault = 'yes';
     }), /the property "sampleHeadline" is marked wrongly: sampleDefault must be true, or left out/],
@@ -726,6 +727,29 @@ describe('loading every installed pack', () => {
       shipped(copy, 'foundation');
       edit(join(copy, 'foundation'), (m) => change(m.components.find((c) => c.componentId === 'faq.list')!));
       await expect(loadPackDir(join(copy, 'foundation'), { dir: copy, source: 'bundled' }), what).rejects.toThrow(reason);
+      }
+    });
+
+  it('keeps how a bundled section paints its text and which pictures it clips, and refuses a declaration it can’t read (#3809)', async () => {
+    const root = tmp();
+    shipped(root, 'foundation');
+    const { pack } = await loadPackDir(join(root, 'foundation'), { dir: root, source: 'bundled' });
+    const section = pack.components.find((c) => c.componentId === 'layout.section')!.paint;
+    expect(section).toEqual(FOUNDATION_PAINT['layout.section']);
+    expect(JSON.stringify(section)).toBe(JSON.stringify(FOUNDATION_PAINT['layout.section']));
+    expect(pack.components.find((c) => c.componentId === 'features.bento')!.clippedPictures).toEqual(['featuredImage', 'cardImage']);
+    const cases: Array<[string, (c: ComponentDefinition) => void, RegExp]> = [
+      ['layout.section', (c) => (c.paint!.rules!['tone-nope'] = { opacity: 0.5 }), /layout\.section: paint: \.section has a rule for “tone-nope”, which is not one of the component’s options/],
+      ['layout.section', (c) => (c.paint!.children![0].slot = 'nope'), /renders “nope”, which is not one of the component’s slots/],
+      ['layout.section', (c) => ((c as { paint: unknown }).paint = ['section']), /malformed at components/],
+      ['features.bento', (c) => (c.clippedPictures = ['featuredImage', 'nope']), /clippedPictures: “nope” is not one of the component’s parts/],
+      ['block.feature', (c) => (c.clippedPictures = ['link']), /“link” is not a picture part whose controls take Zoom image/]
+    ];
+    for (const [componentId, change, reason] of cases) {
+      const copy = tmp();
+      shipped(copy, 'foundation');
+      edit(join(copy, 'foundation'), (m) => change(m.components.find((c) => c.componentId === componentId)!));
+      await expect(loadPackDir(join(copy, 'foundation'), { dir: copy, source: 'bundled' }), `${componentId} ${reason}`).rejects.toThrow(reason);
     }
   });
 

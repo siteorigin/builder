@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { checkSvelteSource, declaredPackages, importedPackages, packagesUsed, type CheckOptions } from '../../src/main/codecheck';
+import { MAX_COMPONENT_SOURCE } from '@shared/code-workspace';
+import { listThemes } from '@catalogue/index';
 import { fixComponentSource } from '@agent/fixer';
 import type { AgentModelAdapter, ModelEvent } from '@agent/types';
 
@@ -21,6 +23,18 @@ describe('code safety checks', () => {
   it('warns about browser globals outside onMount', async () => {
     const r = await checkSvelteSource(`<script>const w = window.innerWidth;</script>\n<p>{w}</p>`);
     expect(r.some((p) => p.message.startsWith('Browser-only'))).toBe(true);
+  });
+  it('refuses a component too large to read, and never a bundled theme’s own section, which a project may copy', async () => {
+    const TOO_LARGE = 'This component is too large. Split it into smaller components.';
+    const padded = (length: number) => GOOD.replace('</script>', `\t// ${'x'.repeat(length - GOOD.length - 5)}\n</script>`);
+    expect(padded(MAX_COMPONENT_SOURCE)).toHaveLength(MAX_COMPONENT_SOURCE);
+    expect((await checkSvelteSource(padded(MAX_COMPONENT_SOURCE))).map((p) => p.message)).not.toContain(TOO_LARGE);
+    expect((await checkSvelteSource(padded(MAX_COMPONENT_SOURCE + 1))).map((p) => p.message)).toEqual([TOO_LARGE]);
+    const sections = listThemes().flatMap((theme) => theme.components.filter((d) => d.kind === 'code').map((d) => [d.id, d.source!.length] as const));
+    expect(sections.length).toBeGreaterThan(0);
+    // Foundation's header, the longest, is over 60,000 characters.
+    expect(Math.max(...sections.map(([, length]) => length))).toBeGreaterThan(60_000);
+    expect(sections.filter(([, length]) => length > MAX_COMPONENT_SOURCE)).toEqual([]);
   });
 });
 

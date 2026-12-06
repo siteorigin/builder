@@ -5,8 +5,8 @@
  * still hold its values. Reduced motion is the generator's: a state's shift and scale apply only for visitors who have
  * not asked for less motion, and every transition finishes at once for those who have.
  */
-import { canonicalStyleValue } from './styles';
-import { styleScopeKey, type ResponsiveStyles, type StyleScope, type StyleState, type StyleValue } from './types';
+import { canonicalStyleValue, partStyleControls } from './styles';
+import { styleScopeKey, type ComponentDefinition, type ResponsiveStyles, type StyleScope, type StyleState, type StyleValue } from './types';
 
 export const HOVER_PRESETS = ['lift-card', 'zoom-image', 'underline-link'] as const;
 export type HoverPreset = (typeof HOVER_PRESETS)[number];
@@ -149,10 +149,29 @@ export function clipsOverflow(styles: ResponsiveStyles | undefined): boolean {
 }
 
 /**
- * The picture parts of Foundation's sections, written in code, known to sit in a frame that clips them at every size
- * (by component ID): no tree says what other code draws around a picture, so Zoom image is offered on these alone.
+ * Every problem with a definition's `clippedPictures`, as written: the picture parts its code draws in a frame that
+ * clips them at every size (docs/themes.md). No tree says what code draws around a picture, so a theme's section
+ * declares them, and Zoom image is offered on those alone. Each must be one of its parts, once, whose controls take
+ * Zoom image; that the frame is really there is the source test's to say (tests/unit/section-paint.test.ts).
  */
-export const CODE_CLIPPED_PICTURES: Record<string, readonly string[]> = { 'features.bento': ['featuredImage', 'cardImage'], 'block.feature': ['image'] };
+export function clippedPicturesProblems(def: Pick<ComponentDefinition, 'kind' | 'parts' | 'tree'> & { clippedPictures?: unknown }): string[] {
+  const listed = def.clippedPictures;
+  if (listed === undefined) return [];
+  if (def.kind !== 'code') return ['only a code component declares clippedPictures; a managed design shows its frames in its own tree.'];
+  if (!Array.isArray(listed) || listed.length > 20 || !listed.every((p) => typeof p === 'string')) return ['clippedPictures must be a list of at most 20 picture part IDs.'];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const id of listed as string[]) {
+    const name = id.slice(0, 60);
+    if (seen.has(id)) out.push(`clippedPictures names “${name}” twice.`);
+    seen.add(id);
+    const controls = Object.hasOwn(def.parts, id) ? (def.parts[id] as { styleControls?: unknown }).styleControls : undefined;
+    if (!Object.hasOwn(def.parts, id)) out.push(`clippedPictures: “${name}” is not one of the component’s parts.`);
+    else if (controls !== undefined && !(Array.isArray(controls) && controls.every((c) => typeof c === 'string'))) out.push(`clippedPictures: “${name}” has no list of style controls.`);
+    else if (hoverPresetProblem('zoom-image', { controls: partStyleControls(def, id), framed: true })) out.push(`clippedPictures: “${name}” is not a picture part whose controls take Zoom image.`);
+  }
+  return out;
+}
 
 /** How the assistant's style tools take the presets `offered`, for their descriptions. */
 export const hoverPresetHelp = (offered: readonly HoverPreset[] = HOVER_PRESETS): string =>
