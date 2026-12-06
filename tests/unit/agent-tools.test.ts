@@ -3334,8 +3334,12 @@ describe('ai-profile examples', () => {
 });
 
 describe('sections only a full run lists (fullListingOnly)', () => {
-  type Listing = { properties: { sections: { items: { oneOf: Array<{ properties: { componentId: { enum: string[] }; variant?: { enum: string[] }; variants?: { properties: Record<string, { enum: string[] }> } } }> } } } };
-  const listed = (schema: unknown) => (schema as Listing).properties.sections.items.oneOf.map((o) => o.properties.componentId.enum[0]);
+  type Listing = { properties: { sections: { items: { oneOf: Array<{ properties: { componentId: { enum: string[] }; variant?: { enum: string[] }; variants?: { properties: Record<string, { enum: string[] }> } } }>; properties?: { componentId: { enum: string[] } } } } } };
+  /** The sections a page tool offers: one branch each, or in its compact form (#3862) the one shape's componentIds. */
+  const listed = (schema: unknown) => {
+    const items = (schema as Listing).properties.sections.items;
+    return items.oneOf ? items.oneOf.map((o) => o.properties.componentId.enum[0]) : items.properties!.componentId.enum;
+  };
   const pageTool = (tools: ToolDefinition[]) => tools.find((t) => t.name === 'upsert_page_with_sections')!.parameters;
   const local = { toolCalling: 'constrained-json' as const, contextWindowTokens: 16000 };
   const smallNative = { toolCalling: 'native' as const, contextWindowTokens: 8000 };

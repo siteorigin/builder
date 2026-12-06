@@ -2,7 +2,7 @@ import type { ProviderId } from '@shared/api';
 import { localModelName } from '@shared/local';
 import { localModelProfile } from '@shared/local-models';
 
-export { DEFAULT_LOCAL_PROFILE, LOCAL_MODEL_PROFILES, localModelProfile, type LocalModelProfile } from '@shared/local-models';
+export { DEFAULT_LOCAL_PROFILE, LOCAL_MODEL_PROFILES, localModelProfile, type LocalModelProfile, type PromptProfile } from '@shared/local-models';
 
 /** Tested model list. The settings screen also accepts a custom model ID. */
 export const PROVIDER_MODELS: Record<ProviderId, Array<{ id: string; label: string; note?: string; contextWindow: number; maxOutput: number }>> = {
