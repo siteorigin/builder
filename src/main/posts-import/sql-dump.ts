@@ -210,10 +210,11 @@ interface Asked {
   columns: Map<string, string>;
 }
 
-/** The tables read: their database (once a row or a WordPress table shows it) and prefix. */
+/** The tables read: their prefix, and their database once a row or a WordPress table shows it (null: none named). */
 interface Site {
-  schema: string | null;
   prefix: string;
+  schema: string | null;
+  schemaKnown: boolean;
 }
 
 /** A statement opening's words, quoted names, strings and punctuation. */
@@ -316,7 +317,7 @@ export class DumpReader {
     }
     this.asked = asked;
     this.givenPrefix = options.prefix !== undefined;
-    if (options.prefix !== undefined) this.settle(null, options.prefix);
+    if (options.prefix !== undefined) this.settle(undefined, options.prefix);
   }
 
   /** Read one stream of the dump, gzipped or not, to its end. */
@@ -364,7 +365,12 @@ export class DumpReader {
 
   private endStream() {
     if (this.comment === 2) this.fail('it ends inside a comment that is never closed');
-    if (this.mode !== Mode.Top) this.fail(`it ends before ${this.statementName()} is finished`);
+    // The last line of a stream can be a DELIMITER command without its line break.
+    if (this.mode === Mode.Delimiter) this.endDelimiter();
+    if (this.mode !== Mode.Top) {
+      if (this.mode === Mode.Head && this.kind === Kind.Insert && !this.stmtTable) this.stmtTable = this.insertHead()?.table.name ?? '';
+      this.fail(`it ends before ${this.statementName()} is finished`);
+    }
     this.reads++;
     if (!this.completed) this.allCompleted = false;
   }
@@ -408,13 +414,14 @@ export class DumpReader {
   // The site's tables and prefix
   // -------------------------------------------------------------------------
 
-  private settle(schema: string | null, prefix: string) {
-    this.site = { schema, prefix };
+  /** The site's prefix is known, and its database too unless `schema` is undefined (a prefix given: the first row shows it). */
+  private settle(schema: string | null | undefined, prefix: string) {
+    this.site = { prefix, schema: schema ?? null, schemaKnown: schema !== undefined };
     const wanted = new Map<string, Asked>();
     for (const [lower, a] of this.asked) wanted.set((prefix + lower).toLowerCase(), a);
     this.wanted = wanted;
     for (const lower of wanted.keys()) {
-      if (this.passed.has(identity(schema, lower))) {
+      if (this.passed.has(identity(schema ?? null, lower))) {
         throw new DumpPrefixError(`rows of ${quoteName(prefix + this.wanted.get(lower)!.name)} come before the dump shows its tables' prefix, so the prefix must be given.`, [prefix]);
       }
     }
@@ -438,9 +445,11 @@ export class DumpReader {
     const asked = this.wanted.get(ref.name.toLowerCase());
     if (!asked) return null;
     const schema = this.schemaOf(ref);
-    if (this.site.schema === null) this.site.schema = schema;
-    else if (schema !== null && this.site.schema.toLowerCase() !== schema.toLowerCase()) {
-      const both = [`${this.site.schema}.${this.site.prefix}`, `${schema}.${this.site.prefix}`];
+    if (!this.site.schemaKnown) {
+      this.site.schema = schema;
+      this.site.schemaKnown = true;
+    } else if (!sameSchema(this.site.schema, schema)) {
+      const both = [siteName(this.site.schema, this.site.prefix), siteName(schema, this.site.prefix)];
       throw new DumpPrefixError(`it holds the WordPress tables of more than one database (${both.map(quoteName).join(' and ')}), so which to read must be given.`, both);
     }
     return asked;
@@ -496,10 +505,8 @@ export class DumpReader {
     }
     const schema = this.schemaOf(ref);
     if (!this.site) return this.settle(schema, prefix);
-    const same = this.site.prefix.toLowerCase() === prefix.toLowerCase() && (schema === null || this.site.schema === null || schema.toLowerCase() === this.site.schema.toLowerCase());
-    if (same) return;
-    const name = (s: string | null, p: string) => (s === null ? p : `${s}.${p}`);
-    const both = [name(this.site.schema, this.site.prefix), name(schema, prefix)];
+    if (this.site.prefix.toLowerCase() === prefix.toLowerCase() && sameSchema(this.site.schema, schema)) return;
+    const both = [siteName(this.site.schema, this.site.prefix), siteName(schema, prefix)];
     throw new DumpPrefixError(`it holds more than one WordPress site (${both.map(quoteName).join(' and ')}), so which to read must be given.`, both);
   }
 
@@ -545,13 +552,14 @@ export class DumpReader {
     const len = buf.length;
     let i = 0;
     if (this.atStart) {
-      if (len < 3 && !final) return void (this.carry = buf.slice());
+      if (len < 3 && !final) return void (this.carry = new Uint8Array(buf));
       if (buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) i = 3;
       this.atStart = false;
     }
     const stop = this.run(buf, i, len, final);
     this.lineOf(buf, stop);
-    if (stop < len) this.carry = buf.slice(stop);
+    // A copy, not a view: the source may reuse its chunk.
+    if (stop < len) this.carry = new Uint8Array(buf.subarray(stop));
     this.held();
   }
 
@@ -620,12 +628,16 @@ export class DumpReader {
     this.append(buf, i, end);
     if (this.headLen > 1024) this.fail('a DELIMITER command is too long', this.stmtLine);
     if (nl < 0 && !final) return len;
+    this.endDelimiter();
+    return nl < 0 ? len : nl + 1;
+  }
+
+  private endDelimiter() {
     const word = this.head.toString('utf8', 0, this.headLen).trim().split(/\s+/)[0] ?? '';
     if (!word) this.fail('a DELIMITER command names no delimiter', this.stmtLine);
     this.delimiter = Buffer.from(word, 'utf8');
     this.headLen = 0;
     this.mode = Mode.Top;
-    return nl < 0 ? len : nl + 1;
   }
 
   /** At `i`: 0 for no comment; 1 for `#`, 2 for `-- `, 3 for `/*`; -1 when more bytes are needed to tell. */
@@ -1006,8 +1018,8 @@ export class DumpReader {
     this.stmtTable = ref.name;
     this.noteTable(ref.name);
     const id = identity(this.schemaOf(ref), ref.name);
+    // An INSERT's column list names its own rows only: the table's columns stay as its CREATE TABLE said.
     const known = listed ?? this.columnsOf.get(id);
-    if (listed && this.mayMatter(ref.name)) this.columnsOf.set(id, listed);
     this.notice(ref, known);
     const target = this.wantedFor(ref);
     this.held();
@@ -1176,6 +1188,7 @@ export class DumpReader {
   /** Read a quoted value from `i` (inside the quotes); returns where it stopped, or -1 for more bytes. */
   private readQuoted(buf: Uint8Array, i: number, len: number, final: boolean): number {
     const q = this.quote;
+    const start = i;
     let qa = -2;
     while (i < len) {
       if (qa !== -1 && qa < i) qa = buf.indexOf(q, i);
@@ -1186,7 +1199,8 @@ export class DumpReader {
         return len;
       }
       this.collect(buf, i, at);
-      if (at + 1 >= len && !final) return at === i ? -1 : at;
+      // A backslash or quote that ends the chunk needs the next byte: everything before it is read.
+      if (at + 1 >= len && !final) return at === start ? -1 : at;
       if (at === bs) {
         if (at + 1 >= len) return len;
         const e = buf[at + 1];
@@ -1306,6 +1320,9 @@ export class DumpReader {
 }
 
 const SPACE = Uint8Array.of(0x20);
+
+const sameSchema = (a: string | null, b: string | null) => (a ?? '').toLowerCase() === (b ?? '').toLowerCase();
+const siteName = (schema: string | null, prefix: string) => (schema === null ? prefix : `${schema}.${prefix}`);
 
 const identity = (schema: string | null, name: string) => `${(schema ?? '').toLowerCase()}\u0000${name.toLowerCase()}`;
 

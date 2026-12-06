@@ -392,11 +392,11 @@ describe('reading a database dump', () => {
   });
 
   it('reads a value of several MB with newlines and semicolons through chunks of any size', async () => {
-    const big = JSON.stringify({ data: ELEMENTOR.repeat(8) });
+    const big = JSON.stringify({ data: ELEMENTOR.repeat(16) });
     expect(big.length).toBeGreaterThan(4_000_000);
     const bytes = dump(createTable('wp_postmeta', TABLES[2]), ';\nINSERT INTO `wp_postmeta` VALUES (1,10,', quoted('_elementor_data'), ',', quoted(big), '),(2,10,', quoted('k'), ',', quoted('v'), ');\n');
-    for (const sizes of [undefined, randomSizes(1, 500, 70_000), randomSizes(2, 500, 9)]) {
-      const { rows } = await read(bytes, { tables: { postmeta: ['meta_id', 'meta_value'] }, prefix: 'wp_' }, sizes && sizes.length ? sizes : undefined);
+    for (const sizes of [undefined, randomSizes(1, 500, 70_000), randomSizes(2, 500, 900)]) {
+      const { rows } = await read(bytes, { tables: { postmeta: ['meta_id', 'meta_value'] }, prefix: 'wp_' }, sizes);
       expect(rows.map((r) => r.values.meta_value)).toEqual([big, 'v']);
     }
   });
@@ -428,8 +428,8 @@ describe('reading a database dump', () => {
       const { rows } = await read(bytes, { tables, prefix: 'wp_' }, [at, bytes.length]);
       expect(plain(rows), `split at ${at}`).toEqual(plain(whole.rows));
     }
-    const { rows } = await read(bytes, { tables, prefix: 'wp_' }, [1]);
-    expect(plain(rows)).toEqual(plain(whole.rows));
+    // Small chunks of a few sizes: a backslash or quote ending a chunk after an escape earlier in it.
+    for (const size of [1, 2, 3, 5, 7]) expect(plain((await read(bytes, { tables, prefix: 'wp_' }, [size])).rows), `chunks of ${size}`).toEqual(plain(whole.rows));
     const gz = await read(gzipSync(bytes), { tables, prefix: 'wp_' }, [1]);
     expect(plain(gz.rows)).toEqual(plain(whole.rows));
   });
@@ -550,7 +550,7 @@ describe('a damaged dump', () => {
   const tables = { users: ['ID', 'display_name'] };
 
   const cases: [string, Buffer, RegExp][] = [
-    ['cut inside a value', dump(users, secretRow.slice(0, 40)), /^it ends before row 1 of the INSERT into `wp_users` on line 2 is finished\.$/],
+    ['cut inside a value', dump(users, secretRow.slice(0, 38)), /^it ends before row 1 of the INSERT into `wp_users` on line 2 is finished\.$/],
     ['cut inside a value it skips', dump(users, secretRow.slice(0, 50)), /^it ends before row 1 of the INSERT into `wp_users` on line 2 is finished\.$/],
     ['cut between values', dump(users, "INSERT INTO `wp_users` VALUES (1,'a',"), /row 1 of the INSERT into `wp_users` on line 2 is finished/],
     ['cut after VALUES', dump(users, 'INSERT INTO `wp_users` VALUES '), /^it ends before the INSERT into `wp_users` on line 2 is finished\.$/],
@@ -648,9 +648,8 @@ describe("the reader's memory and its source", () => {
       return state;
     };
     async function* gzipSource(state: { pulled: number; closed: boolean }) {
-      const parts: Buffer[] = [];
-      for await (const c of huge({ pulled: 0, closed: false })) parts.push(Buffer.from(c));
-      const gz = gzipSync(Buffer.concat(parts));
+      const rows = Array.from({ length: 2000 }, (_, k) => `(${k},'name${k}','${'v'.repeat(1000)}','yes')`).join(',');
+      const gz = gzipSync(dump('CREATE TABLE `wp_options` (`option_id` int, `option_name` text, `option_value` longtext, `autoload` text);\nINSERT INTO `wp_options` VALUES ', rows, ';\n'));
       try {
         for (let at = 0; at < gz.length; at += 16 * 1024) {
           state.pulled++;
@@ -670,7 +669,7 @@ describe("the reader's memory and its source", () => {
       })
     );
     // The dump is wrong for the columns asked of it.
-    thrown(await fail({ tables: { options: ['option_name'] }, limits: { maxRowBytes: 10 } }));
+    thrown(await fail({ tables: { options: ['option_value'] }, limits: { maxRowBytes: 10 } }));
     // The read is stopped.
     const controller = new AbortController();
     const stopped = await fail({ signal: controller.signal, onRow: () => controller.abort() });
