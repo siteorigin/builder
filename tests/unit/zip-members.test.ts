@@ -186,6 +186,8 @@ function virtual(l: Layout) {
     size: l.size,
     async read(buffer, position) {
       if (state.closed) throw new Error('read after close');
+      // A file's reads finish on a later turn of the event loop, never in the same one.
+      await new Promise((r) => setImmediate(r));
       reads.push({ at: position, length: buffer.length });
       const n = Math.max(0, Math.min(buffer.length, l.size - position));
       buffer.fill(0, 0, n);
