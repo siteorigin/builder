@@ -145,7 +145,7 @@ describe('restoring one', () => {
     const r = await ProjectSession.whileLocked(dir, 'me', () => restoreForRepair(dir, two));
     expect(r).toEqual({ done: { ok: false, message: 'Part of this saved version is missing or damaged, so it can’t be restored.' } });
     expect(readFileSync(join(dir, SITE), 'utf8')).toBe(DAMAGED);
-    expect(existsSync(join(dir, '.siteorigin/recovery'))).toBe(false);
+    expect(readdirSync(join(dir, '.siteorigin')).concat(existsSync(join(dir, '.siteorigin/recovery')) ? readdirSync(join(dir, '.siteorigin/recovery')) : []).filter((n) => n.startsWith('repair-'))).toEqual([]);
     expect(existsSync(join(dir, '.siteorigin/history'))).toBe(true);
   });
 });
