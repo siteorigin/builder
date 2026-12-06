@@ -2291,6 +2291,8 @@ function updateViewMenu() {
   set('view-ai', aiAvailable, view?.ai ?? false);
   set('view-edit', modeAvailable, view?.mode === 'edit');
   set('view-preview', modeAvailable, view?.mode === 'preview');
+  // A live session's guest has no preview of their own to open: it answers only the editor's window (#3775).
+  set('view-open-in-browser', modeAvailable && !guestRole, false);
 }
 
 function clearViewState(w: BrowserWindow) {
@@ -2373,7 +2375,8 @@ function buildMenu() {
     if (!current.view || !current.target || !win || win.isDestroyed()) return;
     if (activePopupTarget !== undefined && current.target !== activePopupTarget) return;
     if (action === 'ai' && (!aiFeaturesOn || !viewMenuAiAvailable(current.guestRole))) return;
-    if ((action === 'edit' || action === 'preview') && current.view.mode === 'other') return;
+    if ((action === 'edit' || action === 'preview' || action === 'open-in-browser') && current.view.mode === 'other') return;
+    if (action === 'open-in-browser' && current.guestRole) return;
     win.webContents.send('menu:view-command', { action, target: current.target });
   };
   const { view: currentView, guestRole } = currentViewMenuState();

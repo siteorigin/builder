@@ -69,7 +69,9 @@ describe('starter and generator', () => {
     expect(dev.get('src/routes/+page.svelte')).toContain('__so=');
     expect([...dev.values()].some((c) => c.includes('data-so-ctx'))).toBe(true);
     expect(clean.get('src/routes/+layout.svelte')).not.toContain('virtual:siteorigin-bridge');
-    expect(dev.get('src/routes/+layout.svelte')).toMatch(/if \(!window\.__siteoriginLiveViewer\) \{[\s\S]*?import\('virtual:siteorigin-bridge'\)\.catch\(/);
+    // A page opened by itself in a browser (Open in browser, #3775) loads no bridge and holds no form; Electron's frames do.
+    expect(dev.get('src/routes/+layout.svelte')).toContain("const standalone = typeof window !== 'undefined' && window.parent === window && !/Electron\\//.test(navigator.userAgent);");
+    expect(dev.get('src/routes/+layout.svelte')).toMatch(/if \(!standalone && !window\.__siteoriginLiveViewer\) \{[\s\S]*?import\('virtual:siteorigin-bridge'\)\.catch\(/);
   });
 
   it('writes a prerendered route per page', () => {
